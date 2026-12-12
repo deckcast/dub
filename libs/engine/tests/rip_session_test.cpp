@@ -284,6 +284,22 @@ TEST(DemoDisc, RipsSecurely) {
     ASSERT_EQ(audio.size(), 1500U * 2352U);
     EXPECT_TRUE(std::all_of(audio.end() - 75 * 2352, audio.end(), [](u8 b) { return b == 0; }));
     EXPECT_FALSE(std::all_of(audio.begin(), audio.begin() + 2352, [](u8 b) { return b == 0; }));
+    EXPECT_FALSE(report.value().tracks[0].hdcd.has_value());
+}
+
+/// Checks that track 6 of the demo disc has HDCD and that track 5 has none.
+TEST(DemoDisc, Track6IsHdcd) {
+    test::TestDir dir;
+    DemoSectorReader reader;
+    auto settings = wav_settings(dir.path());
+    settings.tracks = {5, 6};
+    auto report = rip_album(reader, demo_disc_info(), demo_album(), settings, std::nullopt);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    ASSERT_EQ(report.value().tracks.size(), 2U);
+    EXPECT_FALSE(report.value().tracks[0].hdcd.has_value());
+    ASSERT_TRUE(report.value().tracks[1].hdcd.has_value());
+    EXPECT_EQ(report.value().tracks[1].number, static_cast<int>(kDemoHdcdTrack) + 1);
+    EXPECT_GT(report.value().tracks[1].hdcd->packets, 0U);
 }
 
 /// Checks the .cdg files of a rip of the demo disc: the CD+G detection finds the demo layout, and

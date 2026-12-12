@@ -228,11 +228,42 @@ CREATE INDEX dub_rip_track_rip ON dub_rip_track (rip_id, track_number);
 CREATE INDEX dub_rip_track_track ON dub_rip_track (track_id);
 )sql";
 
-constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}};
-constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}};
-constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1}};
-constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1}};
-constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1}};
+/// The description of version 2, for the migration log.
+constexpr std::string_view v2_text = "Dub: HDCD of rip tracks";
+
+/// Version 2 for SQLite: the HDCD summary and the decoded file of each rip track. SQLite adds one
+/// column in each statement.
+constexpr std::string_view sqlite_v2 = R"sql(
+ALTER TABLE dub_rip_track ADD COLUMN hdcd TEXT NOT NULL DEFAULT '';
+ALTER TABLE dub_rip_track ADD COLUMN hdcd_file TEXT NOT NULL DEFAULT '';
+)sql";
+
+/// Version 2 for MySQL and MariaDB. One statement adds both columns, so the change is complete or
+/// not done.
+constexpr std::string_view mysql_v2 = R"sql(
+ALTER TABLE dub_rip_track ADD COLUMN hdcd TEXT NOT NULL DEFAULT (''), ADD COLUMN hdcd_file TEXT NOT NULL DEFAULT ('');
+)sql";
+
+/// Version 2 for PostgreSQL.
+constexpr std::string_view postgresql_v2 = R"sql(
+ALTER TABLE dub_rip_track ADD COLUMN hdcd TEXT NOT NULL DEFAULT '', ADD COLUMN hdcd_file TEXT NOT NULL DEFAULT '';
+)sql";
+
+/// Version 2 for SQL Server.
+constexpr std::string_view sqlserver_v2 = R"sql(
+ALTER TABLE dub_rip_track ADD hdcd NVARCHAR(MAX) NOT NULL DEFAULT '', hdcd_file NVARCHAR(MAX) NOT NULL DEFAULT '';
+)sql";
+
+/// Version 2 for Firebird.
+constexpr std::string_view firebird_v2 = R"sql(
+ALTER TABLE dub_rip_track ADD hdcd BLOB SUB_TYPE TEXT DEFAULT '' NOT NULL, ADD hdcd_file BLOB SUB_TYPE TEXT DEFAULT '' NOT NULL;
+)sql";
+
+constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}, {2, v2_text, sqlite_v2}};
+constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, mysql_v2}};
+constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1}, {2, v2_text, postgresql_v2}};
+constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1}, {2, v2_text, sqlserver_v2}};
+constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1}, {2, v2_text, firebird_v2}};
 
 }  // namespace
 

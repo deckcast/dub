@@ -82,6 +82,8 @@ With `RipSettings::hdcd_decode`, each file with HDCD also gets a decoded 24-bit 
 - The decoded level is 6 dB below the disc level when no code is active. Peak extension gives back the full level of the loud peaks.
 - A file that exists is not replaced unless `overwrite` is set. A decoded file that fails does not stop the rip: `TrackResult::hdcd_error` and the log tell why, and `RipReport::ok()` is false.
 
+Track 6 of the demo disc (`kDemoHdcdTrack`) is HDCD audio, made with the HDCD encoder of core, so that the window and its tests show HDCD.
+
 Only a file with HDCD gets a decoded file. A track without codes on an HDCD disc keeps its 16-bit file only.
 
 ## Tests

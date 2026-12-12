@@ -100,8 +100,24 @@ TEST(RipCatalog, MakesTheRecordOfARip) {
         EXPECT_EQ(r.tracks[i].accuraterip_v2, d.report.tracks[i].rip.accuraterip_v2);
         EXPECT_FALSE(r.tracks[i].accurate_confidence.has_value());
         EXPECT_FALSE(r.tracks[i].track_id.has_value());
+        EXPECT_TRUE(r.tracks[i].hdcd.empty());
+        EXPECT_TRUE(r.tracks[i].hdcd_file.empty());
     }
     EXPECT_GT(make_rip_record(d.info, d.album, d.settings, d.report, 0).ripped_at_ms, 1'700'000'000'000);
+
+    // A track with HDCD gets the summary and the decoded file.
+    auto report = d.report;
+    dsp::HdcdReport hdcd;
+    hdcd.detected = true;
+    hdcd.packets = 812;
+    hdcd.peak_extend = dsp::HdcdPeakExtend::permanent;
+    hdcd.max_gain_db = -6.0F;
+    report.tracks[1].hdcd = hdcd;
+    report.tracks[1].hdcd_output = dir.path() / "HDCD 24-bit" / "02 Two.flac";
+    const RipRecord h = make_rip_record(d.info, d.album, d.settings, report, 1);
+    EXPECT_EQ(h.tracks[1].hdcd, "peak extension permanent, gain down to -6.0 dB, 812 codes");
+    EXPECT_EQ(h.tracks[1].hdcd_file, report.tracks[1].hdcd_output);
+    EXPECT_TRUE(h.tracks[0].hdcd.empty());
 }
 
 /// Checks that a rip adds its files to the library with their tags, and that the rip reads back the same.
@@ -110,7 +126,9 @@ TEST(RipCatalog, AddsTheTracksAndRecordsTheRip) {
     RippedDisc d(dir.path());
     auto catalog = memory_catalog();
     ASSERT_NE(catalog, nullptr);
-    const RipRecord record = make_rip_record(d.info, d.album, d.settings, d.report, 1000);
+    RipRecord record = make_rip_record(d.info, d.album, d.settings, d.report, 1000);
+    record.tracks[1].hdcd = "peak extension permanent, gain down to -6.0 dB, 812 codes";
+    record.tracks[1].hdcd_file = dir.path() / "HDCD 24-bit" / "02 Two.flac";
     auto added = catalog->add_rip(record);
     ASSERT_TRUE(added.ok()) << added.error().message;
     EXPECT_EQ(added.value().added, 3);
@@ -237,6 +255,27 @@ TEST(RipCatalog, OpensTheSharedDatabase) {
     EXPECT_TRUE(std::filesystem::exists(file));
 }
 
+/// Checks that a database of version 1 gets the HDCD columns, and that its rips read back with no HDCD.
+TEST(RipCatalog, UpgradesVersion1) {
+    auto connection = db::Connection::open(db::Config{});
+    ASSERT_TRUE(connection.ok());
+    auto& conn = *connection.value();
+    ASSERT_TRUE(db::migrate(conn, kCatalogModule, catalog_schema(db::Backend::sqlite).first(1)).ok());
+    ASSERT_TRUE(conn.execute("INSERT INTO dub_rip (id, ripped_at_ms) VALUES (1, 7)").ok());
+    ASSERT_TRUE(
+        conn.execute("INSERT INTO dub_rip_track (rip_id, track_number, file_path) VALUES (1, 1, 'a.flac')").ok());
+    auto catalog = RipCatalog::open(std::move(connection).value());
+    ASSERT_TRUE(catalog.ok()) << catalog.error().message;
+    EXPECT_EQ(db::schema_version(catalog.value()->library().connection(), kCatalogModule).value(),
+              kCatalogSchemaVersion);
+    auto found = catalog.value()->find_rip(1);
+    ASSERT_TRUE(found.ok() && found.value().has_value());
+    ASSERT_EQ(found.value()->tracks.size(), 1U);
+    EXPECT_EQ(found.value()->tracks[0].file, std::filesystem::path("a.flac"));
+    EXPECT_TRUE(found.value()->tracks[0].hdcd.empty());
+    EXPECT_TRUE(found.value()->tracks[0].hdcd_file.empty());
+}
+
 /// Checks that each back end has the steps up to the current version.
 TEST(RipCatalog, HasASchemaForEachBackEnd) {
     for (const auto b : {db::Backend::sqlite, db::Backend::mysql, db::Backend::postgresql, db::Backend::sqlserver,
@@ -245,6 +284,7 @@ TEST(RipCatalog, HasASchemaForEachBackEnd) {
         ASSERT_FALSE(steps.empty());
         EXPECT_EQ(steps.back().version, kCatalogSchemaVersion);
         EXPECT_NE(steps.front().sql.find("CREATE TABLE"), std::string_view::npos);
+        EXPECT_NE(steps.back().sql.find("hdcd_file"), std::string_view::npos);
     }
 }
 
