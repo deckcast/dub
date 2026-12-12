@@ -17,6 +17,8 @@
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
+| `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
+| `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `help` | Shows the options |
 
 ## Options
@@ -132,6 +134,17 @@ It uses `--drive` and `--quiet`, and these options:
 For example: `deckcast-dub-cli burn album.cue --copies 2 --write-speed 16`.
 
 A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc.
+
+### Erase a CD-RW
+
+`deckcast-dub-cli media` shows the disc in the drive of `--drive` in one line, for example:
+
+```
+Blank CD-RW: 79:57.74 free (737.0 MB of data)
+Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
+```
+
+`deckcast-dub-cli erase` shows the same line, then asks you to type `yes`, then erases the table of contents of the CD-RW. This takes about a minute. `--full` erases the whole disc, which takes as long as a write. `--yes` erases without the question, for scripts. A CD-R cannot be erased.
 
 ## Exit status
 

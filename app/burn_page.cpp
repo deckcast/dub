@@ -114,6 +114,12 @@ void BurnPage::build() {
     options_row.set_align(ui::Align::center);
     drive_list_ = &options_row.emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
     drive_list_->set_fixed_size({220, 0});
+    drive_list_->on_change([this](usize) {
+        media_.reset();
+        media_text_.clear();
+        media_label_->set_text("Click Check disc to see the disc in the drive.");
+        set_state(state_);
+    });
     speed_ = &options_row.emplace<ui::Dropdown>(
         speed_names(), static_cast<usize>(std::clamp(settings_.burn_speed, 0, static_cast<int>(kBurnSpeeds.size()))));
     speed_->set_fixed_size({110, 0});
@@ -127,6 +133,15 @@ void BurnPage::build() {
     options_row.emplace<ui::Label>("Write offset", ui::TextRole::body);
     offset_field_ = &options_row.emplace<ui::TextField>(std::to_string(settings_.burn_write_offset), "Samples");
     offset_field_->set_fixed_size({80, 0});
+
+    auto& media_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    media_row.set_align(ui::Align::center);
+    media_label_ = &media_row.emplace<ui::Label>("Click Check disc to see the disc in the drive.", ui::TextRole::body);
+    media_label_->set_flex(1);
+    check_button_ = &media_row.emplace<ui::Button>("Check disc");
+    check_button_->on_click([this] { check_disc(); });
+    erase_button_ = &media_row.emplace<ui::Button>("Erase disc...");
+    erase_button_->on_click([this] { ask_erase(); });
 
     auto& action_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     action_row.set_align(ui::Align::center);
@@ -336,11 +351,87 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
     }
     set_state(State::idle);
     progress_text_->set_text("Done");
+    if (media_) {
+        check_disc();
+    }
     show_notice(
         ui::NoticeKind::success,
         std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
         std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT." : ".") +
             (test ? " The disc is still blank: a test write leaves it as it was." : ""));
+}
+
+/// Reads the disc state on the worker thread.
+void BurnPage::check_disc() {
+    if (state_ != State::idle || drives_.empty()) {
+        return;
+    }
+    set_state(State::checking);
+    media_label_->set_text("Checking the disc...");
+    run_worker([this, drive = selected_drive()] {
+        auto state = source_.media_state(drive);
+        post_([this, state = std::move(state)]() mutable { apply_media(std::move(state)); });
+    });
+}
+
+/// Keeps the state and shows its line, or the error of the drive.
+void BurnPage::apply_media(Result<MediaState> state) {
+    if (state_ == State::checking) {
+        set_state(State::idle);
+    }
+    if (!state.ok()) {
+        media_.reset();
+        media_text_ = "No writable disc: " + state.error().message;
+    } else {
+        media_ = std::move(state).value();
+        media_text_ = describe_media(*media_);
+    }
+    media_label_->set_text(media_text_);
+    set_state(state_);
+}
+
+/// Shows the question with the two kinds of erasure.
+void BurnPage::ask_erase() {
+    if (state_ != State::idle || drives_.empty()) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Erase the disc?", 520.0F);
+    auto& text = dialog->set_body(std::make_unique<ui::Label>(
+        "All data on the CD-RW in " + selected_drive() +
+            " is lost. A quick erasure takes about a minute. A full erasure takes as long as a write.",
+        ui::TextRole::body));
+    text.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button("Erase all of the disc", [this] { erase(true); });
+    dialog->add_button("Erase quickly", [this] { erase(false); }, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Erases on the worker thread, then reads the state again.
+void BurnPage::erase(bool full) {
+    if (state_ != State::idle || drives_.empty()) {
+        return;
+    }
+    set_state(State::erasing);
+    show_notice(ui::NoticeKind::info, "", "");
+    const std::string what = full ? "Erasing the whole disc" : "Erasing the table of contents";
+    progress_text_->set_text("Erasing");
+    shell_.set_job("Erase", what, 0.0f);
+    run_worker([this, drive = selected_drive(), full] {
+        auto erased = source_.erase(drive, full);
+        auto state = source_.media_state(drive);
+        post_([this, erased = std::move(erased), state = std::move(state)]() mutable {
+            shell_.set_job("", "", 0.0f);
+            progress_text_->set_text("");
+            set_state(State::idle);
+            if (!erased.ok()) {
+                show_notice(ui::NoticeKind::error, "The disc could not be erased", erased.error().message);
+            } else {
+                show_notice(ui::NoticeKind::success, "The disc is blank", "You can write it now.");
+            }
+            apply_media(std::move(state));
+        });
+    });
 }
 
 /// Stops the wait for the next copy, or asks the worker to stop.
@@ -434,7 +525,9 @@ void BurnPage::set_state(State state) {
     test_box_->set_enabled(idle);
     cd_text_box_->set_enabled(idle);
     offset_field_->set_enabled(idle);
-    cancel_button_->set_enabled(!idle);
+    cancel_button_->set_enabled(state == State::writing || state == State::waiting || state == State::reading);
+    check_button_->set_enabled(idle && !drives_.empty());
+    erase_button_->set_enabled(idle && !drives_.empty() && (!media_ || media_->erasable));
     next_button_->set_enabled(state == State::waiting);
     burn_button_->set_enabled(can_burn());
     relayout();

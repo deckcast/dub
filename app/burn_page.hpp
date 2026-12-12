@@ -8,7 +8,8 @@
 /// the plan, choose the drive, the speed, the copies, the test write, the write offset and CD-TEXT,
 /// then write the disc with the disc source. The check of the files and each write run on a worker
 /// thread; their results come back to the UI thread through the post function. Before each next
-/// copy, the page opens the tray and waits for the user.
+/// copy, the page opens the tray and waits for the user. The page also shows the state of the disc
+/// (blank, appendable or closed, and the free space) and erases a CD-RW after a question.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -41,10 +42,12 @@ class BurnPage {
 public:
     /// What the page does now.
     enum class State {
-        idle,     ///< The user can open a sheet or start a write.
-        reading,  ///< The worker checks the files of the sheet.
-        writing,  ///< The worker writes a disc.
-        waiting,  ///< A copy is done; the page waits for the next blank disc.
+        idle,      ///< The user can open a sheet or start a write.
+        reading,   ///< The worker checks the files of the sheet.
+        writing,   ///< The worker writes a disc.
+        waiting,   ///< A copy is done; the page waits for the next blank disc.
+        checking,  ///< The worker reads the state of the disc.
+        erasing,   ///< The worker erases the CD-RW.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell, the source and the settings
@@ -69,6 +72,12 @@ public:
     void next_copy();
     /// Stops the copies, or asks the write to stop. A write that stops gives a CD-R that cannot be used.
     void cancel();
+    /// Reads the state of the disc in the selected drive on the worker thread.
+    void check_disc();
+    /// Shows the question "Erase the disc?" with a quick and a full erasure.
+    void ask_erase();
+    /// Erases the CD-RW in the selected drive on the worker thread, without a question.
+    void erase(bool full);
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
 
@@ -78,6 +87,8 @@ public:
     [[nodiscard]] const std::optional<CueBurnPlan>& plan() const noexcept { return plan_; }
     /// Gives the number of discs that the last job wrote.
     [[nodiscard]] int copies_written() const noexcept { return written_; }
+    /// Gives the line of the disc state, or an empty text before the first check.
+    [[nodiscard]] const std::string& media_text() const noexcept { return media_text_; }
     /// Gives the model of the track table.
     [[nodiscard]] const ui::TableModel& track_model() const noexcept { return *model_; }
     /// Gives the title and the detail of the notice on the screen, or an empty text.
@@ -96,6 +107,8 @@ private:
     void burn_one();
     /// Shows the result of one copy, and asks for the next disc.
     void apply_burn(Result<BurnReport> report);
+    /// Shows the state that the worker read.
+    void apply_media(Result<MediaState> state);
     /// Makes the settings of a write from the controls, or gives an error for a bad value.
     [[nodiscard]] Result<BurnSettings> burn_settings() const;
     /// Makes the rows of the track table again, and the summary.
@@ -124,6 +137,8 @@ private:
     int copies_{1};
     int copy_{0};
     int written_{0};
+    std::optional<MediaState> media_;
+    std::string media_text_;
 
     std::thread worker_;
     std::atomic<bool> cancel_{false};
@@ -133,6 +148,9 @@ private:
     ui::Label* summary_label_{nullptr};
     ui::Table* table_{nullptr};
     ui::Label* notes_label_{nullptr};
+    ui::Label* media_label_{nullptr};
+    ui::Button* check_button_{nullptr};
+    ui::Button* erase_button_{nullptr};
     ui::Dropdown* drive_list_{nullptr};
     ui::Dropdown* speed_{nullptr};
     ui::Dropdown* copies_list_{nullptr};

@@ -150,6 +150,9 @@ int screenshot(const Args& a) {
         drain();
     } else if (!a.burn_cue.empty()) {
         window.show_page(app::Page::burn_disc);
+        window.burn_page().check_disc();
+        window.burn_page().wait_for_worker();
+        drain();
         window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
         window.burn_page().wait_for_worker();
         drain();
