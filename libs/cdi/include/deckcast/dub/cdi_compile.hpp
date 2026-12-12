@@ -41,7 +41,7 @@ public:
 
 /// Options for compile_cdi_project.
 struct CdiCompileOptions {
-    std::vector<u8> player;         ///< The player program (an OS-9 program module). Empty: a stand-in that exits.
+    std::vector<u8> player;         ///< The player program (an OS-9 program module). Empty: the built-in Dub player.
     u32 picture_deadline_ms{2000};  ///< The time in which the pictures of a scene must be read from the disc.
     fs::DateTime date;              ///< The date of the files and the label.
 };

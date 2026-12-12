@@ -144,6 +144,10 @@ TEST(CdiCompile, CompilesAReadableDisc) {
     auto info = formats::read_os9_module(module.value());
     ASSERT_TRUE(info.ok());
     EXPECT_EQ(info.value().name, "cdi_dcplay");
+    // The built-in player: 68000 code that starts with "jsr player_main(pc)" at offset 0.
+    EXPECT_GT(module.value().size(), 4000U);
+    EXPECT_EQ(module.value()[0x48], 0x4E);
+    EXPECT_EQ(module.value()[0x49], 0xBA);
 
     auto table = v.value().find(std::string("/") + kCdiSceneTablePath);
     ASSERT_TRUE(table.ok());
@@ -207,6 +211,22 @@ TEST(CdiCompile, Refusals) {
     CdiCompileOptions o;
     o.player = {1, 2, 3, 4};
     EXPECT_FALSE(compile_cdi_project(project(), assets, sink, o).ok());
+}
+
+/// Gives a warning for each transition that the built-in player shows in another way.
+TEST(CdiCompile, PlayerTransitionWarnings) {
+    FakeAssets assets;
+    fs::MemorySink sink(fs::kCdiRawSector);
+    auto p = project();
+    p.scenes[0].transition = CdiTransition::dissolve;
+    p.scenes[1].transition = CdiTransition::wipe_down;  // RL7: the player cuts.
+    auto r = compile_cdi_project(p, assets, sink);
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    ASSERT_EQ(r.value().warnings.size(), 2U);
+    EXPECT_EQ(r.value().warnings[0].scene, "photo");
+    EXPECT_NE(r.value().warnings[0].message.find("fade through black"), std::string::npos);
+    EXPECT_EQ(r.value().warnings[1].scene, "menu");
+    EXPECT_NE(r.value().warnings[1].message.find("cuts in"), std::string::npos);
 }
 
 /// Checks the picture fit: the aspect ratio is kept and the edges are black.

@@ -195,7 +195,7 @@ Dub makes CD-i titles: interactive discs for CD-i players and emulators. The for
 | 7 | Tests: test discs boot in an emulator (with player firmware that the user supplies) and on real players |
 | 8 | Later: CD-i Digital Video (MPEG-1) sectors, when a public description is available |
 
-State: steps 1 and 2 are done in core. Step 3 has the project model, the project file and the rate check (`libs/cdi`, see [cdi.md](cdi.md)); the workspace is not done. Step 4 has the preview engine; the window program does not show it yet. Step 6 makes the BIN/CUE image; the burn is not done. The disc holds a stand-in player until step 5 is done.
+State: steps 1 and 2 are done in core. Step 3 has the project model, the project file and the rate check (`libs/cdi`, see [cdi.md](cdi.md)); the workspace is not done. Step 4 has the preview engine; the window program does not show it yet. Step 5 is done: the player program (`player/cdi`, see [cdi-player.md](cdi-player.md)) plays a compiled demo title in an emulator. Step 6 makes the BIN/CUE image; the burn is not done. Step 7: the demo title boots in an emulator; a real player is not tested.
 
 ## Not planned now
 

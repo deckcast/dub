@@ -8,7 +8,7 @@ Dub makes CD-i titles (roadmap milestone 9). This document describes the parts t
 | --- | --- |
 | Project model and project file | Done |
 | Compile to a BIN/CUE disc image, with a rate check | Done |
-| Player program (OS-9/68000) | Not done. The disc holds a stand-in program that exits at once. Thus the disc does not play on a player yet |
+| Player program (OS-9/68000) | Done. See [cdi-player.md](cdi-player.md). Tested in an emulator; not tested on a real player |
 | Preview engine (`CdiPreview`) | Done |
 | Workspace in the window program | Not done |
 | Burn | Not done. Use the CD writer of milestone 2 with the BIN/CUE image |
@@ -52,7 +52,7 @@ Dub saves a project as JSON (`save_cdi_project`, `load_cdi_project`). The paths 
 
 | Path | Contents |
 | --- | --- |
-| `/CMDS/cdi_dcplay` | The player program, an OS-9 program module. The disc label names it as the application |
+| `/CMDS/cdi_dcplay` | The player program, an OS-9 program module ([cdi-player.md](cdi-player.md)). The disc label names it as the application |
 | `/CDI/scenes.tbl` | The scene table (section 5) |
 | `/CDI/s001.rtf`, `/CDI/s002.rtf`, … | One real-time record for each scene, in list order |
 

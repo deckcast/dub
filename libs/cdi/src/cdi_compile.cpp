@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace dc::dub {
 namespace {
@@ -138,11 +139,35 @@ Result<std::vector<std::vector<u8>>> encode_audio(CdiAssetSource& assets, const 
     return blocks;
 }
 
-/// Makes the stand-in player: a program that exits at once (moveq #0,d1; trap #0; dc.w F$Exit).
-Result<std::vector<u8>> stand_in_player() {
+/// The code of the player program, built by player/cdi/build.py. The entry point is at offset 0.
+constexpr u8 kPlayerCode[] = {
+#include "cdi_player_code.inc"
+};
+
+/// Tells how the built-in player shows the transition of a scene when it differs from the
+/// preview, or gives nullptr.
+const char* player_transition_note(const CdiScene& s) {
+    switch (s.transition) {
+        case CdiTransition::dissolve:
+        case CdiTransition::mosaic:
+        case CdiTransition::wipe_left:
+        case CdiTransition::wipe_right: return "The player shows this transition as a fade through black.";
+        case CdiTransition::wipe_up:
+        case CdiTransition::wipe_down:
+            return s.coding == CdiPictureCoding::dyuv
+                       ? "The player wipes only from a DYUV picture. From other pictures it cuts."
+                       : "The player wipes only between DYUV pictures. This scene cuts in.";
+        case CdiTransition::cut: break;
+    }
+    return nullptr;
+}
+
+/// Makes the player program module from the built-in player code.
+Result<std::vector<u8>> built_in_player() {
     formats::Os9ProgramSpec spec;
     spec.name = "cdi_dcplay";
-    spec.code = {0x72, 0x00, 0x4E, 0x40, 0x00, 0x06};
+    spec.code.assign(std::begin(kPlayerCode), std::end(kPlayerCode));
+    spec.stack_size = 4096;
     return formats::make_os9_program(spec);
 }
 
@@ -335,6 +360,11 @@ Result<CdiCompiledDisc> compile_cdi_project(const CdiProject& project, CdiAssetS
                           static_cast<f64>(late.deadline) / fs::kCdiSectorsPerSecond);
             out.warnings.push_back({s.id, text});
         }
+        if (options.player.empty()) {
+            if (auto note = player_transition_note(s)) {
+                out.warnings.push_back({s.id, note});
+            }
+        }
         out.play_seconds += plan.value().seconds();
         auto added = builder.add_realtime_file(std::string("/CDI/") + cdi_scene_record_name(i),
                                                std::move(plan.value().record), 1, options.date);
@@ -352,7 +382,7 @@ Result<CdiCompiledDisc> compile_cdi_project(const CdiProject& project, CdiAssetS
     }
     std::vector<u8> player = options.player;
     if (player.empty()) {
-        auto made = stand_in_player();
+        auto made = built_in_player();
         if (!made) {
             return made.error();
         }
