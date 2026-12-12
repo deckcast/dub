@@ -21,11 +21,13 @@
 #include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/rip_session.hpp"
+#include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 #include "emulated_disc.hpp"
 #include "hdcd_audio.hpp"
 #include "raw_disc.hpp"
+#include "sacd_image.hpp"
 
 using dc::s32;
 using dc::s64;
@@ -102,6 +104,29 @@ void BM_WavWriter10Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * blocks * static_cast<s64>(block.size()));
 }
 BENCHMARK(BM_WavWriter10Seconds)->Unit(benchmark::kMillisecond);
+
+/// Copies a 10-second stereo SACD image in memory to files. The argument is the output: 0 DSF, 1 DSDIFF, 2 FLAC.
+void BM_SacdCopy10Seconds(benchmark::State& state) {
+    dc::fs::test::SacdTestDisc d;
+    d.tracks.push_back({750, "Ten seconds", "", ""});
+    const auto image = dc::fs::test::build_sacd(d);
+    BenchDir dir("dub_bench_sacd");
+    dub::SacdCopySettings settings;
+    settings.output_dir = dir.path();
+    settings.output = static_cast<dub::SacdOutput>(state.range(0));
+    settings.overwrite = true;
+    for (auto _ : state) {
+        dc::fs::MemorySource source(image, 2048);
+        auto report = dub::copy_sacd(source, settings);
+        if (!report.ok()) {
+            state.SkipWithError(report.error().message.c_str());
+            return;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetBytesProcessed(state.iterations() * 750 * 2 * 4704);
+}
+BENCHMARK(BM_SacdCopy10Seconds)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
 /// Finds HDCD in 10 seconds of CD audio with HDCD codes, in blocks of 26 sectors as the rip gives them.
 void BM_HdcdScan10Seconds(benchmark::State& state) {

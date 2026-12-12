@@ -17,6 +17,7 @@ dub_add_library(engine
     src/hdcd_scan.cpp
     src/karaoke.cpp
     src/raw_reader.cpp
+    src/sacd_copy.cpp
     src/rip_session.cpp
     src/time_format.cpp
     src/user_dirs.cpp
@@ -27,6 +28,7 @@ dub_add_library(engine
     deckcast::cd
     deckcast::dsp
     deckcast::formats
+    deckcast::fs
     deckcast::media
     deckcast::net
     deckcast::tags
@@ -42,6 +44,7 @@ dub_add_library(engine
     tests/hdcd_scan_test.cpp
     tests/karaoke_test.cpp
     tests/rip_session_test.cpp
+    tests/sacd_copy_test.cpp
     tests/time_format_test.cpp
     tests/user_dirs_test.cpp
     tests/wav_writer_test.cpp

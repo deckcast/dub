@@ -15,6 +15,7 @@
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
 #include <deckcast/dub/rip_session.hpp>
+#include <deckcast/dub/sacd_copy.hpp>
 #include <deckcast/dub/time_format.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
@@ -498,6 +499,39 @@ int run(const dub::cli::Options& options) {
 
 }  // namespace
 
+/// Copies the tracks of an SACD image, with the progress of each track, and writes each output file.
+int run_sacd(const dub::cli::Options& o) {
+    std::function<void(int, f64)> progress;
+    if (!o.quiet) {
+        progress = [](int track, f64 p) { std::fprintf(stderr, "\rTrack %2d: %3.0f%%", track, p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::copy_sacd_file(o.sacd_image, o.sacd, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    if (!o.quiet) {
+        const auto& area = r.multichannel ? *r.disc.multichannel : *r.disc.stereo;
+        note(std::string(r.multichannel ? "Multi-channel" : "Stereo") + " area, " + std::to_string(area.channels) +
+             " channels, " + (r.dst ? "DST" : "plain DSD") + ", " + std::to_string(r.tracks.size()) + " tracks");
+    }
+    bool missing = false;
+    for (const auto& t : r.tracks) {
+        std::printf("%s\n", t.output.string().c_str());
+        if (t.missing_frames > 0) {
+            note("Track " + std::to_string(t.number) + ": " + std::to_string(t.missing_frames) +
+                 " frames are not in the image");
+            missing = true;
+        }
+    }
+    return missing ? 2 : 0;
+}
+
 /// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -519,6 +553,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::info:
         case dub::cli::Command::offset:
         case dub::cli::Command::rip: return run(options.value());
+        case dub::cli::Command::sacd: return run_sacd(options.value());
     }
     return 1;
 }

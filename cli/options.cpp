@@ -83,6 +83,7 @@ std::string usage() {
            "                 the disc in the drive (a disc that AccurateRip has). Use two or more discs.\n"
            "  version        Show the version, the source code URL and the third-party components\n"
            "  licenses       Show the full licence text and the notices of the third-party components\n"
+           "  sacd IMAGE     Copy the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -116,6 +117,11 @@ std::string usage() {
            "  --database FILE      Add the files to the library in a SQLite database file\n"
            "  --keep-wav           Keep the WAV files after the encode\n"
            "  --overwrite          Replace files that exist\n"
+           "\n"
+           "Options of sacd (with --out, --pattern, --tracks, --level and --overwrite):\n"
+           "  --format F           dsf (default), dsdiff or flac. A DST area needs dsdiff\n"
+           "  --multichannel       Copy the multi-channel area (default: the stereo area)\n"
+           "  --rate N             The FLAC sample rate: 88200 (default) or 176400\n"
            "  --no-cue             Do not write a CUE sheet\n"
            "  --no-log             Do not write a rip log\n"
            "  --quiet              Do not show the progress\n"
@@ -151,10 +157,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.command = Command::licenses;
         } else if (c == "help") {
             o.command = Command::help;
+        } else if (c == "sacd") {
+            o.command = Command::sacd;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "sacd needs the image file");
+            }
+            o.sacd_image = args[1];
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
-        i = 1;
+        i = o.command == Command::sacd ? 2 : 1;
     } else if (!args.empty()) {
         o.command = Command::rip;
     }
@@ -198,6 +210,28 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.settings.output_dir = v.value();
+        } else if (a == "--format" && o.command == Command::sacd) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "dsf") {
+                o.sacd.output = SacdOutput::dsf;
+            } else if (v.value() == "dsdiff" || v.value() == "dff") {
+                o.sacd.output = SacdOutput::dsdiff;
+            } else if (v.value() == "flac") {
+                o.sacd.output = SacdOutput::flac;
+            } else {
+                return fail(ErrorCode::invalid_argument, "Unknown SACD format: " + v.value());
+            }
+        } else if (a == "--multichannel") {
+            o.sacd.multichannel = true;
+        } else if (a == "--rate") {
+            auto n = number(a, 88200, 176400);
+            if (!n.ok() || (n.value() != 88200 && n.value() != 176400)) {
+                return fail(ErrorCode::invalid_argument, "--rate needs 88200 or 176400");
+            }
+            o.sacd.pcm_rate = static_cast<u32>(n.value());
         } else if (a == "--format") {
             auto v = value(a);
             if (!v.ok()) {
@@ -324,6 +358,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     if (o.settings.rip.max_reads < o.settings.rip.min_reads) {
         return fail(ErrorCode::invalid_argument, "--max-reads must be at least --min-reads");
     }
+    o.sacd.output_dir = o.settings.output_dir;
+    o.sacd.name_pattern = o.settings.name_pattern;
+    o.sacd.tracks = o.settings.tracks;
+    o.sacd.compression_level = o.settings.compression_level;
+    o.sacd.overwrite = o.settings.overwrite;
     return o;
 }
 

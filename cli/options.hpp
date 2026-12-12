@@ -8,6 +8,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/dub/rip_session.hpp>
+#include <deckcast/dub/sacd_copy.hpp>
 
 #include <optional>
 #include <string>
@@ -24,6 +25,7 @@ enum class Command {
     info,         ///< Write the facts of the disc and the album data.
     offset,       ///< Find the read offset of the drive.
     rip,          ///< Rip the disc.
+    sacd,         ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -46,9 +48,13 @@ struct Options {
     /// The database for the files and the rip record: nothing (the default) uses no database and writes
     /// the files only, kSharedLibrary uses the shared DeckCast library, and other text is a SQLite file.
     std::optional<std::string> database;
-    int release{0};                 ///< The MusicBrainz release to use, from 0, in the order of the match.
-    std::optional<int> read_speed;  ///< The read speed in kB/s, or nothing for the drive default.
-    bool quiet{false};              ///< Write no progress.
+    int release{0};                    ///< The MusicBrainz release to use, from 0, in the order of the match.
+    std::optional<int> read_speed;     ///< The read speed in kB/s, or nothing for the drive default.
+    bool quiet{false};                 ///< Write no progress.
+    std::filesystem::path sacd_image;  ///< The SACD image of the sacd command.
+    /// The settings of the sacd command. The output folder, the pattern, the tracks, the level and overwrite come
+    /// from the same options as for a rip.
+    SacdCopySettings sacd;
 };
 
 /// Gives the usage text.
