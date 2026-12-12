@@ -6,12 +6,14 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/mmc.hpp>
+#include <deckcast/dsp/hdcd.hpp>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <vector>
 
 namespace dc::dub {
 
@@ -48,6 +50,36 @@ std::vector<u8> demo_packs(s32 first, u32 count) {
         cd::cdg_add_parity(pack);
     }
     return packs;
+}
+
+/// Gives the level of the tone of a track at a sample position from LBA 0, full scale ±1.
+f64 demo_tone(usize track, s64 position) {
+    const f64 frequency = 220.0 * std::pow(2.0, static_cast<f64>(track) / 12.0);
+    const f64 t = static_cast<f64>(position) / 44100.0;
+    return 0.2 * std::sin(6.283185307 * frequency * t);
+}
+
+/// Gives the HDCD samples (one channel, from the first sector of kDemoHdcdTrack to the start of the
+/// pregap of the next track). They are made once, on the first call.
+const std::vector<s16>& demo_hdcd_samples() {
+    static const std::vector<s16> samples = [] {
+        const s32 first = kStarts[kDemoHdcdTrack];
+        const s32 end = kStarts[kDemoHdcdTrack + 1] - kPregaps[kDemoHdcdTrack + 1];
+        const auto frames = static_cast<usize>(end - first) * cd::samples_per_sector;
+        std::vector<f32> master(frames * 2);
+        for (usize i = 0; i < frames; ++i) {
+            const auto v = static_cast<f32>(demo_tone(kDemoHdcdTrack, s64{first} * 588 + static_cast<s64>(i)));
+            master[2 * i] = v;
+            master[2 * i + 1] = v;
+        }
+        const auto stereo = dsp::HdcdEncoder(44100, 2).encode(master).samples;
+        std::vector<s16> left(frames);
+        for (usize i = 0; i < frames; ++i) {
+            left[i] = stereo[2 * i];
+        }
+        return left;
+    }();
+    return samples;
 }
 
 }  // namespace
@@ -105,7 +137,8 @@ AlbumMetadata demo_album() {
     return album;
 }
 
-/// Makes a sine tone whose pitch depends on the track of each sector. Silence in the pregaps.
+/// Makes a sine tone whose pitch depends on the track of each sector. Silence in the pregaps. The
+/// HDCD track gives its encoded samples.
 Result<void> DemoSectorReader::read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) {
     if (delay_us_ > 0) {
         std::this_thread::sleep_for(std::chrono::microseconds(delay_us_));
@@ -118,12 +151,16 @@ Result<void> DemoSectorReader::read(s32 lba, u32 count, std::span<u8> audio, std
             ++track;
         }
         const bool in_pregap = track + 2 < kStarts.size() && sector >= kStarts[track + 1] - kPregaps[track + 1];
-        const f64 frequency = 220.0 * std::pow(2.0, static_cast<f64>(track) / 12.0);
+        const bool silent = in_pregap || sector < 0 || sector >= kStarts.back();
+        const bool hdcd = !silent && track == kDemoHdcdTrack;
         for (usize i = 0; i < cd::samples_per_sector; ++i) {
-            const f64 t = static_cast<f64>(s64{sector} * 588 + static_cast<s64>(i)) / 44100.0;
-            const f64 v =
-                in_pregap || sector < 0 || sector >= kStarts.back() ? 0.0 : 0.2 * std::sin(6.283185307 * frequency * t);
-            const auto sample = static_cast<s16>(std::lround(v * 32767.0));
+            const s64 position = s64{sector} * 588 + static_cast<s64>(i);
+            s16 sample = 0;
+            if (hdcd) {
+                sample = demo_hdcd_samples()[static_cast<usize>(position - s64{kStarts[kDemoHdcdTrack]} * 588)];
+            } else if (!silent) {
+                sample = static_cast<s16>(std::lround(demo_tone(track, position) * 32767.0));
+            }
             const auto u = static_cast<u16>(sample);
             const usize at = usize{s} * cd::sector_bytes + i * 4;
             audio[at] = static_cast<u8>(u & 0xFFU);

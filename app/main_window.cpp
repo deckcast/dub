@@ -74,8 +74,14 @@ std::string final_status(const TrackResult& t) {
     } else {
         s = (all_match ? "Accurate (" : "Not accurate (") + checks + ")";
     }
+    if (t.hdcd) {
+        s += ", HDCD";
+    }
     if (!t.encode_error.empty()) {
         s += ", encode failed";
+    }
+    if (!t.hdcd_error.empty()) {
+        s += ", HDCD decode failed";
     }
     return s;
 }
@@ -291,6 +297,8 @@ void MainWindow::build() {
         settings_.disc_image = on;
         update_rip_controls();
     });
+    hdcd_box_ = &track_row.emplace<ui::CheckBox>("Decode HDCD", settings_.hdcd_decode);
+    hdcd_box_->on_change([this](bool on) { settings_.hdcd_decode = on; });
     library_box_ = &track_row.emplace<ui::CheckBox>("Add to library", settings_.add_to_library);
     library_box_->on_change([this](bool on) { settings_.add_to_library = on; });
 
@@ -591,6 +599,7 @@ void MainWindow::update_rip_controls() {
     rip_button_->set_text(image_mode() ? "Rip disc image" : "Start ripping");
     format_->set_enabled(state_ == State::ready && !image_mode());
     gaps_->set_enabled(state_ == State::ready && !image_mode());
+    hdcd_box_->set_enabled(state_ == State::ready && !image_mode());
 }
 
 /// Shows the notice of the kind with the texts, and hides the others. An empty title hides all.
@@ -623,6 +632,7 @@ Result<RipSettings> MainWindow::rip_settings() {
     s.output_dir = settings_.output_dir;
     s.codec = codec_of(settings_.format);
     s.gap_mode = settings_.gap_mode;
+    s.hdcd_decode = settings_.hdcd_decode;
     s.rip.read_offset = offset;
     return s;
 }
@@ -999,7 +1009,12 @@ std::string MainWindow::describe_earlier_rips(const DiscInfo& disc) {
     const auto& newest = rips.value().front();
     std::string text = "Last rip: " + format_date_utc(newest.ripped_at_ms) + ", " +
                        std::to_string(newest.tracks.size()) + " tracks, " +
-                       (newest.ok ? "no problems" : "with problems") + ".";
+                       (newest.ok ? "no problems" : "with problems") +
+                       (std::any_of(newest.tracks.begin(), newest.tracks.end(),
+                                    [](const RipTrackRecord& t) { return !t.hdcd.empty(); })
+                            ? ", HDCD"
+                            : "") +
+                       ".";
     if (rips.value().size() > 1) {
         text += " " + std::to_string(rips.value().size() - 1) + " earlier rips.";
     }

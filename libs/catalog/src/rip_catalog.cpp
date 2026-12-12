@@ -7,6 +7,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/gap_plan.hpp>
+#include <deckcast/dub/hdcd_scan.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -25,7 +26,7 @@ constexpr std::string_view kRipColumns =
 /// The columns of a rip track, in the order of the queries.
 constexpr std::string_view kTrackColumns =
     "rip_id, track_number, track_id, file_path, copy_crc, file_crc, accuraterip_v1, accuraterip_v2, "
-    "accurate_confidence, accuraterip_total, suspicious_sectors, extra_reads, peak, encode_error";
+    "accurate_confidence, accuraterip_total, suspicious_sectors, extra_reads, peak, encode_error, hdcd, hdcd_file";
 
 /// Gives a path as UTF-8 text with forward slashes, or an empty text for an empty path.
 std::string path_text(const std::filesystem::path& path) {
@@ -106,6 +107,10 @@ RipRecord make_rip_record(const DiscInfo& disc, const AlbumMetadata& album, cons
         tr.extra_reads = t.rip.extra_reads;
         tr.peak = t.rip.peak;
         tr.encode_error = t.encode_error;
+        if (t.hdcd) {
+            tr.hdcd = hdcd_summary(*t.hdcd);
+        }
+        tr.hdcd_file = t.hdcd_output;
         r.tracks.push_back(std::move(tr));
     }
     return r;
@@ -199,7 +204,7 @@ Result<AddedRip> RipCatalog::add_rip(const RipRecord& rip) {
     added.id = conn.last_insert_id();
 
     auto insert_track = conn.prepare("INSERT INTO dub_rip_track (" + std::string(kTrackColumns) +
-                                     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                                     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     if (!insert_track.ok()) {
         return insert_track.error();
     }
@@ -219,7 +224,9 @@ Result<AddedRip> RipCatalog::add_rip(const RipRecord& rip) {
                                     s64{t.suspicious_sectors},
                                     t.extra_reads,
                                     t.peak,
-                                    t.encode_error};
+                                    t.encode_error,
+                                    t.hdcd,
+                                    path_text(t.hdcd_file)};
         if (auto ok = st.bind_all(values); !ok.ok()) {
             return ok.error();
         }
@@ -315,6 +322,8 @@ Result<std::vector<RipRecord>> RipCatalog::select_rips(std::string_view where, c
             t.extra_reads = st.column_int(11);
             t.peak = st.column_double(12);
             t.encode_error = st.column_text(13);
+            t.hdcd = st.column_text(14);
+            t.hdcd_file = text_path(st.column_text(15));
             r.tracks.push_back(std::move(t));
         }
         if (auto ok = st.reset(); !ok.ok()) {
