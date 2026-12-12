@@ -316,6 +316,7 @@ TEST(DemoDisc, WritesCdgFiles) {
     settings.tracks = {2, 3};
     auto report = rip_album(reader, info, demo_album(), settings, std::nullopt);
     ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_NE(report.value().log_text.find("Sub-channel data: CD+G\n"), std::string::npos);
     std::vector<int> seen;
     auto cdg = rip_cdg_files(reader, info, report.value(), settings, [&](int track, f64 p) {
         if (p >= 1.0) {

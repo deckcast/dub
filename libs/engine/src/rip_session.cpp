@@ -940,6 +940,9 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
     if (!disc.mcn.empty()) {
         report.log_text += "Catalogue number: " + disc.mcn + "\n";
     }
+    if (disc.cdg) {
+        report.log_text += "Sub-channel data: " + disc.cdg->kind() + "\n";
+    }
     report.log_text += "Output format: " + std::string(codec_name(settings.codec)) + "\n";
     report.log_text += hdcd_log(report, folder);
     report.log_text += ctdb_log(ctdb, report);
@@ -964,12 +967,13 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
     return report;
 }
 
-/// Maps each track of the rip to its .cdg file, then rips the packs of the sectors of its file.
+/// Maps each track of the rip to its .cdg file, then rips the packs of the sectors of its file into
+/// the .cdg and .mid files.
 Result<CdgReport> rip_cdg_files(RawSectorReader& reader, const DiscInfo& disc, const RipReport& rip,
                                 const RipSettings& settings, const std::function<void(int, f64)>& progress,
                                 const std::atomic<bool>* cancel) {
     if (!disc.cdg) {
-        return fail(ErrorCode::invalid_argument, "The disc has no CD+G graphics");
+        return fail(ErrorCode::invalid_argument, "The disc has no CD+G, CD+EG or CD+MIDI data");
     }
     if (rip.tracks.empty()) {
         return fail(ErrorCode::invalid_argument, "The rip has no track");

@@ -32,7 +32,7 @@ bool DiscInfo::needs_image() const {
     return toc.audio_tracks().empty() || toc.disc_type == cd::DiscType::cd_i;
 }
 
-/// Names the disc from its type, its tracks and its CD+G graphics.
+/// Names the disc from its type, its tracks and its CD+G, CD+EG or CD+MIDI data.
 std::string DiscInfo::kind() const {
     if (toc.disc_type == cd::DiscType::cd_i) {
         return "CD-i";
@@ -42,7 +42,7 @@ std::string DiscInfo::kind() const {
         return toc.disc_type == cd::DiscType::cd_rom_xa ? "CD-ROM XA" : "Data CD";
     }
     if (cdg) {
-        return "CD+G";
+        return cdg->kind();
     }
     if (audio < toc.tracks.size()) {
         return toc.tracks.front().audio ? "Enhanced CD" : "Mixed-mode CD";

@@ -74,6 +74,41 @@ Result<void> write_file(const std::filesystem::path& file, std::span<const u8> b
 
 }  // namespace
 
+/// Names the kinds of data that the sample has.
+std::string CdgFormat::kind() const {
+    std::string out;
+    if (eg_packs > 0) {
+        out = "CD+EG";
+    } else if (graphics()) {
+        out = "CD+G";
+    }
+    if (midi_packs > 0) {
+        out += out.empty() ? "CD+MIDI" : " and CD+MIDI";
+    }
+    return out;
+}
+
+/// Decodes the sectors in each layout and keeps the layout with the most graphics and MIDI packs.
+std::optional<CdgFormat> detect_subcode(std::span<const u8> sectors) {
+    std::optional<CdgFormat> best;
+    usize best_count = 0;
+    for (const auto layout : cd::all_rw_layouts) {
+        const auto packs = cd::decode_rw(sectors, layout);
+        const auto scan = cd::scan_subcode(packs, 1);
+        const usize cdg = scan.good[cd::cdg_command];
+        const usize eg = scan.good[cd::cdeg_command];
+        const usize midi = scan.good[cd::cdmidi_command];
+        if (cdg + eg + midi > best_count) {
+            best_count = cdg + eg + midi;
+            best = CdgFormat{cd::SubchannelMode::raw, layout, cdg, eg, midi};
+        }
+    }
+    if (best_count < kSubcodeMinPacks) {
+        return std::nullopt;
+    }
+    return best;
+}
+
 /// Adds the dropped packs of the tracks.
 s64 CdgReport::dropped() const noexcept {
     s64 n = 0;
@@ -81,6 +116,25 @@ s64 CdgReport::dropped() const noexcept {
         n += t.dropped;
     }
     return n;
+}
+
+/// Counts the tracks with a .cdg file.
+usize CdgReport::cdg_files() const noexcept {
+    return static_cast<usize>(
+        std::count_if(tracks.begin(), tracks.end(), [](const CdgTrack& t) { return !t.file.empty(); }));
+}
+
+/// Counts the tracks with a .mid file.
+usize CdgReport::midi_files() const noexcept {
+    return static_cast<usize>(
+        std::count_if(tracks.begin(), tracks.end(), [](const CdgTrack& t) { return !t.midi_file.empty(); }));
+}
+
+/// Changes the extension to .mid.
+std::filesystem::path midi_file_for(const std::filesystem::path& audio) {
+    auto out = audio;
+    out.replace_extension(".mid");
+    return out;
 }
 
 /// Changes the extension to .cdg.
@@ -109,12 +163,13 @@ std::optional<CdgFormat> detect_cdg(RawSectorReader& reader, const cd::Toc& toc,
                 break;  // The drive cannot read this sub-channel mode.
             }
             read_ok = true;
-            if (auto found = cd::detect_rw_layout(sub); found) {
-                return CdgFormat{mode, found->layout, found->cdg_packs};
+            if (auto found = detect_subcode(sub); found) {
+                found->subchannel = mode;
+                return found;
             }
         }
         if (read_ok) {
-            return std::nullopt;  // The drive reads the sub-channel, and it has no CD+G.
+            return std::nullopt;  // The drive reads the sub-channel, and it has no graphics or MIDI.
         }
     }
     return std::nullopt;
@@ -131,8 +186,11 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
     }
     if (!settings.overwrite) {
         for (const auto& p : outputs) {
-            if (std::filesystem::exists(p)) {
+            if (format.graphics() && std::filesystem::exists(p)) {
                 return fail(ErrorCode::conflict, "The file exists: " + p.string());
+            }
+            if (format.midi() && std::filesystem::exists(midi_file_for(p))) {
+                return fail(ErrorCode::conflict, "The file exists: " + midi_file_for(p).string());
             }
         }
     }
@@ -145,7 +203,6 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
         const auto& file = files[f];
         CdgTrack track;
         track.number = file.number;
-        track.file = outputs[f];
         const s32 first = file.first;
         const s32 read_end = std::min(file.end + kDelaySectors, std::max(disc_end, file.end));
         const auto sectors = static_cast<u32>(std::max(read_end - first, 0));
@@ -217,13 +274,29 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
             if (!cd::cdg_parity_ok(pack)) {
                 std::fill(pack.begin(), pack.end(), u8{0});
                 track.dropped += p < complete ? 1 : 0;
-            } else if (cd::is_cdg_pack(pack)) {
-                ++track.cdg_packs;
+                continue;
+            }
+            switch (pack[0] & 0x3FU) {
+                case cd::cdg_command: ++track.cdg_packs; break;
+                case cd::cdeg_command: ++track.eg_packs; break;
+                case cd::cdmidi_command: ++track.midi_packs; break;
+                default: break;
             }
         }
         track.packs = static_cast<s64>(pack_count);
-        if (auto written = write_file(track.file, packs); !written.ok()) {
-            return written.error();
+        if (format.graphics()) {
+            track.file = outputs[f];
+            if (auto written = write_file(track.file, packs); !written.ok()) {
+                return written.error();
+            }
+        }
+        if (track.midi_packs > 0) {
+            const auto midi = cd::extract_midi(packs);
+            track.midi_bytes = static_cast<s64>(midi.size());
+            track.midi_file = midi_file_for(outputs[f]);
+            if (auto written = write_file(track.midi_file, cd::midi_to_smf(midi, pack_count)); !written.ok()) {
+                return written.error();
+            }
         }
         if (progress) {
             progress(f, 1.0);
