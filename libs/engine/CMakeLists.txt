@@ -6,6 +6,7 @@ dub_add_library(engine
   SOURCES
     src/accuraterip_db.cpp
     src/album.cpp
+    src/cd_master.cpp
     src/cover_art.cpp
     src/ctdb.cpp
     src/cue_sheet.cpp
@@ -29,11 +30,13 @@ dub_add_library(engine
     deckcast::dsp
     deckcast::formats
     deckcast::fs
+    deckcast::mastering
     deckcast::media
     deckcast::net
     deckcast::tags
   TESTS
     tests/album_test.cpp
+    tests/cd_master_test.cpp
     tests/cover_art_test.cpp
     tests/ctdb_test.cpp
     tests/cue_sheet_test.cpp
