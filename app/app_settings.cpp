@@ -58,6 +58,12 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.add_to_library = v.get_bool("add_to_library", true);
     s.disc_image = v.get_bool("disc_image", false);
     s.hdcd_decode = v.get_bool("hdcd_decode", false);
+    const auto sacd_output = v.get_int("sacd_output", 0);
+    if (sacd_output >= 0 && sacd_output <= 2) {
+        s.sacd_output = static_cast<int>(sacd_output);
+    }
+    s.sacd_multichannel = v.get_bool("sacd_multichannel", false);
+    s.sacd_pcm_rate = v.get_int("sacd_pcm_rate", 88200) == 176400 ? 176400U : 88200U;
     s.show_start_page = v.get_bool("show_start_page", true);
     s.last_page = v.get_string("last_page", "copy-disc");
     return s;
@@ -78,6 +84,9 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("add_to_library", settings.add_to_library);
     v.set("disc_image", settings.disc_image);
     v.set("hdcd_decode", settings.hdcd_decode);
+    v.set("sacd_output", settings.sacd_output);
+    v.set("sacd_multichannel", settings.sacd_multichannel);
+    v.set("sacd_pcm_rate", static_cast<int>(settings.sacd_pcm_rate));
     v.set("show_start_page", settings.show_start_page);
     v.set("last_page", settings.last_page);
     std::error_code ec;

@@ -205,6 +205,8 @@ void MainWindow::build() {
         shell_->show(last && *last != Page::start ? *last : Page::copy_disc);
     }
 
+    sacd_page_ = std::make_unique<SacdPage>(root_, *shell_, post_, settings_);
+
     auto& page = shell_->page(Page::copy_disc);
     page.set_gap(12.0f);
 

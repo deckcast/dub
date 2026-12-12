@@ -81,6 +81,10 @@ struct SacdCopyReport {
                                                const std::function<void(int track, f64 progress)>& progress = {},
                                                const std::atomic<bool>* cancel = nullptr);
 
+/// Opens an SACD image file and reads its master TOC, area TOCs and text with dc::fs::read_sacd().
+/// It fails like read_sacd(), and with not_found or io when the file does not open.
+[[nodiscard]] Result<fs::SacdDisc> read_sacd_file(const std::filesystem::path& image);
+
 /// Opens an SACD image file and copies it with copy_sacd().
 [[nodiscard]] Result<SacdCopyReport> copy_sacd_file(const std::filesystem::path& image,
                                                     const SacdCopySettings& settings,

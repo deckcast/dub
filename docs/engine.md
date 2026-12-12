@@ -18,7 +18,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/disc_image.hpp` | `ImageSettings`, `ImageReport`, `rip_image`, `make_image_cue_sheet` and `data_sector_mode` |
 | `deckcast/dub/gap_plan.hpp` | `GapMode`, `TrackFile` and `plan_track_files` |
 | `deckcast/dub/wav_writer.hpp` | `WavWriter` and `cd_wav_header` |
-| `deckcast/dub/sacd_copy.hpp` | `SacdCopySettings`, `SacdOutput`, `SacdCopyReport`, `sacd_album`, `copy_sacd` and `copy_sacd_file`: the copy of an SACD image. See [discs.md](discs.md#sacd-images) |
+| `deckcast/dub/sacd_copy.hpp` | `SacdCopySettings`, `SacdOutput`, `SacdCopyReport`, `sacd_album`, `copy_sacd`, `copy_sacd_file` and `read_sacd_file`: the copy of an SACD image. See [discs.md](discs.md#sacd-images) |
 | `deckcast/dub/hdcd_scan.hpp` | `HdcdScan`, `hdcd_summary`, `hdcd_output_for` and `write_hdcd_wav`: HDCD on rips |
 | `deckcast/dub/cue_sheet.hpp` | `CueTrackFile` and `make_cue_sheet` |
 | `deckcast/dub/rip_session.hpp` | `RipSettings`, `TrackResult`, `RipReport`, `CtdbRepairReport`, `RipEvents`, `rip_album`, `rip_cdg_files` and `image_path` |

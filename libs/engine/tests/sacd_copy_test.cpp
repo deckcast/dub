@@ -226,5 +226,21 @@ TEST(SacdCopy, Errors) {
     EXPECT_EQ(copy_sacd_file(dir.path() / "none.iso", settings).error().code, ErrorCode::not_found);
 }
 
+/// Checks that read_sacd_file() reads the TOCs of an image file, and fails for a missing file.
+TEST(SacdCopy, ReadsTheImageFile) {
+    test::TestDir dir;
+    const auto image = dir.path() / "disc.iso";
+    const auto bytes = fs::test::build_sacd(two_tracks());
+    {
+        std::ofstream out(image, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    auto disc = read_sacd_file(image);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    ASSERT_TRUE(disc.value().stereo.has_value());
+    EXPECT_EQ(disc.value().stereo->tracks.size(), 2U);
+    EXPECT_EQ(read_sacd_file(dir.path() / "none.iso").error().code, ErrorCode::not_found);
+}
+
 }  // namespace
 }  // namespace dc::dub

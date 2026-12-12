@@ -88,7 +88,7 @@ Notes:
 
 DeckCast has no DST decoder yet, so a DST area can go only to DSDIFF. The copy reads one second at a time and writes each file part by part (`dc::formats::DsdFileWriter`), so a track is never all in memory. A frame that the image does not have becomes DSD silence (plain DSD) or is left out (DST), and `SacdTrackResult::missing_frames` counts it.
 
-The file names use the name pattern and the text of the image: the album artist and title (or the disc text), the date, and the title, performer, composer and ISRC of each track (`sacd_album()`). The command-line program has the `sacd` command (see [cli.md](cli.md#sacd-images)). The window and the Explore tab do not show SACD images yet.
+The file names use the name pattern and the text of the image: the album artist and title (or the disc text), the date, and the title, performer, composer and ISRC of each track (`sacd_album()`). The command-line program has the `sacd` command (see [cli.md](cli.md#sacd-images)). The window copies SACD images on the page **Copy › SACD image** (see [window.md](window.md#copy-an-sacd-image)). The Explore tab does not show SACD images yet.
 
 ## Tests
 
