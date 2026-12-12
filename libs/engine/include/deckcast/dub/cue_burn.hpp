@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#pragma once
+
+/// @file
+/// Write an audio CD from a CUE sheet: the sheet and its audio files (WAV, FLAC and the other formats
+/// that FFmpeg reads, or raw BIN files) become a disc layout of core (dc::cd::DiscLayout), an audio
+/// stream and CD-TEXT. Then the drive writes the disc at once, one or more times. Run it on a worker
+/// thread: it decodes each file once to find its length before the write starts.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+#include <deckcast/cd/burn.hpp>
+#include <deckcast/cd/drive.hpp>
+#include <deckcast/formats/cue.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace dc::dub {
+
+/// The sample frames (44.1 kHz stereo) in one CD sector.
+inline constexpr s64 kFramesPerSector = 588;
+
+/// How Dub reads an audio file of a CUE sheet.
+enum class BurnFileKind {
+    decoded,            ///< A file that FFmpeg decodes (FILE type WAVE, AIFF or MP3, also FLAC and others).
+    raw_little_endian,  ///< FILE type BINARY: 16-bit little-endian stereo samples with no header.
+    raw_big_endian,     ///< FILE type MOTOROLA: 16-bit big-endian stereo samples with no header.
+};
+
+/// One part of the audio stream of a disc: audio from a file, or silence.
+struct BurnSegment {
+    std::filesystem::path file;                ///< The audio file. Empty for silence.
+    BurnFileKind kind{BurnFileKind::decoded};  ///< How to read the file.
+    s64 first{0};                              ///< The first sample frame in the file.
+    s64 frames{0};                             ///< The number of sample frames.
+};
+
+/// A CUE sheet that is ready to write.
+struct CueBurnPlan {
+    cd::DiscLayout layout;              ///< The tracks, the catalogue number and the CD-TEXT.
+    std::vector<BurnSegment> segments;  ///< The audio stream from LBA 0 (index 1 of track 1) to the lead-out.
+    std::vector<std::string> notes;     ///< What Dub changed or did not use in the sheet, one sentence each.
+};
+
+/// The settings of a plan.
+struct CueBurnPlanOptions {
+    bool cd_text{true};  ///< Write the TITLE, PERFORMER and SONGWRITER lines as CD-TEXT.
+};
+
+/// Makes the plan of a parsed CUE sheet. The file names are relative to folder. A file that is not
+/// there can have another audio extension (for example .flac for .wav); the notes then name the file
+/// that Dub uses. Each file is decoded once for its exact length. A file that does not end on a whole
+/// sector gets silence to the end of the sector. A file that is not 44.1 kHz stereo is converted.
+///
+/// It fails with invalid_argument for a sheet with no track, a track without INDEX 01, indexes that
+/// are not in order or outside their file, and a layout that does not follow the Red Book rules (for
+/// example a track shorter than 4 seconds). It fails with unsupported for a data track and for audio
+/// before INDEX 01 of track 1 (a hidden track). It fails with not_found for a file that is not there,
+/// with the decoder error for a file that does not decode, and with conflict when cancel becomes true.
+/// The progress gives 0 to 1 as the files are checked.
+[[nodiscard]] Result<CueBurnPlan> plan_cue_burn(const formats::CueSheet& sheet, const std::filesystem::path& folder,
+                                                const CueBurnPlanOptions& options = {},
+                                                const std::function<void(f64)>& progress = {},
+                                                const std::atomic<bool>* cancel = nullptr);
+
+/// Reads a CUE sheet file and makes its plan, with the file names relative to the folder of the sheet.
+[[nodiscard]] Result<CueBurnPlan> read_cue_burn(const std::filesystem::path& cue,
+                                                const CueBurnPlanOptions& options = {},
+                                                const std::function<void(f64)>& progress = {},
+                                                const std::atomic<bool>* cancel = nullptr);
+
+/// Gives the audio stream of a plan as a source for the writer: 16-bit little-endian stereo, from LBA 0.
+/// Each call gives the next bytes. The source opens one file at a time. It fails with io when a file
+/// is shorter than it was when the plan was made, and with conflict when cancel becomes true.
+[[nodiscard]] cd::BurnSource burn_stream(const CueBurnPlan& plan, const std::atomic<bool>* cancel = nullptr);
+
+/// The settings of a write.
+struct BurnSettings {
+    u16 write_kbps{0xFFFF};       ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
+    int copies{1};                ///< The number of discs to write, 1 to 99.
+    bool test_write{false};       ///< Simulate the write: the drive does all steps with the laser at read power.
+    int write_offset{0};          ///< The write offset of the drive, in samples. Positive values move the audio later.
+    CueBurnPlanOptions plan;      ///< The settings of the plan.
+    bool eject_when_done{false};  ///< Open the tray after the last disc.
+};
+
+/// The result of a write.
+struct BurnReport {
+    int copies{0};                   ///< The discs that were written (or simulated).
+    bool stopped{false};             ///< True when next_disc() stopped the copies before the last one.
+    int tracks{0};                   ///< The number of tracks on each disc.
+    s32 sectors{0};                  ///< The sectors from LBA 0 to the lead-out.
+    bool cd_text{false};             ///< True when the discs have CD-TEXT.
+    std::vector<std::string> notes;  ///< The notes of the plan.
+};
+
+/// Asks for the next blank disc before copy number copy (2 and up). Dub opens the tray before it calls
+/// this. Return false to stop the copies.
+using NextDisc = std::function<bool(int copy)>;
+
+/// Makes the plan of a CUE sheet file (see read_cue_burn()), then writes it at once (DAO) one time for
+/// each copy. The progress is 0 to 1 for the whole job: the first tenth is the check of the files.
+/// It fails like read_cue_burn() and dc::cd::write_disc(), with invalid_argument for a bad setting,
+/// and with conflict when cancel becomes true. A write that stops leaves a CD-R that cannot be used.
+[[nodiscard]] Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue,
+                                          const BurnSettings& settings, const std::function<void(f64)>& progress = {},
+                                          const NextDisc& next_disc = {}, const std::atomic<bool>* cancel = nullptr);
+
+}  // namespace dc::dub

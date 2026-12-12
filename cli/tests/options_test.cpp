@@ -179,6 +179,32 @@ TEST(Options, MasterCommand) {
     EXPECT_NE(usage().find("master FILE"), std::string::npos);
 }
 
+/// Checks the burn command: the CUE sheet, the copies, the speed, the test write, the write offset and the CD-TEXT.
+TEST(Options, BurnCommand) {
+    auto o = parse_options({"burn", "album.cue", "--drive", "/dev/sr1", "--copies", "3", "--write-speed", "16",
+                            "--test", "--write-offset", "-30", "--no-cd-text", "--eject"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& b = o.value().burn;
+    EXPECT_EQ(o.value().command, Command::burn);
+    EXPECT_EQ(o.value().burn_cue, std::filesystem::path("album.cue"));
+    EXPECT_EQ(o.value().drive, "/dev/sr1");
+    EXPECT_EQ(b.copies, 3);
+    EXPECT_EQ(b.write_kbps, 16 * 176);
+    EXPECT_TRUE(b.test_write);
+    EXPECT_EQ(b.write_offset, -30);
+    EXPECT_FALSE(b.plan.cd_text);
+    EXPECT_TRUE(b.eject_when_done);
+    auto plain = parse_options({"burn", "album.cue"});
+    ASSERT_TRUE(plain.ok());
+    EXPECT_EQ(plain.value().burn.write_kbps, 0xFFFF);
+    EXPECT_EQ(plain.value().burn.copies, 1);
+    EXPECT_FALSE(parse_options({"burn"}).ok());
+    EXPECT_FALSE(parse_options({"burn", "a.cue", "--copies", "0"}).ok());
+    EXPECT_FALSE(parse_options({"burn", "a.cue", "--write-offset", "6000"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--copies", "2"}).ok());
+    EXPECT_NE(usage().find("burn CUE"), std::string::npos);
+}
+
 /// Checks the photocd command: the input, the format, the size, the colour, the orientation and the pictures.
 TEST(Options, PhotoCdCommand) {
     auto o = parse_options({"photocd", "disc.cue"});

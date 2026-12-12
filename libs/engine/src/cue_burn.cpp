@@ -1,0 +1,598 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "deckcast/dub/cue_burn.hpp"
+
+#include <deckcast/media/decoder.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <span>
+#include <system_error>
+#include <utility>
+
+namespace dc::dub {
+
+namespace {
+
+/// The CD sample rate.
+constexpr u32 kCdRate = 44100;
+
+/// The bytes of one sample frame of CD audio.
+constexpr s64 kFrameBytes = 4;
+
+/// The sample frames of one decode step, so that a cancel stops quickly.
+constexpr usize kStepFrames = 16384;
+
+/// The extensions that Dub tries when the file of a FILE line is not there.
+constexpr std::array<const char*, 8> kAudioExtensions = {".flac", ".wav", ".wv",  ".ape",
+                                                         ".aiff", ".aif", ".m4a", ".tak"};
+
+/// Tells if cancel is set.
+bool cancelled(const std::atomic<bool>* cancel) {
+    return cancel != nullptr && cancel->load();
+}
+
+/// Gives the kind of a FILE type. BINARY and MOTOROLA are raw samples; other types are decoded.
+BurnFileKind file_kind(const std::string& type) {
+    std::string upper = type;
+    std::transform(upper.begin(), upper.end(), upper.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    if (upper == "BINARY") {
+        return BurnFileKind::raw_little_endian;
+    }
+    if (upper == "MOTOROLA") {
+        return BurnFileKind::raw_big_endian;
+    }
+    return BurnFileKind::decoded;
+}
+
+/// Finds the file of a FILE line: the name relative to the folder, or the same name with another
+/// audio extension. A FILE name with Windows separators also works. It fails with not_found.
+Result<std::filesystem::path> find_file(const std::string& name, const std::filesystem::path& folder,
+                                        std::vector<std::string>& notes) {
+    std::string portable = name;
+    std::replace(portable.begin(), portable.end(), '\\', '/');
+    std::filesystem::path path(portable);
+    if (path.is_relative()) {
+        path = folder / path;
+    }
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) {
+        return path;
+    }
+    for (const auto* extension : kAudioExtensions) {
+        auto other = path;
+        other.replace_extension(extension);
+        if (std::filesystem::is_regular_file(other, ec)) {
+            notes.push_back("The sheet names " + name + "; Dub uses " + other.filename().string() + ".");
+            return other;
+        }
+    }
+    return fail(ErrorCode::not_found, "The file " + name + " of the CUE sheet is not there");
+}
+
+/// Opens a decoder that gives 44.1 kHz stereo.
+Result<std::unique_ptr<media::Decoder>> open_decoder(const std::filesystem::path& file) {
+    media::DecoderOptions options;
+    options.sample_rate = kCdRate;
+    options.channels = 2;
+    return media::Decoder::open(file, options);
+}
+
+/// Gives the length of a file in sample frames. A decoded file is decoded once; a raw file has
+/// 4 bytes for each frame.
+Result<s64> measure(const std::filesystem::path& file, BurnFileKind kind, std::vector<std::string>& notes,
+                    const std::atomic<bool>* cancel) {
+    if (kind != BurnFileKind::decoded) {
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size(file, ec);
+        if (ec) {
+            return fail(ErrorCode::io, "Cannot read " + file.string());
+        }
+        if (bytes % static_cast<std::uintmax_t>(kFrameBytes) != 0) {
+            notes.push_back(file.filename().string() + " does not end on a whole sample; Dub leaves out the last " +
+                            std::to_string(bytes % static_cast<std::uintmax_t>(kFrameBytes)) + " bytes.");
+        }
+        return static_cast<s64>(bytes / static_cast<std::uintmax_t>(kFrameBytes));
+    }
+    auto decoder = open_decoder(file);
+    if (!decoder.ok()) {
+        return decoder.error();
+    }
+    const auto& info = decoder.value()->info();
+    if (info.sample_rate != kCdRate || info.channels != 2) {
+        notes.push_back(file.filename().string() + " is " + std::to_string(info.sample_rate) + " Hz with " +
+                        std::to_string(info.channels) + " channels; Dub converts it to 44100 Hz stereo.");
+    }
+    std::vector<f32> buffer(kStepFrames * 2);
+    s64 frames = 0;
+    for (;;) {
+        if (cancelled(cancel)) {
+            return fail(ErrorCode::conflict, "The burn was cancelled");
+        }
+        auto read = decoder.value()->read(buffer);
+        if (!read.ok()) {
+            return read.error();
+        }
+        if (read.value() == 0) {
+            break;
+        }
+        frames += static_cast<s64>(read.value());
+    }
+    return frames;
+}
+
+/// Tells if an ISRC has 12 characters A-Z and 0-9.
+bool valid_isrc(const std::string& isrc) {
+    return isrc.size() == 12 && std::all_of(isrc.begin(), isrc.end(), [](unsigned char c) {
+               return std::isdigit(c) != 0 || (c >= 'A' && c <= 'Z');
+           });
+}
+
+/// Tells if a catalogue number has 13 digits.
+bool valid_mcn(const std::string& mcn) {
+    return mcn.size() == 13 &&
+           std::all_of(mcn.begin(), mcn.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+}
+
+/// Tells if a track has a flag.
+bool has_flag(const formats::CueTrack& track, const char* flag) {
+    return std::any_of(track.flags.begin(), track.flags.end(), [flag](const std::string& f) {
+        return f.size() == std::strlen(flag) && std::equal(f.begin(), f.end(), flag, [](char a, char b) {
+                   return std::toupper(static_cast<unsigned char>(a)) == b;
+               });
+    });
+}
+
+/// One audio file of the sheet.
+struct PlanFile {
+    std::filesystem::path path;  ///< The file that Dub reads.
+    BurnFileKind kind{BurnFileKind::decoded};
+    s64 frames{0};   ///< The sample frames of the file.
+    s64 sectors{0};  ///< The sectors of the file, with the last part sector.
+    s64 start{0};    ///< The first sector of the file in the joined files.
+};
+
+/// One track of the sheet, with its positions in sectors of the joined files.
+struct PlanTrack {
+    const formats::CueTrack* cue{nullptr};  ///< The track in the sheet.
+    s64 index0{-1};                         ///< INDEX 00, or -1.
+    s64 index1{0};                          ///< INDEX 01.
+    std::vector<s64> later;                 ///< INDEX 02 and up.
+};
+
+/// Adds the audio of joined-file sectors [from, to) to the segments: the parts of the files, and
+/// silence for the part sector at the end of a file.
+void add_audio(std::vector<BurnSegment>& segments, const std::vector<PlanFile>& files, s64 from, s64 to) {
+    for (const auto& file : files) {
+        const s64 begin = std::max(from, file.start);
+        const s64 end = std::min(to, file.start + file.sectors);
+        if (begin >= end) {
+            continue;
+        }
+        const s64 first = (begin - file.start) * kFramesPerSector;
+        const s64 last = std::min((end - file.start) * kFramesPerSector, file.frames);
+        if (last > first) {
+            if (!segments.empty() && segments.back().file == file.path &&
+                segments.back().first + segments.back().frames == first) {
+                segments.back().frames += last - first;
+            } else {
+                segments.push_back(BurnSegment{file.path, file.kind, first, last - first});
+            }
+        }
+        const s64 silence = (end - begin) * kFramesPerSector - std::max<s64>(last - first, 0);
+        if (silence > 0) {
+            segments.push_back(BurnSegment{{}, BurnFileKind::decoded, 0, silence});
+        }
+    }
+}
+
+/// Adds silence of a number of sectors to the segments.
+void add_silence(std::vector<BurnSegment>& segments, s64 sectors) {
+    if (sectors <= 0) {
+        return;
+    }
+    if (!segments.empty() && segments.back().file.empty()) {
+        segments.back().frames += sectors * kFramesPerSector;
+    } else {
+        segments.push_back(BurnSegment{{}, BurnFileKind::decoded, 0, sectors * kFramesPerSector});
+    }
+}
+
+/// Gives the text of a track number for messages.
+std::string track_name(const formats::CueTrack& track) {
+    return "Track " + std::to_string(track.number);
+}
+
+/// The state of an audio stream: the segment, the position in it, and the open file.
+class StreamState {
+public:
+    /// Makes the state of a plan.
+    StreamState(std::vector<BurnSegment> segments, const std::atomic<bool>* cancel)
+        : segments_(std::move(segments)), cancel_(cancel) {}
+
+    /// Fills the bytes with the next audio of the stream. After the last segment it gives silence.
+    Result<void> fill(std::span<u8> out) {
+        if (out.size() % static_cast<usize>(kFrameBytes) != 0) {
+            return fail(ErrorCode::invalid_argument, "The writer asked for part of a sample");
+        }
+        if (cancelled(cancel_)) {
+            return fail(ErrorCode::conflict, "The burn was cancelled");
+        }
+        while (!out.empty()) {
+            if (segment_ >= segments_.size()) {
+                std::fill(out.begin(), out.end(), u8{0});
+                return {};
+            }
+            const auto& segment = segments_[segment_];
+            const s64 left = segment.frames - position_;
+            const auto take =
+                static_cast<usize>(std::min<s64>(left, static_cast<s64>(out.size() / static_cast<usize>(kFrameBytes))));
+            auto part = out.first(take * static_cast<usize>(kFrameBytes));
+            Result<void> done = segment.file.empty() ? silence(part) : read(segment, part);
+            if (!done.ok()) {
+                return done;
+            }
+            position_ += static_cast<s64>(take);
+            out = out.subspan(part.size());
+            if (position_ == segment.frames) {
+                ++segment_;
+                position_ = 0;
+            }
+        }
+        return {};
+    }
+
+private:
+    /// Writes silence.
+    static Result<void> silence(std::span<u8> out) {
+        std::fill(out.begin(), out.end(), u8{0});
+        return {};
+    }
+
+    /// Reads the next frames of a file segment.
+    Result<void> read(const BurnSegment& segment, std::span<u8> out) {
+        const s64 at = segment.first + position_;
+        if (segment.kind != BurnFileKind::decoded) {
+            return read_raw(segment, at, out);
+        }
+        if (decoder_ == nullptr || open_file_ != segment.file || decoder_->position() != at) {
+            if (decoder_ == nullptr || open_file_ != segment.file) {
+                auto opened = open_decoder(segment.file);
+                if (!opened.ok()) {
+                    return opened.error();
+                }
+                decoder_ = std::move(opened.value());
+                open_file_ = segment.file;
+            }
+            if (decoder_->position() != at) {
+                if (auto moved = decoder_->seek(at); !moved.ok()) {
+                    return moved;
+                }
+            }
+        }
+        const usize frames = out.size() / static_cast<usize>(kFrameBytes);
+        buffer_.resize(frames * 2);
+        usize got = 0;
+        while (got < frames) {
+            auto read = decoder_->read(std::span<f32>(buffer_).subspan(got * 2));
+            if (!read.ok()) {
+                return read.error();
+            }
+            if (read.value() == 0) {
+                return fail(ErrorCode::io, segment.file.filename().string() + " is shorter than when Dub checked it");
+            }
+            got += read.value();
+        }
+        for (usize i = 0; i < frames * 2; ++i) {
+            const f32 scaled = std::nearbyint(buffer_[i] * 32768.0F);
+            const auto sample = static_cast<s16>(std::clamp(scaled, -32768.0F, 32767.0F));
+            const auto bits = static_cast<u16>(sample);
+            out[2 * i] = static_cast<u8>(bits & 0xFFU);
+            out[2 * i + 1] = static_cast<u8>(bits >> 8U);
+        }
+        return {};
+    }
+
+    /// Reads raw samples at a frame of a BIN file, and swaps the bytes of a big-endian file.
+    Result<void> read_raw(const BurnSegment& segment, s64 at, std::span<u8> out) {
+        if (!raw_.is_open() || open_file_ != segment.file) {
+            decoder_.reset();
+            raw_.close();
+            raw_.clear();
+            raw_.open(segment.file, std::ios::binary);
+            if (!raw_) {
+                return fail(ErrorCode::io, "Cannot open " + segment.file.string());
+            }
+            open_file_ = segment.file;
+        }
+        raw_.seekg(static_cast<std::streamoff>(at * kFrameBytes));
+        raw_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        if (raw_.gcount() != static_cast<std::streamsize>(out.size())) {
+            return fail(ErrorCode::io, segment.file.filename().string() + " is shorter than when Dub checked it");
+        }
+        if (segment.kind == BurnFileKind::raw_big_endian) {
+            for (usize i = 0; i + 1 < out.size(); i += 2) {
+                std::swap(out[i], out[i + 1]);
+            }
+        }
+        return {};
+    }
+
+    std::vector<BurnSegment> segments_;
+    const std::atomic<bool>* cancel_;
+    usize segment_{0};
+    s64 position_{0};
+    std::filesystem::path open_file_;
+    std::unique_ptr<media::Decoder> decoder_;
+    std::ifstream raw_;
+    std::vector<f32> buffer_;
+};
+
+/// Makes the CD-TEXT of a sheet, or nothing when the sheet has no text.
+std::optional<cd::CdText> make_cd_text(const formats::CueSheet& sheet, const std::vector<PlanTrack>& tracks) {
+    cd::CdTextBlock block;
+    block.block = 0;
+    block.language = 0x09;  // English.
+    block.charset = 0x00;   // ISO 8859-1.
+    block.album.title = sheet.title;
+    block.album.performer = sheet.performer;
+    block.album.songwriter = sheet.songwriter;
+    bool any = !sheet.title.empty() || !sheet.performer.empty() || !sheet.songwriter.empty();
+    for (const auto& track : tracks) {
+        cd::CdTextEntry entry;
+        entry.title = track.cue->title;
+        entry.performer = track.cue->performer;
+        entry.songwriter = track.cue->songwriter;
+        any = any || !entry.title.empty() || !entry.performer.empty() || !entry.songwriter.empty();
+        block.tracks.push_back(std::move(entry));
+    }
+    if (!any) {
+        return std::nullopt;
+    }
+    cd::CdText text;
+    text.blocks.push_back(std::move(block));
+    return text;
+}
+
+}  // namespace
+
+/// Makes the plan of a parsed CUE sheet.
+Result<CueBurnPlan> plan_cue_burn(const formats::CueSheet& sheet, const std::filesystem::path& folder,
+                                  const CueBurnPlanOptions& options, const std::function<void(f64)>& progress,
+                                  const std::atomic<bool>* cancel) {
+    CueBurnPlan plan;
+    auto& notes = plan.notes;
+
+    // The files, joined in order, each to a whole sector.
+    std::vector<PlanFile> files;
+    s64 joined = 0;
+    for (usize f = 0; f < sheet.files.size(); ++f) {
+        const auto& cue_file = sheet.files[f];
+        PlanFile file;
+        file.kind = file_kind(cue_file.type);
+        auto found = find_file(cue_file.path, folder, notes);
+        if (!found.ok()) {
+            return found.error();
+        }
+        file.path = std::move(found.value());
+        auto frames = measure(file.path, file.kind, notes, cancel);
+        if (!frames.ok()) {
+            return frames.error();
+        }
+        file.frames = frames.value();
+        file.sectors = (file.frames + kFramesPerSector - 1) / kFramesPerSector;
+        if (file.frames % kFramesPerSector != 0) {
+            notes.push_back(file.path.filename().string() + " does not end on a whole sector; Dub adds " +
+                            std::to_string(file.sectors * kFramesPerSector - file.frames) + " samples of silence.");
+        }
+        file.start = joined;
+        joined += file.sectors;
+        files.push_back(std::move(file));
+        if (progress) {
+            progress(static_cast<f64>(f + 1) / static_cast<f64>(sheet.files.size()));
+        }
+    }
+
+    // The tracks with their indexes in sectors of the joined files.
+    std::vector<PlanTrack> tracks;
+    for (usize f = 0; f < sheet.files.size(); ++f) {
+        for (const auto& cue_track : sheet.files[f].tracks) {
+            std::string type = cue_track.type;
+            std::transform(type.begin(), type.end(), type.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            if (type != "AUDIO") {
+                return fail(ErrorCode::unsupported, track_name(cue_track) + " is a data track (" + cue_track.type +
+                                                        "); Dub writes only audio tracks from a CUE sheet");
+            }
+            PlanTrack track;
+            track.cue = &cue_track;
+            bool has_index1 = false;
+            for (const auto& index : cue_track.indexes) {
+                const usize in = index.file.value_or(f);
+                if (in >= files.size()) {
+                    return fail(ErrorCode::invalid_argument, track_name(cue_track) + " has an index in no file");
+                }
+                if (static_cast<s64>(index.frames) > files[in].sectors) {
+                    return fail(ErrorCode::invalid_argument, track_name(cue_track) + " has INDEX " +
+                                                                 std::to_string(index.number) + " after the end of " +
+                                                                 files[in].path.filename().string());
+                }
+                const s64 at = files[in].start + static_cast<s64>(index.frames);
+                if (index.number == 0) {
+                    track.index0 = at;
+                } else if (index.number == 1) {
+                    track.index1 = at;
+                    has_index1 = true;
+                } else {
+                    track.later.push_back(at);
+                }
+            }
+            if (!has_index1) {
+                return fail(ErrorCode::invalid_argument, track_name(cue_track) + " has no INDEX 01");
+            }
+            tracks.push_back(std::move(track));
+        }
+    }
+    if (tracks.empty()) {
+        return fail(ErrorCode::invalid_argument, "The CUE sheet has no track");
+    }
+    if (tracks.size() > 99) {
+        return fail(ErrorCode::invalid_argument, "The CUE sheet has more than 99 tracks");
+    }
+    const auto& first = tracks.front();
+    if (first.index1 != 0 || (first.index0 >= 0 && first.index0 < first.index1)) {
+        return fail(ErrorCode::unsupported,
+                    "The CUE sheet has audio before INDEX 01 of track 1 (a hidden track), which Dub cannot write yet");
+    }
+    if (first.cue->pregap && *first.cue->pregap > 150) {
+        return fail(ErrorCode::unsupported, "Track 1 has a PREGAP longer than 2 seconds, which Dub cannot write yet");
+    }
+
+    for (usize t = 0; t < tracks.size(); ++t) {
+        auto& track = tracks[t];
+        const auto& cue = *track.cue;
+        if (cue.number != static_cast<int>(t + 1)) {
+            notes.push_back(track_name(cue) + " is track " + std::to_string(t + 1) + " on the disc.");
+        }
+        const s64 start = track.index0 >= 0 ? track.index0 : track.index1;
+        const s64 end =
+            t + 1 < tracks.size() ? (tracks[t + 1].index0 >= 0 ? tracks[t + 1].index0 : tracks[t + 1].index1) : joined;
+        if (track.index0 > track.index1 || end <= track.index1 || (t > 0 && start < tracks[t - 1].index1)) {
+            return fail(ErrorCode::invalid_argument, track_name(cue) + " has indexes that are not in order");
+        }
+        std::sort(track.later.begin(), track.later.end());
+
+        cd::BurnTrack burn;
+        const s64 pregap_silence = t > 0 ? static_cast<s64>(cue.pregap.value_or(0)) : 0;
+        const s64 postgap = static_cast<s64>(cue.postgap.value_or(0));
+        burn.pregap = static_cast<s32>(track.index1 - start + pregap_silence);
+        burn.sectors = static_cast<s32>(end - track.index1 + postgap);
+        for (const s64 index : track.later) {
+            if (index <= track.index1 || index >= end) {
+                return fail(ErrorCode::invalid_argument, track_name(cue) + " has an index outside the track");
+            }
+            burn.indexes.push_back(static_cast<s32>(index - track.index1));
+        }
+        if (!cue.isrc.empty()) {
+            if (valid_isrc(cue.isrc)) {
+                burn.isrc = cue.isrc;
+            } else {
+                notes.push_back(track_name(cue) + " has a bad ISRC (" + cue.isrc + "); Dub does not write it.");
+            }
+        }
+        burn.pre_emphasis = has_flag(cue, "PRE");
+        burn.copy_permitted = has_flag(cue, "DCP");
+        if (has_flag(cue, "4CH")) {
+            notes.push_back(track_name(cue) + " has the 4CH flag; Dub writes it as a stereo track.");
+        }
+        plan.layout.tracks.push_back(std::move(burn));
+
+        add_silence(plan.segments, pregap_silence);
+        add_audio(plan.segments, files, start, end);
+        add_silence(plan.segments, postgap);
+    }
+
+    if (!sheet.catalog.empty()) {
+        if (valid_mcn(sheet.catalog)) {
+            plan.layout.mcn = sheet.catalog;
+        } else {
+            notes.push_back("The CATALOG number " + sheet.catalog + " does not have 13 digits; Dub does not write it.");
+        }
+    }
+    if (!sheet.cdtextfile.empty()) {
+        notes.push_back("Dub does not use the CDTEXTFILE " + sheet.cdtextfile + "; the CD-TEXT comes from the sheet.");
+    }
+    if (options.cd_text) {
+        plan.layout.cd_text = make_cd_text(sheet, tracks);
+    }
+    if (auto valid = cd::validate_layout(plan.layout); !valid.ok()) {
+        return valid.error();
+    }
+    return plan;
+}
+
+/// Reads a CUE sheet file and makes its plan.
+Result<CueBurnPlan> read_cue_burn(const std::filesystem::path& cue, const CueBurnPlanOptions& options,
+                                  const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    auto sheet = formats::read_cue(cue);
+    if (!sheet.ok()) {
+        return sheet.error();
+    }
+    return plan_cue_burn(sheet.value(), cue.parent_path(), options, progress, cancel);
+}
+
+/// Gives the audio stream of a plan as a source for the writer.
+cd::BurnSource burn_stream(const CueBurnPlan& plan, const std::atomic<bool>* cancel) {
+    auto state = std::make_shared<StreamState>(plan.segments, cancel);
+    return [state](std::span<u8> out) { return state->fill(out); };
+}
+
+/// Makes the plan of a CUE sheet file and writes it one time for each copy.
+Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, const BurnSettings& settings,
+                            const std::function<void(f64)>& progress, const NextDisc& next_disc,
+                            const std::atomic<bool>* cancel) {
+    if (settings.copies < 1 || settings.copies > 99) {
+        return fail(ErrorCode::invalid_argument, "The number of copies must be from 1 to 99");
+    }
+    if (settings.write_offset < -cd::max_write_offset || settings.write_offset > cd::max_write_offset) {
+        return fail(ErrorCode::invalid_argument, "The write offset must be from -5880 to 5880 samples");
+    }
+    constexpr f64 kPlanShare = 0.1;
+    const auto report_progress = [&](f64 value) {
+        if (progress) {
+            progress(std::clamp(value, 0.0, 1.0));
+        }
+    };
+    auto plan = read_cue_burn(cue, settings.plan, [&](f64 p) { report_progress(p * kPlanShare); }, cancel);
+    if (!plan.ok()) {
+        return plan.error();
+    }
+    BurnReport report;
+    report.tracks = static_cast<int>(plan.value().layout.tracks.size());
+    report.sectors = cd::layout_sectors(plan.value().layout);
+    report.cd_text = plan.value().layout.cd_text.has_value();
+    report.notes = plan.value().notes;
+
+    cd::BurnOptions options;
+    options.write_kbps = settings.write_kbps;
+    options.test_write = settings.test_write;
+    options.write_offset = settings.write_offset;
+    const f64 copy_share = (1.0 - kPlanShare) / static_cast<f64>(settings.copies);
+    for (int copy = 1; copy <= settings.copies; ++copy) {
+        if (copy > 1) {
+            (void)drive.eject(true);
+            if (!next_disc || !next_disc(copy)) {
+                report.stopped = true;
+                return report;
+            }
+        }
+        if (cancelled(cancel)) {
+            return fail(ErrorCode::conflict, "The burn was cancelled");
+        }
+        const f64 base = kPlanShare + copy_share * static_cast<f64>(copy - 1);
+        auto written =
+            cd::write_disc(drive, plan.value().layout, burn_stream(plan.value(), cancel), options, [&](f64 p) {
+                report_progress(base + copy_share * p);
+                return !cancelled(cancel);
+            });
+        if (!written.ok()) {
+            return written.error();
+        }
+        ++report.copies;
+    }
+    if (settings.eject_when_done) {
+        (void)drive.eject(true);
+    }
+    report_progress(1.0);
+    return report;
+}
+
+}  // namespace dc::dub

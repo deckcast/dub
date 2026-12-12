@@ -8,6 +8,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/dub/cd_master.hpp>
+#include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_session.hpp>
@@ -32,6 +33,7 @@ enum class Command {
     master,        ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
     photocd,       ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
     photocd_make,  ///< Make a Photo CD disc image (BIN and CUE) from pictures.
+    burn,          ///< Write an audio CD from a CUE sheet.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -75,6 +77,10 @@ struct Options {
     PhotoCdMakeSettings photo_cd_make;
     /// The name of the BIN file of the photocd-make command.
     std::string photo_cd_name{"PHOTO_CD.BIN"};
+    /// The CUE sheet of the burn command.
+    std::filesystem::path burn_cue;
+    /// The settings of the burn command.
+    BurnSettings burn;
 };
 
 /// Gives the usage text.

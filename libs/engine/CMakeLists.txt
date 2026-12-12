@@ -9,6 +9,7 @@ dub_add_library(engine
     src/cd_master.cpp
     src/cover_art.cpp
     src/ctdb.cpp
+    src/cue_burn.cpp
     src/cue_sheet.cpp
     src/demo_disc.cpp
     src/disc.cpp
@@ -43,6 +44,7 @@ dub_add_library(engine
     tests/cd_master_test.cpp
     tests/cover_art_test.cpp
     tests/ctdb_test.cpp
+    tests/cue_burn_test.cpp
     tests/cue_sheet_test.cpp
     tests/disc_test.cpp
     tests/disc_image_test.cpp
