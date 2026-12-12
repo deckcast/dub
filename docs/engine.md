@@ -19,6 +19,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/gap_plan.hpp` | `GapMode`, `TrackFile` and `plan_track_files` |
 | `deckcast/dub/wav_writer.hpp` | `WavWriter` and `cd_wav_header` |
 | `deckcast/dub/sacd_copy.hpp` | `SacdCopySettings`, `SacdOutput`, `SacdCopyReport`, `sacd_album`, `copy_sacd`, `copy_sacd_file` and `read_sacd_file`: the copy of an SACD image. See [discs.md](discs.md#sacd-images) |
+| `deckcast/dub/cd_master.hpp` | `CdMasterSettings`, `CdMasterReport`, `master_cd` and `hdcd_check_summary`: an audio CD master from audio files, with dither or HDCD. See [cli.md](cli.md#cd-masters) |
 | `deckcast/dub/hdcd_scan.hpp` | `HdcdScan`, `hdcd_summary`, `hdcd_output_for` and `write_hdcd_wav`: HDCD on rips |
 | `deckcast/dub/cue_sheet.hpp` | `CueTrackFile` and `make_cue_sheet` |
 | `deckcast/dub/rip_session.hpp` | `RipSettings`, `TrackResult`, `RipReport`, `CtdbRepairReport`, `RipEvents`, `rip_album`, `rip_cdg_files` and `image_path` |
@@ -87,10 +88,16 @@ Track 6 of the demo disc (`kDemoHdcdTrack`) is HDCD audio, made with the HDCD en
 
 Only a file with HDCD gets a decoded file. A track without codes on an HDCD disc keeps its 16-bit file only.
 
+### HDCD masters
+
+`master_cd()` makes an audio CD master from audio files with the mastering chain of core (`dc::mastering::master_album()`). With `CdEncoding::hdcd`, the last step is the HDCD encoder of core in place of the dither. The chain decodes each track again with the HDCD decoder and compares it with the float master: `CdMasterReport::mastering.hdcd` gives the result, and `hdcd_check_summary()` gives it in one line. The CUE sheet of an HDCD master has `REM COMMENT HDCD`. The tracks then go to WAV files, a CUE sheet and, if asked, a DDP fileset.
+
+The window has no CD mastering page yet (milestone 6). The command-line program has the `master` command.
+
 ## Tests
 
-The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`) of three tracks with pregaps. They check the sectors of each file in each gap mode, the read offset correction, the FLAC encode, the AccurateRip result, a rip of one track, a suspicious sector, a cancel and a file that exists. A fake HTTP client tests the AccurateRip download, the CTDB lookup, the CTDB repair data, the CTDB submission, the drive offset list and the cover download. The CTDB repair and offset tests are described in [discs.md](discs.md#tests). The FLAC test checks the front cover in the tags and the cover file. The CD+G and image tests use an emulated disc for raw reads (`libs/engine/tests/raw_disc.hpp`) with CD+G packs in each layout, sectors that read wrong once, sectors that always read differently, and sectors that fail. The demo disc has CD+G graphics, so the window tests rip `.cdg` files too. The HDCD tests (`hdcd_scan_test.cpp` and `rip_session_test.cpp`) make HDCD audio with the HDCD encoder of core (`libs/engine/tests/hdcd_audio.hpp`). They rip a disc whose track 2 has HDCD, to WAV and to FLAC, and check the report, the tags, the log and the decoded files.
+The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`) of three tracks with pregaps. They check the sectors of each file in each gap mode, the read offset correction, the FLAC encode, the AccurateRip result, a rip of one track, a suspicious sector, a cancel and a file that exists. A fake HTTP client tests the AccurateRip download, the CTDB lookup, the CTDB repair data, the CTDB submission, the drive offset list and the cover download. The CTDB repair and offset tests are described in [discs.md](discs.md#tests). The FLAC test checks the front cover in the tags and the cover file. The CD+G and image tests use an emulated disc for raw reads (`libs/engine/tests/raw_disc.hpp`) with CD+G packs in each layout, sectors that read wrong once, sectors that always read differently, and sectors that fail. The demo disc has CD+G graphics, so the window tests rip `.cdg` files too. The HDCD tests (`hdcd_scan_test.cpp` and `rip_session_test.cpp`) make HDCD audio with the HDCD encoder of core (`libs/engine/tests/hdcd_audio.hpp`). They rip a disc whose track 2 has HDCD, to WAV and to FLAC, and check the report, the tags, the log and the decoded files. `cd_master_test.cpp` masters test audio to HDCD with a DDP fileset (the rip scan finds HDCD in the WAV files), and with dither, and checks the errors.
 
 ## Benchmarks
 
-`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute, the HDCD scan and the decoded WAV file of 10 s of HDCD audio, and the copy of a 10 s SACD image to DSF, DSDIFF and FLAC. Core measures the CTDB checksums.
+`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute, the HDCD scan and the decoded WAV file of 10 s of HDCD audio, the copy of a 10 s SACD image to DSF, DSDIFF and FLAC, and a CD master of 10 s with dither and with HDCD (`BM_MasterCd10Seconds`). Core measures the CTDB checksums.

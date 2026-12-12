@@ -532,6 +532,45 @@ int run_sacd(const dub::cli::Options& o) {
     return missing ? 2 : 0;
 }
 
+/// Masters the audio files to a CD master and writes the files, the loudness and the HDCD check.
+int run_master(const dub::cli::Options& o) {
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rMastering: %3.0f%%", p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::master_cd(o.master, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    for (const auto& t : r.tracks) {
+        std::printf("%s\n", t.output.string().c_str());
+    }
+    std::printf("%s\n", r.cue.string().c_str());
+    if (r.ddp) {
+        std::printf("%s\n", r.ddp->string().c_str());
+    }
+    std::array<char, 160> line{};
+    std::snprintf(line.data(), line.size(), "Loudness %.1f LUFS, true peak %.1f dBTP, gain %+.1f dB",
+                  r.mastering.output_lufs, r.mastering.output_true_peak_db, r.mastering.gain_db);
+    note(line.data());
+    bool problem = !r.mastering.target_reached || r.clipped > 0;
+    if (r.mastering.hdcd) {
+        note(dub::hdcd_check_summary(r.mastering));
+        const auto& h = *r.mastering.hdcd;
+        problem = problem || !h.detected || h.decoder_errors > 0 || h.clipped > 0;
+    }
+    if (!r.mastering.target_reached) {
+        note("The limiter could not reach the loudness target");
+    }
+    return problem ? 2 : 0;
+}
+
 /// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -554,6 +593,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::offset:
         case dub::cli::Command::rip: return run(options.value());
         case dub::cli::Command::sacd: return run_sacd(options.value());
+        case dub::cli::Command::master: return run_master(options.value());
     }
     return 1;
 }
