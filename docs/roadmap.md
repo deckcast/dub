@@ -1,6 +1,6 @@
 # Roadmap
 
-DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters and Video CDs. It also reads CD+EG, CD+MIDI and Photo CD discs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
+DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters and Video CDs. It also reads CD+EG, CD+MIDI and Photo CD discs, and makes new Photo CDs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
 
 ## Reference designs
 
@@ -215,7 +215,11 @@ Clean room: `dub/clean-room/cd-subcode-modes.md` (CD+EG and CD+MIDI) and `dub/cl
 | 3 | Burn: write CD+EG and CD+MIDI discs from 2448-byte BIN files, as for CD+G (milestone 2, step 6) |
 | 4 | Core: Photo CD: the `PHOTO_CD` folder (`INFO.PCD`, `OVERVIEW.PCD`, `IMAGES`), the Image Pac files at each resolution (Base/16 to 16Base, and 64Base on Pro discs), and Photo YCC to RGB. Benchmarks for the decode |
 | 5 | Copy and Explore: show the pictures of a Photo CD disc or image, and convert them to PNG or TIFF at a resolution that the user selects. Keep the disc as a BIN/CUE image (Mode 2), as for CD-i |
-| 6 | Tests on real discs (needs hardware) |
+| 6 | Core: Photo CD writer: the Image Pac encoder (Base/16 to 16Base, with the residual Huffman coding), PhotoYCC from RGB, `INFO.PCD` and `OVERVIEW.PCD`, and the Mode 2 Form 1 disc image (ISO 9660 with the XA marker, the `PHOTO_CD` and `CDI` folders). A new disc reads back through step 4. Benchmarks for the encode |
+| 7 | Burn: make a Photo CD from a folder of pictures. Dub writes a BIN/CUE image or burns the disc. It can add a new session to a multisession Photo CD |
+| 8 | Tests on real discs and on Photo CD players (needs hardware). The clean-room note lists the fields that players can need and that no sample shows (`INFO.PCD` session records, the `CDI` folder contents, Base-only pacs) |
+
+Dub writes discs that work with existing Photo CD readers and players. Dub does not ship a CD-i application in the `CDI` folder. If a player needs one, step 8 records it.
 
 Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these discs only.
 
@@ -223,7 +227,6 @@ Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these dis
 
 - The SACD disc mark (PSP) and the SACD encryption: the plant adds them when it cuts (milestone 8, step 6 gives the plant-ready master).
 - CD+G authoring (`dub-re-kbpro`): this belongs to DeckCast Vox. Dub writes CD+G discs only.
-- Photo CD authoring: the Image Pac encoder is Kodak's licensed format. Dub reads Photo CDs only (milestone 10).
 - Vendor commands to change the DVD book type and disc changers from `dub-re-imgburn`.
 - Self-extracting floppy images from `dub-re-wimg`: they are Windows programs.
 
