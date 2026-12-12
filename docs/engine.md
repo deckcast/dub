@@ -18,6 +18,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/disc_image.hpp` | `ImageSettings`, `ImageReport`, `rip_image`, `make_image_cue_sheet` and `data_sector_mode` |
 | `deckcast/dub/gap_plan.hpp` | `GapMode`, `TrackFile` and `plan_track_files` |
 | `deckcast/dub/wav_writer.hpp` | `WavWriter` and `cd_wav_header` |
+| `deckcast/dub/sacd_copy.hpp` | `SacdCopySettings`, `SacdOutput`, `SacdCopyReport`, `sacd_album`, `copy_sacd` and `copy_sacd_file`: the copy of an SACD image. See [discs.md](discs.md#sacd-images) |
 | `deckcast/dub/hdcd_scan.hpp` | `HdcdScan`, `hdcd_summary`, `hdcd_output_for` and `write_hdcd_wav`: HDCD on rips |
 | `deckcast/dub/cue_sheet.hpp` | `CueTrackFile` and `make_cue_sheet` |
 | `deckcast/dub/rip_session.hpp` | `RipSettings`, `TrackResult`, `RipReport`, `CtdbRepairReport`, `RipEvents`, `rip_album`, `rip_cdg_files` and `image_path` |
@@ -92,4 +93,4 @@ The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`)
 
 ## Benchmarks
 
-`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute, and the HDCD scan and the decoded WAV file of 10 s of HDCD audio. Core measures the CTDB checksums.
+`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute, the HDCD scan and the decoded WAV file of 10 s of HDCD audio, and the copy of a 10 s SACD image to DSF, DSDIFF and FLAC. Core measures the CTDB checksums.

@@ -126,5 +126,30 @@ TEST(CliOptions, BadValues) {
     EXPECT_FALSE(parse_options({"--bogus"}).ok());
 }
 
+/// Checks the sacd command: the image, the format, the area, the rate, and the options that it shares with a rip.
+TEST(Options, SacdCommand) {
+    auto o = parse_options({"sacd", "disc.iso"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::sacd);
+    EXPECT_EQ(o.value().sacd_image, std::filesystem::path("disc.iso"));
+    EXPECT_EQ(o.value().sacd.output, SacdOutput::dsf);
+    EXPECT_FALSE(o.value().sacd.multichannel);
+    o = parse_options({"sacd", "disc.iso", "--format", "flac", "--rate", "176400", "--multichannel", "--out", "x",
+                       "--tracks", "2-3", "--level", "8", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().sacd.output, SacdOutput::flac);
+    EXPECT_EQ(o.value().sacd.pcm_rate, 176400U);
+    EXPECT_TRUE(o.value().sacd.multichannel);
+    EXPECT_EQ(o.value().sacd.output_dir, std::filesystem::path("x"));
+    EXPECT_EQ(o.value().sacd.tracks, (std::vector<int>{2, 3}));
+    EXPECT_EQ(o.value().sacd.compression_level, 8);
+    EXPECT_TRUE(o.value().sacd.overwrite);
+    EXPECT_EQ(parse_options({"sacd", "a.iso", "--format", "dsdiff"}).value().sacd.output, SacdOutput::dsdiff);
+    EXPECT_FALSE(parse_options({"sacd"}).ok());
+    EXPECT_FALSE(parse_options({"sacd", "a.iso", "--format", "mp3"}).ok());
+    EXPECT_FALSE(parse_options({"sacd", "a.iso", "--rate", "96000"}).ok());
+    EXPECT_NE(usage().find("sacd IMAGE"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace dc::dub::cli

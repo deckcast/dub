@@ -76,9 +76,25 @@ Notes:
 - The audio in an image does not have the read offset correction.
 - The image name is the album title, in the folder of the name pattern. A disc with no album data gets the disc kind and a number from its TOC, for example `CD-i 1A2B3C4D.bin`.
 
+## SACD images
+
+`copy_sacd()` (`deckcast/dub/sacd_copy.hpp`) copies the tracks of an SACD image to files. The reader of the image is `dc::fs::read_sacd()` in core: Scarlet Book images without encryption, with 2048, 2054 or 2064 bytes in each sector. Dub cannot read an SACD in a drive: the drives do not give the audio.
+
+| Output | Plain DSD area | DST area |
+| --- | --- | --- |
+| DSF | The DSD bits without a change | Not possible |
+| DSDIFF | The DSD bits without a change, with the track title and artist (`DITI`, `DIAR`) and a track start marker | The DST frames without a change (`FRTE` and one `DSTF` chunk for each frame) |
+| FLAC | 24-bit PCM at 88.2 or 176.4 kHz through `dc::dsp::DsdToPcm`. SACD 0 dB is PCM full scale. The tags come from the text of the image | Not possible |
+
+DeckCast has no DST decoder yet, so a DST area can go only to DSDIFF. The copy reads one second at a time and writes each file part by part (`dc::formats::DsdFileWriter`), so a track is never all in memory. A frame that the image does not have becomes DSD silence (plain DSD) or is left out (DST), and `SacdTrackResult::missing_frames` counts it.
+
+The file names use the name pattern and the text of the image: the album artist and title (or the disc text), the date, and the title, performer, composer and ISRC of each track (`sacd_album()`). The command-line program has the `sacd` command (see [cli.md](cli.md#sacd-images)). The window and the Explore tab do not show SACD images yet.
+
 ## Tests
 
 These parts were tested with emulated discs only, because no real CD+G or CD-i disc and drive were available. Core tests the CTDB checksums against a slow CRC of each window, and with the answer format of the live service (see `docs/modules/cd.md` in core). The repair tests rip an emulated disc with sectors that always give the same wrong bytes, so the rip is secure but wrong. Repair data from the correct audio repairs the rip in each gap mode, and the tests compare the files, the CRCs and the AccurateRip checksums with a good rip. Other tests check too many errors, repair data that cannot be read, the wait of the encodes, and when a rip gets a submission. The offset tests emulate drives that need corrections of 0, 667 and -1164 samples, and check the cache of the drive offset list and the votes of key discs in more than one run.
+
+The SACD tests build images with `external/core/libs/fs/tests/sacd_image.hpp`: a plain stereo area, a six-channel area and a DST area. They check each byte of each channel in DSF and DSDIFF, the DST frames, the DSDIFF text, the FLAC rate, bits, length and tags, and the errors. A manual copy of the clean-room vector `tiny-stereo-dsd.iso` to DSDIFF gave the SHA-256 of each channel that the vector names.
 
 ## Sources
 
