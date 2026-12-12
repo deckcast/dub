@@ -13,6 +13,7 @@
 | `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
 | `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
 | `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
+| `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `help` | Shows the options |
@@ -67,6 +68,17 @@ For example: `deckcast-dub-cli sacd album.iso --format flac --out ~/Music`. Ctrl
 | `--stored` | Keep the stored orientation. The default turns each picture upright with its rotation code |
 
 IMAGE is a CUE sheet, a raw BIN file (2352-byte sectors) or an ISO file. A file that ends with `.pcd` is one Image Pac: Dub writes one picture file with the same name. Each picture file gets the name of its Image Pac, for example `IMG0001.png`. For example: `deckcast-dub-cli photocd disc.cue --size 16base --format tiff --out ~/Pictures`. The exit status is 2 when a coded row of a picture did not decode (the lower resolution is in its place).
+
+`deckcast-dub-cli photocd-make PICTURE...` makes a new Photo CD disc image. Each PICTURE is a JPEG, PNG, BMP, GIF or TGA file, an Image Pac (`.pcd`), or a folder: Dub takes the pictures of a folder in the order of their names. It uses `--out` (the folder of the disc image), `--overwrite` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--size S` | The largest size on the disc: `base` (768 x 512), `4base` (1536 x 1024) or `16base` (3072 x 2048, default) |
+| `--color C` | `kodak` (default) or `srgb`, as for `photocd` |
+| `--name FILE` | The name of the BIN file (default: `PHOTO_CD.BIN`). The CUE sheet gets the same name |
+| `--serial S` | The disc serial in `INFO.PCD`, 1 to 12 characters (default: `DUB` and the time) |
+
+For example: `deckcast-dub-cli photocd-make ~/Pictures/Trip --out ~/Discs --name TRIP.BIN`. The program writes the paths of the BIN and CUE files.
 
 ### CD masters
 

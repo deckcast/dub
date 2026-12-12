@@ -38,3 +38,30 @@ if(DUB_BUILD_BENCHMARKS AND NOT TARGET benchmark::benchmark_main)
     FetchContent_MakeAvailable(benchmark)
   endif()
 endif()
+
+# stb_image (public domain or MIT): the pictures of a new Photo CD (JPEG, PNG, BMP, GIF, TGA). Core
+# finds it only for dc_ui, so a build without the window program finds it here. vcpkg installs it.
+# Without vcpkg, FetchContent downloads the commit that core uses.
+if(NOT TARGET deckcast::stb)
+  find_path(DC_STB_INCLUDE_DIR stb_image.h)
+  if(NOT DC_STB_INCLUDE_DIR)
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "stb not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    FetchContent_Declare(stb
+      GIT_REPOSITORY https://github.com/nothings/stb.git
+      GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+      GIT_SHALLOW FALSE
+      SOURCE_SUBDIR do-not-add-subdirectory)
+    FetchContent_MakeAvailable(stb)
+    set(DC_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE PATH "The folder of stb_image.h" FORCE)
+    # vcpkg packages are in the About box by themselves; a download is not.
+    if(COMMAND dc_about_add_component)
+      dc_about_add_component(NAME stb LICENSE "MIT OR Unlicense" HOMEPAGE https://github.com/nothings/stb
+                             LICENSE_FILE "${stb_SOURCE_DIR}/LICENSE")
+    endif()
+  endif()
+  add_library(dub_stb INTERFACE)
+  add_library(deckcast::stb ALIAS dub_stb)
+  target_include_directories(dub_stb SYSTEM INTERFACE "${DC_STB_INCLUDE_DIR}")
+endif()

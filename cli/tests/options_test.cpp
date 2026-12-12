@@ -208,5 +208,31 @@ TEST(Options, PhotoCdCommand) {
     EXPECT_NE(usage().find("photocd IMAGE"), std::string::npos);
 }
 
+/// Checks the photocd-make command: the pictures, the size, the colour, the name and the serial.
+TEST(Options, PhotoCdMakeCommand) {
+    auto o = parse_options({"photocd-make", "a.jpg", "pictures", "--out", "discs"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::photocd_make);
+    ASSERT_EQ(o.value().photo_cd_sources.size(), 2U);
+    EXPECT_EQ(o.value().photo_cd_sources[1], std::filesystem::path("pictures"));
+    EXPECT_EQ(o.value().photo_cd_make.level, fs::PcdLevel::sixteen_base);
+    EXPECT_EQ(o.value().photo_cd_make.output, std::filesystem::path("discs") / "PHOTO_CD.BIN");
+    o = parse_options({"photocd-make", "a.png", "--size", "base", "--color", "srgb", "--name", "TRIP.BIN", "--serial",
+                       "TRIP00000001", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& m = o.value().photo_cd_make;
+    EXPECT_EQ(m.level, fs::PcdLevel::base);
+    EXPECT_EQ(m.color, fs::PcdColor::srgb);
+    EXPECT_EQ(m.output, std::filesystem::path(".") / "TRIP.BIN");
+    EXPECT_EQ(m.serial, "TRIP00000001");
+    EXPECT_TRUE(m.overwrite);
+    EXPECT_FALSE(parse_options({"photocd-make"}).ok());
+    EXPECT_FALSE(parse_options({"photocd-make", "a.png", "--size", "base16"}).ok());
+    EXPECT_FALSE(parse_options({"photocd-make", "a.png", "--serial", "1234567890123"}).ok());
+    EXPECT_FALSE(parse_options({"photocd-make", "a.png", "--name", "x/y.bin"}).ok());
+    EXPECT_FALSE(parse_options({"photocd", "a.bin", "--serial", "X"}).ok());
+    EXPECT_NE(usage().find("photocd-make PICTURE"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace dc::dub::cli

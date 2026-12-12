@@ -9,6 +9,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
+#include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 
@@ -20,16 +21,17 @@ namespace dc::dub::cli {
 
 /// What the program does.
 enum class Command {
-    help,         ///< Write the usage text.
-    version,      ///< Write the version, the repository, the licence and the third-party components.
-    licenses,     ///< Write the full licence text and the notices of the third-party components.
-    list_drives,  ///< Write the CD drives.
-    info,         ///< Write the facts of the disc and the album data.
-    offset,       ///< Find the read offset of the drive.
-    rip,          ///< Rip the disc.
-    sacd,         ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
-    master,       ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
-    photocd,      ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
+    help,          ///< Write the usage text.
+    version,       ///< Write the version, the repository, the licence and the third-party components.
+    licenses,      ///< Write the full licence text and the notices of the third-party components.
+    list_drives,   ///< Write the CD drives.
+    info,          ///< Write the facts of the disc and the album data.
+    offset,        ///< Find the read offset of the drive.
+    rip,           ///< Rip the disc.
+    sacd,          ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
+    master,        ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
+    photocd,       ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
+    photocd_make,  ///< Make a Photo CD disc image (BIN and CUE) from pictures.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -66,6 +68,13 @@ struct Options {
     /// The settings of the photocd command. The output folder, the pictures (--tracks) and overwrite come from
     /// the same options as for a rip.
     PhotoCdCopySettings photo_cd;
+    /// The pictures and the folders of pictures of the photocd-make command, in order.
+    std::vector<std::filesystem::path> photo_cd_sources;
+    /// The settings of the photocd-make command. The size and the colour come from --size and --color, the BIN
+    /// file from --out and --name, and the pictures from photo_cd_sources (the program lists the folders).
+    PhotoCdMakeSettings photo_cd_make;
+    /// The name of the BIN file of the photocd-make command.
+    std::string photo_cd_name{"PHOTO_CD.BIN"};
 };
 
 /// Gives the usage text.

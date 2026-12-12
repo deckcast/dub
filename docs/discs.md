@@ -105,6 +105,19 @@ The file names use the name pattern and the text of the image: the album artist 
 
 To keep a Photo CD as a disc image, rip it as a disc image: a Photo CD has no audio track, so the rip writes BIN, CUE and SUB with Mode 2 sectors. The command-line program has the `photocd` command (see [cli.md](cli.md#photo-cds)). The window copies Photo CDs on the page **Copy › Photo CD** (see [window.md](window.md#copy-a-photo-cd)). The Explore tab (milestone 4) does not show Photo CDs yet.
 
+## New Photo CDs
+
+`make_photo_cd()` (`deckcast/dub/photo_cd_make.hpp`) makes a new Photo CD disc image from pictures. Photo CD readers, computers and Photo CD players can read the disc. The writer is `dc::fs::write_photo_cd_disc()` in core.
+
+- `read_picture_file()` reads JPEG, PNG, BMP, GIF (the first frame) and TGA files with stb_image. A transparent pixel is put on black.
+- Each picture becomes an Image Pac with `dc::fs::make_image_pac()`: the picture is scaled to fit the frame of the largest size (Base, 4Base or 16Base), with black bars. A portrait picture is stored on its side with the rotation code that turns it upright. An Image Pac (`.pcd`) source goes on the disc as it is.
+- The Image Pacs go into a temporary folder next to the BIN file, and Dub removes the folder after the make. Thus the pictures are not all in memory at the same time.
+- The disc image is a BIN file with raw Mode 2 Form 1 sectors (2352 bytes) and a CUE sheet with one `MODE2/2352` track. The volume is ISO 9660 with the CD-ROM XA marks, `PHOTO_CD/INFO.PCD`, `OVERVIEW.PCD`, `IMAGES/IMGnnnn.PCD` and an empty `CDI` folder. A disc holds up to 80 minutes of sectors: about 100 pictures at 16Base.
+- The disc has no CD-i application, because those programs belong to Philips and Kodak. A CD-i player cannot show the disc. Burn the image as a CD-ROM XA disc (for example `cdrdao` with the CUE sheet).
+- The make does not add a session to a multisession Photo CD, and it does not burn the disc yet (milestone 2).
+
+The command-line program has the `photocd-make` command (see [cli.md](cli.md#photo-cds)). The window makes Photo CDs on the page **Create › Photo CD** (see [window.md](window.md#make-a-photo-cd)).
+
 ## Tests
 
 These parts were tested with emulated discs only, because no real CD+G or CD-i disc and drive were available. Core tests the CTDB checksums against a slow CRC of each window, and with the answer format of the live service (see `docs/modules/cd.md` in core). The repair tests rip an emulated disc with sectors that always give the same wrong bytes, so the rip is secure but wrong. Repair data from the correct audio repairs the rip in each gap mode, and the tests compare the files, the CRCs and the AccurateRip checksums with a good rip. Other tests check too many errors, repair data that cannot be read, the wait of the encodes, and when a rip gets a submission. The offset tests emulate drives that need corrections of 0, 667 and -1164 samples, and check the cache of the drive offset list and the votes of key discs in more than one run.
