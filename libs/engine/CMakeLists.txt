@@ -14,6 +14,7 @@ dub_add_library(engine
     src/disc.cpp
     src/disc_image.cpp
     src/drive_offset.cpp
+    src/dsd_input.cpp
     src/gap_plan.cpp
     src/hdcd_scan.cpp
     src/karaoke.cpp
@@ -45,6 +46,7 @@ dub_add_library(engine
     tests/disc_test.cpp
     tests/disc_image_test.cpp
     tests/drive_offset_test.cpp
+    tests/dsd_input_test.cpp
     tests/gap_plan_test.cpp
     tests/hdcd_scan_test.cpp
     tests/karaoke_test.cpp

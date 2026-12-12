@@ -82,7 +82,7 @@ For example: `deckcast-dub-cli photocd-make ~/Pictures/Trip --out ~/Discs --name
 
 ### CD masters
 
-`deckcast-dub-cli master FILE...` decodes the files (one track each, in order), masters them as one album with the mastering chain of core, and writes `01 Title.wav`, `02 Title.wav` and `album.cue` into `--out`. It uses `--out`, `--overwrite` and `--quiet`, and these options:
+`deckcast-dub-cli master FILE...` decodes the files (one track each, in order). A DSD file (`.dsf`, `.dff`, `.dsdiff`, plain DSD or DST, mono or stereo) goes through the DSD to PCM converter of core, so each track keeps its exact start and end. Then the program masters them as one album with the mastering chain of core, and writes `01 Title.wav`, `02 Title.wav` and `album.cue` into `--out`. It uses `--out`, `--overwrite` and `--quiet`, and these options:
 
 | Option | Effect |
 | --- | --- |

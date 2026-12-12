@@ -3,6 +3,8 @@
 
 #include "deckcast/dub/cd_master.hpp"
 
+#include "deckcast/dub/dsd_input.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/cue.hpp>
 #include <deckcast/formats/wav.hpp>
@@ -51,8 +53,16 @@ struct Decoded {
     std::vector<std::pair<std::string, std::string>> tags;  ///< The tags of the file.
 };
 
-/// Decodes a file to 44.1 kHz stereo and keeps its tags.
+/// Decodes a file to 44.1 kHz stereo and keeps its tags. A DSD file goes through the DSD to PCM
+/// converter of core, which keeps the exact start and end of the track.
 Result<Decoded> decode(const std::filesystem::path& file, const std::atomic<bool>* cancel) {
+    if (is_dsd_file(file)) {
+        auto dsd = read_dsd_as_pcm(file, mastering::cd_sample_rate, cancel);
+        if (!dsd.ok()) {
+            return dsd.error();
+        }
+        return Decoded{std::move(dsd.value().audio), std::move(dsd.value().tags)};
+    }
     media::DecoderOptions options;
     options.sample_rate = mastering::cd_sample_rate;
     options.channels = 2;
