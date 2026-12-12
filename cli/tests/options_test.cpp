@@ -151,5 +151,33 @@ TEST(Options, SacdCommand) {
     EXPECT_NE(usage().find("sacd IMAGE"), std::string::npos);
 }
 
+/// Checks the master command: the files, HDCD, the loudness, the pause, DDP and the album text.
+TEST(Options, MasterCommand) {
+    auto o = parse_options({"master", "a.flac", "b.wav", "--hdcd", "--lufs", "-16", "--pause", "0", "--ddp", "ddp",
+                            "--album", "Neon", "--artist", "Vox", "--out", "m", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& m = o.value().master;
+    EXPECT_EQ(o.value().command, Command::master);
+    ASSERT_EQ(m.inputs.size(), 2U);
+    EXPECT_EQ(m.inputs[1], std::filesystem::path("b.wav"));
+    EXPECT_EQ(m.encoding, mastering::CdEncoding::hdcd);
+    ASSERT_TRUE(m.target_lufs.has_value());
+    EXPECT_DOUBLE_EQ(*m.target_lufs, -16.0);
+    EXPECT_DOUBLE_EQ(m.pause_s, 0.0);
+    EXPECT_EQ(m.ddp_dir, std::filesystem::path("ddp"));
+    EXPECT_EQ(m.album_title, "Neon");
+    EXPECT_EQ(m.album_artist, "Vox");
+    EXPECT_EQ(m.output_dir, std::filesystem::path("m"));
+    EXPECT_TRUE(m.overwrite);
+    auto keep = parse_options({"master", "a.wav", "--keep-level"});
+    ASSERT_TRUE(keep.ok());
+    EXPECT_FALSE(keep.value().master.target_lufs.has_value());
+    EXPECT_EQ(keep.value().master.encoding, mastering::CdEncoding::dither);
+    EXPECT_FALSE(parse_options({"master"}).ok());
+    EXPECT_FALSE(parse_options({"master", "a.wav", "--lufs", "0"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--hdcd"}).ok());
+    EXPECT_NE(usage().find("master FILE"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace dc::dub::cli
