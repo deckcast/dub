@@ -1,6 +1,6 @@
 # Roadmap
 
-DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
+DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters and Video CDs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
 
 ## Reference designs
 
@@ -23,7 +23,7 @@ The design canvas (draft 2) gives this layout. Each milestone puts its work in t
 
 - **Start page.** Four choices: Create, Copy, Burn and Explore. Below them, the discs that Dub finds in the drives, each with a suggested task, and the recent projects. The setting "Show this page when Dub starts" is in Settings › General. When it is off, Dub opens the last tab.
 - **File menu.** Open, Open folder, Open recent, Save, Save as, Import CUE sheet, Export, Close and Quit.
-- **Create.** Audio CD (milestone 6), DVD-Video menus and DVD programming (milestone 7), Data disc (milestone 3), Floppy (milestone 5), Image file (milestone 4), SACD and DSD masters and DVD-Audio (milestone 8), and Folder (see [Create from a folder](#create-from-a-folder)).
+- **Create.** Audio CD (milestone 6), DVD-Video menus and DVD programming (milestone 7), Data disc (milestone 3), Floppy (milestone 5), Image file (milestone 4), SACD and DSD masters and DVD-Audio (milestone 8), Video CD and Super Video CD (milestone 9), and Folder (see [Create from a folder](#create-from-a-folder)).
 - **Copy.** A CD, DVD or floppy to files, to an image, to another disc, or to more than one of these in one job. Optional verification: AccurateRip and CTDB, test and copy, and a compare of each written disc with the original. Floppies through a drive, a Greaseweazle or a KryoFlux.
 - **Burn.** An image or a Dub project to a CD, DVD, BD or floppy drive, or to one or more USB drives.
 - **Explore.** Open a disc, a drive or an image, and read or change it. **Files** shows the live files, the deleted files and the files that only an earlier session has. Add, replace, rename and delete files and folders. **Sessions** shows a map of the sessions and tracks, the sessions that a later session hides or writes over, and the unreadable sectors. Add a session to an appendable disc, close a session, finalize the disc, and blank a rewritable disc (quick or full). **Lost files** searches free space for files by their headers. Milestone 4 adds this tab, with the forensics and the builders of core. See [Changes in Explore](#changes-in-explore).
@@ -181,6 +181,25 @@ Core plan: `docs/specs/dsd.md` and `docs/specs/hi-res-mastering.md` in DeckCast 
 Status: step 2 is done in the engine, the command-line program (`--hdcd-decode`), the window (**Decode HDCD** and the track status) and the rip catalog of the library (schema version 2). The Explore tab (milestone 4) does not exist yet. When it opens an audio CD, it will show HDCD with the same scan. Step 3 is done in the engine and the command-line program (`sacd`): plain areas to DSF, DSDIFF or FLAC, and DST areas to DSDIFF. DST to DSF or FLAC waits for the DST decoder. The window and Explore do not show SACD images yet.
 
 A pressed SACD needs a cutting master and a disc mark from licensed tools. Dub gives the DSDIFF Edited Master and the DDP fileset of the CD layer to the facility that makes them. Dub does not make CPPM or SACD encryption.
+
+## Milestone 9: Video CD and Super Video CD authoring
+
+Dub makes Video CD 2.0 (VCD) and Super Video CD (SVCD) discs that play in DVD players, VCD players and software players. VCD has MPEG-1 tracks, and SVCD has MPEG-2 tracks. Both have simple menus through playback control (PBC). The scope is the standard VCD 2.0 and SVCD disc only. Dub does not write the optional CD-i application of a VCD (the `CDI` folder), and it does not make CD-i titles.
+
+Clean room: a format note `dub/clean-room/vcd-format.md` in the project files, from the public descriptions (IEC 62107 for SVCD, and the published descriptions of the VCD 2.0 White Book), with test vectors in `dub/clean-room/vcd-vectors/`. Do not read the source code of other VCD authoring programs.
+
+| Step | Contents |
+| --- | --- |
+| 1 | Core: CD-ROM XA Mode 2 sectors: Form 1 (2048 bytes, EDC and ECC) and Form 2 (2324 bytes, EDC), the sub-header, and the XA attributes in ISO 9660 directory records. A BIN/CUE writer for a data track and MPEG tracks. Benchmarks for EDC, ECC and the image writer |
+| 2 | Encode with FFmpeg (`dc_media`): MPEG-1 for VCD (352×240 or 352×288, 1150 kbit/s video, MPEG-1 Layer II audio at 224 kbit/s, 44.1 kHz) and MPEG-2 for SVCD (480×480 or 480×576, at most 2600 kbit/s together). NTSC or PAL. Stills for menus: 352 and 704 wide for VCD, 480 and 704 wide for SVCD. A check of files that are already MPEG, so that Dub does not encode them again when they agree with the standard |
+| 3 | Disc model: the tracks (sequences) with entry points (chapters), the segment items (stills and short clips) and the PBC lists: play lists, selection lists with number keys, next, previous, return and default, timeouts and loops, and end lists |
+| 4 | Authoring: the data track with `VCD/` (`INFO.VCD`, `ENTRIES.VCD`, `PSD.VCD`, `LOT.VCD`) or `SVCD/` (`INFO.SVD`, `ENTRIES.SVD`, `PSD.SVD`, `LOT.SVD`, `TRACKS.SVD`, `SEARCH.DAT`), the `SEGMENT` folder, and one Mode 2 Form 2 track for each sequence (`MPEGAV/AVSEQnn.DAT` or `MPEG2/AVSEQnn.MPG`) |
+| 5 | Editor and preview: the workspace **Create › Video CD**. The preview operates like a VCD player: number keys, next, previous, return, the timeouts and the end of each list. The menu stills use the menu drawing of milestone 7 |
+| 6 | Make the disc: a BIN/CUE image, then write it with the CD writer of milestone 2 (disc-at-once). An optional data area with extra files |
+| 7 | Copy and Explore: read the MPEG tracks of a VCD or SVCD (Form 2 sectors) to `.mpg` files, and show the tracks, entries and PBC lists. Open an existing VCD or SVCD image as a project |
+| 8 | Tests: the test discs from the vectors play in software players. Tests on real DVD and VCD players (needs hardware) |
+
+The Mode 2 sector code of step 1 is shared with CD-i. If the shelved CD-i work adds it to core first, step 1 uses that code.
 
 ## Not planned now
 
