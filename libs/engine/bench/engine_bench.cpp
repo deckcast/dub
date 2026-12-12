@@ -20,9 +20,12 @@
 #include <vector>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dsp/dsd.hpp>
+#include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/disc_image.hpp"
+#include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/karaoke.hpp"
@@ -375,5 +378,31 @@ void BM_PhotoCdCdiPicture(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_PhotoCdCdiPicture)->Unit(benchmark::kMillisecond);
+
+/// Reads a DSF file of 10 s of stereo DSD64 and converts it to 44.1 kHz PCM, as a CD master does for a DSD track.
+void BM_DsdFileToPcm10Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_dsd_input");
+    std::vector<dc::f32> pcm(441000 * 2);
+    for (std::size_t i = 0; i < pcm.size(); ++i) {
+        pcm[i] = 0.25F * static_cast<dc::f32>(std::sin(static_cast<double>(i / 2) * 0.0627));
+    }
+    auto modulator = dc::dsp::PcmToDsd::make(44100, dc::formats::kDsd64Rate, 2).value();
+    dc::formats::DsdAudio dsd;
+    dsd.channels.resize(2);
+    modulator.process(pcm, dsd.channels);
+    modulator.finish(dsd.channels);
+    dsd.samples = dsd.channels[0].size() * 8;
+    const auto file = dir.path() / "ten.dsf";
+    if (!dc::formats::write_dsf(file, dsd).ok()) {
+        state.SkipWithError("Cannot write the DSF file");
+        return;
+    }
+    for (auto _ : state) {
+        auto out = dub::read_dsd_as_pcm(file, 44100);
+        benchmark::DoNotOptimize(out.value().audio.samples.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(dsd.channels[0].size() * 2));
+}
+BENCHMARK(BM_DsdFileToPcm10Seconds)->Unit(benchmark::kMillisecond);
 
 }  // namespace
