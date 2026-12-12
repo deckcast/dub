@@ -1,6 +1,6 @@
 # CTDB, read offsets, CD+G and disc images
 
-This document tells how Dub checks, repairs and sends a rip with the CUETools database (CTDB), how it finds the read offset of a drive, how it keeps the graphics of a CD+G disc, and how it rips a disc image of a CD-i disc or a data disc.
+This document tells how Dub checks, repairs and sends a rip with the CUETools database (CTDB), how it finds the read offset of a drive, how it keeps the graphics of a CD+G or CD+EG disc and the MIDI data of a CD+MIDI disc, and how it rips a disc image of a CD-i disc or a data disc.
 
 ## CTDB
 
@@ -46,15 +46,17 @@ A rip is accurate only with the correct read offset correction of the drive. Dub
 1. The AccurateRip drive offset list. `load_drive_offsets()` gets the list and keeps it in the settings folder (`DriveOffsets.bin`) for 7 days. When the server does not answer, an old file is used. `drive_offset_of()` finds the drive by its INQUIRY vendor and product. The command-line program uses this offset when `--offset` is not given.
 2. Key discs. `detect_offset_with_disc()` reads frame 450 of each track with no offset correction and compares it with the AccurateRip entries at each shift from -3000 to 3000 samples. Use two or more discs that AccurateRip has. `add_key_disc()` keeps the votes of each disc in the settings folder (`offset-votes.txt`), so that discs of different runs count together. The offset is certain when it matches 3 or more tracks on 2 or more discs, and no other offset matches as many tracks. The command `deckcast-dub-cli offset` does these steps.
 
-## CD+G
+## CD+G, CD+EG and CD+MIDI
 
-A CD+G (karaoke) disc keeps graphics in the R to W sub-channel of the audio tracks. `dc::cd` in core decodes the graphics packs (see `deckcast/cd/cdg.hpp`).
+A CD+G (karaoke) disc keeps graphics in the R to W sub-channel of the audio tracks. A CD+EG disc adds a second picture plane and 256 colours. A CD+MIDI disc keeps MIDI data for an instrument or a sound module. Symbol 0 of each pack gives the kind: 09h for CD+G, 0Ah for the CD+EG additions, and 18h for CD+MIDI. `dc::cd` in core decodes the packs (see `deckcast/cd/cdg.hpp` and `deckcast/cd/subcode_modes.hpp`).
 
-1. When the disc is read, `detect_cdg()` reads 300 sectors with the sub-channel in up to three audio tracks. It tries the raw sub-channel, then the R to W data of the drive. It finds the form of the data from the Reed-Solomon parity of the packs. When it finds CD+G packs, the disc kind is "CD+G".
-2. After the audio rip, `rip_cdg_files()` reads the sub-channel of the sectors of each track file again. It writes a `.cdg` file with the same name as the audio file, for example `01 Song.flac` and `01 Song.cdg`. This is the form of MP3+G and FLAC+G files.
+1. When the disc is read, `detect_cdg()` reads 300 sectors with the sub-channel in up to three audio tracks. It tries the raw sub-channel, then the R to W data of the drive. `detect_subcode()` finds the form of the data from the Reed-Solomon parity of the packs. It counts the CD+G, CD+EG and CD+MIDI packs. The disc kind is then "CD+G", "CD+EG", "CD+MIDI", or graphics and MIDI, for example "CD+EG and CD+MIDI". The status bar and the rip log ("Sub-channel data") show it.
+2. After the audio rip, `rip_cdg_files()` reads the sub-channel of the sectors of each track file again.
+   - For a disc with graphics, it writes a `.cdg` file with the same name as the audio file, for example `01 Song.flac` and `01 Song.cdg`. This is the form of MP3+G and FLAC+G files. The file has all packs. CD+G players use the 09h packs, and CD+EG players also use the 0Ah packs.
+   - For each track with MIDI packs, it writes a Standard MIDI File (`01 Song.mid`). The file has one tick for each pack (300 ticks in each second), and the first sector of the track file is at time 0. The file keeps the channel messages and SysEx.
 3. A pack with bad parity gets up to 4 new reads. When the new reads do not repair it, the pack becomes zero (a pack with no command), and the report counts it.
 
-The `.cdg` file covers the same sectors as the audio file in each gap mode. Thus the graphics stay in time with the audio.
+The files cover the same sectors as the audio file in each gap mode. Thus the graphics and the MIDI data stay in time with the audio.
 
 ## Disc images
 
@@ -102,4 +104,4 @@ The implementation follows public descriptions. No code was copied.
 
 - CTDB: the lookup and the checksum were found in the public source code of CUETools (https://github.com/gchudov/cuetools.net, GPL 2.0 or later) and of Rip Rip Hooray! and cdtoc by Blobfolio (WTFPL), read for the method only, and checked with the live lookup service. The repair and the submission use the methods of core (see `docs/modules/cd.md` in core). The rule for a new entry (an accurate AccurateRip result) is the choice of Dub.
 - Read offsets: the methods of core (see `docs/modules/cd.md` in core).
-- CD+G and the disc type: see the Sources of `docs/modules/cd.md` in core.
+- CD+G, CD+EG, CD+MIDI and the disc type: see the Sources of `docs/modules/cd.md` in core.

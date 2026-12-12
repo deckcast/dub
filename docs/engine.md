@@ -14,7 +14,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/drive_offset.hpp` | `load_drive_offsets`, `fetch_drive_offsets`, `drive_offset_of`, `detect_offset_with_disc` and `add_key_disc`: the read offset of the drive |
 | `deckcast/dub/user_dirs.hpp` | `config_dir`, `home_dir`, `drive_offsets_file` and `ctdb_user_id`: the settings folder of Dub |
 | `deckcast/dub/raw_reader.hpp` | `RawSectorReader` and `DriveRawReader`: raw sectors of any type, with the sub-channel |
-| `deckcast/dub/karaoke.hpp` | `CdgFormat`, `detect_cdg`, `rip_cdg`, `CdgReport` and `cdg_file_for` |
+| `deckcast/dub/karaoke.hpp` | `CdgFormat`, `detect_subcode`, `detect_cdg`, `rip_cdg`, `CdgReport`, `cdg_file_for` and `midi_file_for` |
 | `deckcast/dub/disc_image.hpp` | `ImageSettings`, `ImageReport`, `rip_image`, `make_image_cue_sheet` and `data_sector_mode` |
 | `deckcast/dub/gap_plan.hpp` | `GapMode`, `TrackFile` and `plan_track_files` |
 | `deckcast/dub/wav_writer.hpp` | `WavWriter` and `cd_wav_header` |
@@ -27,15 +27,15 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 
 ## The steps of a rip
 
-1. `read_disc()` reads the drive identity, the TOC, the CD-TEXT, and the Q sub-channel. It finds the pregap of each track, the ISRCs and the catalogue number with `dc::cd::scan_layout()`. When the scan fails, the rip continues with pregaps of 0, and the log tells why. It also looks for CD+G graphics (`detect_cdg()`). A disc with no audio track gets no scan: `DiscInfo::needs_image()` is true, and the program rips a disc image.
+1. `read_disc()` reads the drive identity, the TOC, the CD-TEXT, and the Q sub-channel. It finds the pregap of each track, the ISRCs and the catalogue number with `dc::cd::scan_layout()`. When the scan fails, the rip continues with pregaps of 0, and the log tells why. It also looks for CD+G, CD+EG and CD+MIDI data (`detect_cdg()`). A disc with no audio track gets no scan: `DiscInfo::needs_image()` is true, and the program rips a disc image.
 2. The program gets the album data: `album_from_release()` for a MusicBrainz release (`dc::net::MusicBrainzClient::lookup_disc()` with `to_disc_toc()`), `album_from_cd_text()`, or the text that the user types.
 3. `fetch_accuraterip()` gets the AccurateRip database file of the disc, and `fetch_ctdb()` gets the CTDB entries. A disc that is not in a database is not an error.
 4. `rip_album()` rips the tracks, writes the files, repairs them with the CTDB repair data when necessary, waits for the encodes, and checks the tracks against AccurateRip and CTDB. With `ctdb_submit`, it also makes the CTDB submission, which `submit_ctdb()` sends.
-5. For a CD+G disc, `rip_cdg_files()` writes a `.cdg` file for each track.
+5. For a CD+G or CD+EG disc, `rip_cdg_files()` writes a `.cdg` file for each track. For a CD+MIDI disc, it writes a `.mid` file for each track with MIDI data.
 
 When `AlbumMetadata::cover` has a cover, `rip_album()` puts it into the tags of each encoded file as the front cover (with `dc::tags`), and writes it into the folder of the rip as `cover.jpg` or `cover.png`. `fetch_cover_art()` gets the 500-pixel front cover of a MusicBrainz release from the Cover Art Archive. A cover that fails does not fail the rip: `RipReport::cover_error` and the log tell why.
 
-See [discs.md](discs.md) for CTDB, read offsets, CD+G and disc images. See [HDCD](#hdcd) for HDCD discs.
+See [discs.md](discs.md) for CTDB, read offsets, CD+G, CD+EG, CD+MIDI and disc images. See [HDCD](#hdcd) for HDCD discs.
 
 ## Gap modes
 
@@ -89,8 +89,8 @@ Only a file with HDCD gets a decoded file. A track without codes on an HDCD disc
 
 ## Tests
 
-The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`) of three tracks with pregaps. They check the sectors of each file in each gap mode, the read offset correction, the FLAC encode, the AccurateRip result, a rip of one track, a suspicious sector, a cancel and a file that exists. A fake HTTP client tests the AccurateRip download, the CTDB lookup, the CTDB repair data, the CTDB submission, the drive offset list and the cover download. The CTDB repair and offset tests are described in [discs.md](discs.md#tests). The FLAC test checks the front cover in the tags and the cover file. The CD+G and image tests use an emulated disc for raw reads (`libs/engine/tests/raw_disc.hpp`) with CD+G packs in each layout, sectors that read wrong once, sectors that always read differently, and sectors that fail. The demo disc has CD+G graphics, so the window tests rip `.cdg` files too. The HDCD tests (`hdcd_scan_test.cpp` and `rip_session_test.cpp`) make HDCD audio with the HDCD encoder of core (`libs/engine/tests/hdcd_audio.hpp`). They rip a disc whose track 2 has HDCD, to WAV and to FLAC, and check the report, the tags, the log and the decoded files.
+The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`) of three tracks with pregaps. They check the sectors of each file in each gap mode, the read offset correction, the FLAC encode, the AccurateRip result, a rip of one track, a suspicious sector, a cancel and a file that exists. A fake HTTP client tests the AccurateRip download, the CTDB lookup, the CTDB repair data, the CTDB submission, the drive offset list and the cover download. The CTDB repair and offset tests are described in [discs.md](discs.md#tests). The FLAC test checks the front cover in the tags and the cover file. The CD+G and image tests use an emulated disc for raw reads (`libs/engine/tests/raw_disc.hpp`) with CD+G packs in each layout, sectors that read wrong once, sectors that always read differently, and sectors that fail. The demo disc has CD+G graphics, so the window tests rip `.cdg` files too. The CD+EG and CD+MIDI tests (`karaoke_test.cpp`) make discs with CD+G, CD+EG and MIDI packs, and with MIDI packs only. They check the kind, that a MIDI-only disc gets no `.cdg` files, and that each `.mid` file has the MIDI data of the sectors of its track file. The HDCD tests (`hdcd_scan_test.cpp` and `rip_session_test.cpp`) make HDCD audio with the HDCD encoder of core (`libs/engine/tests/hdcd_audio.hpp`). They rip a disc whose track 2 has HDCD, to WAV and to FLAC, and check the report, the tags, the log and the decoded files.
 
 ## Benchmarks
 
-`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute, the HDCD scan and the decoded WAV file of 10 s of HDCD audio, and the copy of a 10 s SACD image to DSF, DSDIFF and FLAC. Core measures the CTDB checksums.
+`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute, the `.mid` files of one minute of dense CD+MIDI data (`BM_RipMidiMinute`, about 146 ms in Debug, the same as the `.cdg` files), and a disc image of one minute, the HDCD scan and the decoded WAV file of 10 s of HDCD audio, and the copy of a 10 s SACD image to DSF, DSDIFF and FLAC. Core measures the CTDB checksums.

@@ -7,7 +7,7 @@
 | Command | Effect |
 | --- | --- |
 | `rip` | Rips the disc. This is the command when you give only options |
-| `info` | Shows the disc: the kind (audio, CD+G, CD-i, data), the TOC, the pregaps, the ISRCs, the disc IDs, the album data and the MusicBrainz releases |
+| `info` | Shows the disc: the kind (audio, CD+G, CD+EG, CD+MIDI, CD-i, data), the TOC, the pregaps, the ISRCs, the disc IDs, the album data and the MusicBrainz releases |
 | `drives` | Lists the CD drives |
 | `offset` | Finds the read offset of the drive: from the AccurateRip drive offset list, and with the disc in the drive. See [discs.md](discs.md#read-offsets) |
 | `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
@@ -34,7 +34,7 @@ Run `deckcast-dub-cli help` for the full list. The most important options are:
 | `--no-ctdb` | Do not check the rip against the CUETools database (CTDB) |
 | `--no-ctdb-repair` | Do not repair the rip with the CTDB repair data |
 | `--ctdb-submit` | Send a good rip to CTDB: the checksums and the repair data, with no audio and no personal data. See [discs.md](discs.md#ctdb-submission) |
-| `--no-cdg` | Do not write `.cdg` files for a CD+G disc |
+| `--no-cdg` | Do not write `.cdg` and `.mid` files for a CD+G, CD+EG or CD+MIDI disc |
 | `--hdcd-decode` | Also write a decoded 24-bit file of each HDCD track, in the folder `HDCD 24-bit`. See [engine.md](engine.md#hdcd) |
 | `--image` | Rip a disc image (BIN, CUE and SUB) and no track files. A CD-i disc or a disc with no audio always gets an image. See [discs.md](discs.md) |
 | `--no-sub` | Do not write the SUB file of a disc image |
@@ -59,7 +59,7 @@ For example: `deckcast-dub-cli sacd album.iso --format flac --out ~/Music`. Ctrl
 | --- | --- |
 | 0 | All tracks are secure. Each track is accurate, or the disc is not in AccurateRip or CTDB. For a disc image: each sector is secure |
 | 1 | An error stopped the program. The message tells why |
-| 2 | The rip is complete, but a track has suspicious sectors, or an SACD track has frames that are not in the image (they become silence),, is not accurate, or did not encode, or a `.cdg` file lost graphics packs. Or the library step failed. Read the log and the messages |
+| 2 | The rip is complete, but a track has suspicious sectors, or an SACD track has frames that are not in the image (they become silence),, is not accurate, or did not encode, or a `.cdg` or `.mid` file lost sub-channel packs. Or the library step failed. Read the log and the messages |
 
 ## Test a real drive
 

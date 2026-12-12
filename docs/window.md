@@ -32,7 +32,7 @@ At this time, **Copy › CD or DVD** rips an audio CD, and **Copy › SACD image
 5. Select the format, the gap mode, the read offset of the drive and the output folder. Type the folder, or click **Browse...** to choose it in the folder dialog. When a database is connected, keep **Add to library** on to add the files to its library. See [library.md](library.md).
 6. Click **Start ripping**. The Status column shows the progress of each track as a bar and a percentage. **Cancel** stops the rip.
 
-The status bar shows the kind of the disc: Audio CD, CD+G, CD-i, Enhanced CD, Mixed-mode CD or Data CD. For a CD+G disc, the rip also writes a `.cdg` file next to each audio file. Turn on **Disc image** to rip a disc image (BIN, CUE and SUB) in place of track files. For a CD-i disc or a disc with no audio, **Disc image** is always on, and the button is **Rip disc image**. See [discs.md](discs.md).
+The status bar shows the kind of the disc: Audio CD, CD+G, CD+EG, CD+MIDI (or graphics and MIDI), CD-i, Enhanced CD, Mixed-mode CD or Data CD. For a CD+G or CD+EG disc, the rip also writes a `.cdg` file next to each audio file. For a CD+MIDI disc, it writes a `.mid` file next to each audio file with MIDI data. Turn on **Disc image** to rip a disc image (BIN, CUE and SUB) in place of track files. For a CD-i disc or a disc with no audio, **Disc image** is always on, and the button is **Rip disc image**. See [discs.md](discs.md).
 
 The rip finds HDCD in each track. The Status column then adds "HDCD", and the log names the tracks. The files keep the audio of the disc. Turn on **Decode HDCD** to also write a decoded 24-bit file of each HDCD track in the folder `HDCD 24-bit`. See [engine.md](engine.md#hdcd). Track 6 of the demo disc has HDCD.
 

@@ -109,7 +109,7 @@ std::string usage() {
            "  --no-ctdb-repair     Do not repair the rip with the CTDB repair data\n"
            "  --ctdb-submit        Send a good rip to CTDB (the checksums, the repair data, the drive name,\n"
            "                       the artist and the title; no audio and no personal data)\n"
-           "  --no-cdg             Do not write .cdg files for a CD+G disc\n"
+           "  --no-cdg             Do not write .cdg and .mid files for a CD+G, CD+EG or CD+MIDI disc\n"
            "  --hdcd-decode        Also write a decoded 24-bit file of each HDCD track, in \"HDCD 24-bit\"\n"
            "  --image              Rip a disc image (BIN, CUE and SUB) and no track files\n"
            "  --no-sub             Do not write the SUB file (the sub-channel) of a disc image\n"

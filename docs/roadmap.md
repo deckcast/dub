@@ -221,6 +221,8 @@ Clean room: `dub/clean-room/cd-subcode-modes.md` (CD+EG and CD+MIDI) and `dub/cl
 
 Dub writes discs that work with existing Photo CD readers and players. Dub does not ship a CD-i application in the `CDI` folder. If a player needs one, step 8 records it.
 
+Status: steps 1 and 2 are done. Core decodes CD+EG and CD+MIDI packs (`deckcast/cd/subcode_modes.hpp`), and the rip writes `.cdg` files for CD+EG and `.mid` files for CD+MIDI. No real CD+EG or CD+MIDI disc was tested.
+
 Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these discs only.
 
 ## Not planned now

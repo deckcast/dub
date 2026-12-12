@@ -710,7 +710,8 @@ void MainWindow::start_rip() {
 
     events->on_cdg_progress = [this](int track, f64 p) {
         post_([this, track, p] {
-            progress_text_->set_text("CD+G graphics, track " + std::to_string(track));
+            const std::string kind = loaded_ && loaded_->disc.cdg ? loaded_->disc.cdg->kind() : std::string("CD+G");
+            progress_text_->set_text(kind + " data, track " + std::to_string(track));
             progress_->set_progress(static_cast<f32>(p));
         });
     };
@@ -1055,13 +1056,24 @@ void MainWindow::apply_report(Result<RipReport> report, std::optional<LibraryOut
     const auto folder =
         report_->tracks.empty() ? std::string{} : path_to_utf8(report_->tracks.front().output.parent_path());
     std::string library_text = library_ ? " " + library_->text : std::string{};
+    const std::string sub_kind = loaded_ && loaded_->disc.cdg ? loaded_->disc.cdg->kind() : std::string("CD+G");
     if (report_->cdg) {
-        library_text += " CD+G: " + std::to_string(report_->cdg->tracks.size()) + " .cdg files" +
+        std::string files;
+        if (report_->cdg->cdg_files() > 0) {
+            files = std::to_string(report_->cdg->cdg_files()) + " .cdg files";
+        }
+        if (report_->cdg->midi_files() > 0) {
+            files += (files.empty() ? "" : ", ") + std::to_string(report_->cdg->midi_files()) + " .mid files";
+        }
+        if (files.empty()) {
+            files = "no files";
+        }
+        library_text += " " + sub_kind + ": " + files +
                         (report_->cdg->dropped() > 0
-                             ? ", " + std::to_string(report_->cdg->dropped()) + " graphics packs could not be read."
+                             ? ", " + std::to_string(report_->cdg->dropped()) + " sub-channel packs could not be read."
                              : ".");
     } else if (!report_->cdg_error.empty()) {
-        library_text += " CD+G: " + report_->cdg_error + ".";
+        library_text += " " + sub_kind + ": " + report_->cdg_error + ".";
     }
     const bool library_ok = !library_ || library_->ok;
     if (report_->ok() && library_ok) {

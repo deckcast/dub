@@ -223,6 +223,34 @@ void BM_RipCdgMinute(benchmark::State& state) {
 }
 BENCHMARK(BM_RipCdgMinute)->Unit(benchmark::kMillisecond);
 
+/// Measures the .mid files of one minute of an emulated CD+MIDI disc with a dense MIDI stream (110
+/// bytes in each 12 packs): the reads, the decode, the MIDI parse and the writes.
+void BM_RipMidiMinute(benchmark::State& state) {
+    BenchDir dir("dub_bench_midi");
+    std::vector<dc::cd::MidiByte> bytes;
+    const auto packs = static_cast<dc::u64>(kMinute) * 4;
+    for (dc::u64 p = 0; p < packs; p += 2) {
+        bytes.push_back({p, static_cast<dc::u8>(0x90 | (p % 16))});
+        bytes.push_back({p, static_cast<dc::u8>(p % 128)});
+        bytes.push_back({p, static_cast<dc::u8>((p / 3) % 128)});
+    }
+    dub::test::RawDisc disc(kMinute);
+    disc.set_subchannel(dc::cd::encode_rw(dc::cd::pack_midi(bytes, packs), dc::cd::RwLayout::swap_delay));
+    const auto toc = minute_toc(true);
+    dub::CdgFormat format{dc::cd::SubchannelMode::raw, dc::cd::RwLayout::swap_delay, 0};
+    format.midi_packs = 1;
+    const std::vector<dub::TrackFile> files{
+        {0, 1, 0, 1500, 0, 0}, {1, 2, 1500, 3000, 1500, 0}, {2, 3, 3000, kMinute, 3000, 0}};
+    const std::vector<std::filesystem::path> outputs{dir.path() / "1.cdg", dir.path() / "2.cdg", dir.path() / "3.cdg"};
+    dub::CdgSettings settings;
+    settings.overwrite = true;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::rip_cdg(disc, toc, format, files, outputs, settings));
+    }
+    state.SetItemsProcessed(static_cast<s64>(state.iterations()) * kMinute);
+}
+BENCHMARK(BM_RipMidiMinute)->Unit(benchmark::kMillisecond);
+
 /// Measures a disc image of one minute with two reads of each sector and the SUB file.
 void BM_RipImageMinute(benchmark::State& state) {
     BenchDir dir("dub_bench_image");

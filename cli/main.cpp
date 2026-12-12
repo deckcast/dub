@@ -77,7 +77,7 @@ void print_info(const dub::DiscInfo& disc, const dub::AlbumMetadata& album,
                 disc.drive.revision.c_str());
     std::printf("Disc: %s (TOC disc type: %s)\n", disc.kind().c_str(), dc::cd::to_string(disc.toc.disc_type));
     if (disc.cdg) {
-        std::printf("CD+G: %s, %s\n",
+        std::printf("%s: %s, %s\n", disc.cdg->kind().c_str(),
                     disc.cdg->subchannel == dc::cd::SubchannelMode::raw ? "raw sub-channel" : "R-W data",
                     dc::cd::to_string(disc.cdg->layout));
     }
@@ -458,19 +458,25 @@ int run(const dub::cli::Options& options) {
         std::function<void(int, f64)> cdg_progress;
         if (!o.quiet) {
             cdg_progress = [](int track, f64 p) {
-                std::fprintf(stderr, "\rCD+G track %2d: %3.0f%%", track, p * 100.0);
+                std::fprintf(stderr, "\rSub-channel track %2d: %3.0f%%", track, p * 100.0);
             };
         }
         auto cdg = dub::rip_cdg_files(raw, disc.value(), report.value(), settings, cdg_progress, &g_cancel);
         if (!cdg.ok()) {
-            note("\nCD+G: " + cdg.error().message);
+            note("\n" + disc.value().cdg->kind() + ": " + cdg.error().message);
             cdg_ok = false;
         } else {
             for (const auto& t : cdg.value().tracks) {
-                std::printf("%s\n", t.file.string().c_str());
+                if (!t.file.empty()) {
+                    std::printf("%s\n", t.file.string().c_str());
+                }
+                if (!t.midi_file.empty()) {
+                    std::printf("%s\n", t.midi_file.string().c_str());
+                }
             }
             if (cdg.value().dropped() > 0) {
-                note("\nCD+G: " + std::to_string(cdg.value().dropped()) + " graphics packs could not be read");
+                note("\n" + disc.value().cdg->kind() + ": " + std::to_string(cdg.value().dropped()) +
+                     " sub-channel packs could not be read");
                 cdg_ok = false;
             }
         }
