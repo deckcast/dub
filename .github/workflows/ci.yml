@@ -75,6 +75,44 @@ jobs:
           python3 -I external/core/tools/check_doc_summaries.py app
           python3 -I external/core/tools/check_doc_summaries.py cli
 
+  # The CD-i Photo CD viewer is 68000 code. The build uses the committed
+  # libs/engine/src/photo_cd_viewer_code.inc, so this job checks that the file matches the sources,
+  # then runs the viewer on an emulated 68000 with a fake of the system calls.
+  photo-cd-viewer:
+    name: CD-i Photo CD viewer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore apt and pip packages
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/apt-cache
+            ~/.cache/pip
+          key: m68k-viewer-${{ runner.os }}-v1
+      - name: Install the 68000 cross compiler and Unicorn
+        run: |
+          mkdir -p ~/apt-cache/partial
+          sudo apt-get update -q
+          sudo apt-get install -y -q -o Dir::Cache::Archives="$HOME/apt-cache" gcc-m68k-linux-gnu
+          sudo chown -R "$USER" ~/apt-cache
+          python3 -m venv ~/viewer-venv
+          ~/viewer-venv/bin/pip install -q unicorn==2.1.4
+      - name: Save apt and pip packages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/apt-cache
+            ~/.cache/pip
+          key: m68k-viewer-${{ runner.os }}-v1
+      - name: Build the viewer and compare
+        run: |
+          python3 -I player/photocd/build.py
+          git diff --exit-code -- libs/engine/src/photo_cd_viewer_code.inc
+      - name: Run the viewer on an emulated 68000
+        run: ~/viewer-venv/bin/python -I player/photocd/smoke_test.py
+
   build:
     name: ${{ matrix.preset }}
     strategy:

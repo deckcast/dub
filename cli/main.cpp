@@ -584,7 +584,8 @@ int run_photo_cd_make(const dub::cli::Options& o) {
     std::printf("%s\n%s\n", report.value().bin.string().c_str(), report.value().cue.string().c_str());
     if (!o.quiet) {
         note("Photo CD " + report.value().serial + ", " + std::to_string(report.value().pictures) + " pictures, " +
-             std::to_string(report.value().sectors) + " sectors");
+             std::to_string(report.value().sectors) + " sectors" +
+             (report.value().cdi_viewer ? ", with the CD-i viewer" : ""));
     }
     return 0;
 }

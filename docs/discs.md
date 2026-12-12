@@ -112,8 +112,9 @@ To keep a Photo CD as a disc image, rip it as a disc image: a Photo CD has no au
 - `read_picture_file()` reads JPEG, PNG, BMP, GIF (the first frame) and TGA files with stb_image. A transparent pixel is put on black.
 - Each picture becomes an Image Pac with `dc::fs::make_image_pac()`: the picture is scaled to fit the frame of the largest size (Base, 4Base or 16Base), with black bars. A portrait picture is stored on its side with the rotation code that turns it upright. An Image Pac (`.pcd`) source goes on the disc as it is.
 - The Image Pacs go into a temporary folder next to the BIN file, and Dub removes the folder after the make. Thus the pictures are not all in memory at the same time.
-- The disc image is a BIN file with raw Mode 2 Form 1 sectors (2352 bytes) and a CUE sheet with one `MODE2/2352` track. The volume is ISO 9660 with the CD-ROM XA marks, `PHOTO_CD/INFO.PCD`, `OVERVIEW.PCD`, `IMAGES/IMGnnnn.PCD` and an empty `CDI` folder. A disc holds up to 80 minutes of sectors: about 100 pictures at 16Base.
-- The disc has no CD-i application, because those programs belong to Philips and Kodak. A CD-i player cannot show the disc. Burn the image as a CD-ROM XA disc (for example `cdrdao` with the CUE sheet).
+- The disc image is a BIN file with raw Mode 2 Form 1 sectors (2352 bytes) and a CUE sheet with one `MODE2/2352` track. The volume is ISO 9660 with the CD-ROM XA marks, `PHOTO_CD/INFO.PCD`, `OVERVIEW.PCD`, `IMAGES/IMGnnnn.PCD` and a `CDI` folder. A disc holds up to 80 minutes of sectors: about 100 pictures at 16Base.
+- The `CDI` folder has the Dub CD-i viewer, an original program, and each picture again as a 384 x 280 DYUV file. The application identifier of the volume names the viewer, so a CD-i player starts it. The viewer shows the pictures as a slideshow; a click goes to the next or the previous picture. Set `cdi_viewer` to false to leave out the viewer. See [photo-cd-viewer.md](photo-cd-viewer.md).
+- The disc has no Philips or Kodak programs. Burn the image as a CD-ROM XA disc (for example `cdrdao` with the CUE sheet).
 - The make does not add a session to a multisession Photo CD, and it does not burn the disc yet (milestone 2).
 
 The command-line program has the `photocd-make` command (see [cli.md](cli.md#photo-cds)). The window makes Photo CDs on the page **Create › Photo CD** (see [window.md](window.md#make-a-photo-cd)).

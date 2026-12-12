@@ -17,6 +17,7 @@ dub_add_library(engine
     src/gap_plan.cpp
     src/hdcd_scan.cpp
     src/karaoke.cpp
+    src/photo_cd_cdi.cpp
     src/photo_cd_copy.cpp
     src/photo_cd_make.cpp
     src/raw_reader.cpp
@@ -48,6 +49,7 @@ dub_add_library(engine
     tests/gap_plan_test.cpp
     tests/hdcd_scan_test.cpp
     tests/karaoke_test.cpp
+    tests/photo_cd_cdi_test.cpp
     tests/photo_cd_copy_test.cpp
     tests/photo_cd_make_test.cpp
     tests/rip_session_test.cpp

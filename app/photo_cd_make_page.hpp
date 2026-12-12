@@ -42,6 +42,10 @@ struct MakeSource {
 /// Pac gives its Base/16 level, upright.
 [[nodiscard]] MakeSource read_make_source(const std::filesystem::path& file);
 
+/// Sets the CD-i viewer of the make from the choice of the page: 0 none, 1 click to go on, 2 5 s,
+/// 3 8 s, 4 15 s for each picture. Another value gives 8 s.
+void apply_cdi_choice(int choice, PhotoCdMakeSettings& settings);
+
 /// The widgets and the logic of the Create › Photo CD page.
 class PhotoCdMakePage {
 public:
@@ -141,6 +145,7 @@ private:
     ui::Label* preview_label_{nullptr};
     ui::Dropdown* level_{nullptr};
     ui::Dropdown* color_{nullptr};
+    ui::Dropdown* cdi_{nullptr};
     ui::CheckBox* overwrite_box_{nullptr};
     ui::TextField* output_file_{nullptr};
     ui::Button* output_button_{nullptr};

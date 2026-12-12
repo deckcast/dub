@@ -3,6 +3,8 @@
 
 #include "deckcast/dub/photo_cd_make.hpp"
 
+#include "deckcast/dub/photo_cd_cdi.hpp"
+
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -211,6 +213,7 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
         return fail(ErrorCode::io, "Cannot make the folder " + temp.folder.string());
     }
     std::vector<fs::PcdDiscImage> images;
+    std::vector<fs::PcdCdiFile> cdi_files;
     u64 pac_sectors = 0;
     for (usize i = 0; i < n; ++i) {
         if (cancelled()) {
@@ -219,12 +222,14 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
         const std::filesystem::path& source = settings.pictures[i];
         std::filesystem::path pac_file;
         u64 size = 0;
+        fs::PcdRgb upright;
         if (lower(source.extension().string()) == ".pcd") {
             auto bytes = read_bytes(source);
             if (!bytes.ok()) {
                 return bytes.error();
             }
-            if (auto info = fs::read_image_pac_info(bytes.value()); !info.ok()) {
+            auto info = fs::read_image_pac_info(bytes.value());
+            if (!info.ok()) {
                 return fail(info.error().code, source.string() + ": " + info.error().message);
             }
             size = bytes.value().size();
@@ -232,6 +237,13 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
                 return fail(ErrorCode::parse, source.string() + " is not a whole Image Pac");
             }
             pac_file = source;
+            if (settings.cdi_viewer) {
+                auto planes = fs::decode_image_pac(bytes.value(), fs::PcdLevel::base);
+                if (!planes.ok()) {
+                    return fail(planes.error().code, source.string() + ": " + planes.error().message);
+                }
+                upright = fs::rotate_rgb(fs::pcd_to_rgb(planes.value(), settings.color), info.value().rotation);
+            }
         } else {
             auto picture = read_picture_file(source);
             if (!picture.ok()) {
@@ -251,6 +263,20 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
                 return ok.error();
             }
             size = pac.value().bytes.size();
+            if (settings.cdi_viewer) {
+                upright = std::move(picture.value());
+            }
+        }
+        if (settings.cdi_viewer) {
+            auto dyuv = photo_cd_cdi_picture(upright);
+            if (!dyuv.ok()) {
+                return fail(dyuv.error().code, source.string() + ": " + dyuv.error().message);
+            }
+            const std::string name = photo_cd_cdi_picture_name(i + 1);
+            if (auto ok = write_bytes(temp.folder / name, dyuv.value()); !ok.ok()) {
+                return ok.error();
+            }
+            cdi_files.push_back({name, dyuv.value().size(), fs::file_reader(temp.folder / name)});
         }
         pac_sectors += size / fs::kPcdSectorBytes;
         images.push_back({size, fs::file_reader(pac_file)});
@@ -258,8 +284,10 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
             progress(static_cast<int>(i + 1), static_cast<f64>(i + 1) / static_cast<f64>(n + 1));
         }
     }
-    // The file system and OVERVIEW.PCD need about 30 sectors and 18 for each picture.
-    if (pac_sectors + 18 * n + 64 > kPhotoCdMaxSectors) {
+    // The file system and OVERVIEW.PCD need about 30 sectors and 18 for each picture. The CD-i
+    // part needs the viewer and one DYUV file for each picture.
+    const u64 cdi_sectors = settings.cdi_viewer ? 16 + n * ((kCdiPictureBytes + 2047) / 2048) : 0;
+    if (pac_sectors + cdi_sectors + 18 * n + 64 > kPhotoCdMaxSectors) {
         return fail(ErrorCode::unsupported, "The pictures do not fit on an 80-minute CD");
     }
     // A cancel stops the image writer at its next read.
@@ -282,6 +310,20 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
     fs::PhotoCdDiscOptions disc_options;
     disc_options.serial = report.serial;
     disc_options.created = created;
+    if (settings.cdi_viewer) {
+        auto module = photo_cd_viewer_module();
+        if (!module.ok()) {
+            return module.error();
+        }
+        const u64 module_size = module.value().size();
+        cdi_files.push_back(
+            {std::string(kPhotoCdViewerFile), module_size, fs::bytes_reader(std::move(module.value()))});
+        std::vector<u8> index = photo_cd_cdi_index(static_cast<u16>(n), settings.cdi_hold_seconds);
+        const u64 index_size = index.size();
+        cdi_files.push_back({std::string(kPhotoCdIndexFile), index_size, fs::bytes_reader(std::move(index))});
+        disc_options.application = std::string(kPhotoCdViewerPath);
+        disc_options.cdi_files = std::move(cdi_files);
+    }
     auto disc = fs::write_photo_cd_disc(images, disc_options, *sink.value());
     sink.value().reset();
     if (!disc.ok()) {
@@ -295,6 +337,7 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
     }
     report.sectors = disc.value().sectors;
     report.pictures = static_cast<int>(n);
+    report.cdi_viewer = settings.cdi_viewer;
     if (progress) {
         progress(0, 1.0);
     }

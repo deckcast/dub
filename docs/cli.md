@@ -77,6 +77,8 @@ IMAGE is a CUE sheet, a raw BIN file (2352-byte sectors) or an ISO file. A file 
 | `--color C` | `kodak` (default) or `srgb`, as for `photocd` |
 | `--name FILE` | The name of the BIN file (default: `PHOTO_CD.BIN`). The CUE sheet gets the same name |
 | `--serial S` | The disc serial in `INFO.PCD`, 1 to 12 characters (default: `DUB` and the time) |
+| `--cdi-hold N` | The time of each picture in the CD-i slideshow, 0 to 3600 seconds. 0 shows the next picture only after a click (default: 8) |
+| `--no-cdi` | Leave out the CD-i viewer. A CD-i player then cannot show the disc |
 
 For example: `deckcast-dub-cli photocd-make ~/Pictures/Trip --out ~/Discs --name TRIP.BIN`. The program writes the paths of the BIN and CUE files.
 

@@ -124,6 +124,7 @@ TEST(PhotoCdMakePage, MakesADiscFromAFolder) {
     f.make(page);
     ASSERT_TRUE(page.last_report().has_value()) << page.notice_text();
     EXPECT_EQ(page.last_report()->pictures, 2);
+    EXPECT_TRUE(page.last_report()->cdi_viewer);
     EXPECT_EQ(model.cell(0, 4), "On the disc");
     EXPECT_TRUE(std::filesystem::exists(f.settings.output_dir / "PHOTO_CD.CUE"));
     auto image = PhotoCdImage::open(f.settings.output_dir / "PHOTO_CD.CUE");
@@ -182,6 +183,21 @@ TEST(PhotoCdMakePage, ReadsAnImagePac) {
     ASSERT_NE(source.thumb, nullptr);
     EXPECT_EQ(source.thumb->width, 128);
     EXPECT_EQ(source.thumb->height, 192);
+}
+
+/// The CD-i choice of the page sets the viewer and the hold time of the make.
+TEST(PhotoCdMakePage, CdiChoice) {
+    PhotoCdMakeSettings settings;
+    apply_cdi_choice(0, settings);
+    EXPECT_FALSE(settings.cdi_viewer);
+    apply_cdi_choice(1, settings);
+    EXPECT_TRUE(settings.cdi_viewer);
+    EXPECT_EQ(settings.cdi_hold_seconds, 0);
+    apply_cdi_choice(4, settings);
+    EXPECT_EQ(settings.cdi_hold_seconds, 15);
+    apply_cdi_choice(9, settings);
+    EXPECT_TRUE(settings.cdi_viewer);
+    EXPECT_EQ(settings.cdi_hold_seconds, 8);
 }
 
 }  // namespace
