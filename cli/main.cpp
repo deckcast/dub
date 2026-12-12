@@ -421,6 +421,9 @@ int run(const dub::cli::Options& options) {
             }
             std::array<char, 16> crc{};
             std::snprintf(crc.data(), crc.size(), "%08X", static_cast<unsigned>(t.file_crc32));
+            if (t.hdcd) {
+                state += ", HDCD";
+            }
             std::fprintf(stderr, "\rTrack %2d: CRC %s, %s\n", t.number, crc.data(), state.c_str());
         };
     }
@@ -475,6 +478,12 @@ int run(const dub::cli::Options& options) {
         std::printf("%s\n", t.output.string().c_str());
         if (!t.encode_error.empty()) {
             note("Track " + std::to_string(t.number) + ": " + t.encode_error);
+        }
+        if (!t.hdcd_output.empty()) {
+            std::printf("%s\n", t.hdcd_output.string().c_str());
+        }
+        if (!t.hdcd_error.empty()) {
+            note("Track " + std::to_string(t.number) + ": HDCD decode failed, " + t.hdcd_error);
         }
     }
     if (!report.value().log.empty()) {

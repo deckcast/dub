@@ -10,6 +10,7 @@
 #include <deckcast/cd/rip_log.hpp>
 #include <deckcast/dub/cover_art.hpp>
 #include <deckcast/dub/cue_sheet.hpp>
+#include <deckcast/dub/hdcd_scan.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/dub/wav_writer.hpp>
 #include <deckcast/media/encode_queue.hpp>
@@ -76,8 +77,15 @@ struct FileState {
     std::optional<WavWriter> writer;
     cd::Crc32 crc;
     cd::Crc32SkipZero crc_skip_zero;
+    HdcdScan hdcd;
     bool finished{false};
 };
+
+/// Keeps the HDCD report of a file when the decoder found HDCD.
+void set_hdcd(FileState& f) {
+    const auto report = f.hdcd.report();
+    f.result.hdcd = report.detected ? std::optional(report) : std::nullopt;
+}
 
 /// Sends the audio of the disc stream to the files of the plan, and drops audio that is in no file.
 class Router {
@@ -155,6 +163,7 @@ public:
         f.writer.reset();
         f.result.file_crc32 = f.crc.value();
         f.result.file_crc32_skip_zero = f.crc_skip_zero.value();
+        set_hdcd(f);
         f.finished = true;
         return {};
     }
@@ -171,6 +180,7 @@ private:
         }
         f.crc.update(data);
         f.crc_skip_zero.update(data);
+        f.hdcd.add(data);
         return f.writer->write(data);
     }
 
@@ -254,7 +264,7 @@ private:
     Router::Dropped& dropped_;
 };
 
-/// Calculates the CRCs of each file, and the CRCs and the AccurateRip checksums of the TOC range of
+/// Calculates the CRCs and the HDCD report of each file, and the CRCs and the AccurateRip checksums of the TOC range of
 /// each track, from the audio after a repair. Then it checks the AccurateRip result again.
 Result<void> recalculate(DiscAudio& audio, std::vector<FileState>& files, const DiscInfo& disc,
                          const std::optional<AccurateRipData>& accuraterip) {
@@ -277,16 +287,19 @@ Result<void> recalculate(DiscAudio& audio, std::vector<FileState>& files, const 
     for (auto& f : files) {
         cd::Crc32 crc;
         cd::Crc32SkipZero crc_skip_zero;
+        f.hdcd.reset();
         auto ok = each_part(s64{f.result.plan.first} * kSectorBytes, s64{f.result.plan.end} * kSectorBytes,
                             [&](std::span<const u8> part) {
                                 crc.update(part);
                                 crc_skip_zero.update(part);
+                                f.hdcd.add(part);
                             });
         if (!ok.ok()) {
             return ok;
         }
         f.result.file_crc32 = crc.value();
         f.result.file_crc32_skip_zero = crc_skip_zero.value();
+        set_hdcd(f);
 
         auto& rip = f.result.rip;
         const usize index = f.result.plan.toc_index;
@@ -456,6 +469,31 @@ std::string ctdb_log(const std::optional<cd::CtdbData>& ctdb, const RipReport& r
     return out;
 }
 
+/// Gives the HDCD lines of the log: the tracks with HDCD and their decoded files.
+std::string hdcd_log(const RipReport& report, const std::filesystem::path& folder) {
+    const auto found = std::count_if(report.tracks.begin(), report.tracks.end(),
+                                     [](const TrackResult& t) { return t.hdcd.has_value(); });
+    if (found == 0) {
+        return "HDCD: not found\n";
+    }
+    std::string out = "HDCD: found in " + std::to_string(found) + " of " + std::to_string(report.tracks.size()) +
+                      " tracks. The files hold the audio of the disc without a change\n";
+    for (const auto& t : report.tracks) {
+        if (!t.hdcd) {
+            continue;
+        }
+        out += "  Track " + std::to_string(t.number) + ": " + hdcd_summary(*t.hdcd) + "\n";
+        if (!t.hdcd_output.empty()) {
+            out += "  Track " + std::to_string(t.number) +
+                   " decoded: " + t.hdcd_output.lexically_relative(folder).generic_string() + "\n";
+        }
+        if (!t.hdcd_error.empty()) {
+            out += "  Track " + std::to_string(t.number) + " decode failed: " + t.hdcd_error + "\n";
+        }
+    }
+    return out;
+}
+
 /// Gives the CTDB repair and submission lines of the log.
 std::string ctdb_repair_log(const RipReport& report) {
     std::string out;
@@ -538,7 +576,7 @@ bool RipReport::ok() const noexcept {
         return false;
     }
     return std::all_of(tracks.begin(), tracks.end(), [](const TrackResult& t) {
-        return t.secure() && t.encoded && (!t.accurate || t.accurate->accurate()) &&
+        return t.secure() && t.encoded && t.hdcd_error.empty() && (!t.accurate || t.accurate->accurate()) &&
                (!t.ctdb || !t.ctdb->checked || t.ctdb->accurate());
     });
 }
@@ -607,14 +645,29 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
         }
     }
 
-    // The encode queue. Its callback finds the track of a job from the output file.
+    // The encode queue. Its callback finds the track of a job from the output file. The names of the
+    // decoded HDCD files are known before the queue starts, so the callback only reads the maps.
     std::map<std::filesystem::path, int> number_of_output;
+    std::map<std::filesystem::path, int> number_of_hdcd;
     for (const auto& f : files) {
         number_of_output[f.result.output] = f.result.number;
+        if (settings.hdcd_decode && settings.codec) {
+            number_of_hdcd[hdcd_output_for(f.result.output, ".flac")] = f.result.number;
+        }
     }
     std::mutex encode_mutex;
     std::map<int, std::string> encode_errors;
+    std::map<int, std::string> hdcd_errors;
     media::EncodeQueue queue(settings.encode_threads, [&](const media::JobStatus& status) {
+        if (const auto h = number_of_hdcd.find(status.output); h != number_of_hdcd.end()) {
+            if (media::is_finished(status.state)) {
+                const std::lock_guard lock(encode_mutex);
+                hdcd_errors[h->second] = status.state == media::JobState::done ? std::string{}
+                                         : status.error.empty()                ? std::string("The encode failed")
+                                                                               : status.error;
+            }
+            return;
+        }
         const auto it = number_of_output.find(status.output);
         if (it == number_of_output.end()) {
             return;
@@ -644,7 +697,56 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
     if ((ctdb && ctdb->found && all_needed) || may_submit) {
         ctdb_sum.emplace(toc, may_repair || may_submit);
     }
-    std::vector<media::EncodeJob> deferred;
+    std::vector<FileState*> deferred;
+    std::set<int> hdcd_queued;
+
+    // Queues the encode of a track file, with the HDCD tag when the file has HDCD. With hdcd_decode,
+    // it also writes the decoded 24-bit WAV file of a file with HDCD, and queues its FLAC encode.
+    const auto queue_track = [&](FileState& f) {
+        auto tags = track_tags(album, f.result.number, track_total);
+        if (settings.codec) {
+            media::EncodeJob job;
+            job.input = f.result.wav;
+            job.output = f.result.output;
+            job.overwrite = settings.overwrite;
+            job.options.codec = *settings.codec;
+            job.options.compression_level = settings.compression_level;
+            job.options.bit_rate = settings.bit_rate;
+            job.options.tags = tags;
+            if (f.result.hdcd) {
+                job.options.tags.emplace_back(kHdcdTag, kHdcdTagEncoded);
+            }
+            queue.submit(std::move(job));
+        }
+        if (!f.result.hdcd || !settings.hdcd_decode) {
+            return;
+        }
+        const auto wav = hdcd_output_for(f.result.output, ".wav");
+        const auto decoded = settings.codec ? hdcd_output_for(f.result.output, ".flac") : wav;
+        if (!settings.overwrite && (std::filesystem::exists(wav) || std::filesystem::exists(decoded))) {
+            f.result.hdcd_error = "The file exists: " + decoded.string();
+            return;
+        }
+        if (auto made = write_hdcd_wav(f.result.wav, wav); !made.ok()) {
+            f.result.hdcd_error = made.error().message;
+            return;
+        }
+        if (!settings.codec) {
+            f.result.hdcd_output = wav;
+            return;
+        }
+        media::EncodeJob job;
+        job.input = wav;
+        job.output = decoded;
+        job.overwrite = settings.overwrite;
+        job.options.codec = media::Codec::flac;
+        job.options.compression_level = settings.codec == media::Codec::flac ? settings.compression_level : -1;
+        job.options.bits_per_sample = 24;
+        job.options.tags = std::move(tags);
+        job.options.tags.emplace_back(kHdcdTag, kHdcdTagDecoded);
+        hdcd_queued.insert(f.result.number);
+        queue.submit(std::move(job));
+    };
 
     Router router(files, may_repair);
     for (const usize k : needed) {
@@ -685,22 +787,13 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
                 f.result.accurate = cd::match_accuraterip(accuraterip->entries, disc.accuraterip, k,
                                                           f.result.rip.accuraterip_v1, f.result.rip.accuraterip_v2);
             }
-            if (settings.codec) {
-                media::EncodeJob job;
-                job.input = f.result.wav;
-                job.output = f.result.output;
-                job.overwrite = settings.overwrite;
-                job.options.codec = *settings.codec;
-                job.options.compression_level = settings.compression_level;
-                job.options.bit_rate = settings.bit_rate;
-                job.options.tags = track_tags(album, f.result.number, track_total);
-                if (may_repair) {
-                    deferred.push_back(std::move(job));
-                } else {
-                    queue.submit(std::move(job));
-                }
-            } else {
+            if (!settings.codec) {
                 f.result.encoded = true;
+            }
+            if (may_repair) {
+                deferred.push_back(&f);
+            } else {
+                queue_track(f);
             }
             if (events.on_track_ripped) {
                 events.on_track_ripped(f.result);
@@ -727,8 +820,8 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
             ctdb_sum.emplace(std::move(again).value());
         }
     }
-    for (auto& job : deferred) {
-        queue.submit(std::move(job));
+    for (auto* f : deferred) {
+        queue_track(*f);
     }
     queue.wait_all();
 
@@ -741,6 +834,17 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
             if (f.result.encoded && !settings.keep_wav) {
                 std::error_code ignored;
                 std::filesystem::remove(f.result.wav, ignored);
+            }
+            if (hdcd_queued.contains(f.result.number)) {
+                const auto h = hdcd_errors.find(f.result.number);
+                f.result.hdcd_error = h == hdcd_errors.end() ? "The encode did not run" : h->second;
+                if (f.result.hdcd_error.empty()) {
+                    f.result.hdcd_output = hdcd_output_for(f.result.output, ".flac");
+                    if (!settings.keep_wav) {
+                        std::error_code ignored;
+                        std::filesystem::remove(hdcd_output_for(f.result.output, ".wav"), ignored);
+                    }
+                }
             }
         }
         report.tracks.push_back(std::move(f.result));
@@ -837,6 +941,7 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
         report.log_text += "Catalogue number: " + disc.mcn + "\n";
     }
     report.log_text += "Output format: " + std::string(codec_name(settings.codec)) + "\n";
+    report.log_text += hdcd_log(report, folder);
     report.log_text += ctdb_log(ctdb, report);
     report.log_text += ctdb_repair_log(report);
     if (!report.cover.empty()) {

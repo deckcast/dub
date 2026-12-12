@@ -25,6 +25,7 @@ struct AppSettings {
     bool online{true};                              ///< Ask MusicBrainz and AccurateRip.
     bool add_to_library{true};                      ///< Add the files of a rip to the shared library.
     bool disc_image{false};                         ///< Rip a disc image (BIN, CUE and SUB) and no track files.
+    bool hdcd_decode{false};                        ///< Also write a decoded 24-bit file of each HDCD track.
     bool show_start_page{true};                     ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.

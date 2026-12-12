@@ -109,6 +109,7 @@ std::string usage() {
            "  --ctdb-submit        Send a good rip to CTDB (the checksums, the repair data, the drive name,\n"
            "                       the artist and the title; no audio and no personal data)\n"
            "  --no-cdg             Do not write .cdg files for a CD+G disc\n"
+           "  --hdcd-decode        Also write a decoded 24-bit file of each HDCD track, in \"HDCD 24-bit\"\n"
            "  --image              Rip a disc image (BIN, CUE and SUB) and no track files\n"
            "  --no-sub             Do not write the SUB file (the sub-channel) of a disc image\n"
            "  --library            Add the files to the shared DeckCast library and record the rip\n"
@@ -290,6 +291,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.ctdb_submit = true;
         } else if (a == "--no-offset-list") {
             o.offset_list = false;
+        } else if (a == "--hdcd-decode") {
+            o.settings.hdcd_decode = true;
         } else if (a == "--no-cdg") {
             o.settings.write_cdg = false;
         } else if (a == "--image") {

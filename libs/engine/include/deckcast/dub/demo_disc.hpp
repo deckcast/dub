@@ -25,7 +25,11 @@ namespace dc::dub {
 /// Gives the album data of the demo disc.
 [[nodiscard]] AlbumMetadata demo_album();
 
-/// Reads the demo disc: a quiet tone with a different pitch on each track. Each read takes
+/// The index of the demo track with HDCD codes: track 6, "Neon".
+inline constexpr usize kDemoHdcdTrack = 5;
+
+/// Reads the demo disc: a quiet tone with a different pitch on each track. Track 6 (kDemoHdcdTrack)
+/// is HDCD audio, made from the same tone with the HDCD encoder of core. Each read takes
 /// delay_us microseconds, so that a demo rip shows the progress. Raw reads give the same audio and
 /// the CD+G packs of the demo, interleaved as on a disc.
 class DemoSectorReader final : public cd::SectorReader, public RawSectorReader {

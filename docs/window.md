@@ -34,6 +34,8 @@ At this time, only **Copy › CD or DVD** works: it rips an audio CD. The other 
 
 The status bar shows the kind of the disc: Audio CD, CD+G, CD-i, Enhanced CD, Mixed-mode CD or Data CD. For a CD+G disc, the rip also writes a `.cdg` file next to each audio file. Turn on **Disc image** to rip a disc image (BIN, CUE and SUB) in place of track files. For a CD-i disc or a disc with no audio, **Disc image** is always on, and the button is **Rip disc image**. See [discs.md](discs.md).
 
+The rip finds HDCD in each track. The Status column then adds "HDCD", and the log names the tracks. The files keep the audio of the disc. Turn on **Decode HDCD** to also write a decoded 24-bit file of each HDCD track in the folder `HDCD 24-bit`. See [engine.md](engine.md#hdcd). Track 6 of the demo disc has HDCD.
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -46,10 +48,12 @@ Click **About** in the header to show the About box. The About box shows the ver
 | Not accurate (...) | A database has the disc, but no rip in it has this checksum ("no"). The rip can have errors, or the disc is a different pressing |
 | Secure | Each sector gave the same data in two or more reads. The disc is not in AccurateRip or CTDB |
 | N suspicious | N sectors did not give the same data twice. Read the log |
+| ..., HDCD | The track has HDCD codes. The file keeps the audio of the disc |
+| ..., HDCD decode failed | The decoded 24-bit file of an HDCD track failed. Read the log |
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Add to library**, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |

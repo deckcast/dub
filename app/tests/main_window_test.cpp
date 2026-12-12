@@ -59,6 +59,7 @@ TEST(MainWindow, ReadsAndRipsTheDemoDisc) {
     settings.output_dir = dir;
     settings.format = OutputFormat::wav;
     settings.online = false;
+    settings.hdcd_decode = true;
     MainWindow window(root, posts.poster(), make_demo_source(0), settings, {});
     root.layout({1280, 800});
     window.wait_for_worker();
@@ -91,6 +92,12 @@ TEST(MainWindow, ReadsAndRipsTheDemoDisc) {
     EXPECT_EQ(window.last_report()->cdg->tracks.size(), 8U);
     EXPECT_EQ(window.last_report()->cdg->dropped(), 0);
     EXPECT_TRUE(std::filesystem::exists(cdg_file_for(window.last_report()->tracks.front().output)));
+    // Track 6 of the demo disc has HDCD: the status says so, and the decoded 24-bit file is made.
+    const auto& hdcd = window.last_report()->tracks[5];
+    ASSERT_TRUE(hdcd.hdcd.has_value());
+    EXPECT_TRUE(std::filesystem::exists(hdcd.hdcd_output)) << hdcd.hdcd_output;
+    EXPECT_EQ(window.track_model().cell(5, 8), "Secure, HDCD");
+    EXPECT_EQ(window.track_model().cell(4, 8), "Secure");
     EXPECT_EQ(window.last_report()->cover.filename(), "cover.png");
     EXPECT_TRUE(std::filesystem::exists(window.last_report()->cover));
     std::filesystem::remove_all(dir, ec);
@@ -187,7 +194,8 @@ TEST(MainWindow, AddsTheRipToTheLibrary) {
     window.wait_for_worker();
     posts.drain();
     EXPECT_EQ(window.earlier_rips().rfind("Last rip: ", 0), 0U) << window.earlier_rips();
-    EXPECT_NE(window.earlier_rips().find("8 tracks, no problems."), std::string::npos) << window.earlier_rips();
+    // Track 6 of the demo disc has HDCD.
+    EXPECT_NE(window.earlier_rips().find("8 tracks, no problems, HDCD."), std::string::npos) << window.earlier_rips();
     std::filesystem::remove_all(dir, ec);
 }
 

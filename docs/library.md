@@ -10,14 +10,14 @@ When a database is connected, Dub adds the files after a rip to the music librar
 | --- | --- | --- |
 | Tracks | The library tables of core (`dc_library`) | One track for each output file, with the tags of the file. A second rip of the same files reads the tags again and keeps the rating, the colour and the plays |
 | Rips | The table `dub_rip` | One row for each rip: the time, the MusicBrainz disc ID, the AccurateRip disc identity, the release, the album, the drive, the read offset, the gap mode, the CUE sheet, the log and the result |
-| Rip tracks | The table `dub_rip_track` | One row for each track of a rip: the library track, the file, the copy CRC, the file CRC, the AccurateRip checksums and confidence, the suspicious sectors, the extra reads, the peak and the encode error |
+| Rip tracks | The table `dub_rip_track` | One row for each track of a rip: the library track, the file, the copy CRC, the file CRC, the AccurateRip checksums and confidence, the suspicious sectors, the extra reads, the peak, the encode error, the HDCD summary (empty when the track has no HDCD) and the decoded 24-bit file |
 | Changes | The change log of core (`dc_change`) | A change for each library track and for each rip, with the origin `dub` |
 
 All writes of one rip are in one transaction. Thus the other programs see the complete rip or nothing.
 
 A track that has no file (for example after a failed encode) gets no library track and a note. The rip is still recorded.
 
-The Dub tables are the schema module `dub` (version 1). There is a schema for each back end of core: SQLite, MySQL and MariaDB, PostgreSQL, SQL Server and Firebird. The tests of Dub use SQLite. The rip tracks refer to the library tracks by ID, without a foreign key, because the library is a different schema module.
+The Dub tables are the schema module `dub` (version 2). Version 2 adds the columns `hdcd` and `hdcd_file` to `dub_rip_track`. A database of version 1 gets them when Dub opens it, and its rip tracks have no HDCD. There is a schema for each back end of core: SQLite, MySQL and MariaDB, PostgreSQL, SQL Server and Firebird. The tests of Dub use SQLite. The rip tracks refer to the library tracks by ID, without a foreign key, because the library is a different schema module.
 
 ## Connect to a database
 
@@ -50,7 +50,7 @@ The shared DeckCast library uses the profile that core finds. See `external/core
 
 | Program | Behaviour |
 | --- | --- |
-| Window | When a database is connected, the **Add to library** box in the rip row turns the step on or off (default on). Without a database, the box is disabled. The result notice tells how many tracks are new or updated. When you read a disc that was ripped before, a notice tells the date and the result of the last rip. In the `--demo` mode, **Shared DeckCast library** connects to a database in memory, so the demo does not change your library |
+| Window | When a database is connected, the **Add to library** box in the rip row turns the step on or off (default on). Without a database, the box is disabled. The result notice tells how many tracks are new or updated. When you read a disc that was ripped before, a notice tells the date and the result of the last rip, and "HDCD" when a track of that rip has HDCD. In the `--demo` mode, **Shared DeckCast library** connects to a database in memory, so the demo does not change your library |
 | Command line | No database by default. `--library` uses the shared DeckCast library, and `--database FILE` uses a SQLite file that exists. A failure of the step gives the exit status 2 |
 
 ## Code

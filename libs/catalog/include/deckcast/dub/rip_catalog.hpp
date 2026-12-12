@@ -41,7 +41,7 @@ inline constexpr std::string_view kCatalogOrigin = "dub";
 inline constexpr std::string_view kCatalogModule = "dub";
 
 /// The schema version of the Dub tables that this code writes.
-inline constexpr int kCatalogSchemaVersion = 1;
+inline constexpr int kCatalogSchemaVersion = 2;
 
 /// The ID of a rip in the catalog. IDs start at 1.
 using RipId = s64;
@@ -61,6 +61,8 @@ struct RipTrackRecord {
     s64 extra_reads{0};                        ///< The reads after the first reads of each sector.
     f64 peak{0.0};                             ///< The largest sample magnitude, 0 to 1.
     std::string encode_error;                  ///< Why the encode failed, or empty.
+    std::string hdcd;  ///< What the HDCD decoder found (see hdcd_summary()), or empty when the file has no HDCD.
+    std::filesystem::path hdcd_file;  ///< The decoded 24-bit file, or empty.
 
     /// Compares all the fields.
     friend bool operator==(const RipTrackRecord&, const RipTrackRecord&) = default;

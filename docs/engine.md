@@ -18,6 +18,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/disc_image.hpp` | `ImageSettings`, `ImageReport`, `rip_image`, `make_image_cue_sheet` and `data_sector_mode` |
 | `deckcast/dub/gap_plan.hpp` | `GapMode`, `TrackFile` and `plan_track_files` |
 | `deckcast/dub/wav_writer.hpp` | `WavWriter` and `cd_wav_header` |
+| `deckcast/dub/hdcd_scan.hpp` | `HdcdScan`, `hdcd_summary`, `hdcd_output_for` and `write_hdcd_wav`: HDCD on rips |
 | `deckcast/dub/cue_sheet.hpp` | `CueTrackFile` and `make_cue_sheet` |
 | `deckcast/dub/rip_session.hpp` | `RipSettings`, `TrackResult`, `RipReport`, `CtdbRepairReport`, `RipEvents`, `rip_album`, `rip_cdg_files` and `image_path` |
 | `deckcast/dub/time_format.hpp` | `format_sector_time` ("m:ss.ff") and `format_size` |
@@ -33,7 +34,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 
 When `AlbumMetadata::cover` has a cover, `rip_album()` puts it into the tags of each encoded file as the front cover (with `dc::tags`), and writes it into the folder of the rip as `cover.jpg` or `cover.png`. `fetch_cover_art()` gets the 500-pixel front cover of a MusicBrainz release from the Cover Art Archive. A cover that fails does not fail the rip: `RipReport::cover_error` and the log tell why.
 
-See [discs.md](discs.md) for CTDB, read offsets, CD+G and disc images.
+See [discs.md](discs.md) for CTDB, read offsets, CD+G and disc images. See [HDCD](#hdcd) for HDCD discs.
 
 ## Gap modes
 
@@ -64,10 +65,31 @@ The name of each track file comes from `name_pattern` and the tags (see `dc::med
 
 The tags have the FFmpeg names that `dc_media` writes: `artist`, `album_artist`, `album`, `title`, `track` ("3/12"), `disc`, `date`, `genre`, `composer`, and `ISRC`, `BARCODE`, `MUSICBRAINZ_ALBUMID`, `MUSICBRAINZ_TRACKID` and `MUSICBRAINZ_DISCID` when they are known.
 
+## HDCD
+
+An HDCD disc has control codes in the low bit of its 16-bit audio. A player with an HDCD decoder uses the codes to give about 20 bits of range. The rip engine uses the decoder of core (`dc::dsp::HdcdDecoder`) to find the codes. It does not change the rip.
+
+- While a file is written, `HdcdScan` decodes its audio and counts the codes. After a CTDB repair, the engine scans the repaired audio again.
+- `TrackResult::hdcd` holds the report of a file with HDCD: the codes, peak extension and the largest gain step. It is empty for a file without HDCD.
+- The file keeps the audio of the disc, bit for bit. Thus the CRCs, AccurateRip and CTDB do not change.
+- An encoded file with HDCD gets the tag `HDCD` with the value `Yes`.
+- The log gives the tracks with HDCD, for example `Track 2: peak extension permanent, gain down to -6.0 dB, 812 codes`, or `HDCD: not found`.
+
+With `RipSettings::hdcd_decode`, each file with HDCD also gets a decoded 24-bit file in the folder `HDCD 24-bit` next to it, with the same name:
+
+- With a codec, the decoded file is a 24-bit FLAC file with the tag `HDCD` set to `Decoded`. The engine writes a 24-bit WAV file first (`write_hdcd_wav()`), encodes it, and removes it after a good encode (`keep_wav` keeps it).
+- Without a codec, the decoded file is the 24-bit WAV file.
+- The decoded level is 6 dB below the disc level when no code is active. Peak extension gives back the full level of the loud peaks.
+- A file that exists is not replaced unless `overwrite` is set. A decoded file that fails does not stop the rip: `TrackResult::hdcd_error` and the log tell why, and `RipReport::ok()` is false.
+
+Track 6 of the demo disc (`kDemoHdcdTrack`) is HDCD audio, made with the HDCD encoder of core, so that the window and its tests show HDCD.
+
+Only a file with HDCD gets a decoded file. A track without codes on an HDCD disc keeps its 16-bit file only.
+
 ## Tests
 
-The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`) of three tracks with pregaps. They check the sectors of each file in each gap mode, the read offset correction, the FLAC encode, the AccurateRip result, a rip of one track, a suspicious sector, a cancel and a file that exists. A fake HTTP client tests the AccurateRip download, the CTDB lookup, the CTDB repair data, the CTDB submission, the drive offset list and the cover download. The CTDB repair and offset tests are described in [discs.md](discs.md#tests). The FLAC test checks the front cover in the tags and the cover file. The CD+G and image tests use an emulated disc for raw reads (`libs/engine/tests/raw_disc.hpp`) with CD+G packs in each layout, sectors that read wrong once, sectors that always read differently, and sectors that fail. The demo disc has CD+G graphics, so the window tests rip `.cdg` files too.
+The tests rip an emulated disc (`external/core/libs/cd/tests/emulated_disc.hpp`) of three tracks with pregaps. They check the sectors of each file in each gap mode, the read offset correction, the FLAC encode, the AccurateRip result, a rip of one track, a suspicious sector, a cancel and a file that exists. A fake HTTP client tests the AccurateRip download, the CTDB lookup, the CTDB repair data, the CTDB submission, the drive offset list and the cover download. The CTDB repair and offset tests are described in [discs.md](discs.md#tests). The FLAC test checks the front cover in the tags and the cover file. The CD+G and image tests use an emulated disc for raw reads (`libs/engine/tests/raw_disc.hpp`) with CD+G packs in each layout, sectors that read wrong once, sectors that always read differently, and sectors that fail. The demo disc has CD+G graphics, so the window tests rip `.cdg` files too. The HDCD tests (`hdcd_scan_test.cpp` and `rip_session_test.cpp`) make HDCD audio with the HDCD encoder of core (`libs/engine/tests/hdcd_audio.hpp`). They rip a disc whose track 2 has HDCD, to WAV and to FLAC, and check the report, the tags, the log and the decoded files.
 
 ## Benchmarks
 
-`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute. Core measures the CTDB checksums.
+`dub_engine_bench` measures the time format, the gap plan of 99 tracks, the WAV writer (10 s of audio), and the rip of 10 s from the emulated disc, with WAV output and with the FLAC encode. It also measures the `.cdg` files of one minute and a disc image of one minute, and the HDCD scan and the decoded WAV file of 10 s of HDCD audio. Core measures the CTDB checksums.

@@ -269,6 +269,7 @@ private:
     ui::CheckBox* library_box_{nullptr};
     ui::Button* rip_button_{nullptr};
     ui::CheckBox* image_box_{nullptr};
+    ui::CheckBox* hdcd_box_{nullptr};
     ui::ImageView* cover_view_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::ProgressBar* progress_{nullptr};
