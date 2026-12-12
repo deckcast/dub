@@ -43,7 +43,7 @@ The rip finds HDCD in each track. The Status column then adds "HDCD", and the lo
 1. Click **Copy**, then **SACD image**.
 2. Type the path of the image file (`.iso`) and click **Read image**, or click **Browse...** to choose it. The page shows the album, the areas and the tracks of the image. The image must not be encrypted.
 3. If the image has a stereo area and a multi-channel area, select the area in the list.
-4. Select the format: **DSF**, **DSDIFF** or **FLAC**. For FLAC, select 88.2 kHz or 176.4 kHz. A DST area goes only to DSDIFF at this time: the DST frames stay as they are.
+4. Select the format: **DSF**, **DSDIFF** or **FLAC**. For FLAC, select 88.2 kHz or 176.4 kHz. For a DST area, DSDIFF keeps the DST frames as they are, and DSF and FLAC decode them.
 5. Select the output folder. Turn on **Replace files** to write over files that exist.
 6. Click **Copy tracks**. The Status column shows the progress of each track. **Cancel** stops the copy.
 

@@ -528,6 +528,11 @@ int run_sacd(const dub::cli::Options& o) {
                  " frames are not in the image");
             missing = true;
         }
+        if (t.bad_frames > 0) {
+            note("Track " + std::to_string(t.number) + ": " + std::to_string(t.bad_frames) +
+                 " DST frames did not decode (silence in their place)");
+            missing = true;
+        }
     }
     return missing ? 2 : 0;
 }

@@ -4,6 +4,7 @@
 #include "deckcast/dub/sacd_copy.hpp"
 
 #include <deckcast/dsp/dsd.hpp>
+#include <deckcast/dsp/dst.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/media/encode_queue.hpp>
 #include <deckcast/media/encoder.hpp>
@@ -143,13 +144,14 @@ std::optional<std::span<const u8>> plain_bytes(const fs::SacdFrame& f, usize fra
     return bytes.first(frame_bytes);
 }
 
-/// Copies one track: reads its frames one second at a time and gives them to the sink. A missing plain
-/// frame becomes DSD silence; a missing DST frame is left out and counted.
-Result<void> copy_track(fs::BlockSource& source, const fs::SacdDisc& disc, const fs::SacdArea& area, bool dst,
-                        const fs::SacdTrack& track, TrackSink& sink, SacdTrackResult& result,
+/// Copies one track: reads its frames one second at a time and gives them to the sink. With keep_dst,
+/// each DST frame goes to the sink as it is, and a missing DST frame is left out and counted. Else
+/// each frame becomes plain DSD: a DST-coded frame through the decoder, and a missing frame or a
+/// frame that does not decode becomes DSD silence and is counted.
+Result<void> copy_track(fs::BlockSource& source, const fs::SacdDisc& disc, const fs::SacdArea& area, bool keep_dst,
+                        dsp::DstDecoder& decoder, const fs::SacdTrack& track, TrackSink& sink, SacdTrackResult& result,
                         const std::function<void(int, f64)>& progress, const std::atomic<bool>* cancel) {
     const usize frame_bytes = area.frame_bytes();
-    const std::vector<u8> silence(frame_bytes, formats::kDsdSilence);
     std::vector<u8> chunk;
     for (u32 done = 0; done < track.frames;) {
         if (cancel != nullptr && cancel->load()) {
@@ -161,7 +163,7 @@ Result<void> copy_track(fs::BlockSource& source, const fs::SacdDisc& disc, const
         if (!frames.ok()) {
             return frames.error();
         }
-        if (dst) {
+        if (keep_dst) {
             u32 expected = first;
             for (const auto& f : frames.value()) {
                 result.missing_frames += f.time - expected;
@@ -175,12 +177,13 @@ Result<void> copy_track(fs::BlockSource& source, const fs::SacdDisc& disc, const
             chunk.assign(static_cast<usize>(n) * frame_bytes, formats::kDsdSilence);
             std::vector<bool> present(n, false);
             for (const auto& f : frames.value()) {
-                const auto plain = plain_bytes(f, frame_bytes);
-                if (!plain) {
-                    return fail(ErrorCode::unsupported, "The track has DST-coded frames in a plain DSD area");
-                }
                 const usize at = static_cast<usize>(f.time - first);
-                std::copy(plain->begin(), plain->end(), chunk.begin() + static_cast<std::ptrdiff_t>(at * frame_bytes));
+                const auto target = std::span(chunk).subspan(at * frame_bytes, frame_bytes);
+                if (const auto plain = plain_bytes(f, frame_bytes)) {
+                    std::copy(plain->begin(), plain->end(), target.begin());
+                } else if (!decoder.decode(f.bytes, target).ok()) {
+                    ++result.bad_frames;
+                }
                 present[at] = true;
             }
             result.missing_frames += static_cast<u32>(std::count(present.begin(), present.end(), false));
@@ -256,11 +259,8 @@ Result<SacdCopyReport> copy_sacd(fs::BlockSource& source, const SacdCopySettings
     }
     const fs::SacdArea& area = *chosen;
     report.dst = area.format == fs::SacdFrameFormat::dst;
-    if (report.dst && settings.output != SacdOutput::dsdiff) {
-        return fail(ErrorCode::unsupported,
-                    "The area has DST frames. Copy it to DSDIFF, which keeps the DST frames: DeckCast has no DST "
-                    "decoder yet");
-    }
+    const bool keep_dst = report.dst && settings.output == SacdOutput::dsdiff;
+    dsp::DstDecoder decoder(area.channels);
     for (const int n : settings.tracks) {
         if (n < 1 || static_cast<usize>(n) > area.tracks.size()) {
             return fail(ErrorCode::invalid_argument, "Track " + std::to_string(n) + " is not in the area");
@@ -304,11 +304,12 @@ Result<SacdCopyReport> copy_sacd(fs::BlockSource& source, const SacdCopySettings
         result.number = number;
         result.output = p.file;
         result.frames = t.frames;
-        auto sink = TrackSink::open(settings, area, report.dst, p.file, track_tags(album, number, total));
+        auto sink = TrackSink::open(settings, area, keep_dst, p.file, track_tags(album, number, total));
         if (!sink.ok()) {
             return sink.error();
         }
-        if (auto ok = copy_track(source, report.disc, area, report.dst, t, sink.value(), result, progress, cancel);
+        if (auto ok =
+                copy_track(source, report.disc, area, keep_dst, decoder, t, sink.value(), result, progress, cancel);
             !ok.ok()) {
             return ok.error();
         }
