@@ -27,7 +27,7 @@ set(DC_BUILD_EXAMPLES OFF)
 set(DC_BUILD_UI ${DUB_BUILD_APP})
 # Only the core libraries that Dub uses. CMake adds the libraries that they need (dc_library adds
 # dc_db and dc_tags). Thus Dub does not need the third-party libraries of the other core libraries.
-set(DC_LIBRARIES "cd;dsp;media;net;library")
+set(DC_LIBRARIES "cd;dsp;fs;formats;media;net;library")
 if(DUB_BUILD_APP)
   list(APPEND DC_LIBRARIES ui)
 endif()
@@ -54,6 +54,7 @@ target_include_directories(dub_test_support INTERFACE
 
 add_subdirectory(libs/engine)
 add_subdirectory(libs/catalog)
+add_subdirectory(libs/cdi)
 add_subdirectory(cli)
 if(DUB_BUILD_APP)
   add_subdirectory(app)

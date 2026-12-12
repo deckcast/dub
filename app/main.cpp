@@ -8,6 +8,7 @@
 //   --screenshot FILE   Draw the window with the demo disc during a rip into a PNG file, and stop.
 //   --database-dialog   With --screenshot: draw the dialog "Connect to a database?" in place of the rip.
 //   --start-page        With --screenshot: draw the start page in place of the rip.
+//   --cdi-project FILE  With --screenshot: draw Create › CD-i title with the project compiled and playing.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -20,6 +21,7 @@
 #include <string>
 #include <utility>
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/ui/image.hpp>
@@ -45,6 +47,7 @@ struct Args {
     std::string screenshot;
     bool database_dialog{false};
     bool start_page{false};
+    std::string cdi_project;
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
@@ -61,6 +64,8 @@ Args parse_args(int argc, char** argv) {
             a.start_page = true;
         } else if (std::strcmp(argv[i], "--database-dialog") == 0) {
             a.database_dialog = true;
+        } else if (std::strcmp(argv[i], "--cdi-project") == 0 && i + 1 < argc) {
+            a.cdi_project = argv[++i];
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
         }
@@ -116,7 +121,16 @@ int screenshot(const Args& a) {
     window.wait_for_cover();
     drain();
     window.show_page(a.start_page ? app::Page::start : app::Page::copy_disc);
-    if (a.database_dialog) {
+    if (!a.cdi_project.empty()) {
+        window.show_page(app::Page::create_cdi);
+        if (auto ok = window.cdi().open_project(dc::path_from_utf8(a.cdi_project)); !ok.ok()) {
+            std::fprintf(stderr, "deckcast-dub: %s\n", ok.error().message.c_str());
+            return 1;
+        }
+        window.cdi().start_preview();
+        window.cdi().wait_for_worker();
+        drain();
+    } else if (a.database_dialog) {
         window.show_database_dialog();
     } else {
         window.connect_database(demo_catalog);

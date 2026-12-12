@@ -75,6 +75,35 @@ jobs:
           python3 -I external/core/tools/check_doc_summaries.py app
           python3 -I external/core/tools/check_doc_summaries.py cli
 
+  # The CD-i player program is 68000 code. The build uses the committed
+  # libs/cdi/src/cdi_player_code.inc, so this job checks that the file matches the sources.
+  cdi-player:
+    name: CD-i player code
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore apt packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-cache
+          key: apt-m68k-${{ runner.os }}-v1
+      - name: Install the 68000 cross compiler
+        run: |
+          mkdir -p ~/apt-cache/partial
+          sudo apt-get update -q
+          sudo apt-get install -y -q -o Dir::Cache::Archives="$HOME/apt-cache" gcc-m68k-linux-gnu
+          sudo chown -R "$USER" ~/apt-cache
+      - name: Save apt packages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/apt-cache
+          key: apt-m68k-${{ runner.os }}-v1
+      - name: Build the player and compare
+        run: |
+          python3 -I player/cdi/build.py
+          git diff --exit-code -- libs/cdi/src/cdi_player_code.inc
+
   build:
     name: ${{ matrix.preset }}
     strategy:

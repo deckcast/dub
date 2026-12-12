@@ -200,6 +200,7 @@ void MainWindow::build() {
         }
     };
     shell_ = std::make_unique<Shell>(root_, std::move(actions), settings_.show_start_page);
+    cdi_ = std::make_unique<CdiWorkspace>(root_, shell_->page(Page::create_cdi), post_);
     if (!settings_.show_start_page) {
         const auto last = page_from_key(settings_.last_page);
         shell_->show(last && *last != Page::start ? *last : Page::copy_disc);

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Finds the test and benchmark libraries of Dub. Core finds all other libraries.
+# Finds the test and benchmark libraries of Dub, and nlohmann_json for dub_cdi. Core finds all
+# other libraries.
 # Core skips GoogleTest and Google Benchmark when its own tests are off, so Dub finds them here.
 # With vcpkg they come from vcpkg.json. With DC_FETCH_DEPS=ON, FetchContent downloads them.
 include(FetchContent)
@@ -36,5 +37,21 @@ if(DUB_BUILD_BENCHMARKS AND NOT TARGET benchmark::benchmark_main)
       GIT_TAG 192ef10025eb2c4cdd392bc502f0c852196baa48 # v1.9.5
       GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(benchmark)
+  endif()
+endif()
+
+# dub_cdi reads and writes its project file with nlohmann_json. Core finds it in its own folder
+# scope, so its imported target is not visible here. Find it again; with FetchContent the target
+# is global and already exists.
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  find_package(nlohmann_json 3.11 CONFIG QUIET)
+  if(NOT nlohmann_json_FOUND)
+    if(NOT DC_FETCH_DEPS)
+      message(FATAL_ERROR "nlohmann_json not found. Use a vcpkg preset, or set DC_FETCH_DEPS=ON.")
+    endif()
+    FetchContent_Declare(nlohmann_json
+      URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+      URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+    FetchContent_MakeAvailable(nlohmann_json)
   endif()
 endif()

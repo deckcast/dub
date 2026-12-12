@@ -25,6 +25,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::create_dvd_program, Tab::create, "create-dvd-program", "DVD programming",
      "Program the DVD navigation: registers, pre- and post-commands and button commands, as blocks or as "
      "text. Milestone 7 of the roadmap adds this page."},
+    {Page::create_cdi, Tab::create, "create-cdi", "CD-i title", ""},
     {Page::create_data, Tab::create, "create-data", "Data disc",
      "Build a data CD, DVD or BD: ISO 9660, Joliet and UDF, bootable discs, multisession and dual layer. "
      "Milestone 3 of the roadmap adds this page."},

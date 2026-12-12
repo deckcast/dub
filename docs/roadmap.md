@@ -23,7 +23,7 @@ The design canvas (draft 2) gives this layout. Each milestone puts its work in t
 
 - **Start page.** Four choices: Create, Copy, Burn and Explore. Below them, the discs that Dub finds in the drives, each with a suggested task, and the recent projects. The setting "Show this page when Dub starts" is in Settings › General. When it is off, Dub opens the last tab.
 - **File menu.** Open, Open folder, Open recent, Save, Save as, Import CUE sheet, Export, Close and Quit.
-- **Create.** Audio CD (milestone 6), DVD-Video menus and DVD programming (milestone 7), Data disc (milestone 3), Floppy (milestone 5), Image file (milestone 4), SACD and DSD masters and DVD-Audio (milestone 8), and Folder (see [Create from a folder](#create-from-a-folder)).
+- **Create.** Audio CD (milestone 6), DVD-Video menus and DVD programming (milestone 7), Data disc (milestone 3), Floppy (milestone 5), Image file (milestone 4), SACD and DSD masters and DVD-Audio (milestone 8), CD-i title (milestone 9), and Folder (see [Create from a folder](#create-from-a-folder)).
 - **Copy.** A CD, DVD or floppy to files, to an image, to another disc, or to more than one of these in one job. Optional verification: AccurateRip and CTDB, test and copy, and a compare of each written disc with the original. Floppies through a drive, a Greaseweazle or a KryoFlux.
 - **Burn.** An image or a Dub project to a CD, DVD, BD or floppy drive, or to one or more USB drives.
 - **Explore.** Open a disc, a drive or an image, and read or change it. **Files** shows the live files, the deleted files and the files that only an earlier session has. Add, replace, rename and delete files and folders. **Sessions** shows a map of the sessions and tracks, the sessions that a later session hides or writes over, and the unreadable sectors. Add a session to an appendable disc, close a session, finalize the disc, and blank a rewritable disc (quick or full). **Lost files** searches free space for files by their headers. Milestone 4 adds this tab, with the forensics and the builders of core. See [Changes in Explore](#changes-in-explore).
@@ -181,6 +181,23 @@ Core plan: `docs/specs/dsd.md` and `docs/specs/hi-res-mastering.md` in DeckCast 
 Status: step 2 is done in the engine, the command-line program (`--hdcd-decode`), the window (**Decode HDCD** and the track status) and the rip catalog of the library (schema version 2). The Explore tab (milestone 4) does not exist yet. When it opens an audio CD, it will show HDCD with the same scan.
 
 A pressed SACD needs a cutting master and a disc mark from licensed tools. Dub gives the DSDIFF Edited Master and the DDP fileset of the CD layer to the facility that makes them. Dub does not make CPPM or SACD encryption.
+
+## Milestone 9: CD-i authoring
+
+Dub makes CD-i titles: interactive discs for CD-i players and emulators. The format description is `dub/clean-room/cdi-format.md` in the project files, written from the public CD-i specification (Green Book) and checked against a real 1995 CD-i disc image. Its test vectors are in `dub/clean-room/cdi-vectors/`. A historical CD-i authoring program is studied only as a black box: its code is not decompiled, and its name, screens and artwork are not copied.
+
+| Step | Contents |
+| --- | --- |
+| 1 | Core: CD-i sectors (Mode 2 Form 1 and Form 2, EDC and ECC), the disc label, the path table, directories and real-time files with interleave. Copy and Explore open CD-i images. Benchmarks for EDC, ECC and the image writer |
+| 2 | Core: encoders and decoders for ADPCM audio (levels A, B and C, mono and stereo) and for DYUV, CLUT4, CLUT7, CLUT8, RL3, RL7 and RGB555 images, with benchmarks |
+| 3 | Project model: scenes with two image planes, a backdrop and a cursor; hotspots and their actions; audio and pictures on a timeline; transitions (cuts, wipes, dissolves, mattes, mosaics). A rate check tells the author when a real-time record needs more than the disc can read |
+| 4 | Preview that operates like a CD-i player: the planes, colour tables and transitions, ADPCM playback, and the pointer |
+| 5 | Player engine: an original OS-9/68000 program, built with an open 68000 toolchain, that plays the compiled project from the disc. Dub writes it to the disc as the application |
+| 6 | Make CD-i disc: a BIN/CUE image (with CD-DA tracks if the project has them), then burn it with the CD writer of milestone 2 |
+| 7 | Tests: test discs boot in an emulator (with player firmware that the user supplies) and on real players |
+| 8 | Later: CD-i Digital Video (MPEG-1) sectors, when a public description is available |
+
+State: steps 1 and 2 are done in core. Step 3 has the project model, the project file and the rate check (`libs/cdi`, see [cdi.md](cdi.md)) and the workspace (page **Create › CD-i title**). Step 4 has the preview engine, and the workspace shows it; the preview does not play the audio yet. Step 5 is done: the player program (`player/cdi`, see [cdi-player.md](cdi-player.md)) plays a compiled demo title in an emulator. Step 6 makes the BIN/CUE image; the burn is not done. Step 7: the demo title boots in an emulator; a real player is not tested.
 
 ## Not planned now
 
