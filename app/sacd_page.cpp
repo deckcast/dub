@@ -261,14 +261,14 @@ const fs::SacdArea* SacdPage::area() const noexcept {
     return a ? &*a : nullptr;
 }
 
-/// Tells if a copy can start: an image is open and the format fits the area. Without a DST decoder,
-/// a DST area goes only to DSDIFF.
+/// Tells if a copy can start: an image is open and the area has tracks. A DST area goes to each format:
+/// DSDIFF keeps the DST frames, and DSF and FLAC decode them.
 bool SacdPage::can_copy() const noexcept {
     const auto* a = area();
     if (state_ != State::ready || a == nullptr || a->tracks.empty()) {
         return false;
     }
-    return a->format != fs::SacdFrameFormat::dst || settings_.sacd_output == static_cast<int>(SacdOutput::dsdiff);
+    return true;
 }
 
 /// Makes the settings from the controls and copies on the worker thread, with the progress in the bar.
@@ -356,9 +356,15 @@ void SacdPage::apply_report(Result<SacdCopyReport> report) {
     track_status_.assign(area() != nullptr ? area()->tracks.size() : 0, "");
     for (usize i = 0; i < report_->tracks.size() && i < track_status_.size(); ++i) {
         const auto& t = report_->tracks[i];
-        missing += t.missing_frames;
-        track_status_[i] =
-            t.missing_frames == 0 ? "Copied" : "Copied, " + std::to_string(t.missing_frames) + " frames missing";
+        missing += t.missing_frames + t.bad_frames;
+        std::string status = "Copied";
+        if (t.missing_frames > 0) {
+            status += ", " + std::to_string(t.missing_frames) + " frames missing";
+        }
+        if (t.bad_frames > 0) {
+            status += ", " + std::to_string(t.bad_frames) + " bad DST frames";
+        }
+        track_status_[i] = std::move(status);
     }
     update_rows();
     progress_->set_progress(1.0f);
@@ -372,8 +378,8 @@ void SacdPage::apply_report(Result<SacdCopyReport> report) {
                         to_string(static_cast<SacdOutput>(settings_.sacd_output)),
                     folder);
     } else {
-        show_notice(ui::NoticeKind::warning, "The image does not have all frames",
-                    std::to_string(missing) + " frames are missing. Dub wrote silence in their place. " + folder);
+        show_notice(ui::NoticeKind::warning, "Some frames are missing or did not decode",
+                    std::to_string(missing) + " frames. Dub wrote silence in their place. " + folder);
     }
 }
 
@@ -416,12 +422,6 @@ void SacdPage::set_state(State state) {
     output_button_->set_enabled(idle);
     cancel_button_->set_enabled(state == State::copying);
     copy_button_->set_enabled(can_copy());
-    const auto* a = area();
-    if (state == State::ready && a != nullptr && a->format == fs::SacdFrameFormat::dst && !can_copy()) {
-        copy_button_->set_tooltip("This area has DST frames. Choose DSDIFF: it keeps the DST frames as they are.");
-    } else {
-        copy_button_->set_tooltip("");
-    }
     relayout();
 }
 

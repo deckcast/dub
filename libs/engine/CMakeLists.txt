@@ -56,3 +56,8 @@ dub_add_library(engine
     dub_test_support)
 
 target_compile_definitions(dub_engine PRIVATE DUB_VERSION="${PROJECT_VERSION}")
+
+if(TARGET dub_engine_tests)
+  # The DST frames of the core tests, for the decoded SACD copy.
+  target_compile_definitions(dub_engine_tests PRIVATE DUB_DST_VECTORS="${PROJECT_SOURCE_DIR}/external/core/libs/dsp/tests/dst")
+endif()

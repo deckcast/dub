@@ -47,7 +47,7 @@ Ctrl+C stops the rip at the next block. The files of the track that was ripping 
 
 | Option | Effect |
 | --- | --- |
-| `--format F` | `dsf` (default), `dsdiff` or `flac`. An area with DST frames needs `dsdiff` |
+| `--format F` | `dsf` (default), `dsdiff` or `flac`. For an area with DST frames, `dsdiff` keeps the frames, and `dsf` and `flac` decode them |
 | `--multichannel` | Copy the multi-channel area. The default is the stereo area |
 | `--rate N` | The FLAC sample rate: `88200` (default) or `176400` |
 

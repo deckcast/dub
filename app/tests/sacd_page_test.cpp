@@ -128,7 +128,8 @@ TEST(SacdPage, ReadsAndCopiesAnImage) {
     EXPECT_NE(page.notice_text().find("The copy failed"), std::string::npos) << page.notice_text();
 }
 
-/// Checks that a DST area copies only to DSDIFF, and that a file that is not SACD gives a notice.
+/// Checks that a DST area copies to each format (frames that are not real DST count as bad frames), and that a
+/// file that is not SACD gives a notice.
 TEST(SacdPage, DstAreaAndBadImage) {
     Fixture f;
     f.settings.output_dir = f.dir.path() / "out";
@@ -143,8 +144,14 @@ TEST(SacdPage, DstAreaAndBadImage) {
     write_file(image, fs::test::build_sacd(d));
     f.open(page, image);
     ASSERT_EQ(page.state(), SacdPage::State::ready) << page.notice_text();
-    page.choose_output(SacdOutput::flac);
-    EXPECT_FALSE(page.can_copy());
+    page.choose_output(SacdOutput::dsf);
+    ASSERT_TRUE(page.can_copy());
+    page.start_copy();
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_report().has_value()) << page.notice_text();
+    EXPECT_EQ(page.track_model().cell(0, 5), "Copied, 80 bad DST frames");
+    EXPECT_NE(page.notice_text().find("did not decode"), std::string::npos) << page.notice_text();
     page.choose_output(SacdOutput::dsdiff);
     EXPECT_TRUE(page.can_copy());
 

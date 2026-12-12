@@ -119,7 +119,7 @@ std::string usage() {
            "  --overwrite          Replace files that exist\n"
            "\n"
            "Options of sacd (with --out, --pattern, --tracks, --level and --overwrite):\n"
-           "  --format F           dsf (default), dsdiff or flac. A DST area needs dsdiff\n"
+           "  --format F           dsf (default), dsdiff or flac. dsdiff keeps DST frames; dsf and flac decode them\n"
            "  --multichannel       Copy the multi-channel area (default: the stereo area)\n"
            "  --rate N             The FLAC sample rate: 88200 (default) or 176400\n"
            "  --no-cue             Do not write a CUE sheet\n"
