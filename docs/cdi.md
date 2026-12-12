@@ -10,7 +10,7 @@ Dub makes CD-i titles (roadmap milestone 9). This document describes the parts t
 | Compile to a BIN/CUE disc image, with a rate check | Done |
 | Player program (OS-9/68000) | Done. See [cdi-player.md](cdi-player.md). Tested in an emulator; not tested on a real player |
 | Preview engine (`CdiPreview`) | Done |
-| Workspace in the window program | Not done |
+| Workspace in the window program | Done. Page **Create › CD-i title**. The preview does not play the audio yet |
 | Burn | Not done. Use the CD writer of milestone 2 with the BIN/CUE image |
 
 ## 2 Project model
@@ -135,12 +135,25 @@ The first sector of each record. All numbers are big-endian.
 `CdiPreview` plays a compiled disc the way the player program will. Because it reads the disc and not the project, the author sees the losses of the CD-i codings.
 
 - `CdiPreview::open` reads the disc label, the scene table and the record of the first scene.
-- For each scene it reads the record, decodes the picture (DYUV, CLUT7 or RL7), puts the overlay on it (colour 0 is transparent), and decodes the audio to 16-bit samples. The window program plays `audio()` at `audio_rate()`.
+- For each scene it reads the record, decodes the picture (DYUV, CLUT7 or RL7), puts the overlay on it (colour 0 is transparent), and decodes the audio to 16-bit samples. `audio()` gives the samples at `audio_rate()`. The workspace does not play them yet.
 - `advance` moves the time. A scene ends at its hold time, or at the end of its audio when the hold time is 0. Then the end action occurs.
 - `click` tests the hotspots from the last to the first, so that the last hotspot is on top.
 - `frame` gives the screen at the current time. During a transition it mixes the picture of the scene before with the new picture (`cdi_transition_frame`).
 - `parse_cdi_scene_table` refuses a table with a bad header, too few bytes, or an action to a scene that does not exist.
 
-## 8 Tests and benchmarks
+## 8 Workspace
 
-`dub_cdi_tests` checks the project rules, the JSON round trip, the scene table bytes, and a compiled disc that the core CD-i reader reads back (label, player module, scene table, record sectors and the audio level). The preview tests play a compiled disc: the picture colours, the audio rate and length, the end of a scene, a dissolve, hotspots, quit, overlay transparency, each transition and bad scene tables. `dub_cdi_bench` has `BM_CdiCompileProject` (four DYUV scenes with 5 s of audio), `BM_CdiFitPicture`, `BM_CdiTransitionFrame` (dissolve, wipe and mosaic) and `BM_CdiPreviewLoadScene`.
+The page **Create › CD-i title** of the window program edits a project (`app/cdi_workspace.cpp`).
+
+- The header has **New**, **Open...**, **Save**, **Save as...** and **Make disc...**. A project file has the extension `.dcdi`.
+- The project row sets the title, the publisher, the display standard (PAL or NTSC) and the first scene.
+- The scene table adds, removes and moves scenes. The editor below it sets the fields of the selected scene and its hotspots. When you change the id of a scene, the workspace also changes the actions that go to it.
+- **Compile and play** compiles the project into memory on a worker thread, then plays it in the preview. Click the preview to use a hotspot.
+- **Make disc...** writes the BIN file and its CUE sheet.
+- `FileCdiAssets` (`app/cdi_assets.cpp`) reads the pictures (PNG or JPEG) and the audio files. It finds a relative path from the folder of the project file.
+
+To draw the page with a compiled project into a PNG file, use `deckcast-dub --screenshot OUT.png --cdi-project FILE`.
+
+## 9 Tests and benchmarks
+
+`dub_cdi_tests` checks the project rules, the JSON round trip, the scene table bytes, and a compiled disc that the core CD-i reader reads back (label, player module, scene table, record sectors and the audio level). The preview tests play a compiled disc: the picture colours, the audio rate and length, the end of a scene, a dissolve, hotspots, quit, overlay transparency, each transition and bad scene tables. `dub_app_tests` edits a scene list in the workspace, saves and opens a project, compiles and plays the preview, clicks a hotspot and makes a disc. `dub_cdi_bench` has `BM_CdiCompileProject` (four DYUV scenes with 5 s of audio), `BM_CdiFitPicture`, `BM_CdiTransitionFrame` (dissolve, wipe and mosaic) and `BM_CdiPreviewLoadScene`.

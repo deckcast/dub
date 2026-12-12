@@ -30,6 +30,7 @@ enum class Page {
     create_audio_cd,     ///< Create › Audio CD.
     create_dvd_menus,    ///< Create › DVD-Video menus.
     create_dvd_program,  ///< Create › DVD programming.
+    create_cdi,          ///< Create › CD-i title.
     create_data,         ///< Create › Data disc.
     create_floppy,       ///< Create › Floppy.
     create_image,        ///< Create › Image file.
@@ -44,7 +45,7 @@ enum class Page {
 };
 
 /// The number of pages.
-inline constexpr usize kPageCount = 15;
+inline constexpr usize kPageCount = 16;
 
 /// The number of tabs in the header.
 inline constexpr usize kTabCount = 4;
