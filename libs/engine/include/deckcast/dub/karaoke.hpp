@@ -32,8 +32,8 @@ struct CdgFormat {
     cd::SubchannelMode subchannel{cd::SubchannelMode::raw};  ///< The sub-channel of the reads: raw or rw.
     cd::RwLayout layout{cd::RwLayout::packs};                ///< The form of the R to W data.
     usize cdg_packs{0};                                      ///< The CD+G (0x09) packs with good parity in the sample.
-    usize eg_packs{0};                                       ///< The CD+EG item 2 (0x0A) packs with good parity in the sample.
-    usize midi_packs{0};                                     ///< The CD+MIDI (0x18) packs with good parity in the sample.
+    usize eg_packs{0};    ///< The CD+EG item 2 (0x0A) packs with good parity in the sample.
+    usize midi_packs{0};  ///< The CD+MIDI (0x18) packs with good parity in the sample.
 
     /// Tells if the disc has graphics: CD+G or CD+EG packs. A format with no counts (made by hand, for
     /// example for a demo disc) is CD+G.
@@ -79,8 +79,8 @@ struct CdgTrack {
     s64 eg_packs{0};                  ///< The CD+EG item 2 packs (0x0A).
     s64 midi_packs{0};                ///< The CD+MIDI packs (0x18).
     s64 midi_bytes{0};                ///< The MIDI bytes in the MIDI packs.
-    s64 repaired{0};             ///< Packs with bad parity that a new read made good.
-    s64 dropped{0};              ///< Packs with bad parity after all reads. The file has zeros there.
+    s64 repaired{0};                  ///< Packs with bad parity that a new read made good.
+    s64 dropped{0};                   ///< Packs with bad parity after all reads. The file has zeros there.
 };
 
 /// The result of a CD+G, CD+EG or CD+MIDI rip.

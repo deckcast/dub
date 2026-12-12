@@ -120,7 +120,8 @@ s64 CdgReport::dropped() const noexcept {
 
 /// Counts the tracks with a .cdg file.
 usize CdgReport::cdg_files() const noexcept {
-    return static_cast<usize>(std::count_if(tracks.begin(), tracks.end(), [](const CdgTrack& t) { return !t.file.empty(); }));
+    return static_cast<usize>(
+        std::count_if(tracks.begin(), tracks.end(), [](const CdgTrack& t) { return !t.file.empty(); }));
 }
 
 /// Counts the tracks with a .mid file.
@@ -276,17 +277,10 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
                 continue;
             }
             switch (pack[0] & 0x3FU) {
-            case cd::cdg_command:
-                ++track.cdg_packs;
-                break;
-            case cd::cdeg_command:
-                ++track.eg_packs;
-                break;
-            case cd::cdmidi_command:
-                ++track.midi_packs;
-                break;
-            default:
-                break;
+                case cd::cdg_command: ++track.cdg_packs; break;
+                case cd::cdeg_command: ++track.eg_packs; break;
+                case cd::cdmidi_command: ++track.midi_packs; break;
+                default: break;
             }
         }
         track.packs = static_cast<s64>(pack_count);
