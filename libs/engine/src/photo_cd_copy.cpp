@@ -243,7 +243,7 @@ std::vector<u8> encode_tiff(const fs::PcdRgb& picture, u32 dpi) {
         {283, kRational, 1, res_at + 8},  // YResolution
         {296, kShort, 1, 2},              // ResolutionUnit: inch
     }};
-    put_le16(out, tags.size());
+    put_le16(out, static_cast<u32>(tags.size()));
     for (const Tag& tag : tags) {
         put_le16(out, tag.id);
         put_le16(out, tag.type);
