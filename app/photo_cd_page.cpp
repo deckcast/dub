@@ -61,7 +61,7 @@ std::string format_date(s64 seconds) {
     const s64 d = doy - (153 * mp + 2) / 5 + 1;
     const s64 m = mp < 10 ? mp + 3 : mp - 9;
     const s64 y = yoe + era * 400 + (m <= 2 ? 1 : 0);
-    std::array<char, 16> text{};
+    std::array<char, 64> text{};
     std::snprintf(text.data(), text.size(), "%04lld-%02lld-%02lld", static_cast<long long>(y),
                   static_cast<long long>(m), static_cast<long long>(d));
     return text.data();
