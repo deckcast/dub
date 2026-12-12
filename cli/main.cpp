@@ -13,6 +13,7 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
+#include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <csignal>
 #include <cstdio>
 #include <functional>
@@ -543,6 +545,59 @@ int run_sacd(const dub::cli::Options& o) {
     return missing ? 2 : 0;
 }
 
+/// Copies the pictures of a Photo CD image, or converts one Image Pac file, and writes each output file.
+int run_photo_cd(const dub::cli::Options& o) {
+    std::string extension = o.photo_cd_input.extension().string();
+    for (char& c : extension) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    std::vector<dub::PhotoCdPictureResult> pictures;
+    if (extension == ".pcd") {
+        dub::PhotoCdPicture one;
+        one.name = o.photo_cd_input.filename().string();
+        const auto out = o.photo_cd.output_dir / dub::picture_file_name(one, o.photo_cd.format);
+        auto result = dub::convert_image_pac(o.photo_cd_input, out, o.photo_cd);
+        if (!result.ok()) {
+            note("deckcast-dub-cli: " + result.error().message);
+            return 1;
+        }
+        pictures.push_back(std::move(result).value());
+    } else {
+        std::function<void(int, f64)> progress;
+        if (!o.quiet) {
+            progress = [](int picture, f64 p) { std::fprintf(stderr, "\rPicture %3d: %3.0f%%", picture, p * 100.0); };
+        }
+        std::signal(SIGINT, on_interrupt);
+        auto report = dub::copy_photo_cd_file(o.photo_cd_input, o.photo_cd, progress, &g_cancel);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!report.ok()) {
+            note("deckcast-dub-cli: " + report.error().message);
+            return 1;
+        }
+        if (!o.quiet && report.value().disc.info) {
+            note("Photo CD " + report.value().disc.info->serial + ", " +
+                 std::to_string(report.value().disc.pictures.size()) + " pictures");
+        }
+        pictures = std::move(report.value().pictures);
+    }
+    bool damaged = false;
+    for (const auto& p : pictures) {
+        std::printf("%s\n", p.output.string().c_str());
+        if (!o.quiet) {
+            note("Picture " + std::to_string(p.number) + ": " + dc::fs::to_string(p.level) + ", " +
+                 std::to_string(p.width) + " x " + std::to_string(p.height));
+        }
+        if (p.bad_rows > 0) {
+            note("Picture " + std::to_string(p.number) + ": " + std::to_string(p.bad_rows) +
+                 " rows did not decode (the lower resolution is in their place)");
+            damaged = true;
+        }
+    }
+    return damaged ? 2 : 0;
+}
+
 /// Masters the audio files to a CD master and writes the files, the loudness and the HDCD check.
 int run_master(const dub::cli::Options& o) {
     std::function<void(f64)> progress;
@@ -605,6 +660,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::rip: return run(options.value());
         case dub::cli::Command::sacd: return run_sacd(options.value());
         case dub::cli::Command::master: return run_master(options.value());
+        case dub::cli::Command::photocd: return run_photo_cd(options.value());
     }
     return 1;
 }

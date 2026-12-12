@@ -13,6 +13,7 @@
 | `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
 | `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
 | `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
+| `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `help` | Shows the options |
 
@@ -53,6 +54,19 @@ Ctrl+C stops the rip at the next block. The files of the track that was ripping 
 | `--rate N` | The FLAC sample rate: `88200` (default) or `176400` |
 
 For example: `deckcast-dub-cli sacd album.iso --format flac --out ~/Music`. Ctrl+C stops the copy, and the file of the track that was copying is removed.
+
+### Photo CDs
+
+`deckcast-dub-cli photocd IMAGE` uses `--out`, `--tracks` (the picture numbers), `--overwrite` and `--quiet` as a rip does, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--format F` | `png` (default) or `tiff` |
+| `--size S` | `base16` (192 x 128), `base4` (384 x 256), `base` (768 x 512, default), `4base` (1536 x 1024) or `16base` (3072 x 2048). A picture that does not have the size gives its largest size |
+| `--color C` | `kodak` (default): the display colours of Kodak. `srgb`: the scene colours in sRGB |
+| `--stored` | Keep the stored orientation. The default turns each picture upright with its rotation code |
+
+IMAGE is a CUE sheet, a raw BIN file (2352-byte sectors) or an ISO file. A file that ends with `.pcd` is one Image Pac: Dub writes one picture file with the same name. Each picture file gets the name of its Image Pac, for example `IMG0001.png`. For example: `deckcast-dub-cli photocd disc.cue --size 16base --format tiff --out ~/Pictures`. The exit status is 2 when a coded row of a picture did not decode (the lower resolution is in its place).
 
 ### CD masters
 

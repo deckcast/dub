@@ -9,6 +9,7 @@
 //   --database-dialog   With --screenshot: draw the dialog "Connect to a database?" in place of the rip.
 //   --start-page        With --screenshot: draw the start page in place of the rip.
 //   --sacd-image FILE   Open an SACD image on the page Copy › SACD image.
+//   --photo-cd-image F  Open a Photo CD image (CUE, BIN or ISO) on the page Copy › Photo CD.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -48,6 +49,7 @@ struct Args {
     bool database_dialog{false};
     bool start_page{false};
     std::string sacd_image;
+    std::string photo_cd_image;
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
@@ -66,6 +68,8 @@ Args parse_args(int argc, char** argv) {
             a.database_dialog = true;
         } else if (std::strcmp(argv[i], "--sacd-image") == 0 && i + 1 < argc) {
             a.sacd_image = argv[++i];
+        } else if (std::strcmp(argv[i], "--photo-cd-image") == 0 && i + 1 < argc) {
+            a.photo_cd_image = argv[++i];
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
         }
@@ -125,6 +129,11 @@ int screenshot(const Args& a) {
         window.show_page(app::Page::copy_sacd);
         window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
         window.sacd_page().wait_for_worker();
+        drain();
+    } else if (!a.photo_cd_image.empty()) {
+        window.show_page(app::Page::copy_photo_cd);
+        window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
+        window.photo_cd_page().wait_for_worker();
         drain();
     } else if (a.database_dialog) {
         window.show_database_dialog();
@@ -186,6 +195,9 @@ int main(int argc, char** argv) {
     if (!a.sacd_image.empty()) {
         main_window.show_page(app::Page::copy_sacd);
         main_window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
+    } else if (!a.photo_cd_image.empty()) {
+        main_window.show_page(app::Page::copy_photo_cd);
+        main_window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
     }
     return application->run();
 }

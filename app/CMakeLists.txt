@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # deckcast-dub: the window program.
 
-add_library(dub_app STATIC app_settings.cpp disc_source.cpp main_window.cpp sacd_page.cpp shell.cpp)
+add_library(dub_app STATIC app_settings.cpp disc_source.cpp main_window.cpp photo_cd_page.cpp sacd_page.cpp shell.cpp)
 target_include_directories(dub_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dub_app PUBLIC deckcast::dub_engine deckcast::dub_catalog deckcast::ui deckcast::net)
 dc_set_warnings(dub_app)
@@ -15,8 +15,11 @@ if(MSVC)
 endif()
 
 if(DUB_BUILD_TESTS)
-  add_executable(dub_app_tests tests/main_window_test.cpp tests/sacd_page_test.cpp tests/shell_test.cpp)
+  add_executable(dub_app_tests tests/main_window_test.cpp tests/photo_cd_page_test.cpp tests/sacd_page_test.cpp tests/shell_test.cpp)
   target_link_libraries(dub_app_tests PRIVATE dub_app dub_test_support GTest::gtest_main)
   dc_set_warnings(dub_app_tests)
+  # The Photo CD page test reads the clean-room Photo CD vectors of core.
+  target_compile_definitions(dub_app_tests PRIVATE DUB_PCD_VECTORS="${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests/photo_cd")
+  target_link_libraries(dub_app_tests PRIVATE deckcast::zlib)
   gtest_discover_tests(dub_app_tests PROPERTIES LABELS unit)
 endif()

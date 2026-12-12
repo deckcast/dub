@@ -206,6 +206,7 @@ void MainWindow::build() {
     }
 
     sacd_page_ = std::make_unique<SacdPage>(root_, *shell_, post_, settings_);
+    photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *shell_, post_, settings_);
 
     auto& page = shell_->page(Page::copy_disc);
     page.set_gap(12.0f);

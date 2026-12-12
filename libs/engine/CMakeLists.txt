@@ -17,6 +17,7 @@ dub_add_library(engine
     src/gap_plan.cpp
     src/hdcd_scan.cpp
     src/karaoke.cpp
+    src/photo_cd_copy.cpp
     src/raw_reader.cpp
     src/sacd_copy.cpp
     src/rip_session.cpp
@@ -46,6 +47,7 @@ dub_add_library(engine
     tests/gap_plan_test.cpp
     tests/hdcd_scan_test.cpp
     tests/karaoke_test.cpp
+    tests/photo_cd_copy_test.cpp
     tests/rip_session_test.cpp
     tests/sacd_copy_test.cpp
     tests/time_format_test.cpp
@@ -64,3 +66,13 @@ if(TARGET dub_engine_tests)
   # The DST frames of the core tests, for the decoded SACD copy.
   target_compile_definitions(dub_engine_tests PRIVATE DUB_DST_VECTORS="${PROJECT_SOURCE_DIR}/external/core/libs/dsp/tests/dst")
 endif()
+
+# PNG files of the Photo CD copy use zlib. The tests and benchmarks read the clean-room Photo CD
+# vectors of core.
+target_link_libraries(dub_engine PRIVATE deckcast::zlib)
+foreach(target dub_engine_tests dub_engine_bench)
+  if(TARGET ${target})
+    target_compile_definitions(${target} PRIVATE DUB_PCD_VECTORS="${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests/photo_cd")
+    target_link_libraries(${target} PRIVATE deckcast::zlib)
+  endif()
+endforeach()

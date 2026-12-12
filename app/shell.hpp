@@ -36,6 +36,7 @@ enum class Page {
     create_folder,       ///< Create › Folder.
     copy_disc,           ///< Copy › CD or DVD. The rip is on this page.
     copy_sacd,           ///< Copy › SACD image.
+    copy_photo_cd,       ///< Copy › Photo CD.
     copy_floppy,         ///< Copy › Floppy.
     burn_disc,           ///< Burn › Disc or floppy.
     burn_usb,            ///< Burn › USB drive.
@@ -45,7 +46,7 @@ enum class Page {
 };
 
 /// The number of pages.
-inline constexpr usize kPageCount = 16;
+inline constexpr usize kPageCount = 17;
 
 /// The number of tabs in the header.
 inline constexpr usize kTabCount = 4;

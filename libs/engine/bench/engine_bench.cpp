@@ -23,6 +23,7 @@
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/karaoke.hpp"
+#include "deckcast/dub/photo_cd_copy.hpp"
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
@@ -305,5 +306,24 @@ void BM_RipImageMinute(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * kMinute * 2352);
 }
 BENCHMARK(BM_RipImageMinute)->Unit(benchmark::kMillisecond);
+
+/// Encodes a 16Base Photo CD picture (3072 x 2048 RGB, 18 MiB) as a PNG file in memory. The Photo CD copy does this
+/// for each picture at the largest size. The picture is a gradient with texture, as a scan has.
+void BM_PhotoCdPng16Base(benchmark::State& state) {
+    dc::fs::PcdRgb picture{3072, 2048, {}};
+    picture.rgb.resize(std::size_t{3072} * 2048 * 3);
+    for (std::size_t i = 0; i < picture.rgb.size(); ++i) {
+        const std::size_t pixel = i / 3;
+        const std::size_t x = pixel % 3072;
+        const std::size_t y = pixel / 3072;
+        picture.rgb[i] = static_cast<dc::u8>((x / 12 + y / 8 + (i % 3) * 40 + ((x ^ y) & 7)) & 0xFF);
+    }
+    for (auto _ : state) {
+        auto png = dc::dub::encode_png(picture);
+        benchmark::DoNotOptimize(png.value().data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(picture.rgb.size()));
+}
+BENCHMARK(BM_PhotoCdPng16Base)->Unit(benchmark::kMillisecond);
 
 }  // namespace

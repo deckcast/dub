@@ -179,5 +179,34 @@ TEST(Options, MasterCommand) {
     EXPECT_NE(usage().find("master FILE"), std::string::npos);
 }
 
+/// Checks the photocd command: the input, the format, the size, the colour, the orientation and the pictures.
+TEST(Options, PhotoCdCommand) {
+    auto o = parse_options({"photocd", "disc.cue"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::photocd);
+    EXPECT_EQ(o.value().photo_cd_input, std::filesystem::path("disc.cue"));
+    EXPECT_EQ(o.value().photo_cd.format, PictureFormat::png);
+    EXPECT_EQ(o.value().photo_cd.level, fs::PcdLevel::base);
+    EXPECT_EQ(o.value().photo_cd.color, fs::PcdColor::kodak);
+    EXPECT_TRUE(o.value().photo_cd.upright);
+    o = parse_options({"photocd", "IMG0001.PCD", "--format", "tiff", "--size", "16base", "--color", "srgb", "--stored",
+                       "--tracks", "1,3", "--out", "p", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& p = o.value().photo_cd;
+    EXPECT_EQ(p.format, PictureFormat::tiff);
+    EXPECT_EQ(p.level, fs::PcdLevel::sixteen_base);
+    EXPECT_EQ(p.color, fs::PcdColor::srgb);
+    EXPECT_FALSE(p.upright);
+    EXPECT_EQ(p.pictures, (std::vector<int>{1, 3}));
+    EXPECT_EQ(p.output_dir, std::filesystem::path("p"));
+    EXPECT_TRUE(p.overwrite);
+    EXPECT_FALSE(parse_options({"photocd"}).ok());
+    EXPECT_FALSE(parse_options({"photocd", "a.bin", "--size", "64base"}).ok());
+    EXPECT_FALSE(parse_options({"photocd", "a.bin", "--format", "jpeg"}).ok());
+    EXPECT_FALSE(parse_options({"photocd", "a.bin", "--color", "adobe"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--stored"}).ok());
+    EXPECT_NE(usage().find("photocd IMAGE"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace dc::dub::cli

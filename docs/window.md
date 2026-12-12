@@ -12,13 +12,13 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 | --- | --- |
 | Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Tools** (Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn** and **Explore**, and **Database...** |
-| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files |
+| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
 The start page shows the four tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, and **Copy › SACD image** copies the tracks of an SACD image. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, and **Copy › Photo CD** copies the pictures of a Photo CD image. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -49,6 +49,18 @@ The rip finds HDCD in each track. The Status column then adds "HDCD", and the lo
 
 When the image does not have all frames of a track, Dub writes DSD silence in their place, and the Status column gives the number of missing frames. See [discs.md](discs.md#sacd-images).
 
+## Copy a Photo CD
+
+![Copy › Photo CD with the clean-room test disc](images/photo-cd-page-light.png)
+
+1. Click **Copy**, then **Photo CD**.
+2. Type the path of the disc image (`.cue`, `.bin` or `.iso`) and click **Read image**, or click **Browse...** to choose it. The page shows the pictures, their largest size, their rotation and their scan date. Click a picture to see its thumbnail.
+3. Select **PNG** or **TIFF**, the size, and **Kodak colours** or **sRGB**. Turn off **Turn upright** to keep the stored orientation. A picture that does not have the size gives its largest size.
+4. Select the output folder. Turn on **Replace files** to write over files that exist.
+5. Click **Copy pictures**. The Status column shows the size of each file. **Cancel** stops the copy before the next picture.
+
+See [discs.md](discs.md#photo-cd).
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -66,7 +78,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |
@@ -81,6 +93,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--demo` | Uses a demo disc in place of the CD drives, and a library in memory for **Shared DeckCast library**. You can try the program without a drive, and your library does not change |
 | `--start-page` | With `--screenshot`: draws the start page in place of the rip |
 | `--sacd-image FILE` | Opens an SACD image on **Copy › SACD image**. With `--screenshot`: draws that page in place of the rip |
+| `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |
@@ -94,7 +107,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
+| `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
 | `app/disc_source.cpp` | The drives of the system (with MusicBrainz and AccurateRip) and the demo disc |
 | `app/app_settings.cpp` | The settings file |
 
-The disc read and the rip run on a worker thread. The worker sends its results to the UI thread with `App::post`. The test `app/tests/main_window_test.cpp` reads and rips the demo disc through the window. The test `app/tests/sacd_page_test.cpp` reads and copies test SACD images through the SACD page.
+The disc read and the rip run on a worker thread. The worker sends its results to the UI thread with `App::post`. The test `app/tests/main_window_test.cpp` reads and rips the demo disc through the window. The test `app/tests/sacd_page_test.cpp` reads and copies test SACD images through the SACD page. The test `app/tests/photo_cd_page_test.cpp` reads and copies the clean-room Photo CD disc of core through the Photo CD page.

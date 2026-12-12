@@ -92,6 +92,19 @@ The DST decoder of core is lossless, so a DSF file of a DST area has the same DS
 
 The file names use the name pattern and the text of the image: the album artist and title (or the disc text), the date, and the title, performer, composer and ISRC of each track (`sacd_album()`). The command-line program has the `sacd` command (see [cli.md](cli.md#sacd-images)). The window copies SACD images on the page **Copy › SACD image** (see [window.md](window.md#copy-an-sacd-image)). The Explore tab does not show SACD images yet.
 
+## Photo CD
+
+`copy_photo_cd()` (`deckcast/dub/photo_cd_copy.hpp`) copies the pictures of a Kodak Photo CD to PNG or TIFF files. The reader is `dc::fs::decode_image_pac()` in core (see `docs/modules/fs.md` in core). It was written from a clean-room description of the format.
+
+- `PhotoCdImage::open` opens a CUE sheet (the first file and track), a raw BIN file with 2352-byte Mode 1 or Mode 2 sectors, or an ISO file. It finds `PHOTO_CD/INFO.PCD`, `OVERVIEW.PCD` and the Image Pacs in `PHOTO_CD/IMAGES`.
+- The user selects the size: Base/16 (192 x 128) to 16Base (3072 x 2048). A picture that does not have the size gives its largest size, and `PhotoCdPictureResult::level` tells which.
+- The colours are Kodak's display formula (the default) or sRGB. The picture is turned upright with its rotation code, unless `upright` is false.
+- PNG files are 8-bit RGB, compressed with zlib, with an `sRGB` chunk. TIFF files are baseline RGB, not compressed.
+- A coded row of 4Base or 16Base that does not decode keeps the lower resolution, and `bad_rows` counts it.
+- `thumbnail()` gives the thumbnail of a picture from `OVERVIEW.PCD`, upright, for the window.
+
+To keep a Photo CD as a disc image, rip it as a disc image: a Photo CD has no audio track, so the rip writes BIN, CUE and SUB with Mode 2 sectors. The command-line program has the `photocd` command (see [cli.md](cli.md#photo-cds)). The window copies Photo CDs on the page **Copy › Photo CD** (see [window.md](window.md#copy-a-photo-cd)). The Explore tab (milestone 4) does not show Photo CDs yet.
+
 ## Tests
 
 These parts were tested with emulated discs only, because no real CD+G or CD-i disc and drive were available. Core tests the CTDB checksums against a slow CRC of each window, and with the answer format of the live service (see `docs/modules/cd.md` in core). The repair tests rip an emulated disc with sectors that always give the same wrong bytes, so the rip is secure but wrong. Repair data from the correct audio repairs the rip in each gap mode, and the tests compare the files, the CRCs and the AccurateRip checksums with a good rip. Other tests check too many errors, repair data that cannot be read, the wait of the encodes, and when a rip gets a submission. The offset tests emulate drives that need corrections of 0, 667 and -1164 samples, and check the cache of the drive offset list and the votes of key discs in more than one run.
