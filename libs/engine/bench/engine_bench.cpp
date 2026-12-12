@@ -8,19 +8,23 @@
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <system_error>
 #include <vector>
 
 #include <deckcast/base/types.hpp>
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/gap_plan.hpp"
+#include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/time_format.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 #include "emulated_disc.hpp"
+#include "hdcd_audio.hpp"
 #include "raw_disc.hpp"
 
 using dc::s32;
@@ -98,6 +102,40 @@ void BM_WavWriter10Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * blocks * static_cast<s64>(block.size()));
 }
 BENCHMARK(BM_WavWriter10Seconds)->Unit(benchmark::kMillisecond);
+
+/// Finds HDCD in 10 seconds of CD audio with HDCD codes, in blocks of 26 sectors as the rip gives them.
+void BM_HdcdScan10Seconds(benchmark::State& state) {
+    const auto audio = dub::test::hdcd_bytes(10.0);
+    constexpr std::size_t block = 26 * 2352;
+    for (auto _ : state) {
+        dub::HdcdScan scan;
+        for (std::size_t p = 0; p < audio.size(); p += block) {
+            scan.add(std::span<const u8>(audio).subspan(p, std::min(block, audio.size() - p)));
+        }
+        benchmark::DoNotOptimize(scan.report());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(audio.size()));
+}
+BENCHMARK(BM_HdcdScan10Seconds)->Unit(benchmark::kMillisecond);
+
+/// Writes the decoded 24-bit WAV file of 10 seconds of CD audio with HDCD codes.
+void BM_WriteHdcdWav10Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_hdcd");
+    const auto cd = dir.path() / "cd.wav";
+    {
+        auto w = dub::WavWriter::create(cd);
+        if (!w.ok() || !w.value().write(dub::test::hdcd_bytes(10.0)).ok() || !w.value().finish().ok()) {
+            state.SkipWithError("Cannot write the input file");
+            return;
+        }
+    }
+    for (auto _ : state) {
+        auto made = dub::write_hdcd_wav(cd, dir.path() / "out.wav");
+        benchmark::DoNotOptimize(made);
+    }
+    state.SetBytesProcessed(state.iterations() * 441000 * 4);
+}
+BENCHMARK(BM_WriteHdcdWav10Seconds)->Unit(benchmark::kMillisecond);
 
 /// Rips an album of 10 s (three tracks) from an emulated disc. Argument 0 keeps WAV files, 1 encodes FLAC.
 void BM_RipAlbum10Seconds(benchmark::State& state) {

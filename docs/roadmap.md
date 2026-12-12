@@ -178,6 +178,8 @@ Core plan: `docs/specs/dsd.md` and `docs/specs/hi-res-mastering.md` in DeckCast 
 | 6 | SACD outputs: the DSDIFF Edited Master for an authoring facility, DST for multi-channel areas, the CD layer as a DDP fileset, the SA-CD audio DVD, and an SACD image without encryption for archives |
 | 7 | DVD-Audio: `AUDIO_TS` with AMG, ATS, AOB and SAMG files, LPCM or MLP, text and still pictures, and an optional DVD-Video part (milestone 7) for players without DVD-Audio |
 
+Status: step 2 is done in the engine and the command-line program (`--hdcd-decode`). Explore and the library do not show HDCD yet.
+
 A pressed SACD needs a cutting master and a disc mark from licensed tools. Dub gives the DSDIFF Edited Master and the DDP fileset of the CD layer to the facility that makes them. Dub does not make CPPM or SACD encryption.
 
 ## Not planned now

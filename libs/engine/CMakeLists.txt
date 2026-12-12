@@ -14,6 +14,7 @@ dub_add_library(engine
     src/disc_image.cpp
     src/drive_offset.cpp
     src/gap_plan.cpp
+    src/hdcd_scan.cpp
     src/karaoke.cpp
     src/raw_reader.cpp
     src/rip_session.cpp
@@ -24,6 +25,7 @@ dub_add_library(engine
   DEPS
     deckcast::base
     deckcast::cd
+    deckcast::dsp
     deckcast::formats
     deckcast::media
     deckcast::net
@@ -37,6 +39,7 @@ dub_add_library(engine
     tests/disc_image_test.cpp
     tests/drive_offset_test.cpp
     tests/gap_plan_test.cpp
+    tests/hdcd_scan_test.cpp
     tests/karaoke_test.cpp
     tests/rip_session_test.cpp
     tests/time_format_test.cpp
