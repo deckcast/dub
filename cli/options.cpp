@@ -6,7 +6,9 @@
 #include "options.hpp"
 
 #include <charconv>
+#include <filesystem>
 #include <string_view>
+#include <system_error>
 
 namespace dc::dub::cli {
 
@@ -91,6 +93,8 @@ std::string usage() {
            "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
            "                 GIF, TGA or PCD) and folders of pictures\n"
            "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
+           "  copy           Copy the audio CD: read it to an image in the temporary folder, then write\n"
+           "                 the copies with the same drive or with --target\n"
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
            "  help           Show this text\n"
@@ -153,6 +157,12 @@ std::string usage() {
            "  --write-offset N     The write offset of the drive in samples, -5880 to 5880 (default: 0)\n"
            "  --no-cd-text         Do not write the text of the sheet as CD-TEXT\n"
            "  --eject              Open the tray after the last disc\n"
+           "\n"
+           "Options of copy (with --drive, --offset, --min-reads, --max-reads, --no-c2, --quiet and the\n"
+           "options of burn except --eject):\n"
+           "  --target DEV         The drive that writes the copies (default: the drive that reads)\n"
+           "  --temp DIR           The folder of the image (default: the temporary folder of the system)\n"
+           "  --keep-image         Keep copy.bin and copy.cue in the folder after the last copy\n"
            "\n"
            "Options of erase (with --drive):\n"
            "  --full               Erase the whole disc (as long as a write), not only the table of contents\n"
@@ -219,6 +229,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "photocd needs the disc image or the Image Pac file");
             }
             o.photo_cd_input = args[1];
+        } else if (c == "copy") {
+            o.command = Command::copy;
         } else if (c == "media") {
             o.command = Command::media;
         } else if (c == "erase") {
@@ -487,30 +499,42 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return n.error();
             }
             o.settings.rip.max_reads = n.value();
-        } else if (a == "--copies" && o.command == Command::burn) {
+        } else if (a == "--copies" && (o.command == Command::burn || o.command == Command::copy)) {
             auto n = number(a, 1, 99);
             if (!n.ok()) {
                 return n.error();
             }
             o.burn.copies = n.value();
-        } else if (a == "--write-speed" && o.command == Command::burn) {
+        } else if (a == "--write-speed" && (o.command == Command::burn || o.command == Command::copy)) {
             auto n = number(a, 1, 99);
             if (!n.ok()) {
                 return n.error();
             }
             o.burn.write_kbps = static_cast<u16>(n.value() * 176);
-        } else if (a == "--test" && o.command == Command::burn) {
+        } else if (a == "--test" && (o.command == Command::burn || o.command == Command::copy)) {
             o.burn.test_write = true;
-        } else if (a == "--write-offset" && o.command == Command::burn) {
+        } else if (a == "--write-offset" && (o.command == Command::burn || o.command == Command::copy)) {
             auto n = number(a, -5880, 5880);
             if (!n.ok()) {
                 return n.error();
             }
             o.burn.write_offset = n.value();
-        } else if (a == "--no-cd-text" && o.command == Command::burn) {
+        } else if (a == "--no-cd-text" && (o.command == Command::burn || o.command == Command::copy)) {
             o.burn.plan.cd_text = false;
         } else if (a == "--eject" && o.command == Command::burn) {
             o.burn.eject_when_done = true;
+        } else if ((a == "--target" || a == "--temp") && o.command == Command::copy) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (a == "--target") {
+                o.copy_target = v.value();
+            } else {
+                o.copy.temp_dir = v.value();
+            }
+        } else if (a == "--keep-image" && o.command == Command::copy) {
+            o.copy.keep_image = true;
         } else if (a == "--full" && o.command == Command::erase) {
             o.erase_full = true;
         } else if (a == "--yes" && o.command == Command::erase) {
@@ -581,6 +605,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.sacd.overwrite = o.settings.overwrite;
     o.master.output_dir = o.settings.output_dir;
     o.master.overwrite = o.settings.overwrite;
+    o.copy.rip = o.settings.rip;
+    o.copy.copies = o.burn.copies;
+    o.copy.write_kbps = o.burn.write_kbps;
+    o.copy.test_write = o.burn.test_write;
+    o.copy.write_offset = o.burn.write_offset;
+    o.copy.cd_text = o.burn.plan.cd_text;
+    if (o.copy.temp_dir.empty()) {
+        std::error_code ec;
+        o.copy.temp_dir = std::filesystem::temp_directory_path(ec);
+    }
     o.photo_cd.output_dir = o.settings.output_dir;
     o.photo_cd.pictures = o.settings.tracks;
     o.photo_cd.overwrite = o.settings.overwrite;

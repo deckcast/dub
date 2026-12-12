@@ -6,6 +6,7 @@ dub_add_library(engine
   SOURCES
     src/accuraterip_db.cpp
     src/album.cpp
+    src/cd_copy.cpp
     src/cd_master.cpp
     src/cover_art.cpp
     src/ctdb.cpp
@@ -42,6 +43,7 @@ dub_add_library(engine
     deckcast::tags
   TESTS
     tests/album_test.cpp
+    tests/cd_copy_test.cpp
     tests/cd_master_test.cpp
     tests/cover_art_test.cpp
     tests/ctdb_test.cpp

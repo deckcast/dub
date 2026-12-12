@@ -7,6 +7,7 @@
 /// The command line of deckcast-dub-cli.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
@@ -36,6 +37,7 @@ enum class Command {
     burn,          ///< Write an audio CD from a CUE sheet.
     media,         ///< Write the state of the writable disc: blank, appendable or closed, and the free space.
     erase,         ///< Erase a CD-RW.
+    copy,          ///< Copy an audio CD: read it to an image, then write the copies.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -83,8 +85,12 @@ struct Options {
     std::filesystem::path burn_cue;
     /// The settings of the burn command.
     BurnSettings burn;
-    bool erase_full{false};  ///< Erase the whole disc, not only the table of contents.
-    bool yes{false};         ///< Erase without the question.
+    /// The settings of the copy command. The copies, the speed, the test write, the write offset and CD-TEXT
+    /// come from the options of burn, and the read offset and the reads from the options of a rip.
+    CopySettings copy;
+    std::string copy_target;  ///< The drive that writes the copies. Empty: the drive that reads.
+    bool erase_full{false};   ///< Erase the whole disc, not only the table of contents.
+    bool yes{false};          ///< Erase without the question.
 };
 
 /// Gives the usage text.

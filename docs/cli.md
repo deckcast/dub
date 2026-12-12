@@ -17,6 +17,7 @@
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
+| `copy` | Copies an audio CD: reads it to an image in the temporary folder, then writes the copies. See [Copy an audio CD](#copy-an-audio-cd) |
 | `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `help` | Shows the options |
@@ -134,6 +135,27 @@ It uses `--drive` and `--quiet`, and these options:
 For example: `deckcast-dub-cli burn album.cue --copies 2 --write-speed 16`.
 
 A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc.
+
+### Copy an audio CD
+
+`deckcast-dub-cli copy` reads the audio CD in the drive of `--drive` to an image in the temporary folder, then writes each copy from the image. Dub never writes a copy from encoded files.
+
+1. The program scans the layout of the disc from the TOC and the Q sub-channel: the pregaps, the index marks, the ISRCs, the catalogue number and the flags. It also reads the CD-TEXT.
+2. It checks that the folder has space for the whole disc, then reads the audio securely to `copy.bin`, with the read offset of the drive (`--offset`, or the drive offset list, as for a rip) and the reads of `--min-reads` and `--max-reads`. It also writes `copy.cue`, which `burn` can write later.
+3. It writes the copies at once (DAO). With one drive, it opens the tray and waits for Enter before each disc, also the first one. With `--target DEV`, the second drive writes, and the program waits only before the second and later copies.
+4. It removes the image, unless you give `--keep-image`.
+
+It uses `--drive`, `--offset`, `--no-offset-list`, `--min-reads`, `--max-reads`, `--no-c2`, `--quiet`, the burn options `--copies`, `--write-speed`, `--test`, `--write-offset` and `--no-cd-text`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--target DEV` | The drive that writes the copies. The default is the drive that reads |
+| `--temp DIR` | The folder of the image. The default is the temporary folder of the system |
+| `--keep-image` | Keep `copy.bin` and `copy.cue` after the last copy |
+
+For example: `deckcast-dub-cli copy --drive /dev/sr0 --target /dev/sr1 --copies 3`.
+
+When the folder is too small, the program stops before it reads, and tells the free space and the size of the image. The exit status is 2 when the read has suspicious sectors (the copies can have clicks where the original is damaged) or when you stop the copies before the last disc.
 
 ### Erase a CD-RW
 

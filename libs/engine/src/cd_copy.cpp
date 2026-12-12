@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "deckcast/dub/cd_copy.hpp"
+
+#include "deckcast/dub/time_format.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <system_error>
+#include <utility>
+
+namespace dc::dub {
+
+namespace {
+
+/// The name of the BIN file of the image.
+constexpr const char* kBinName = "copy.bin";
+
+/// The name of the CUE sheet of the image.
+constexpr const char* kCueName = "copy.cue";
+
+/// The space that the image keeps free in the folder, for the CUE sheet and the file system.
+constexpr u64 kSpareBytes = 16U * 1024U * 1024U;
+
+/// Tells if cancel is set.
+bool cancelled(const std::atomic<bool>* cancel) {
+    return cancel != nullptr && cancel->load();
+}
+
+/// Gives the text of a CD-TEXT entry of the first block, or an empty text.
+const cd::CdTextEntry* text_entry(const cd::DiscLayout& layout, std::optional<usize> track) {
+    if (!layout.cd_text || layout.cd_text->blocks.empty()) {
+        return nullptr;
+    }
+    const auto& block = layout.cd_text->blocks.front();
+    if (!track) {
+        return &block.album;
+    }
+    return *track < block.tracks.size() ? &block.tracks[*track] : nullptr;
+}
+
+/// Removes the image files, and ignores errors.
+void remove_image(const CopyImage& image) {
+    std::error_code ec;
+    std::filesystem::remove(image.bin, ec);
+    std::filesystem::remove(image.cue, ec);
+}
+
+}  // namespace
+
+/// Compares the free space of the folder with the bytes and the spare bytes.
+Result<void> check_temp_space(const std::filesystem::path& folder, u64 bytes) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(folder, ec)) {
+        return fail(ErrorCode::not_found, "The temporary folder " + folder.string() + " does not exist");
+    }
+    const auto space = std::filesystem::space(folder, ec);
+    if (ec) {
+        return fail(ErrorCode::io, "Cannot read the free space of " + folder.string());
+    }
+    if (space.available < bytes + kSpareBytes) {
+        return fail(ErrorCode::conflict, "The temporary folder has " + format_size(space.available) +
+                                             " free, and the image of the disc needs " + format_size(bytes));
+    }
+    return {};
+}
+
+/// Puts each track with its indexes in one BINARY file, from LBA 0.
+formats::CueSheet copy_cue_sheet(const cd::DiscLayout& layout, const std::string& bin_name) {
+    formats::CueSheet sheet;
+    sheet.catalog = layout.mcn;
+    if (const auto* album = text_entry(layout, std::nullopt)) {
+        sheet.title = album->title;
+        sheet.performer = album->performer;
+        sheet.songwriter = album->songwriter;
+    }
+    formats::CueFile file;
+    file.path = bin_name;
+    file.type = "BINARY";
+    const auto starts = cd::layout_track_starts(layout);
+    for (usize t = 0; t < layout.tracks.size(); ++t) {
+        const auto& track = layout.tracks[t];
+        formats::CueTrack cue;
+        cue.number = static_cast<int>(t + 1);
+        cue.isrc = track.isrc;
+        if (track.copy_permitted) {
+            cue.flags.emplace_back("DCP");
+        }
+        if (track.pre_emphasis) {
+            cue.flags.emplace_back("PRE");
+        }
+        if (const auto* text = text_entry(layout, t)) {
+            cue.title = text->title;
+            cue.performer = text->performer;
+            cue.songwriter = text->songwriter;
+        }
+        const auto start = static_cast<u32>(starts[t]);
+        if (track.pregap > 0) {
+            cue.indexes.push_back(formats::CueIndex{0, start - static_cast<u32>(track.pregap), std::nullopt});
+        }
+        cue.indexes.push_back(formats::CueIndex{1, start, std::nullopt});
+        int number = 2;
+        for (const s32 index : track.indexes) {
+            cue.indexes.push_back(formats::CueIndex{number++, start + static_cast<u32>(index), std::nullopt});
+        }
+        file.tracks.push_back(std::move(cue));
+    }
+    sheet.files.push_back(std::move(file));
+    return sheet;
+}
+
+/// Scans the layout, checks the space, and reads the audio stream into the BIN file.
+Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& settings,
+                                  const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    if (source.reader == nullptr || !source.q) {
+        return fail(ErrorCode::invalid_argument, "The copy needs a reader and the Q sub-channel of the disc");
+    }
+    const auto part = [&](f64 from, f64 to) -> cd::CopyProgress {
+        return [&progress, cancel, from, to](f64 p) {
+            if (progress) {
+                progress(from + p * (to - from));
+            }
+            return !cancelled(cancel);
+        };
+    };
+    CopyImage image;
+    auto layout = cd::scan_layout(source.toc, source.q, settings.scan, part(0.0, 0.1));
+    if (!layout.ok()) {
+        return layout.error().code == ErrorCode::conflict ? fail(ErrorCode::conflict, "The copy was cancelled")
+                                                          : Result<CopyImage>(layout.error());
+    }
+    image.layout = std::move(layout.value());
+    if (settings.cd_text && source.cd_text && !source.cd_text->blocks.empty()) {
+        // CD-TEXT that does not fit the layout is left out.
+        image.layout.cd_text = source.cd_text;
+        if (!cd::validate_layout(image.layout).ok()) {
+            image.layout.cd_text.reset();
+        }
+    }
+    if (auto valid = cd::validate_layout(image.layout); !valid.ok()) {
+        return valid.error();
+    }
+    const u64 bytes = static_cast<u64>(cd::layout_sectors(image.layout)) * cd::sector_bytes;
+    if (auto space = check_temp_space(settings.temp_dir, bytes); !space.ok()) {
+        return space.error();
+    }
+
+    image.bin = settings.temp_dir / kBinName;
+    image.cue = settings.temp_dir / kCueName;
+    {
+        std::ofstream out(image.bin, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return fail(ErrorCode::io, "Cannot write the image file " + image.bin.string());
+        }
+        auto rip = cd::rip_disc(
+            *source.reader, source.toc, settings.rip,
+            [&out](std::span<const u8> data) -> Result<void> {
+                out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+                return out ? Result<void>{} : fail(ErrorCode::io, "Cannot write the image file");
+            },
+            part(0.1, 1.0));
+        if (!rip.ok()) {
+            out.close();
+            remove_image(image);
+            return rip.error().code == ErrorCode::conflict && cancelled(cancel)
+                       ? fail(ErrorCode::conflict, "The copy was cancelled")
+                       : Result<CopyImage>(rip.error());
+        }
+        image.rip = std::move(rip.value());
+        out.close();
+        if (!out) {
+            remove_image(image);
+            return fail(ErrorCode::io, "Cannot write the image file " + image.bin.string());
+        }
+    }
+    image.cue_sheet = copy_cue_sheet(image.layout, kBinName);
+    if (auto written = formats::write_cue(image.cue, image.cue_sheet); !written.ok()) {
+        remove_image(image);
+        return written.error();
+    }
+    return image;
+}
+
+/// Writes the image once for each copy, and asks for each disc that the drive does not have yet.
+Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySettings& settings, bool ask_first,
+                                const std::function<void(f64)>& progress, const NextDisc& next_disc,
+                                const std::atomic<bool>* cancel) {
+    if (settings.copies < 1 || settings.copies > 99) {
+        return fail(ErrorCode::invalid_argument, "The number of copies must be from 1 to 99");
+    }
+    if (settings.write_offset < -cd::max_write_offset || settings.write_offset > cd::max_write_offset) {
+        return fail(ErrorCode::invalid_argument, "The write offset must be from -5880 to 5880 samples");
+    }
+    CopyReport report;
+    cd::BurnOptions options;
+    options.write_kbps = settings.write_kbps;
+    options.test_write = settings.test_write;
+    options.write_offset = settings.write_offset;
+    const f64 share = 1.0 / static_cast<f64>(settings.copies);
+    for (int copy = 1; copy <= settings.copies; ++copy) {
+        if (copy > 1 || ask_first) {
+            (void)target.eject(true);
+            if (!next_disc || !next_disc(copy)) {
+                report.stopped = true;
+                break;
+            }
+        }
+        if (cancelled(cancel)) {
+            return fail(ErrorCode::conflict, "The copy was cancelled");
+        }
+        std::ifstream in(image.bin, std::ios::binary);
+        if (!in) {
+            return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
+        }
+        const cd::BurnSource stream = [&in](std::span<u8> out) -> Result<void> {
+            in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+            if (in.gcount() != static_cast<std::streamsize>(out.size())) {
+                return fail(ErrorCode::io, "The image file is shorter than the disc");
+            }
+            return {};
+        };
+        const f64 base = share * static_cast<f64>(copy - 1);
+        auto written = cd::write_disc(target, image.layout, stream, options, [&](f64 p) {
+            if (progress) {
+                progress(base + share * p);
+            }
+            return !cancelled(cancel);
+        });
+        if (!written.ok()) {
+            return written.error();
+        }
+        ++report.copies;
+    }
+    if (progress) {
+        progress(1.0);
+    }
+    report.image = std::move(image);
+    return report;
+}
+
+/// Reads the source drive to the image, writes the copies, and removes the image.
+Result<CopyReport> copy_cd(cd::Drive& source, cd::Drive* target, const CopySettings& settings,
+                           const std::function<void(f64)>& progress, const NextDisc& next_disc,
+                           const std::atomic<bool>* cancel) {
+    if (auto ready = source.ready(); !ready.ok()) {
+        return ready.error();
+    }
+    auto toc = source.read_best_toc();
+    if (!toc.ok()) {
+        return toc.error();
+    }
+    CopySource from;
+    from.toc = std::move(toc.value());
+    from.q = cd::drive_q_source(source);
+    cd::DriveSectorReader reader(source, settings.rip.use_c2);
+    from.reader = &reader;
+    if (settings.cd_text) {
+        if (auto text = source.read_cd_text(); text.ok()) {
+            from.cd_text = std::move(text.value());
+        }
+    }
+    auto image = read_copy_image(
+        from, settings,
+        [&progress](f64 p) {
+            if (progress) {
+                progress(0.5 * p);
+            }
+        },
+        cancel);
+    if (!image.ok()) {
+        return image.error();
+    }
+    const CopyImage kept = image.value();
+    auto report = write_copies(
+        target != nullptr ? *target : source, std::move(image.value()), settings, target == nullptr,
+        [&progress](f64 p) {
+            if (progress) {
+                progress(0.5 + 0.5 * p);
+            }
+        },
+        next_disc, cancel);
+    if (!settings.keep_image) {
+        remove_image(kept);
+    }
+    if (report.ok()) {
+        report.value().kept = settings.keep_image;
+    }
+    return report;
+}
+
+}  // namespace dc::dub
