@@ -12,8 +12,11 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <span>
+#include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <deckcast/base/types.hpp>
@@ -24,6 +27,7 @@
 #include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
+#include "deckcast/dub/photo_cd_make.hpp"
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
@@ -325,5 +329,34 @@ void BM_PhotoCdPng16Base(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(picture.rgb.size()));
 }
 BENCHMARK(BM_PhotoCdPng16Base)->Unit(benchmark::kMillisecond);
+
+/// Makes a Photo CD disc image from two PNG pictures (1600 x 1200, one of them portrait) at Base: the picture read,
+/// the fit, the encode, the temporary Image Pacs and the raw Mode 2 sectors of the disc.
+void BM_PhotoCdMakeTwoPictures(benchmark::State& state) {
+    BenchDir dir("dub_bench_photo_cd_make");
+    dub::PhotoCdMakeSettings settings;
+    for (const auto& [w, h] : {std::pair<dc::u32, dc::u32>{1600, 1200}, {1200, 1600}}) {
+        dc::fs::PcdRgb picture{w, h, {}};
+        picture.rgb.resize(std::size_t{w} * h * 3);
+        for (std::size_t i = 0; i < picture.rgb.size(); ++i) {
+            picture.rgb[i] = static_cast<dc::u8>((i / 3 % w / 7 + i / 3 / w / 5 + (i % 3) * 50) & 0xFF);
+        }
+        const auto file = dir.path() / ("p" + std::to_string(w) + ".png");
+        const auto png = dc::dub::encode_png(picture).value();
+        std::ofstream(file, std::ios::binary)
+            .write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+        settings.pictures.push_back(file);
+    }
+    settings.output = dir.path() / "DISC.BIN";
+    settings.level = dc::fs::PcdLevel::base;
+    settings.overwrite = true;
+    settings.created = 0;
+    for (auto _ : state) {
+        auto report = dub::make_photo_cd(settings);
+        benchmark::DoNotOptimize(report.value().sectors);
+    }
+    state.SetItemsProcessed(state.iterations() * 2);
+}
+BENCHMARK(BM_PhotoCdMakeTwoPictures)->Unit(benchmark::kMillisecond);
 
 }  // namespace

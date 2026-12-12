@@ -34,6 +34,8 @@ struct AppSettings {
     int photo_cd_level{2};                          ///< The Photo CD size: 0 Base/16 to 4 16Base (fs::PcdLevel).
     int photo_cd_color{0};                          ///< The Photo CD colour: 0 Kodak, 1 sRGB (fs::PcdColor).
     bool photo_cd_upright{true};                    ///< Turn each Photo CD picture upright.
+    int photo_cd_make_level{2};                     ///< The size of a new Photo CD: 0 Base, 1 4Base, 2 16Base.
+    int photo_cd_make_color{0};                     ///< The colour of a new Photo CD: 0 Kodak, 1 sRGB.
     bool show_start_page{true};                     ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.

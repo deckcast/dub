@@ -14,6 +14,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
+#include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
@@ -545,6 +546,49 @@ int run_sacd(const dub::cli::Options& o) {
     return missing ? 2 : 0;
 }
 
+/// Lists the folders of pictures, makes the Photo CD disc image, and writes the BIN and CUE files.
+int run_photo_cd_make(const dub::cli::Options& o) {
+    dub::PhotoCdMakeSettings settings = o.photo_cd_make;
+    for (const auto& source : o.photo_cd_sources) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(source, ec)) {
+            auto files = dub::list_photo_cd_sources(source);
+            if (!files.ok()) {
+                note("deckcast-dub-cli: " + files.error().message);
+                return 1;
+            }
+            settings.pictures.insert(settings.pictures.end(), files.value().begin(), files.value().end());
+        } else {
+            settings.pictures.push_back(source);
+        }
+    }
+    std::function<void(int, f64)> progress;
+    if (!o.quiet) {
+        progress = [](int picture, f64 p) {
+            if (picture > 0) {
+                std::fprintf(stderr, "\rPicture %4d: %3.0f%%", picture, p * 100.0);
+            } else {
+                std::fprintf(stderr, "\rDisc image:   %3.0f%%", p * 100.0);
+            }
+        };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::make_photo_cd(settings, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    std::printf("%s\n%s\n", report.value().bin.string().c_str(), report.value().cue.string().c_str());
+    if (!o.quiet) {
+        note("Photo CD " + report.value().serial + ", " + std::to_string(report.value().pictures) + " pictures, " +
+             std::to_string(report.value().sectors) + " sectors");
+    }
+    return 0;
+}
+
 /// Copies the pictures of a Photo CD image, or converts one Image Pac file, and writes each output file.
 int run_photo_cd(const dub::cli::Options& o) {
     std::string extension = o.photo_cd_input.extension().string();
@@ -661,6 +705,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::sacd: return run_sacd(options.value());
         case dub::cli::Command::master: return run_master(options.value());
         case dub::cli::Command::photocd: return run_photo_cd(options.value());
+        case dub::cli::Command::photocd_make: return run_photo_cd_make(options.value());
     }
     return 1;
 }

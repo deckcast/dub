@@ -87,6 +87,8 @@ std::string usage() {
            "  master FILE... Master audio files to an audio CD: 16-bit WAV files and a CUE sheet\n"
            "  photocd IMAGE  Copy the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac\n"
            "                 file (IMGnnnn.PCD), to PNG or TIFF files\n"
+           "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
+           "                 GIF, TGA or PCD) and folders of pictures\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -146,6 +148,12 @@ std::string usage() {
            "  --color C            kodak (default, Kodak's display colours) or srgb\n"
            "  --stored             Keep the stored orientation (default: turn each picture upright)\n"
            "\n"
+           "Options of photocd-make (with --out, --overwrite and --quiet):\n"
+           "  --size S             The largest size on the disc: base, 4base or 16base (default)\n"
+           "  --color C            kodak (default) or srgb, as for photocd\n"
+           "  --name FILE          The name of the BIN file (default: PHOTO_CD.BIN)\n"
+           "  --serial S           The disc serial, 12 characters (default: DUB and the time)\n"
+           "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
            "\n"
@@ -191,10 +199,21 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "photocd needs the disc image or the Image Pac file");
             }
             o.photo_cd_input = args[1];
+        } else if (c == "photocd-make") {
+            o.command = Command::photocd_make;
+            o.photo_cd.level = fs::PcdLevel::sixteen_base;
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
         i = o.command == Command::sacd || o.command == Command::photocd ? 2 : 1;
+        if (o.command == Command::photocd_make) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.photo_cd_sources.emplace_back(args[i]);
+            }
+            if (o.photo_cd_sources.empty()) {
+                return fail(ErrorCode::invalid_argument, "photocd-make needs the pictures or a folder of pictures");
+            }
+        }
         if (o.command == Command::master) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.master.inputs.emplace_back(args[i]);
@@ -272,7 +291,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 return fail(ErrorCode::invalid_argument, "Unknown picture format: " + v.value());
             }
-        } else if (a == "--size" && o.command == Command::photocd) {
+        } else if (a == "--size" && (o.command == Command::photocd || o.command == Command::photocd_make)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -291,7 +310,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 return fail(ErrorCode::invalid_argument, "Unknown Photo CD size: " + t);
             }
-        } else if (a == "--color" && o.command == Command::photocd) {
+        } else if (a == "--color" && (o.command == Command::photocd || o.command == Command::photocd_make)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -303,6 +322,24 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 return fail(ErrorCode::invalid_argument, "Unknown Photo CD colour: " + v.value());
             }
+        } else if (a == "--name" && o.command == Command::photocd_make) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value().empty() || v.value().find_first_of("/\\") != std::string::npos) {
+                return fail(ErrorCode::invalid_argument, "--name needs a file name without a folder");
+            }
+            o.photo_cd_name = v.value();
+        } else if (a == "--serial" && o.command == Command::photocd_make) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value().empty() || v.value().size() > 12) {
+                return fail(ErrorCode::invalid_argument, "--serial needs 1 to 12 characters");
+            }
+            o.photo_cd_make.serial = v.value();
         } else if (a == "--stored" && o.command == Command::photocd) {
             o.photo_cd.upright = false;
         } else if (a == "--hdcd" && o.command == Command::master) {
@@ -477,6 +514,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.photo_cd.output_dir = o.settings.output_dir;
     o.photo_cd.pictures = o.settings.tracks;
     o.photo_cd.overwrite = o.settings.overwrite;
+    if (o.command == Command::photocd_make) {
+        const fs::PcdLevel level = o.photo_cd.level;
+        if (level != fs::PcdLevel::base && level != fs::PcdLevel::four_base && level != fs::PcdLevel::sixteen_base) {
+            return fail(ErrorCode::invalid_argument, "The size of a new Photo CD must be base, 4base or 16base");
+        }
+        o.photo_cd_make.level = level;
+        o.photo_cd_make.color = o.photo_cd.color;
+        o.photo_cd_make.output = o.settings.output_dir / o.photo_cd_name;
+        o.photo_cd_make.overwrite = o.settings.overwrite;
+    }
     return o;
 }
 

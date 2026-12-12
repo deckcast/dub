@@ -70,6 +70,9 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.photo_cd_level = pcd_level >= 0 && pcd_level <= 4 ? static_cast<int>(pcd_level) : 2;
     s.photo_cd_color = v.get_int("photo_cd_color", 0) == 1 ? 1 : 0;
     s.photo_cd_upright = v.get_bool("photo_cd_upright", true);
+    const auto make_level = v.get_int("photo_cd_make_level", 2);
+    s.photo_cd_make_level = make_level >= 0 && make_level <= 2 ? static_cast<int>(make_level) : 2;
+    s.photo_cd_make_color = v.get_int("photo_cd_make_color", 0) == 1 ? 1 : 0;
     s.show_start_page = v.get_bool("show_start_page", true);
     s.last_page = v.get_string("last_page", "copy-disc");
     return s;
@@ -97,6 +100,8 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("photo_cd_level", settings.photo_cd_level);
     v.set("photo_cd_color", settings.photo_cd_color);
     v.set("photo_cd_upright", settings.photo_cd_upright);
+    v.set("photo_cd_make_level", settings.photo_cd_make_level);
+    v.set("photo_cd_make_color", settings.photo_cd_make_color);
     v.set("show_start_page", settings.show_start_page);
     v.set("last_page", settings.last_page);
     std::error_code ec;
