@@ -9,6 +9,7 @@
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -16,6 +17,8 @@
 #include <vector>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/wav.hpp>
+#include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
@@ -29,9 +32,12 @@
 #include "raw_disc.hpp"
 #include "sacd_image.hpp"
 
+using dc::f32;
+using dc::f64;
 using dc::s32;
 using dc::s64;
 using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -127,6 +133,39 @@ void BM_SacdCopy10Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * 750 * 2 * 4704);
 }
 BENCHMARK(BM_SacdCopy10Seconds)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
+
+/// Masters a 10-second stereo WAV file to a CD master: decode, the mastering chain, the WAV file and the CUE sheet.
+/// The argument is the encoding: 0 dither, 1 HDCD with its decoder check.
+void BM_MasterCd10Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_cd_master");
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    audio.samples.resize(441000 * 2);
+    for (usize i = 0; i < audio.samples.size(); ++i) {
+        audio.samples[i] = 0.1F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.0123));
+    }
+    const auto input = dir.path() / "in.wav";
+    if (!dc::formats::write_wav(input, audio, dc::formats::SampleFormat::int24).ok()) {
+        state.SkipWithError("Cannot write the input");
+        return;
+    }
+    dub::CdMasterSettings settings;
+    settings.inputs = {input};
+    settings.output_dir = dir.path() / "out";
+    settings.encoding = state.range(0) == 1 ? dc::mastering::CdEncoding::hdcd : dc::mastering::CdEncoding::dither;
+    settings.overwrite = true;
+    for (auto _ : state) {
+        auto report = dub::master_cd(settings);
+        if (!report.ok()) {
+            state.SkipWithError(report.error().message.c_str());
+            return;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetItemsProcessed(state.iterations() * 441000);
+}
+BENCHMARK(BM_MasterCd10Seconds)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 /// Finds HDCD in 10 seconds of CD audio with HDCD codes, in blocks of 26 sectors as the rip gives them.
 void BM_HdcdScan10Seconds(benchmark::State& state) {

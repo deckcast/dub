@@ -13,6 +13,7 @@
 | `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
 | `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
 | `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
+| `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `help` | Shows the options |
 
 ## Options
@@ -47,11 +48,34 @@ Ctrl+C stops the rip at the next block. The files of the track that was ripping 
 
 | Option | Effect |
 | --- | --- |
-| `--format F` | `dsf` (default), `dsdiff` or `flac`. An area with DST frames needs `dsdiff` |
+| `--format F` | `dsf` (default), `dsdiff` or `flac`. For an area with DST frames, `dsdiff` keeps the frames, and `dsf` and `flac` decode them |
 | `--multichannel` | Copy the multi-channel area. The default is the stereo area |
 | `--rate N` | The FLAC sample rate: `88200` (default) or `176400` |
 
 For example: `deckcast-dub-cli sacd album.iso --format flac --out ~/Music`. Ctrl+C stops the copy, and the file of the track that was copying is removed.
+
+### CD masters
+
+`deckcast-dub-cli master FILE...` decodes the files (one track each, in order), masters them as one album with the mastering chain of core, and writes `01 Title.wav`, `02 Title.wav` and `album.cue` into `--out`. It uses `--out`, `--overwrite` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--hdcd` | Make HDCD in place of the 16-bit dither. The program decodes the result with the HDCD decoder and compares it with the master |
+| `--lufs N` | The album loudness in LUFS, -30 to -5. The default is -14. For HDCD, the loudness is for the decoder output |
+| `--keep-level` | Do not change the loudness. Only the limiter operates |
+| `--pause S` | The silence between two tracks, in seconds (0 to 60). The default is 2 |
+| `--ddp DIR` | Also write a DDP 2.00 fileset with the PQ sheet, for replication |
+| `--album T`, `--artist A` | The album title and artist. The default is the tags of the first file |
+
+The program writes the loudness, the true peak and the gain. With `--hdcd` it also writes the check, for example:
+
+```
+HDCD: 56 codes, gain down to -6.0 dB, decoder difference -107.4 dBFS RMS, -93.8 dBFS peak, -3.4 LUFS without a decoder
+```
+
+The decoder difference is small but not 0: the 20-bit noise floor, the first 47 samples before the first code, the gain ramps and the top of peak extension. "Without a decoder" is the loudness on a normal CD player, which is higher for a quiet master. Each track must be 4 s or longer. The exit status is 2 when the limiter could not reach the loudness, when the DDP conversion clipped samples, or when the HDCD check found a problem.
+
+For example: `deckcast-dub-cli master 01.flac 02.flac --hdcd --out master --ddp master/ddp`.
 
 ## Exit status
 
@@ -59,7 +83,7 @@ For example: `deckcast-dub-cli sacd album.iso --format flac --out ~/Music`. Ctrl
 | --- | --- |
 | 0 | All tracks are secure. Each track is accurate, or the disc is not in AccurateRip or CTDB. For a disc image: each sector is secure |
 | 1 | An error stopped the program. The message tells why |
-| 2 | The rip is complete, but a track has suspicious sectors, or an SACD track has frames that are not in the image (they become silence),, is not accurate, or did not encode, or a `.cdg` or `.mid` file lost sub-channel packs. Or the library step failed. Read the log and the messages |
+| 2 | The rip is complete, but a track has suspicious sectors, or an SACD track has frames that are not in the image (they become silence), a track is not accurate, or did not encode, or a `.cdg` or `.mid` file lost sub-channel packs. Or the library step failed. Read the log and the messages |
 
 ## Test a real drive
 

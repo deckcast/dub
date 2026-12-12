@@ -150,11 +150,11 @@ TEST(SacdCopy, DstAreaToDsdiff) {
     }
     test::TestDir dir;
     fs::MemorySource src(fs::test::build_sacd(d), 2048);
-    for (const auto output : {SacdOutput::dsf, SacdOutput::flac}) {
-        auto refused = copy_sacd(src, settings_for(dir.path(), output));
-        ASSERT_FALSE(refused.ok());
-        EXPECT_EQ(refused.error().code, ErrorCode::unsupported);
-    }
+    // These frames are not real DST: a decoded copy counts them as bad frames and writes silence.
+    auto decoded = copy_sacd(src, settings_for(dir.path() / "dsf", SacdOutput::dsf));
+    ASSERT_TRUE(decoded.ok()) << decoded.error().message;
+    EXPECT_EQ(decoded.value().tracks[0].bad_frames, 3U);
+    EXPECT_EQ(decoded.value().tracks[1].bad_frames, 2U);
     auto report = copy_sacd(src, settings_for(dir.path(), SacdOutput::dsdiff));
     ASSERT_TRUE(report.ok()) << report.error().message;
     EXPECT_TRUE(report.value().dst);
@@ -172,6 +172,49 @@ TEST(SacdCopy, DstAreaToDsdiff) {
         EXPECT_TRUE(std::equal(want.begin(), want.end(), frames.value()[i].begin(),
                                [](u8 a, std::byte b) { return a == std::to_integer<u8>(b); }));
     }
+}
+
+/// Reads a file of the DST test vectors of core.
+std::vector<u8> dst_vector(const std::string& name) {
+    std::ifstream in(std::filesystem::path(DUB_DST_VECTORS) / name, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// Checks that a DST area with real DST frames (three frames of a 1 kHz sine) decodes to DSF and FLAC, and that the
+/// DSF file has the decoded DSD of the vectors, byte for byte.
+TEST(SacdCopy, DstAreaDecodesToDsfAndFlac) {
+    const auto dst = dst_vector("v03_sine1k_2ch_3frames.dst");
+    const auto dsd = dst_vector("v03_sine1k_2ch_3frames.dsd");
+    ASSERT_EQ(dst.size(), 3153U + 3190U + 3186U);
+    ASSERT_EQ(dsd.size(), 3U * 2U * fs::kSacdFrameBytes);
+    SacdTestDisc d;
+    d.dst = true;
+    d.tracks.push_back({3, "Sine", "", ""});
+    usize at = 0;
+    for (const usize size : {3153U, 3190U, 3186U}) {
+        d.dst_frames.emplace_back(dst.begin() + static_cast<std::ptrdiff_t>(at),
+                                  dst.begin() + static_cast<std::ptrdiff_t>(at + size));
+        at += size;
+    }
+    test::TestDir dir;
+    fs::MemorySource src(fs::test::build_sacd(d), 2048);
+    auto report = copy_sacd(src, settings_for(dir.path(), SacdOutput::dsf));
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().tracks[0].bad_frames, 0U);
+    EXPECT_EQ(report.value().tracks[0].missing_frames, 0U);
+    auto audio = formats::read_dsd(report.value().tracks[0].output);
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    ASSERT_EQ(audio.value().channel_count(), 2U);
+    for (u32 c = 0; c < 2; ++c) {
+        for (usize k = 0; k < 3 * fs::kSacdFrameBytes; ++k) {
+            if (audio.value().channels[c][k] != dsd[k * 2 + c]) {
+                FAIL() << "channel " << c << " byte " << k;
+            }
+        }
+    }
+    auto flac = copy_sacd(src, settings_for(dir.path() / "flac", SacdOutput::flac));
+    ASSERT_TRUE(flac.ok()) << flac.error().message;
+    EXPECT_EQ(flac.value().tracks[0].bad_frames, 0U);
 }
 
 /// Checks the FLAC copy: 24-bit files at the PCM rate, with the tags of the image, and the length of the track.

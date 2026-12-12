@@ -84,6 +84,7 @@ std::string usage() {
            "  version        Show the version, the source code URL and the third-party components\n"
            "  licenses       Show the full licence text and the notices of the third-party components\n"
            "  sacd IMAGE     Copy the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files\n"
+           "  master FILE... Master audio files to an audio CD: 16-bit WAV files and a CUE sheet\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -118,13 +119,23 @@ std::string usage() {
            "  --keep-wav           Keep the WAV files after the encode\n"
            "  --overwrite          Replace files that exist\n"
            "\n"
-           "Options of sacd (with --out, --pattern, --tracks, --level and --overwrite):\n"
-           "  --format F           dsf (default), dsdiff or flac. A DST area needs dsdiff\n"
-           "  --multichannel       Copy the multi-channel area (default: the stereo area)\n"
-           "  --rate N             The FLAC sample rate: 88200 (default) or 176400\n"
            "  --no-cue             Do not write a CUE sheet\n"
            "  --no-log             Do not write a rip log\n"
            "  --quiet              Do not show the progress\n"
+           "\n"
+           "Options of sacd (with --out, --pattern, --tracks, --level and --overwrite):\n"
+           "  --format F           dsf (default), dsdiff or flac. dsdiff keeps DST frames; dsf and flac decode them\n"
+           "  --multichannel       Copy the multi-channel area (default: the stereo area)\n"
+           "  --rate N             The FLAC sample rate: 88200 (default) or 176400\n"
+           "\n"
+           "Options of master (with --out, --overwrite and --quiet):\n"
+           "  --hdcd               Make HDCD in place of the 16-bit dither, and check it with the decoder\n"
+           "  --lufs N             The album loudness in LUFS, -30 to -5 (default: -14)\n"
+           "  --keep-level         Do not change the loudness (only the limiter)\n"
+           "  --pause S            The silence between two tracks in seconds (default: 2)\n"
+           "  --ddp DIR            Also write a DDP 2.00 fileset with the PQ sheet\n"
+           "  --album T            The album title (default: the tag of the first file)\n"
+           "  --artist A           The album artist (default: the tag of the first file)\n"
            "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
@@ -163,10 +174,20 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "sacd needs the image file");
             }
             o.sacd_image = args[1];
+        } else if (c == "master") {
+            o.command = Command::master;
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
         i = o.command == Command::sacd ? 2 : 1;
+        if (o.command == Command::master) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.master.inputs.emplace_back(args[i]);
+            }
+            if (o.master.inputs.empty()) {
+                return fail(ErrorCode::invalid_argument, "master needs one or more audio files");
+            }
+        }
     } else if (!args.empty()) {
         o.command = Command::rip;
     }
@@ -223,6 +244,34 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 o.sacd.output = SacdOutput::flac;
             } else {
                 return fail(ErrorCode::invalid_argument, "Unknown SACD format: " + v.value());
+            }
+        } else if (a == "--hdcd" && o.command == Command::master) {
+            o.master.encoding = mastering::CdEncoding::hdcd;
+        } else if (a == "--lufs" && o.command == Command::master) {
+            auto n = number(a, -30, -5);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.master.target_lufs = static_cast<f64>(n.value());
+        } else if (a == "--keep-level" && o.command == Command::master) {
+            o.master.target_lufs.reset();
+        } else if (a == "--pause" && o.command == Command::master) {
+            auto n = number(a, 0, 60);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.master.pause_s = static_cast<f64>(n.value());
+        } else if ((a == "--ddp" || a == "--album" || a == "--artist") && o.command == Command::master) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (a == "--ddp") {
+                o.master.ddp_dir = std::filesystem::path(v.value());
+            } else if (a == "--album") {
+                o.master.album_title = v.value();
+            } else {
+                o.master.album_artist = v.value();
             }
         } else if (a == "--multichannel") {
             o.sacd.multichannel = true;
@@ -363,6 +412,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.sacd.tracks = o.settings.tracks;
     o.sacd.compression_level = o.settings.compression_level;
     o.sacd.overwrite = o.settings.overwrite;
+    o.master.output_dir = o.settings.output_dir;
+    o.master.overwrite = o.settings.overwrite;
     return o;
 }
 

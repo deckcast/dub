@@ -84,11 +84,11 @@ Notes:
 
 | Output | Plain DSD area | DST area |
 | --- | --- | --- |
-| DSF | The DSD bits without a change | Not possible |
+| DSF | The DSD bits without a change | The DSD of the decoded DST frames (`dc::dsp::DstDecoder`) |
 | DSDIFF | The DSD bits without a change, with the track title and artist (`DITI`, `DIAR`) and a track start marker | The DST frames without a change (`FRTE` and one `DSTF` chunk for each frame) |
-| FLAC | 24-bit PCM at 88.2 or 176.4 kHz through `dc::dsp::DsdToPcm`. SACD 0 dB is PCM full scale. The tags come from the text of the image | Not possible |
+| FLAC | 24-bit PCM at 88.2 or 176.4 kHz through `dc::dsp::DsdToPcm`. SACD 0 dB is PCM full scale. The tags come from the text of the image | The same, from the decoded DST frames |
 
-DeckCast has no DST decoder yet, so a DST area can go only to DSDIFF. The copy reads one second at a time and writes each file part by part (`dc::formats::DsdFileWriter`), so a track is never all in memory. A frame that the image does not have becomes DSD silence (plain DSD) or is left out (DST), and `SacdTrackResult::missing_frames` counts it.
+The DST decoder of core is lossless, so a DSF file of a DST area has the same DSD as the disc. The copy reads one second at a time and writes each file part by part (`dc::formats::DsdFileWriter`), so a track is never all in memory. A frame that the image does not have becomes DSD silence (or is left out, for DST frames to DSDIFF), and `SacdTrackResult::missing_frames` counts it. A DST frame that does not decode becomes DSD silence, and `SacdTrackResult::bad_frames` counts it.
 
 The file names use the name pattern and the text of the image: the album artist and title (or the disc text), the date, and the title, performer, composer and ISRC of each track (`sacd_album()`). The command-line program has the `sacd` command (see [cli.md](cli.md#sacd-images)). The window copies SACD images on the page **Copy › SACD image** (see [window.md](window.md#copy-an-sacd-image)). The Explore tab does not show SACD images yet.
 
@@ -96,7 +96,7 @@ The file names use the name pattern and the text of the image: the album artist 
 
 These parts were tested with emulated discs only, because no real CD+G or CD-i disc and drive were available. Core tests the CTDB checksums against a slow CRC of each window, and with the answer format of the live service (see `docs/modules/cd.md` in core). The repair tests rip an emulated disc with sectors that always give the same wrong bytes, so the rip is secure but wrong. Repair data from the correct audio repairs the rip in each gap mode, and the tests compare the files, the CRCs and the AccurateRip checksums with a good rip. Other tests check too many errors, repair data that cannot be read, the wait of the encodes, and when a rip gets a submission. The offset tests emulate drives that need corrections of 0, 667 and -1164 samples, and check the cache of the drive offset list and the votes of key discs in more than one run.
 
-The SACD tests build images with `external/core/libs/fs/tests/sacd_image.hpp`: a plain stereo area, a six-channel area and a DST area. They check each byte of each channel in DSF and DSDIFF, the DST frames, the DSDIFF text, the FLAC rate, bits, length and tags, and the errors. A manual copy of the clean-room vector `tiny-stereo-dsd.iso` to DSDIFF gave the SHA-256 of each channel that the vector names.
+The SACD tests build images with `external/core/libs/fs/tests/sacd_image.hpp`: a plain stereo area, a six-channel area and a DST area, also with three real DST frames from the DST test vectors of core. They check each byte of each channel in DSF and DSDIFF, the DST frames, the DSDIFF text, the FLAC rate, bits, length and tags, and the errors. A manual copy of the clean-room vector `tiny-stereo-dsd.iso` to DSDIFF gave the SHA-256 of each channel that the vector names.
 
 ## Sources
 

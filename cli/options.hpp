@@ -7,6 +7,7 @@
 /// The command line of deckcast-dub-cli.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 
@@ -26,6 +27,7 @@ enum class Command {
     offset,       ///< Find the read offset of the drive.
     rip,          ///< Rip the disc.
     sacd,         ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
+    master,       ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -55,6 +57,8 @@ struct Options {
     /// The settings of the sacd command. The output folder, the pattern, the tracks, the level and overwrite come
     /// from the same options as for a rip.
     SacdCopySettings sacd;
+    /// The settings of the master command. The output folder and overwrite come from --out and --overwrite.
+    CdMasterSettings master;
 };
 
 /// Gives the usage text.
