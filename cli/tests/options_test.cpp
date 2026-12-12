@@ -94,12 +94,13 @@ TEST(CliOptions, ImageCdgAndCtdb) {
     EXPECT_FALSE(o.value().image);
     EXPECT_TRUE(o.value().image_sub);
     EXPECT_TRUE(o.value().settings.write_cdg);
+    EXPECT_FALSE(o.value().settings.hdcd_decode);
     EXPECT_TRUE(o.value().ctdb_repair);
     EXPECT_FALSE(o.value().ctdb_submit);
     EXPECT_FALSE(o.value().offset_given);
     EXPECT_TRUE(o.value().offset_list);
     o = parse_options({"rip", "--no-ctdb", "--no-cdg", "--image", "--no-sub", "--no-ctdb-repair", "--ctdb-submit",
-                       "--no-offset-list"});
+                       "--no-offset-list", "--hdcd-decode"});
     ASSERT_TRUE(o.ok());
     EXPECT_FALSE(o.value().ctdb);
     EXPECT_FALSE(o.value().ctdb_repair);
@@ -108,6 +109,8 @@ TEST(CliOptions, ImageCdgAndCtdb) {
     EXPECT_TRUE(o.value().image);
     EXPECT_FALSE(o.value().image_sub);
     EXPECT_FALSE(o.value().settings.write_cdg);
+    EXPECT_TRUE(o.value().settings.hdcd_decode);
+    EXPECT_NE(usage().find("--hdcd-decode"), std::string::npos);
     EXPECT_NE(usage().find("--image"), std::string::npos);
 }
 

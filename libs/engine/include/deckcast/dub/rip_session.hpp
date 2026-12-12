@@ -12,6 +12,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/accuraterip.hpp>
 #include <deckcast/cd/ripper.hpp>
+#include <deckcast/dsp/hdcd.hpp>
 #include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/ctdb.hpp>
@@ -57,6 +58,10 @@ struct RipSettings {
     /// Make a CTDB submission of the rip (RipReport::ctdb_submission). Set it only when the user agrees.
     bool ctdb_submit{false};
     std::string ctdb_user_id;  ///< The CTDB identifier of the installation. Do not use personal data.
+    /// Also write a decoded 24-bit file of each track with HDCD, in the folder "HDCD 24-bit" next to
+    /// the track file: a 24-bit FLAC file when there is a codec, or a 24-bit WAV file when there is
+    /// none. The track file does not change.
+    bool hdcd_decode{false};
 };
 
 /// The result of one track.
@@ -73,6 +78,11 @@ struct TrackResult {
     std::filesystem::path output;  ///< The encoded file, or the WAV file when there is no codec.
     bool encoded{false};           ///< True when the encode is done (or there is no codec).
     std::string encode_error;      ///< Why the encode failed, or empty.
+    /// What the HDCD decoder found in the file, when it found HDCD. The file keeps the audio of the
+    /// disc; an encoded file gets the tag "HDCD" with the value "Yes".
+    std::optional<dsp::HdcdReport> hdcd;
+    std::filesystem::path hdcd_output;  ///< The decoded 24-bit file (RipSettings::hdcd_decode), or empty.
+    std::string hdcd_error;             ///< Why the decoded file failed, or empty.
 
     /// Tells if each sector had enough equal reads.
     [[nodiscard]] bool secure() const noexcept { return rip.suspicious.empty(); }
@@ -147,6 +157,11 @@ struct RipEvents {
 /// all audio tracks, all secure and not repaired, the report gets a submission for submit_ctdb(). A
 /// rip that matches an entry with no errors confirms that entry. A rip that matches no entry is a
 /// new entry only when AccurateRip has the disc and all tracks are accurate in it.
+///
+/// HDCD: the rip looks for HDCD codes in the audio of each file (after a CTDB repair, in the repaired
+/// audio). The files keep the audio of the disc. TrackResult::hdcd and the log give what was found,
+/// and an encoded file gets the tag "HDCD". With settings.hdcd_decode, each track with HDCD also gets
+/// a decoded 24-bit file (see RipSettings::hdcd_decode).
 [[nodiscard]] Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
                                           const RipSettings& settings,
                                           const std::optional<AccurateRipData>& accuraterip,

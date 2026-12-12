@@ -10,8 +10,10 @@
 #include <atomic>
 #include <string>
 
+#include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/rip_session.hpp"
 #include "emulated_disc.hpp"
+#include "hdcd_audio.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {
@@ -612,6 +614,133 @@ TEST(RipSession, CtdbSubmission) {
     ASSERT_TRUE(repaired.ok());
     EXPECT_FALSE(repaired.value().ctdb_submission.has_value());
     EXPECT_EQ(repaired.value().ctdb_submit_note, "the rip was repaired");
+}
+
+/// The bytes of a sector, as an iterator offset.
+constexpr std::ptrdiff_t kSectorOffset = 2352;
+
+/// A SectorReader that reads audio bytes from memory, with no faults.
+class MemoryReader final : public cd::SectorReader {
+public:
+    /// Takes the audio of the disc from LBA 0.
+    explicit MemoryReader(const std::vector<u8>& audio) : audio_(audio) {}
+
+    /// Copies the sectors, and gives zeros after the audio.
+    Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) override {
+        std::fill(audio.begin(), audio.end(), u8{0});
+        std::fill(c2.begin(), c2.end(), u8{0});
+        const auto first = static_cast<s64>(lba) * kSector;
+        for (s64 i = 0; i < s64{count} * kSector; ++i) {
+            const s64 p = first + i;
+            if (p >= 0 && p < std::ssize(audio_)) {
+                audio[static_cast<usize>(i)] = audio_[static_cast<usize>(p)];
+            }
+        }
+        return {};
+    }
+
+    /// Tells that the reader gives C2 pointers.
+    bool has_c2() const noexcept override { return true; }
+
+private:
+    const std::vector<u8>& audio_;
+};
+
+/// Gives the audio of the fixture disc with no pregaps: tracks 1 and 3 without HDCD, and track 2 (sectors 400 to
+/// 900) with HDCD.
+std::vector<u8> hdcd_disc_audio() {
+    auto audio = test::plain_bytes(1300.0 * 588.0 / 44100.0);
+    const auto hdcd = test::hdcd_bytes(500.0 * 588.0 / 44100.0);
+    std::copy(hdcd.begin(), hdcd.end(), audio.begin() + 400 * kSectorOffset);
+    return audio;
+}
+
+/// Checks HDCD on a rip to WAV files: only track 2 has HDCD, its file keeps the audio of the disc,
+/// the log names it, and the decoded 24-bit WAV file is in the folder "HDCD 24-bit".
+TEST(RipSession, HdcdOnWavRip) {
+    Fixture f;
+    f.info.pregaps = {0, 0, 0};
+    test::TestDir dir;
+    const auto audio = hdcd_disc_audio();
+    MemoryReader reader(audio);
+    auto settings = wav_settings(dir.path());
+    settings.hdcd_decode = true;
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const auto& tracks = report.value().tracks;
+    ASSERT_EQ(tracks.size(), 3U);
+    EXPECT_TRUE(report.value().ok());
+    EXPECT_FALSE(tracks[0].hdcd.has_value());
+    EXPECT_FALSE(tracks[2].hdcd.has_value());
+    ASSERT_TRUE(tracks[1].hdcd.has_value());
+    EXPECT_GT(tracks[1].hdcd->packets, 0U);
+    EXPECT_TRUE(tracks[0].hdcd_output.empty());
+
+    const std::vector<u8> expected(audio.begin() + 400 * kSectorOffset, audio.begin() + 900 * kSectorOffset);
+    EXPECT_TRUE(wav_audio(tracks[1].output) == expected);
+    const auto decoded = dir.path() / "Ann" / "Test Album" / "HDCD 24-bit" / "02 Two.wav";
+    EXPECT_EQ(tracks[1].hdcd_output, decoded);
+    ASSERT_TRUE(std::filesystem::exists(decoded));
+    EXPECT_EQ(std::filesystem::file_size(decoded), 44 + 500U * 588U * 6U);
+    const auto& log = report.value().log_text;
+    EXPECT_NE(log.find("HDCD: found in 1 of 3 tracks"), std::string::npos) << log;
+    EXPECT_NE(log.find("Track 2 decoded: HDCD 24-bit/02 Two.wav"), std::string::npos) << log;
+}
+
+/// Checks HDCD on a FLAC rip: the HDCD tag in the file of track 2 only, and a decoded 24-bit FLAC
+/// file with the tag "Decoded". The decoded WAV file is removed after the encode.
+TEST(RipSession, HdcdOnFlacRip) {
+    Fixture f;
+    f.info.pregaps = {0, 0, 0};
+    test::TestDir dir;
+    const auto audio = hdcd_disc_audio();
+    MemoryReader reader(audio);
+    auto settings = wav_settings(dir.path());
+    settings.codec = media::Codec::flac;
+    settings.hdcd_decode = true;
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const auto& tracks = report.value().tracks;
+    ASSERT_EQ(tracks.size(), 3U);
+    EXPECT_TRUE(report.value().ok()) << tracks[1].hdcd_error;
+
+    /// Gives the value of the HDCD tag of a file, or empty.
+    const auto hdcd_tag = [](const std::filesystem::path& file) {
+        auto tags = tags::read_tags(file);
+        EXPECT_TRUE(tags.ok());
+        for (const auto& [name, value] : tags.value().extra) {
+            if (name == kHdcdTag) {
+                return value;
+            }
+        }
+        return std::string{};
+    };
+    EXPECT_EQ(hdcd_tag(tracks[0].output), "");
+    EXPECT_EQ(hdcd_tag(tracks[1].output), kHdcdTagEncoded);
+    const auto decoded = dir.path() / "Ann" / "Test Album" / "HDCD 24-bit" / "02 Two.flac";
+    ASSERT_EQ(tracks[1].hdcd_output, decoded);
+    EXPECT_EQ(hdcd_tag(decoded), kHdcdTagDecoded);
+    auto properties = tags::read_properties(decoded);
+    ASSERT_TRUE(properties.ok());
+    EXPECT_EQ(properties.value().bits_per_sample, 24);
+    EXPECT_FALSE(std::filesystem::exists(hdcd_output_for(tracks[1].output, ".wav")));
+    EXPECT_NE(report.value().log_text.find("Track 2 decoded: HDCD 24-bit/02 Two.flac"), std::string::npos);
+}
+
+/// Checks that a rip without HDCD says so in the log, and makes no decoded file.
+TEST(RipSession, NoHdcd) {
+    Fixture f;
+    test::TestDir dir;
+    EmulatedReader reader(f.disc, true);
+    auto settings = wav_settings(dir.path());
+    settings.hdcd_decode = true;
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    for (const auto& t : report.value().tracks) {
+        EXPECT_FALSE(t.hdcd.has_value());
+    }
+    EXPECT_NE(report.value().log_text.find("HDCD: not found"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "Ann" / "Test Album" / "HDCD 24-bit"));
 }
 
 }  // namespace

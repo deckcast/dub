@@ -34,6 +34,7 @@ Run `deckcast-dub-cli help` for the full list. The most important options are:
 | `--no-ctdb-repair` | Do not repair the rip with the CTDB repair data |
 | `--ctdb-submit` | Send a good rip to CTDB: the checksums and the repair data, with no audio and no personal data. See [discs.md](discs.md#ctdb-submission) |
 | `--no-cdg` | Do not write `.cdg` files for a CD+G disc |
+| `--hdcd-decode` | Also write a decoded 24-bit file of each HDCD track, in the folder `HDCD 24-bit`. See [engine.md](engine.md#hdcd) |
 | `--image` | Rip a disc image (BIN, CUE and SUB) and no track files. A CD-i disc or a disc with no audio always gets an image. See [discs.md](discs.md) |
 | `--no-sub` | Do not write the SUB file of a disc image |
 
