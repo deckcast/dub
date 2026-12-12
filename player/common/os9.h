@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* os9.h: types, system call numbers and the system call gate for the CD-i Photo CD viewer.
+/* os9.h: types, system call numbers and the system call gate of the Dub CD-i programs.
  *
- * The viewer runs on CD-RTOS (OS-9/68000). The numbers in this file come from two sources:
+ * The programs run on CD-RTOS (OS-9/68000). The numbers in this file come from two sources:
  * the public Green Book signatures, and calls that we observed in an emulator (see
  * docs/photo-cd-viewer.md). No Microware or Philips code is used.
  */
@@ -33,6 +33,7 @@ enum {
     F_Time = 0x15,
     F_SRqMem = 0x28,
     I_Open = 0x84,
+    I_Seek = 0x88,
     I_Read = 0x89,
     I_GetStt = 0x8D,
     I_SetStt = 0x8E,
@@ -41,6 +42,7 @@ enum {
 
 /* Status codes. */
 enum {
+    SS_Size = 0x02,
     SS_Play = 0x2D,
     SS_Abort = 0x31,
     SS_DM = 0x51,

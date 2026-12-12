@@ -75,11 +75,12 @@ jobs:
           python3 -I external/core/tools/check_doc_summaries.py app
           python3 -I external/core/tools/check_doc_summaries.py cli
 
-  # The CD-i Photo CD viewer is 68000 code. The build uses the committed
-  # libs/engine/src/photo_cd_viewer_code.inc, so this job checks that the file matches the sources,
-  # then runs the viewer on an emulated 68000 with a fake of the system calls.
-  photo-cd-viewer:
-    name: CD-i Photo CD viewer
+  # The CD-i programs (the Photo CD viewer and the VCD player) are 68000 code. The build uses the
+  # committed libs/engine/src/photo_cd_viewer_code.inc and vcd_player_code.inc, so this job checks
+  # that the files match the sources, then runs each program on an emulated 68000 with a fake of
+  # the system calls (and, for the VCD player, of the Digital Video Cartridge).
+  cdi-programs:
+    name: CD-i programs
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -106,12 +107,15 @@ jobs:
             ~/apt-cache
             ~/.cache/pip
           key: m68k-viewer-${{ runner.os }}-v1
-      - name: Build the viewer and compare
+      - name: Build the programs and compare
         run: |
           python3 -I player/photocd/build.py
-          git diff --exit-code -- libs/engine/src/photo_cd_viewer_code.inc
-      - name: Run the viewer on an emulated 68000
+          python3 -I player/vcd/build.py
+          git diff --exit-code -- libs/engine/src/photo_cd_viewer_code.inc libs/engine/src/vcd_player_code.inc
+      - name: Run the Photo CD viewer on an emulated 68000
         run: ~/viewer-venv/bin/python -I player/photocd/smoke_test.py
+      - name: Run the VCD player on an emulated 68000
+        run: ~/viewer-venv/bin/python -I player/vcd/smoke_test.py
 
   build:
     name: ${{ matrix.preset }}

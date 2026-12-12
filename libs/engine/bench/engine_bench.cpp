@@ -35,6 +35,7 @@
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
+#include "deckcast/dub/vcd_cdi.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 #include "emulated_disc.hpp"
 #include "hdcd_audio.hpp"
@@ -378,6 +379,33 @@ void BM_PhotoCdCdiPicture(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_PhotoCdCdiPicture)->Unit(benchmark::kMillisecond);
+
+/// Makes the CDI folder of a Video CD with 98 tracks, a menu that selects each track and a play
+/// list for each track: the checks, the play index and the player module.
+void BM_VcdCdiFolder98Tracks(benchmark::State& state) {
+    dub::VcdCdiPlan plan;
+    dub::VcdCdiList menu;
+    menu.kind = dub::VcdCdiListKind::selection;
+    menu.background = 0;
+    plan.items.push_back({"SEGMENT/ITEM0001.DAT", 0, 0, 2, dub::kVcdNoChannel, true, 0});
+    for (dc::u16 t = 0; t < 98; ++t) {
+        const std::string name = "MPEGAV/AVSEQ" + std::to_string(t / 10) + std::to_string(t % 10) + ".DAT";
+        plan.items.push_back({name, 0, 0, 1, 1, false, static_cast<dc::u16>(t + 2)});
+        dub::VcdCdiList list;
+        list.refs = {static_cast<dc::u16>(t + 1)};
+        list.return_list = 0;
+        menu.refs.push_back(static_cast<dc::u16>(t + 1));
+        plan.lists.push_back(list);
+    }
+    plan.lists.insert(plan.lists.begin(), menu);
+    plan.first_list = 0;
+    for (auto _ : state) {
+        auto files = dub::vcd_cdi_folder(plan);
+        benchmark::DoNotOptimize(files.value().data());
+    }
+    state.SetItemsProcessed(state.iterations() * 98);
+}
+BENCHMARK(BM_VcdCdiFolder98Tracks)->Unit(benchmark::kMicrosecond);
 
 /// Reads a DSF file of 10 s of stereo DSD64 and converts it to 44.1 kHz PCM, as a CD master does for a DSD track.
 void BM_DsdFileToPcm10Seconds(benchmark::State& state) {
