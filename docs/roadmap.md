@@ -1,6 +1,6 @@
 # Roadmap
 
-DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters and Video CDs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
+DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters and Video CDs. It also reads CD+EG, CD+MIDI and Photo CD discs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
 
 ## Reference designs
 
@@ -201,10 +201,26 @@ Clean room: a format note `dub/clean-room/vcd-format.md` in the project files, f
 
 The Mode 2 sector code of step 1 is shared with CD-i. If the shelved CD-i work adds it to core first, step 1 uses that code.
 
+## Milestone 10: CD+EG, CD+MIDI and Photo CD
+
+Clean room: `dub/clean-room/cd-subcode-modes.md` (CD+EG and CD+MIDI) and `dub/clean-room/photo-cd-format.md` (Photo CD) in the project files, with test vectors. Do not read the source code of other readers.
+
+| Step | Contents |
+| --- | --- |
+| 1 | Core: CD+EG and CD+MIDI in the R to W sub-channel, next to CD+G: find the mode of each pack, the CD+EG instructions (the extended colour table and the second plane), and the CD+MIDI packs with their timing. Benchmarks for the pack decode |
+| 2 | Copy: the rip finds CD+EG and CD+MIDI as it finds CD+G. CD+EG goes to a `.cdg` file next to the audio file. CD+MIDI goes to a Standard MIDI File (`.mid`) next to the audio file. The status bar and the log give the kind of the disc |
+| 3 | Burn: write CD+EG and CD+MIDI discs from 2448-byte BIN files, as for CD+G (milestone 2, step 6) |
+| 4 | Core: Photo CD: the `PHOTO_CD` folder (`INFO.PCD`, `OVERVIEW.PCD`, `IMAGES`), the Image Pac files at each resolution (Base/16 to 16Base, and 64Base on Pro discs), and Photo YCC to RGB. Benchmarks for the decode |
+| 5 | Copy and Explore: show the pictures of a Photo CD disc or image, and convert them to PNG or TIFF at a resolution that the user selects. Keep the disc as a BIN/CUE image (Mode 2), as for CD-i |
+| 6 | Tests on real discs (needs hardware) |
+
+Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these discs only.
+
 ## Not planned now
 
 - A pressed-SACD cutting master and the SACD disc mark: they need licensed tools (milestone 8 gives the masters for a facility).
 - CD+G authoring (`dub-re-kbpro`): this belongs to DeckCast Vox. Dub writes CD+G discs only.
+- Photo CD authoring: the Image Pac encoder is Kodak's licensed format. Dub reads Photo CDs only (milestone 10).
 - Vendor commands to change the DVD book type and disc changers from `dub-re-imgburn`.
 - Self-extracting floppy images from `dub-re-wimg`: they are Windows programs.
 
