@@ -1,0 +1,487 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "burn_page.hpp"
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/dub/time_format.hpp>
+
+#include <algorithm>
+#include <charconv>
+#include <utility>
+
+namespace dc::dub::app {
+
+namespace {
+
+/// The columns of the track table.
+enum Col : usize { kNumber, kTitle, kPerformer, kLength, kPregap, kIsrc, kFlags, kColumnCount };
+
+/// The largest number of copies in the copies list.
+constexpr int kMaxCopies = 20;
+
+/// Gives the table columns.
+std::vector<ui::Column> track_columns() {
+    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
+        ui::Column c;
+        c.title = std::move(title);
+        c.width = width;
+        c.flex = flex;
+        c.numeric = numeric;
+        c.sortable = false;
+        return c;
+    };
+    return {col("#", 44, 0, true),      col("Title", 180, 1, false), col("Performer", 150, 1, false),
+            col("Length", 90, 0, true), col("Pregap", 80, 0, true),  col("ISRC", 130, 0, false),
+            col("Flags", 110, 0, false)};
+}
+
+/// Gives the texts of the speed list.
+std::vector<std::string> speed_names() {
+    std::vector<std::string> names{"Fastest"};
+    for (const int x : kBurnSpeeds) {
+        names.push_back(std::to_string(x) + "x");
+    }
+    return names;
+}
+
+/// Gives the texts of the copies list.
+std::vector<std::string> copies_names() {
+    std::vector<std::string> names;
+    for (int n = 1; n <= kMaxCopies; ++n) {
+        names.push_back(n == 1 ? "1 copy" : std::to_string(n) + " copies");
+    }
+    return names;
+}
+
+}  // namespace
+
+/// Gives 0xFFFF for 0, and the speed of the list times 176 kB/s for the others.
+u16 burn_speed_kbps(int choice) noexcept {
+    if (choice <= 0 || choice > static_cast<int>(kBurnSpeeds.size())) {
+        return 0xFFFF;
+    }
+    return static_cast<u16>(kBurnSpeeds[static_cast<usize>(choice - 1)] * 176);
+}
+
+/// Keeps the references, makes the widgets and lists the drives.
+BurnPage::BurnPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
+    : root_(root),
+      shell_(shell),
+      post_(std::move(post)),
+      source_(source),
+      settings_(settings),
+      model_(std::make_shared<ui::StringTableModel>()) {
+    build();
+    refresh_drives();
+    update_rows();
+    set_state(State::idle);
+}
+
+/// Stops a write and waits for the worker.
+BurnPage::~BurnPage() {
+    cancel_ = true;
+    wait_for_worker();
+}
+
+/// Lays out the page from the top: header, notices, summary, tracks, notes, options, actions, progress.
+void BurnPage::build() {
+    auto& page = shell_.page(Page::burn_disc);
+    page.set_gap(12.0f);
+
+    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    header.set_align(ui::Align::center);
+    auto& title = header.emplace<ui::Label>("Write an audio CD", ui::TextRole::heading);
+    title.set_flex(1);
+    open_button_ = &header.emplace<ui::Button>("Open CUE sheet...");
+    open_button_->on_click([this] { choose_cue(); });
+
+    for (const auto kind :
+         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
+        auto& n = page.emplace<ui::Notice>(kind, "");
+        n.set_visible(false);
+        notices_.push_back(&n);
+    }
+
+    summary_label_ = &page.emplace<ui::Label>("", ui::TextRole::body);
+    table_ = &page.emplace<ui::Table>(track_columns(), model_, ui::SelectionMode::single);
+    table_->set_flex(1);
+    table_->set_grid_lines(ui::GridLines::both);
+    notes_label_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
+    notes_label_->set_wrap(true);
+
+    auto& options_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    options_row.set_align(ui::Align::center);
+    drive_list_ = &options_row.emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
+    drive_list_->set_fixed_size({220, 0});
+    speed_ = &options_row.emplace<ui::Dropdown>(
+        speed_names(), static_cast<usize>(std::clamp(settings_.burn_speed, 0, static_cast<int>(kBurnSpeeds.size()))));
+    speed_->set_fixed_size({110, 0});
+    speed_->on_change([this](usize i) { settings_.burn_speed = static_cast<int>(i); });
+    copies_list_ = &options_row.emplace<ui::Dropdown>(copies_names(), 0);
+    copies_list_->set_fixed_size({110, 0});
+    copies_list_->on_change([this](usize i) { copies_ = static_cast<int>(i) + 1; });
+    test_box_ = &options_row.emplace<ui::CheckBox>("Test write", false);
+    cd_text_box_ = &options_row.emplace<ui::CheckBox>("CD-TEXT", settings_.burn_cd_text);
+    cd_text_box_->on_change([this](bool on) { settings_.burn_cd_text = on; });
+    options_row.emplace<ui::Label>("Write offset", ui::TextRole::body);
+    offset_field_ = &options_row.emplace<ui::TextField>(std::to_string(settings_.burn_write_offset), "Samples");
+    offset_field_->set_fixed_size({80, 0});
+
+    auto& action_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    action_row.set_align(ui::Align::center);
+    progress_ = &action_row.emplace<ui::ProgressBar>(0.0f);
+    progress_->set_flex(1);
+    progress_text_ = &action_row.emplace<ui::Label>("", ui::TextRole::value);
+    progress_text_->set_fixed_size({200, 0});
+    cancel_button_ = &action_row.emplace<ui::Button>("Cancel");
+    cancel_button_->on_click([this] { cancel(); });
+    next_button_ = &action_row.emplace<ui::Button>("Write next copy");
+    next_button_->on_click([this] { next_copy(); });
+    burn_button_ = &action_row.emplace<ui::Button>("Write disc", ui::ButtonKind::primary);
+    burn_button_->on_click([this] { start_burn(); });
+}
+
+/// Starts a job on a new worker thread, after the previous one ended.
+void BurnPage::run_worker(std::function<void()> job) {
+    wait_for_worker();
+    cancel_ = false;
+    worker_ = std::thread(std::move(job));
+}
+
+/// Joins the worker thread.
+void BurnPage::wait_for_worker() {
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+/// Puts the drives of the source in the drive list.
+void BurnPage::refresh_drives() {
+    drives_ = source_.drives();
+    drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
+    set_state(state_);
+}
+
+/// Gives the drive of the list, or an empty text when the list has no drive.
+std::string BurnPage::selected_drive() const {
+    const auto i = drive_list_->selected();
+    return i < drives_.size() ? drives_[i] : std::string{};
+}
+
+/// Selects the entry of the copies list.
+void BurnPage::set_copies(int copies) {
+    copies_ = std::clamp(copies, 1, kMaxCopies);
+    copies_list_->set_selected(static_cast<usize>(copies_ - 1));
+}
+
+/// Checks or clears the test write box.
+void BurnPage::set_test_write(bool test) {
+    test_box_->set_checked(test);
+}
+
+/// Plans the sheet on the worker thread. The plan always has the CD-TEXT, so that the table shows the titles.
+void BurnPage::open_cue(const std::filesystem::path& cue) {
+    if (state_ != State::idle) {
+        return;
+    }
+    set_state(State::reading);
+    show_notice(ui::NoticeKind::info, "Checking the files",
+                "Dub decodes each file of the CUE sheet one time, to find its length and errors.");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Checking");
+    run_worker([this, cue] {
+        auto plan = read_cue_burn(
+            cue, CueBurnPlanOptions{},
+            [this](f64 p) {
+                post_([this, p] {
+                    progress_->set_progress(static_cast<f32>(p));
+                    root_.context().invalidate();
+                });
+            },
+            &cancel_);
+        post_([this, cue, plan = std::move(plan)]() mutable { apply_plan(cue, std::move(plan)); });
+    });
+}
+
+/// Keeps the plan and shows its tracks, or the error.
+void BurnPage::apply_plan(std::filesystem::path cue, Result<CueBurnPlan> plan) {
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("");
+    written_ = 0;
+    if (!plan.ok()) {
+        cue_.clear();
+        plan_.reset();
+        update_rows();
+        set_state(State::idle);
+        show_notice(ui::NoticeKind::error, "Dub cannot write this CUE sheet", plan.error().message);
+        return;
+    }
+    cue_ = std::move(cue);
+    plan_ = std::move(plan).value();
+    update_rows();
+    set_state(State::idle);
+    if (plan_->notes.empty()) {
+        show_notice(ui::NoticeKind::info, "", "");
+    } else {
+        show_notice(ui::NoticeKind::warning, "Dub changes some things in this sheet",
+                    "The notes below the tracks tell what.");
+    }
+}
+
+/// Tells if a write can start: a plan and a drive.
+bool BurnPage::can_burn() const noexcept {
+    return state_ == State::idle && plan_.has_value() && !drives_.empty();
+}
+
+/// Reads the controls into the settings of one copy.
+Result<BurnSettings> BurnPage::burn_settings() const {
+    BurnSettings settings;
+    settings.write_kbps = burn_speed_kbps(static_cast<int>(speed_->selected()));
+    settings.test_write = test_box_->checked();
+    settings.plan.cd_text = cd_text_box_->checked();
+    const std::string& text = offset_field_->text();
+    int offset = 0;
+    const auto* end = text.data() + text.size();
+    const auto [ptr, ec] = std::from_chars(text.data(), end, offset);
+    if (text.empty() || ec != std::errc{} || ptr != end || offset < -cd::max_write_offset ||
+        offset > cd::max_write_offset) {
+        return fail(ErrorCode::invalid_argument, "The write offset must be a number of samples from -5880 to 5880");
+    }
+    settings.write_offset = offset;
+    return settings;
+}
+
+/// Checks the settings and writes the first copy.
+void BurnPage::start_burn() {
+    if (!can_burn()) {
+        return;
+    }
+    auto settings = burn_settings();
+    if (!settings.ok()) {
+        show_notice(ui::NoticeKind::warning, "Check the write offset", settings.error().message);
+        return;
+    }
+    settings_.burn_write_offset = settings.value().write_offset;
+    copy_ = 1;
+    written_ = 0;
+    burn_one();
+}
+
+/// Writes the next copy after the wait.
+void BurnPage::next_copy() {
+    if (state_ != State::waiting) {
+        return;
+    }
+    ++copy_;
+    burn_one();
+}
+
+/// Writes copy copy_ of copies_ on the worker thread.
+void BurnPage::burn_one() {
+    auto settings = burn_settings();
+    if (!settings.ok()) {
+        show_notice(ui::NoticeKind::warning, "Check the write offset", settings.error().message);
+        return;
+    }
+    const std::string verb = settings.value().test_write ? "Simulating" : "Writing";
+    const std::string what =
+        copies_ > 1 ? verb + " copy " + std::to_string(copy_) + " of " + std::to_string(copies_) : verb;
+    set_state(State::writing);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text(what);
+    shell_.set_job("Audio CD", what, 0.0f);
+    auto progress = [this, what](f64 p) {
+        post_([this, what, p] {
+            if (state_ != State::writing) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(p));
+            shell_.set_job("Audio CD", what, static_cast<f32>(p));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, drive = selected_drive(), cue = cue_, settings = settings.value(), progress] {
+        auto report = source_.burn(drive, cue, settings, progress, &cancel_);
+        post_([this, report = std::move(report)]() mutable { apply_burn(std::move(report)); });
+    });
+}
+
+/// Shows the result of one copy. After a good copy that is not the last, it opens the tray and waits.
+void BurnPage::apply_burn(Result<BurnReport> report) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    if (!report.ok()) {
+        set_state(State::idle);
+        progress_->set_progress(0.0f);
+        const bool cancelled = cancel_ && report.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The write was cancelled" : "The disc could not be written",
+                    report.error().message +
+                        (written_ > 0 ? ". " + std::to_string(written_) + " copies were written before." : ""));
+        return;
+    }
+    ++written_;
+    progress_->set_progress(1.0f);
+    const auto& r = report.value();
+    const bool test = test_box_->checked();
+    if (copy_ < copies_) {
+        (void)source_.eject(selected_drive());
+        set_state(State::waiting);
+        show_notice(ui::NoticeKind::info,
+                    "Copy " + std::to_string(copy_) + " of " + std::to_string(copies_) + " is done",
+                    "Put a blank disc in the drive, then click Write next copy. Cancel stops the copies.");
+        return;
+    }
+    set_state(State::idle);
+    progress_text_->set_text("Done");
+    show_notice(
+        ui::NoticeKind::success,
+        std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
+        std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT." : ".") +
+            (test ? " The disc is still blank: a test write leaves it as it was." : ""));
+}
+
+/// Stops the wait for the next copy, or asks the worker to stop.
+void BurnPage::cancel() {
+    if (state_ == State::waiting) {
+        set_state(State::idle);
+        progress_text_->set_text("");
+        show_notice(ui::NoticeKind::warning, "The copies were stopped",
+                    std::to_string(written_) + " of " + std::to_string(copies_) + " discs were written.");
+    } else if (state_ == State::writing || state_ == State::reading) {
+        cancel_ = true;
+        progress_text_->set_text("Cancelling...");
+    }
+}
+
+/// Makes one row for each track, the summary line and the notes.
+void BurnPage::update_rows() {
+    const usize old_count = model_->row_count();
+    std::vector<std::vector<std::string>> rows;
+    if (plan_) {
+        const auto& layout = plan_->layout;
+        for (usize i = 0; i < layout.tracks.size(); ++i) {
+            const auto& t = layout.tracks[i];
+            std::vector<std::string> row(kColumnCount);
+            row[kNumber] = std::to_string(i + 1);
+            if (layout.cd_text && !layout.cd_text->blocks.empty() && i < layout.cd_text->blocks[0].tracks.size()) {
+                row[kTitle] = layout.cd_text->blocks[0].tracks[i].title;
+                row[kPerformer] = layout.cd_text->blocks[0].tracks[i].performer;
+            }
+            row[kLength] = format_sector_time(t.sectors);
+            row[kPregap] = i == 0 ? format_sector_time(150) : format_sector_time(t.pregap);
+            row[kIsrc] = t.isrc;
+            std::string flags;
+            if (t.pre_emphasis) {
+                flags += "PRE ";
+            }
+            if (t.copy_permitted) {
+                flags += "DCP ";
+            }
+            if (!t.indexes.empty()) {
+                flags += std::to_string(t.indexes.size() + 1) + " indexes";
+            }
+            row[kFlags] = flags;
+            rows.push_back(std::move(row));
+        }
+    }
+    model_->set_rows(std::move(rows));
+    if (model_->row_count() != old_count) {
+        table_->rows_changed(root_.context());
+    }
+    if (!plan_) {
+        summary_label_->set_text(
+            "Open a CUE sheet with WAV, FLAC or BIN files. Images, data discs and floppies come in later milestones of "
+            "the roadmap.");
+        notes_label_->set_text("");
+    } else {
+        const auto& layout = plan_->layout;
+        std::string text = path_to_utf8(cue_.filename()) + ": " + std::to_string(layout.tracks.size()) +
+                           (layout.tracks.size() == 1 ? " track, " : " tracks, ") +
+                           format_sector_time(cd::layout_sectors(layout) + 150);
+        if (layout.cd_text && !layout.cd_text->blocks.empty()) {
+            const auto& album = layout.cd_text->blocks[0].album;
+            if (!album.title.empty()) {
+                text += ", " + album.title;
+            }
+            if (!album.performer.empty()) {
+                text += " by " + album.performer;
+            }
+        }
+        if (!layout.mcn.empty()) {
+            text += ", catalogue number " + layout.mcn;
+        }
+        summary_label_->set_text(text);
+        std::string notes;
+        for (const auto& n : plan_->notes) {
+            notes += (notes.empty() ? "" : "\n") + n;
+        }
+        notes_label_->set_text(notes);
+    }
+    root_.context().invalidate();
+}
+
+/// Keeps the state and enables the controls that fit it.
+void BurnPage::set_state(State state) {
+    state_ = state;
+    const bool idle = state == State::idle;
+    open_button_->set_enabled(idle);
+    drive_list_->set_enabled(idle && !drives_.empty());
+    speed_->set_enabled(idle);
+    copies_list_->set_enabled(idle);
+    test_box_->set_enabled(idle);
+    cd_text_box_->set_enabled(idle);
+    offset_field_->set_enabled(idle);
+    cancel_button_->set_enabled(!idle);
+    next_button_->set_enabled(state == State::waiting);
+    burn_button_->set_enabled(can_burn());
+    relayout();
+}
+
+/// Shows the notice of the kind with the text, and hides the others.
+void BurnPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+    for (auto* n : notices_) {
+        const bool show = !title.empty() && n->kind() == kind;
+        n->set_visible(show);
+        if (show) {
+            n->set_text(title, detail);
+        }
+    }
+    relayout();
+}
+
+/// Gives the accessible name of the visible notice: its title and detail.
+std::string BurnPage::notice_text() const {
+    for (const auto* n : notices_) {
+        if (n->visible()) {
+            return n->accessible_name();
+        }
+    }
+    return {};
+}
+
+/// Shows the file dialog for a CUE sheet, then opens it.
+void BurnPage::choose_cue() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::open;
+    options.title = "Open a CUE sheet";
+    options.filters = {{"CUE sheets", {"*.cue"}}, {"All files", {"*"}}};
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+            open_cue(result.paths.front());
+        }
+    });
+}
+
+/// Asks for a layout and a repaint.
+void BurnPage::relayout() {
+    root_.context().invalidate_layout();
+    root_.context().invalidate();
+}
+
+}  // namespace dc::dub::app

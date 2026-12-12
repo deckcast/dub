@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/base/types.hpp>
+#include <deckcast/formats/wav.hpp>
+
+#include <gtest/gtest.h>
+
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "app_settings.hpp"
+#include "burn_page.hpp"
+#include "disc_source.hpp"
+#include "shell.hpp"
+#include "test_dir.hpp"
+
+namespace dc::dub::app {
+namespace {
+
+/// A queue of posted functions that the test runs on its own thread, as the event loop does.
+class PostQueue {
+public:
+    /// Gives the post function of the queue.
+    Poster poster() {
+        return [this](std::function<void()> fn) {
+            const std::lock_guard lock(mutex_);
+            queue_.push_back(std::move(fn));
+        };
+    }
+
+    /// Runs the posted functions until the queue is empty.
+    void drain() {
+        for (;;) {
+            std::function<void()> fn;
+            {
+                const std::lock_guard lock(mutex_);
+                if (queue_.empty()) {
+                    return;
+                }
+                fn = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            fn();
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    std::deque<std::function<void()>> queue_;
+};
+
+/// Writes a 16-bit WAV file of CD audio with a number of seconds of a ramp.
+void write_wav(const std::filesystem::path& file, int seconds) {
+    formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    audio.samples.resize(static_cast<usize>(seconds) * 44100 * 2);
+    for (usize i = 0; i < audio.samples.size(); ++i) {
+        audio.samples[i] = static_cast<f32>(static_cast<int>(i % 2000) - 1000) / 32768.0F;
+    }
+    ASSERT_TRUE(formats::write_wav(file, audio, formats::SampleFormat::int16).ok());
+}
+
+/// The window parts that the page needs, with the demo drive.
+struct Fixture {
+    test::TestDir dir;
+    ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
+    Shell shell{root, {}, true};
+    PostQueue posts;
+    AppSettings settings;
+    std::unique_ptr<DiscSource> source{make_demo_source(0)};
+
+    /// Writes a CUE sheet of two tracks of 5 s with text, and gives its path.
+    std::filesystem::path album() {
+        write_wav(dir.path() / "album.wav", 10);
+        const auto cue = dir.path() / "album.cue";
+        std::ofstream(cue) << "PERFORMER \"The Band\"\nTITLE \"An Album\"\nFILE album.wav WAVE\n"
+                              "TRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\n"
+                              "TRACK 02 AUDIO\nTITLE \"Two\"\nISRC GBAYE9900002\nINDEX 01 00:05:00\n";
+        return cue;
+    }
+
+    /// Runs the worker job and the posted functions.
+    void settle(BurnPage& page) {
+        page.wait_for_worker();
+        posts.drain();
+    }
+};
+
+/// Checks the speed list: the fastest, then multiples of 176 kB/s.
+TEST(BurnPage, SpeedList) {
+    EXPECT_EQ(burn_speed_kbps(0), 0xFFFF);
+    EXPECT_EQ(burn_speed_kbps(1), 4 * 176);
+    EXPECT_EQ(burn_speed_kbps(static_cast<int>(kBurnSpeeds.size())), 48 * 176);
+    EXPECT_EQ(burn_speed_kbps(99), 0xFFFF);
+}
+
+/// Opens a sheet, shows its tracks, and writes two copies with a wait for the second disc.
+TEST(BurnPage, OpensSheetAndWritesCopies) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    EXPECT_FALSE(page.can_burn());
+    page.open_cue(f.album());
+    EXPECT_EQ(page.state(), BurnPage::State::reading);
+    f.settle(page);
+    ASSERT_TRUE(page.plan().has_value()) << page.notice_text();
+    EXPECT_EQ(page.track_model().row_count(), 2U);
+    EXPECT_EQ(page.track_model().cell(1, 1), "Two");
+    EXPECT_EQ(page.track_model().cell(1, 5), "GBAYE9900002");
+    EXPECT_TRUE(page.can_burn());
+
+    page.set_copies(2);
+    page.start_burn();
+    EXPECT_EQ(page.state(), BurnPage::State::writing);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::waiting);
+    EXPECT_EQ(page.copies_written(), 1);
+    EXPECT_NE(page.notice_text().find("Copy 1 of 2"), std::string::npos) << page.notice_text();
+    page.next_copy();
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_EQ(page.copies_written(), 2);
+    EXPECT_NE(page.notice_text().find("Wrote 2 discs"), std::string::npos) << page.notice_text();
+
+    // Cancel during the wait stops the copies.
+    page.set_test_write(true);
+    page.start_burn();
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::waiting);
+    page.cancel();
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_NE(page.notice_text().find("1 of 2"), std::string::npos) << page.notice_text();
+}
+
+/// Shows the error of a sheet that Dub cannot write, and keeps no plan.
+TEST(BurnPage, BadSheet) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    const auto cue = f.dir.path() / "bad.cue";
+    std::ofstream(cue) << "FILE missing.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n";
+    page.open_cue(cue);
+    f.settle(page);
+    EXPECT_FALSE(page.plan().has_value());
+    EXPECT_FALSE(page.can_burn());
+    EXPECT_NE(page.notice_text().find("cannot write"), std::string::npos) << page.notice_text();
+}
+
+}  // namespace
+}  // namespace dc::dub::app

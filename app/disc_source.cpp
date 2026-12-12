@@ -12,12 +12,16 @@
 #include <deckcast/net/musicbrainz.hpp>
 #include <deckcast/ui/image.hpp>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <system_error>
+#include <thread>
 
 namespace dc::dub::app {
 
@@ -126,6 +130,16 @@ public:
         return fetch_cover_art(*http, album.release_id);
     }
 
+    /// Opens the drive and writes the CUE sheet.
+    Result<BurnReport> burn(const std::string& drive, const std::filesystem::path& cue, const BurnSettings& settings,
+                            const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return burn_cue(opened.value(), cue, settings, progress, {}, cancel);
+    }
+
     /// Opens the tray.
     Result<void> eject(const std::string& drive) override {
         auto opened = cd::Drive::open(drive);
@@ -179,6 +193,39 @@ public:
             cover_ = std::move(made).value();
         }
         return std::optional<CoverArt>{*cover_};
+    }
+
+    /// Plans the CUE sheet as a real burn does, then reads its audio stream as a drive would and
+    /// writes nothing. Each part of 75 sectors waits delay_us microseconds.
+    Result<BurnReport> burn(const std::string& /*drive*/, const std::filesystem::path& cue,
+                            const BurnSettings& settings, const std::function<void(f64)>& progress,
+                            const std::atomic<bool>* cancel) override {
+        auto plan = read_cue_burn(cue, settings.plan, {}, cancel);
+        if (!plan.ok()) {
+            return plan.error();
+        }
+        const s32 sectors = cd::layout_sectors(plan.value().layout);
+        auto source = burn_stream(plan.value(), cancel);
+        std::vector<u8> part(75 * 2352);
+        for (s32 done = 0; done < sectors; done += 75) {
+            const auto count = static_cast<usize>(std::min<s32>(75, sectors - done));
+            if (auto read = source(std::span<u8>(part).first(count * 2352)); !read.ok()) {
+                return read.error();
+            }
+            if (delay_us_ > 0) {
+                std::this_thread::sleep_for(std::chrono::microseconds(delay_us_));
+            }
+            if (progress) {
+                progress(static_cast<f64>(done + static_cast<s32>(count)) / static_cast<f64>(sectors));
+            }
+        }
+        BurnReport report;
+        report.copies = 1;
+        report.tracks = static_cast<int>(plan.value().layout.tracks.size());
+        report.sectors = sectors;
+        report.cd_text = plan.value().layout.cd_text.has_value();
+        report.notes = plan.value().notes;
+        return report;
     }
 
     /// Does nothing.

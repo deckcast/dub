@@ -18,7 +18,7 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 The start page shows the four tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, and **Create › Photo CD** makes a new Photo CD image from pictures. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, and **Burn › Disc or floppy** writes an audio CD from a CUE sheet. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -73,6 +73,17 @@ See [discs.md](discs.md#photo-cd).
 
 Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [discs.md](discs.md#new-photo-cds).
 
+## Write an audio CD
+
+![Burn › Disc or floppy with a CUE sheet of two tracks](images/burn-page-light.png)
+
+1. Click **Burn**, then **Disc or floppy**.
+2. Click **Open CUE sheet...**. The sheet can have WAV, FLAC or BIN files. Dub decodes each file one time to find its length and errors. Then the table shows the tracks: the title, the performer, the length, the pregap, the ISRC and the flags. The summary line gives the album, the length of the disc and the catalogue number. The notes below the table tell what Dub changes in the sheet, for example another file extension.
+3. Select the drive, the write speed and the number of copies. Turn on **Test write** to simulate the write: the disc stays blank. **CD-TEXT** writes the text of the sheet. Type the write offset of the drive in samples, if you know it.
+4. Click **Write disc**. For more than one copy, Dub opens the tray after each disc. Put in a blank disc and click **Write next copy**. **Cancel** stops the copies.
+
+**Cancel** during a write gives a CD-R that you cannot use. See [cli.md](cli.md#audio-cds-from-a-cue-sheet) for the sheets that Dub writes.
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -90,7 +101,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |
@@ -107,6 +118,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--sacd-image FILE` | Opens an SACD image on **Copy › SACD image**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
+| `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |
@@ -122,7 +134,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
 | `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
 | `app/photo_cd_make_page.cpp` | The page Create › Photo CD: the list of pictures with the previews, and the make on its own worker thread |
-| `app/disc_source.cpp` | The drives of the system (with MusicBrainz and AccurateRip) and the demo disc |
+| `app/burn_page.cpp` | The page Burn › Disc or floppy: the check of a CUE sheet, the track table, and each copy on its own worker thread |
+| `app/disc_source.cpp` | The drives of the system (with MusicBrainz and AccurateRip) and the demo disc. The demo drive reads the audio of a burn and writes nothing |
 | `app/app_settings.cpp` | The settings file |
 
-The disc read and the rip run on a worker thread. The worker sends its results to the UI thread with `App::post`. The test `app/tests/main_window_test.cpp` reads and rips the demo disc through the window. The test `app/tests/sacd_page_test.cpp` reads and copies test SACD images through the SACD page. The test `app/tests/photo_cd_page_test.cpp` reads and copies the clean-room Photo CD disc of core through the Photo CD page. The test `app/tests/photo_cd_make_page_test.cpp` makes a Photo CD from a folder of pictures through the page Create › Photo CD, and reads it back.
+The disc read and the rip run on a worker thread. The worker sends its results to the UI thread with `App::post`. The test `app/tests/main_window_test.cpp` reads and rips the demo disc through the window. The test `app/tests/sacd_page_test.cpp` reads and copies test SACD images through the SACD page. The test `app/tests/photo_cd_page_test.cpp` reads and copies the clean-room Photo CD disc of core through the Photo CD page. The test `app/tests/photo_cd_make_page_test.cpp` makes a Photo CD from a folder of pictures through the page Create › Photo CD, and reads it back. The test `app/tests/burn_page_test.cpp` opens a CUE sheet on the page Burn › Disc or floppy and writes two copies to the demo drive, with the wait for the second disc.
