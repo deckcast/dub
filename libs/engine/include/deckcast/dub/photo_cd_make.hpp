@@ -48,6 +48,10 @@ struct PhotoCdMakeSettings {
     std::optional<s64> created;                      ///< The time of the disc, in seconds from 1970-01-01
                                                      ///< UTC. Nothing uses the clock.
     bool overwrite{false};                           ///< Replace the BIN and CUE files when they exist.
+    bool cdi_viewer{true};                           ///< Put the CD-i viewer and the DYUV pictures in the
+                                                     ///< CDI folder, so that a CD-i player shows the disc.
+    u16 cdi_hold_seconds{8};                         ///< The time of each picture in the CD-i slideshow.
+                                                     ///< 0: the next picture comes only with a click.
 };
 
 /// The result of a new Photo CD.
@@ -57,14 +61,16 @@ struct PhotoCdMakeReport {
     u64 sectors{0};             ///< The number of sectors on the disc.
     int pictures{0};            ///< The number of pictures.
     std::string serial;         ///< The disc serial in INFO.PCD.
+    bool cdi_viewer{false};     ///< True when the disc has the CD-i viewer.
 };
 
 /// Gives the text of the CUE sheet of a Photo CD BIN file: one Mode 2 track.
 [[nodiscard]] std::string photo_cd_cue_text(const std::string& bin_name);
 
 /// Makes a Photo CD disc image. Each picture is encoded to a temporary Image Pac next to the
-/// output; an Image Pac (PCD) source is copied as it is. Then the writer makes the BIN file and the
-/// CUE sheet, and removes the temporary files. It fails with invalid_argument when there are no
+/// output; an Image Pac (PCD) source is copied as it is. With cdi_viewer, each picture is also
+/// coded as a CD-i DYUV file, and the CDI folder gets the Dub viewer (see photo_cd_cdi.hpp). Then the writer makes the
+/// BIN file and the CUE sheet, and removes the temporary files. It fails with invalid_argument when there are no
 /// pictures, more than 9999, or a bad level; with conflict when an output file exists (unless
 /// overwrite is set) or when cancel becomes true; with unsupported when the disc is larger than 80
 /// minutes; and with the error of the reader or the encoder for a bad picture. The progress gives the

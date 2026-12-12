@@ -208,7 +208,8 @@ TEST(Options, PhotoCdCommand) {
     EXPECT_NE(usage().find("photocd IMAGE"), std::string::npos);
 }
 
-/// Checks the photocd-make command: the pictures, the size, the colour, the name and the serial.
+/// Checks the photocd-make command: the pictures, the size, the colour, the name, the serial and the
+/// CD-i viewer.
 TEST(Options, PhotoCdMakeCommand) {
     auto o = parse_options({"photocd-make", "a.jpg", "pictures", "--out", "discs"});
     ASSERT_TRUE(o.ok()) << o.error().message;
@@ -217,6 +218,14 @@ TEST(Options, PhotoCdMakeCommand) {
     EXPECT_EQ(o.value().photo_cd_sources[1], std::filesystem::path("pictures"));
     EXPECT_EQ(o.value().photo_cd_make.level, fs::PcdLevel::sixteen_base);
     EXPECT_EQ(o.value().photo_cd_make.output, std::filesystem::path("discs") / "PHOTO_CD.BIN");
+    EXPECT_TRUE(o.value().photo_cd_make.cdi_viewer);
+    EXPECT_EQ(o.value().photo_cd_make.cdi_hold_seconds, 8);
+    o = parse_options({"photocd-make", "a.png", "--cdi-hold", "0", "--no-cdi"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_FALSE(o.value().photo_cd_make.cdi_viewer);
+    EXPECT_EQ(o.value().photo_cd_make.cdi_hold_seconds, 0);
+    EXPECT_FALSE(parse_options({"photocd-make", "a.png", "--cdi-hold", "3601"}).ok());
+    EXPECT_FALSE(parse_options({"photocd", "a.bin", "--no-cdi"}).ok());
     o = parse_options({"photocd-make", "a.png", "--size", "base", "--color", "srgb", "--name", "TRIP.BIN", "--serial",
                        "TRIP00000001", "--overwrite"});
     ASSERT_TRUE(o.ok()) << o.error().message;

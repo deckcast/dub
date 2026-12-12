@@ -29,6 +29,7 @@
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/karaoke.hpp"
+#include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
 #include "deckcast/dub/photo_cd_make.hpp"
 #include "deckcast/dub/rip_session.hpp"
@@ -361,6 +362,22 @@ void BM_PhotoCdMakeTwoPictures(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 2);
 }
 BENCHMARK(BM_PhotoCdMakeTwoPictures)->Unit(benchmark::kMillisecond);
+
+/// Fits a 16Base picture (3072 x 2048) into the CD-i screen and codes it as DYUV, as the make does
+/// for each picture of the CD-i viewer.
+void BM_PhotoCdCdiPicture(benchmark::State& state) {
+    dc::fs::PcdRgb picture{3072, 2048, {}};
+    picture.rgb.resize(std::size_t{3072} * 2048 * 3);
+    for (std::size_t i = 0; i < picture.rgb.size(); ++i) {
+        picture.rgb[i] = static_cast<dc::u8>((i / 3 % 3072 / 13 + i / 3 / 3072 / 9 + (i % 3) * 60) & 0xFF);
+    }
+    for (auto _ : state) {
+        auto file = dub::photo_cd_cdi_picture(picture);
+        benchmark::DoNotOptimize(file.value().data());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_PhotoCdCdiPicture)->Unit(benchmark::kMillisecond);
 
 /// Reads a DSF file of 10 s of stereo DSD64 and converts it to 44.1 kHz PCM, as a CD master does for a DSD track.
 void BM_DsdFileToPcm10Seconds(benchmark::State& state) {

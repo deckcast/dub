@@ -154,6 +154,9 @@ std::string usage() {
            "  --color C            kodak (default) or srgb, as for photocd\n"
            "  --name FILE          The name of the BIN file (default: PHOTO_CD.BIN)\n"
            "  --serial S           The disc serial, 12 characters (default: DUB and the time)\n"
+           "  --cdi-hold N         Seconds for each picture in the CD-i slideshow, 0 to 3600; 0 waits\n"
+           "                       for a click (default: 8)\n"
+           "  --no-cdi             Leave out the CD-i viewer, so that a CD-i player cannot show the disc\n"
            "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
@@ -341,6 +344,18 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "--serial needs 1 to 12 characters");
             }
             o.photo_cd_make.serial = v.value();
+        } else if (a == "--cdi-hold" && o.command == Command::photocd_make) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 0, 3600);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--cdi-hold needs 0 to 3600 seconds");
+            }
+            o.photo_cd_make.cdi_hold_seconds = static_cast<u16>(*n);
+        } else if (a == "--no-cdi" && o.command == Command::photocd_make) {
+            o.photo_cd_make.cdi_viewer = false;
         } else if (a == "--stored" && o.command == Command::photocd) {
             o.photo_cd.upright = false;
         } else if (a == "--hdcd" && o.command == Command::master) {

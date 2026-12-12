@@ -187,7 +187,7 @@ Plant-ready SACD master (step 6): Dub gives the plant everything except two part
 
 ## Milestone 9: Video CD and Super Video CD authoring
 
-Dub makes Video CD 2.0 (VCD) and Super Video CD (SVCD) discs that play in DVD players, VCD players and software players. VCD has MPEG-1 tracks, and SVCD has MPEG-2 tracks. Both have simple menus through playback control (PBC). The scope is the standard VCD 2.0 and SVCD disc only. Dub does not write the optional CD-i application of a VCD (the `CDI` folder), and it does not make CD-i titles.
+Dub makes Video CD 2.0 (VCD) and Super Video CD (SVCD) discs that play in DVD players, VCD players and software players. VCD has MPEG-1 tracks, and SVCD has MPEG-2 tracks. Both have simple menus through playback control (PBC). The scope is the standard VCD 2.0 and SVCD disc only. Step 9 adds an original CD-i player program for VCD. Dub does not ship the CD-i programs of Philips, and it does not make CD-i titles.
 
 Clean room: a format note `dub/clean-room/vcd-format.md` in the project files, from the public descriptions (IEC 62107 for SVCD, and the published descriptions of the VCD 2.0 White Book), with test vectors in `dub/clean-room/vcd-vectors/`. Do not read the source code of other VCD authoring programs.
 
@@ -201,6 +201,7 @@ Clean room: a format note `dub/clean-room/vcd-format.md` in the project files, f
 | 6 | Make the disc: a BIN/CUE image, then write it with the CD writer of milestone 2 (disc-at-once). An optional data area with extra files |
 | 7 | Copy and Explore: read the MPEG tracks of a VCD or SVCD (Form 2 sectors) to `.mpg` files, and show the tracks, entries and PBC lists. Open an existing VCD or SVCD image as a project |
 | 8 | Tests: the test discs from the vectors play in software players. Tests on real DVD and VCD players (needs hardware) |
+| 9 | CD-i: an original VCD player program in the `CDI` folder, for CD-i players with the Digital Video Cartridge. It plays the sequences and the PBC lists with the remote control. Build it with cdi-sdk (clang-retro), whose libcdi plays MPEG streams on the cartridge. Test it in MAME (`cdimono1` with the cartridge) with player firmware from the user. SVCD has no CD-i program, because the cartridge does not decode MPEG-2 |
 
 The Mode 2 sector code of step 1 is shared with CD-i. If the shelved CD-i work adds it to core first, step 1 uses that code.
 
@@ -217,11 +218,12 @@ Clean room: `dub/clean-room/cd-subcode-modes.md` (CD+EG and CD+MIDI) and `dub/cl
 | 5 | Copy and Explore: show the pictures of a Photo CD disc or image, and convert them to PNG or TIFF at a resolution that the user selects. Keep the disc as a BIN/CUE image (Mode 2), as for CD-i |
 | 6 | Core: Photo CD writer: the Image Pac encoder (Base/16 to 16Base, with the residual Huffman coding), PhotoYCC from RGB, `INFO.PCD` and `OVERVIEW.PCD`, and the Mode 2 Form 1 disc image (ISO 9660 with the XA marker, the `PHOTO_CD` and `CDI` folders). A new disc reads back through step 4. Benchmarks for the encode |
 | 7 | Burn: make a Photo CD from a folder of pictures. Dub writes a BIN/CUE image or burns the disc. It can add a new session to a multisession Photo CD |
-| 8 | Tests on real discs and on Photo CD players (needs hardware). The clean-room note lists the fields that players can need and that no sample shows (`INFO.PCD` session records, the `CDI` folder contents, Base-only pacs) |
+| 8 | Tests on real discs and on Photo CD players (needs hardware). The clean-room note lists the fields that players can need and that no sample shows (`INFO.PCD` session records, Base-only pacs) |
+| 9 | CD-i viewer: an original 68000 program in the `CDI` folder of each new Photo CD, and each picture again in DYUV, so that a CD-i player shows the disc. See [photo-cd-viewer.md](photo-cd-viewer.md) |
 
-Dub writes discs that work with existing Photo CD readers and players. Dub does not ship a CD-i application in the `CDI` folder. If a player needs one, step 8 records it.
+Dub writes discs that work with existing Photo CD readers and players. The `CDI` folder has only the Dub viewer, not the programs of Philips or Kodak.
 
-Status: steps 1, 2 and 4 to 6 are done, and step 7 makes the disc image. Core decodes CD+EG and CD+MIDI packs (`deckcast/cd/subcode_modes.hpp`), and the rip writes `.cdg` files for CD+EG and `.mid` files for CD+MIDI. Core reads Photo CDs (`deckcast/fs/photo_cd.hpp`): Base/16 to 16Base, without 64Base. The command-line program (`photocd`) and the page **Copy › Photo CD** copy the pictures to PNG or TIFF, and the disc image rip keeps the disc as BIN/CUE. Core writes Photo CDs (`deckcast/fs/photo_cd_writer.hpp` and `cd_sector.hpp`), and a new disc image is the same, byte for byte, as the clean-room sample disc. The `photocd-make` command and the page **Create › Photo CD** make a BIN/CUE image from pictures. The burn of step 7 waits for milestone 2, and a new session on a multisession Photo CD waits for a sample disc (the clean-room note does not know the `INFO.PCD` session records). Explore (milestone 4) does not show Photo CDs yet. Step 3 waits for the CD+G burn of milestone 2. No real CD+EG, CD+MIDI or Photo CD disc was tested.
+Status: steps 1, 2, 4 to 6 and 9 are done, and step 7 makes the disc image. The viewer of step 9 runs on an emulated 68000 in CI; a test on a CD-i player (MAME with player firmware, or a real player) is still open. Core decodes CD+EG and CD+MIDI packs (`deckcast/cd/subcode_modes.hpp`), and the rip writes `.cdg` files for CD+EG and `.mid` files for CD+MIDI. Core reads Photo CDs (`deckcast/fs/photo_cd.hpp`): Base/16 to 16Base, without 64Base. The command-line program (`photocd`) and the page **Copy › Photo CD** copy the pictures to PNG or TIFF, and the disc image rip keeps the disc as BIN/CUE. Core writes Photo CDs (`deckcast/fs/photo_cd_writer.hpp` and `cd_sector.hpp`), and a new disc image is the same, byte for byte, as the clean-room sample disc. The `photocd-make` command and the page **Create › Photo CD** make a BIN/CUE image from pictures. The burn of step 7 waits for milestone 2, and a new session on a multisession Photo CD waits for a sample disc (the clean-room note does not know the `INFO.PCD` session records). Explore (milestone 4) does not show Photo CDs yet. Step 3 waits for the CD+G burn of milestone 2. No real CD+EG, CD+MIDI or Photo CD disc was tested.
 
 Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these discs only.
 

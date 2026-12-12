@@ -57,6 +57,13 @@ fs::PcdLevel make_level(const AppSettings& settings) {
 
 }  // namespace
 
+/// Maps the choice to the two settings of the make.
+void apply_cdi_choice(int choice, PhotoCdMakeSettings& settings) {
+    constexpr std::array<u16, 5> kHold{0, 0, 5, 8, 15};
+    settings.cdi_viewer = choice != 0;
+    settings.cdi_hold_seconds = choice >= 0 && choice <= 4 ? kHold[static_cast<usize>(choice)] : u16{8};
+}
+
 /// Reads the picture with the reader of the make (or the Base/16 level of an Image Pac), then
 /// scales it down to fit the preview.
 MakeSource read_make_source(const std::filesystem::path& file) {
@@ -179,6 +186,12 @@ void PhotoCdMakePage::build() {
                                                 settings_.photo_cd_make_color == 1 ? usize{1} : usize{0});
     color_->set_fixed_size({140, 0});
     color_->on_change([this](usize i) { settings_.photo_cd_make_color = i == 1 ? 1 : 0; });
+    cdi_ = &options_row.emplace<ui::Dropdown>(
+        std::vector<std::string>{"No CD-i viewer", "CD-i: click to go on", "CD-i: 5 s each", "CD-i: 8 s each",
+                                 "CD-i: 15 s each"},
+        static_cast<usize>(std::clamp(settings_.photo_cd_make_cdi, 0, 4)));
+    cdi_->set_fixed_size({190, 0});
+    cdi_->on_change([this](usize i) { settings_.photo_cd_make_cdi = static_cast<int>(std::min<usize>(i, 4)); });
     overwrite_box_ = &options_row.emplace<ui::CheckBox>("Replace files", false);
 
     auto& output_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -364,6 +377,7 @@ void PhotoCdMakePage::start_make() {
     settings.level = make_level(settings_);
     settings.color = settings_.photo_cd_make_color == 1 ? fs::PcdColor::srgb : fs::PcdColor::kodak;
     settings.overwrite = overwrite_box_->checked();
+    apply_cdi_choice(settings_.photo_cd_make_cdi, settings);
     if (settings.output.empty() || settings.output.filename().empty()) {
         show_notice(ui::NoticeKind::warning, "Choose the disc image file",
                     "Dub writes the BIN file and a CUE sheet with the same name.");

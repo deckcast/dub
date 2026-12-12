@@ -67,7 +67,7 @@ See [discs.md](discs.md#photo-cd).
 
 1. Click **Create**, then **Photo CD**.
 2. Click **Add pictures...** or **Add folder...**. Dub takes JPEG, PNG, BMP, GIF and TGA files, and Image Pacs (`.pcd`). The pictures of a folder come in the order of their names. The table shows the size of each picture. Click a picture to see it. **Remove** and **Clear** change the list.
-3. Select the largest size on the disc (Base, 4Base or 16Base) and **Kodak colours** or **sRGB**.
+3. Select the largest size on the disc (Base, 4Base or 16Base) and **Kodak colours** or **sRGB**. Select the CD-i slideshow: **CD-i: 8 s each** (the default), another time, **CD-i: click to go on**, or **No CD-i viewer**. See [photo-cd-viewer.md](photo-cd-viewer.md).
 4. Type the BIN file of the disc image, or click **Browse...**. Dub also writes a CUE sheet with the same name. Turn on **Replace files** to write over files that exist.
 5. Click **Make Photo CD**. **Cancel** stops the make.
 
