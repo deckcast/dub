@@ -11,6 +11,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/ctdb.hpp>
+#include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/rip_session.hpp>
@@ -64,6 +65,12 @@ public:
     /// online is true. An album with no cover gives nothing. It runs on a worker thread.
     [[nodiscard]] virtual Result<std::optional<CoverArt>> fetch_cover(const AlbumMetadata& album, bool online) = 0;
 
+    /// Writes an audio CD from a CUE sheet in a drive. See burn_cue(). Each call writes one disc: the
+    /// page asks for the next disc itself.
+    [[nodiscard]] virtual Result<BurnReport> burn(const std::string& drive, const std::filesystem::path& cue,
+                                                  const BurnSettings& settings,
+                                                  const std::function<void(f64)>& progress,
+                                                  const std::atomic<bool>* cancel) = 0;
     /// Opens the tray of a drive.
     [[nodiscard]] virtual Result<void> eject(const std::string& drive) = 0;
 };

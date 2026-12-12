@@ -11,6 +11,7 @@
 //   --sacd-image FILE   Open an SACD image on the page Copy › SACD image.
 //   --photo-cd-image F  Open a Photo CD image (CUE, BIN or ISO) on the page Copy › Photo CD.
 //   --photo-cd-pictures D  Add the pictures of a folder on the page Create › Photo CD.
+//   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -52,6 +53,7 @@ struct Args {
     std::string sacd_image;
     std::string photo_cd_image;
     std::string photo_cd_pictures;
+    std::string burn_cue;
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
@@ -74,6 +76,8 @@ Args parse_args(int argc, char** argv) {
             a.photo_cd_image = argv[++i];
         } else if (std::strcmp(argv[i], "--photo-cd-pictures") == 0 && i + 1 < argc) {
             a.photo_cd_pictures = argv[++i];
+        } else if (std::strcmp(argv[i], "--burn-cue") == 0 && i + 1 < argc) {
+            a.burn_cue = argv[++i];
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
         }
@@ -144,6 +148,11 @@ int screenshot(const Args& a) {
         window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
         window.photo_cd_make_page().wait_for_worker();
         drain();
+    } else if (!a.burn_cue.empty()) {
+        window.show_page(app::Page::burn_disc);
+        window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
+        window.burn_page().wait_for_worker();
+        drain();
     } else if (a.database_dialog) {
         window.show_database_dialog();
     } else {
@@ -210,6 +219,9 @@ int main(int argc, char** argv) {
     } else if (!a.photo_cd_pictures.empty()) {
         main_window.show_page(app::Page::create_photo_cd);
         main_window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
+    } else if (!a.burn_cue.empty()) {
+        main_window.show_page(app::Page::burn_disc);
+        main_window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
     }
     return application->run();
 }

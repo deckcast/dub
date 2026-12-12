@@ -75,6 +75,11 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.photo_cd_make_color = v.get_int("photo_cd_make_color", 0) == 1 ? 1 : 0;
     const auto make_cdi = v.get_int("photo_cd_make_cdi", 3);
     s.photo_cd_make_cdi = make_cdi >= 0 && make_cdi <= 4 ? static_cast<int>(make_cdi) : 3;
+    const auto burn_speed = v.get_int("burn_speed", 0);
+    s.burn_speed = burn_speed >= 0 && burn_speed <= 8 ? static_cast<int>(burn_speed) : 0;
+    const auto write_offset = v.get_int("burn_write_offset", 0);
+    s.burn_write_offset = write_offset >= -5880 && write_offset <= 5880 ? static_cast<int>(write_offset) : 0;
+    s.burn_cd_text = v.get_bool("burn_cd_text", true);
     s.show_start_page = v.get_bool("show_start_page", true);
     s.last_page = v.get_string("last_page", "copy-disc");
     return s;
@@ -105,6 +110,9 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("photo_cd_make_level", settings.photo_cd_make_level);
     v.set("photo_cd_make_color", settings.photo_cd_make_color);
     v.set("photo_cd_make_cdi", settings.photo_cd_make_cdi);
+    v.set("burn_speed", settings.burn_speed);
+    v.set("burn_write_offset", settings.burn_write_offset);
+    v.set("burn_cd_text", settings.burn_cd_text);
     v.set("show_start_page", settings.show_start_page);
     v.set("last_page", settings.last_page);
     std::error_code ec;
