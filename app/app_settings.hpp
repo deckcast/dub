@@ -6,6 +6,7 @@
 /// @file
 /// The settings of the window program that stay between runs.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/dub/gap_plan.hpp>
 
 #include <filesystem>
@@ -26,6 +27,9 @@ struct AppSettings {
     bool add_to_library{true};                      ///< Add the files of a rip to the shared library.
     bool disc_image{false};                         ///< Rip a disc image (BIN, CUE and SUB) and no track files.
     bool hdcd_decode{false};                        ///< Also write a decoded 24-bit file of each HDCD track.
+    int sacd_output{0};                             ///< The SACD copy format: 0 DSF, 1 DSDIFF, 2 FLAC (SacdOutput).
+    bool sacd_multichannel{false};                  ///< Copy the multi-channel area of an SACD image.
+    u32 sacd_pcm_rate{88200};                       ///< The FLAC rate of an SACD copy: 88200 or 176400.
     bool show_start_page{true};                     ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.

@@ -38,6 +38,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "Open a folder: Dub finds VIDEO_TS, AUDIO_TS, BDMV, audio, video or data files, and offers a project, a "
      "burn as it is, or an image. Milestone 3 of the roadmap adds this page."},
     {Page::copy_disc, Tab::copy, "copy-disc", "CD or DVD", ""},
+    {Page::copy_sacd, Tab::copy, "copy-sacd", "SACD image", ""},
     {Page::copy_floppy, Tab::copy, "copy-floppy", "Floppy",
      "Copy a floppy to an image, to a flux file (SCP or KryoFlux stream) or to another disk, through a floppy "
      "drive, a Greaseweazle or a KryoFlux. Milestone 5 of the roadmap adds this page."},
@@ -257,7 +258,7 @@ void Shell::build_start(bool show_start) {
     };
     const std::array<Task, kTabCount> tasks{{
         {Tab::create, "Master a CD, author a DVD, build a data disc or a floppy, or start from a folder."},
-        {Tab::copy, "Copy a CD, DVD or floppy to files, to another disc, or both. Verify the copy."},
+        {Tab::copy, "Copy a CD, DVD, SACD image or floppy to files, to another disc, or both. Verify the copy."},
         {Tab::burn, "Write an image or a Dub project to a CD, DVD, BD or floppy, or to USB drives."},
         {Tab::explore, "Open a disc, drive or image and change it. Find deleted files, hidden sessions and lost data."},
     }};

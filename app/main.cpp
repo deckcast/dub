@@ -8,6 +8,7 @@
 //   --screenshot FILE   Draw the window with the demo disc during a rip into a PNG file, and stop.
 //   --database-dialog   With --screenshot: draw the dialog "Connect to a database?" in place of the rip.
 //   --start-page        With --screenshot: draw the start page in place of the rip.
+//   --sacd-image FILE   Open an SACD image on the page Copy › SACD image.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -20,6 +21,7 @@
 #include <string>
 #include <utility>
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/ui/image.hpp>
@@ -45,6 +47,7 @@ struct Args {
     std::string screenshot;
     bool database_dialog{false};
     bool start_page{false};
+    std::string sacd_image;
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
@@ -61,6 +64,8 @@ Args parse_args(int argc, char** argv) {
             a.start_page = true;
         } else if (std::strcmp(argv[i], "--database-dialog") == 0) {
             a.database_dialog = true;
+        } else if (std::strcmp(argv[i], "--sacd-image") == 0 && i + 1 < argc) {
+            a.sacd_image = argv[++i];
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
         }
@@ -116,7 +121,12 @@ int screenshot(const Args& a) {
     window.wait_for_cover();
     drain();
     window.show_page(a.start_page ? app::Page::start : app::Page::copy_disc);
-    if (a.database_dialog) {
+    if (!a.sacd_image.empty()) {
+        window.show_page(app::Page::copy_sacd);
+        window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
+        window.sacd_page().wait_for_worker();
+        drain();
+    } else if (a.database_dialog) {
         window.show_database_dialog();
     } else {
         window.connect_database(demo_catalog);
@@ -173,5 +183,9 @@ int main(int argc, char** argv) {
         true);
     main_window.set_about(dc::dub::about_info());
     main_window.set_quit([&application] { application->quit(); });
+    if (!a.sacd_image.empty()) {
+        main_window.show_page(app::Page::copy_sacd);
+        main_window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
+    }
     return application->run();
 }

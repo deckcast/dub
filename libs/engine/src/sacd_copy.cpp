@@ -329,6 +329,15 @@ Result<SacdCopyReport> copy_sacd(fs::BlockSource& source, const SacdCopySettings
     return report;
 }
 
+/// Opens the file with 2-byte blocks, as all stored sector sizes are even, and reads the TOCs.
+Result<fs::SacdDisc> read_sacd_file(const std::filesystem::path& image) {
+    auto source = fs::FileSource::open(image, 2);
+    if (!source.ok()) {
+        return source.error();
+    }
+    return fs::read_sacd(*source.value());
+}
+
 /// Opens the file with 2-byte blocks, as all stored sector sizes are even.
 Result<SacdCopyReport> copy_sacd_file(const std::filesystem::path& image, const SacdCopySettings& settings,
                                       const std::function<void(int, f64)>& progress, const std::atomic<bool>* cancel) {
