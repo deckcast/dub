@@ -258,7 +258,7 @@ Result<CdMasterReport> master_cd(const CdMasterSettings& settings, const std::fu
         if (i > 0 && settings.pause_s > 0.0) {
             track.pregap = static_cast<u32>(std::lround(settings.pause_s * formats::cd_frames_per_second));
         }
-        track.indexes.push_back({1, 0});
+        track.indexes.push_back(formats::CueIndex{1, 0, std::nullopt});
         file.tracks.push_back(std::move(track));
         cue.files.push_back(std::move(file));
         report_progress(kDecodeShare + master_share +

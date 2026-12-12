@@ -24,6 +24,7 @@
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
 #include "deckcast/dub/cd_master.hpp"
+#include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/gap_plan.hpp"
@@ -404,5 +405,41 @@ void BM_DsdFileToPcm10Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(dsd.channels[0].size() * 2));
 }
 BENCHMARK(BM_DsdFileToPcm10Seconds)->Unit(benchmark::kMillisecond);
+
+/// Gives the audio stream of a CUE sheet with a 30 s WAV file to the writer in 26-sector parts, as a
+/// burn does: the decode and the conversion to 16-bit samples.
+void BM_CueBurnStream30Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_cue_burn");
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    audio.samples.resize(std::size_t{44100} * 30 * 2);
+    for (std::size_t i = 0; i < audio.samples.size(); ++i) {
+        audio.samples[i] = 0.25F * static_cast<dc::f32>(std::sin(static_cast<double>(i / 2) * 0.0627));
+    }
+    if (!dc::formats::write_wav(dir.path() / "a.wav", audio, dc::formats::SampleFormat::int16).ok()) {
+        state.SkipWithError("Cannot write the WAV file");
+        return;
+    }
+    std::ofstream(dir.path() / "a.cue") << "FILE a.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n";
+    auto plan = dub::read_cue_burn(dir.path() / "a.cue");
+    if (!plan.ok()) {
+        state.SkipWithError("Cannot plan the CUE sheet");
+        return;
+    }
+    const auto sectors = static_cast<std::size_t>(dc::cd::layout_sectors(plan.value().layout));
+    std::vector<dc::u8> part(std::size_t{26} * 2352);
+    for (auto _ : state) {
+        auto source = dub::burn_stream(plan.value());
+        for (std::size_t done = 0; done < sectors; done += 26) {
+            const auto count = std::min<std::size_t>(26, sectors - done);
+            auto ok = source(std::span<dc::u8>(part).first(count * 2352));
+            benchmark::DoNotOptimize(ok.ok());
+        }
+        benchmark::DoNotOptimize(part.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(sectors * 2352));
+}
+BENCHMARK(BM_CueBurnStream30Seconds)->Unit(benchmark::kMillisecond);
 
 }  // namespace

@@ -10,6 +10,7 @@
 #include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/ctdb.hpp>
+#include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
@@ -682,6 +683,51 @@ int run_master(const dub::cli::Options& o) {
     return problem ? 2 : 0;
 }
 
+/// Asks for the next blank disc on the terminal. End of input stops the copies.
+bool ask_next_disc(int copy) {
+    std::fprintf(stderr, "\nPut a blank disc in the drive for copy %d and press Enter (Ctrl+D stops): ", copy);
+    std::array<char, 64> line{};
+    return std::fgets(line.data(), static_cast<int>(line.size()), stdin) != nullptr && !g_cancel.load();
+}
+
+/// Writes an audio CD from a CUE sheet, one or more times.
+int run_burn(const dub::cli::Options& o) {
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        note("deckcast-dub-cli: " + device.error().message);
+        return 1;
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
+        return 1;
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        const char* verb = o.burn.test_write ? "Simulating" : "Writing";
+        progress = [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::burn_cue(opened.value(), o.burn_cue, o.burn, progress, ask_next_disc, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    for (const auto& line : r.notes) {
+        note(line);
+    }
+    std::array<char, 160> line{};
+    std::snprintf(line.data(), line.size(), "%s %d of %d disc(s): %d tracks, %s%s",
+                  o.burn.test_write ? "Simulated" : "Wrote", r.copies, o.burn.copies, r.tracks,
+                  dub::format_sector_time(r.sectors).c_str(), r.cd_text ? ", CD-TEXT" : "");
+    note(line.data());
+    return r.stopped ? 2 : 0;
+}
+
 /// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -707,6 +753,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::master: return run_master(options.value());
         case dub::cli::Command::photocd: return run_photo_cd(options.value());
         case dub::cli::Command::photocd_make: return run_photo_cd_make(options.value());
+        case dub::cli::Command::burn: return run_burn(options.value());
     }
     return 1;
 }

@@ -90,6 +90,7 @@ std::string usage() {
            "                 file (IMGnnnn.PCD), to PNG or TIFF files\n"
            "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
            "                 GIF, TGA or PCD) and folders of pictures\n"
+           "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -141,6 +142,15 @@ std::string usage() {
            "  --ddp DIR            Also write a DDP 2.00 fileset with the PQ sheet\n"
            "  --album T            The album title (default: the tag of the first file)\n"
            "  --artist A           The album artist (default: the tag of the first file)\n"
+           "\n"
+           "Options of burn (with --drive and --quiet):\n"
+           "  --copies N           The number of discs to write, 1 to 99 (default: 1). Dub opens the tray\n"
+           "                       and waits for Enter before each next disc\n"
+           "  --write-speed X      The write speed, 1 to 99 times 1x (default: the fastest speed)\n"
+           "  --test               Simulate the write: the laser stays at read power\n"
+           "  --write-offset N     The write offset of the drive in samples, -5880 to 5880 (default: 0)\n"
+           "  --no-cd-text         Do not write the text of the sheet as CD-TEXT\n"
+           "  --eject              Open the tray after the last disc\n"
            "\n"
            "Options of photocd (with --out, --tracks for the pictures, --overwrite and --quiet):\n"
            "  --format F           png (default) or tiff\n"
@@ -203,13 +213,19 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "photocd needs the disc image or the Image Pac file");
             }
             o.photo_cd_input = args[1];
+        } else if (c == "burn") {
+            o.command = Command::burn;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "burn needs the CUE sheet");
+            }
+            o.burn_cue = args[1];
         } else if (c == "photocd-make") {
             o.command = Command::photocd_make;
             o.photo_cd.level = fs::PcdLevel::sixteen_base;
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
-        i = o.command == Command::sacd || o.command == Command::photocd ? 2 : 1;
+        i = o.command == Command::sacd || o.command == Command::photocd || o.command == Command::burn ? 2 : 1;
         if (o.command == Command::photocd_make) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.photo_cd_sources.emplace_back(args[i]);
@@ -461,6 +477,30 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return n.error();
             }
             o.settings.rip.max_reads = n.value();
+        } else if (a == "--copies" && o.command == Command::burn) {
+            auto n = number(a, 1, 99);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.burn.copies = n.value();
+        } else if (a == "--write-speed" && o.command == Command::burn) {
+            auto n = number(a, 1, 99);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.burn.write_kbps = static_cast<u16>(n.value() * 176);
+        } else if (a == "--test" && o.command == Command::burn) {
+            o.burn.test_write = true;
+        } else if (a == "--write-offset" && o.command == Command::burn) {
+            auto n = number(a, -5880, 5880);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.burn.write_offset = n.value();
+        } else if (a == "--no-cd-text" && o.command == Command::burn) {
+            o.burn.plan.cd_text = false;
+        } else if (a == "--eject" && o.command == Command::burn) {
+            o.burn.eject_when_done = true;
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);
             if (!n.ok()) {

@@ -1,6 +1,6 @@
 # The command-line program
 
-`deckcast-dub-cli` rips an audio CD without a window. It uses the same rip engine as the window program. Use it in scripts, on computers with no window system, and to test a drive.
+`deckcast-dub-cli` rips and writes audio CDs without a window. It uses the same rip engine as the window program. Use it in scripts, on computers with no window system, and to test a drive.
 
 ## Commands
 
@@ -16,6 +16,7 @@
 | `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
+| `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `help` | Shows the options |
 
 ## Options
@@ -104,6 +105,33 @@ HDCD: 56 codes, gain down to -6.0 dB, decoder difference -107.4 dBFS RMS, -93.8 
 The decoder difference is small but not 0: the 20-bit noise floor, the first 47 samples before the first code, the gain ramps and the top of peak extension. "Without a decoder" is the loudness on a normal CD player, which is higher for a quiet master. Each track must be 4 s or longer. The exit status is 2 when the limiter could not reach the loudness, when the DDP conversion clipped samples, or when the HDCD check found a problem.
 
 For example: `deckcast-dub-cli master 01.flac 02.flac --hdcd --out master --ddp master/ddp`.
+
+### Audio CDs from a CUE sheet
+
+`deckcast-dub-cli burn album.cue` writes an audio CD at once (DAO) in the drive of `--drive`. The CUE sheet can have one file for the disc or one file for each track. A file can be WAV, FLAC or another audio format that FFmpeg reads (FILE type `WAVE`), or raw 16-bit samples (`BINARY` little-endian, `MOTOROLA` big-endian).
+
+Before the write, the program decodes each file one time. This finds the exact length of each file, and it finds a bad file before the disc is used. The disc gets:
+
+- The tracks, the pregaps (`INDEX 00` and `PREGAP`), `POSTGAP` and the index marks (`INDEX 02` and up).
+- The ISRCs, the catalogue number (`CATALOG`), and the flags `PRE` (pre-emphasis) and `DCP` (copy permitted).
+- CD-TEXT from the `TITLE`, `PERFORMER` and `SONGWRITER` lines.
+
+The program tells you when it changes the sheet. For example, it uses `album.flac` when the sheet gives `album.wav` and only the FLAC file is there. It also adds silence to a file that does not end on a whole sector, and converts a file that is not 44.1 kHz stereo. It does not write data tracks, a hidden track before index 1 of track 1, or a track shorter than 4 s.
+
+It uses `--drive` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--copies N` | The number of discs to write, 1 to 99. The default is 1. Before each next disc, the program opens the tray and waits for Enter. Ctrl+D stops the copies |
+| `--write-speed X` | The write speed, 1 to 99 times 1x. The default is the fastest speed of the drive |
+| `--test` | Simulate the write. The drive does all steps with the laser at read power, and the disc stays blank |
+| `--write-offset N` | The write offset of the drive in samples, -5880 to 5880. The default is 0 |
+| `--no-cd-text` | Do not write CD-TEXT |
+| `--eject` | Open the tray after the last disc |
+
+For example: `deckcast-dub-cli burn album.cue --copies 2 --write-speed 16`.
+
+A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc.
 
 ## Exit status
 
