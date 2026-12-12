@@ -146,7 +146,7 @@ Result<CueData> read_cue(const std::filesystem::path& cue) {
 bool starts_with_sync(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     std::array<char, 12> head{};
-    in.read(head.data(), head.size());
+    in.read(head.data(), static_cast<std::streamsize>(head.size()));
     if (!in) {
         return false;
     }
