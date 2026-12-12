@@ -28,6 +28,7 @@
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
+#include "photo_cd_page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -88,6 +89,8 @@ public:
     [[nodiscard]] Shell& shell() noexcept { return *shell_; }
     /// Gives the Copy › SACD image page.
     [[nodiscard]] SacdPage& sacd_page() noexcept { return *sacd_page_; }
+    /// Gives the Copy › Photo CD page.
+    [[nodiscard]] PhotoCdPage& photo_cd_page() noexcept { return *photo_cd_page_; }
 
     /// Reads the disc in the selected drive again.
     void read_disc();
@@ -240,9 +243,10 @@ private:
     std::optional<ImageReport> image_report_;  ///< The result of the last disc image rip.
     int rip_track_count_{0};
 
-    std::unique_ptr<Shell> shell_;         ///< The frame. The rip widgets are in its Copy › CD or DVD page.
-    std::unique_ptr<SacdPage> sacd_page_;  ///< The Copy › SACD image page. It is destroyed before the shell.
-    std::function<void()> quit_;           ///< The action of File › Quit.
+    std::unique_ptr<Shell> shell_;                ///< The frame. The rip widgets are in its Copy › CD or DVD page.
+    std::unique_ptr<SacdPage> sacd_page_;         ///< The Copy › SACD image page. It is destroyed before the shell.
+    std::unique_ptr<PhotoCdPage> photo_cd_page_;  ///< The Copy › Photo CD page. It is destroyed before the shell.
+    std::function<void()> quit_;                  ///< The action of File › Quit.
     std::shared_ptr<TrackModel> model_;
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* read_button_{nullptr};

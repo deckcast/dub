@@ -8,6 +8,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/dub/cd_master.hpp>
+#include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 
@@ -28,6 +29,7 @@ enum class Command {
     rip,          ///< Rip the disc.
     sacd,         ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
     master,       ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
+    photocd,      ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -59,6 +61,11 @@ struct Options {
     SacdCopySettings sacd;
     /// The settings of the master command. The output folder and overwrite come from --out and --overwrite.
     CdMasterSettings master;
+    /// The disc image (CUE, BIN or ISO) or the Image Pac file (.PCD) of the photocd command.
+    std::filesystem::path photo_cd_input;
+    /// The settings of the photocd command. The output folder, the pictures (--tracks) and overwrite come from
+    /// the same options as for a rip.
+    PhotoCdCopySettings photo_cd;
 };
 
 /// Gives the usage text.

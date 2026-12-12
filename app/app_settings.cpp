@@ -64,6 +64,12 @@ AppSettings load_settings(const std::filesystem::path& file) {
     }
     s.sacd_multichannel = v.get_bool("sacd_multichannel", false);
     s.sacd_pcm_rate = v.get_int("sacd_pcm_rate", 88200) == 176400 ? 176400U : 88200U;
+    const auto pcd_format = v.get_int("photo_cd_format", 0);
+    s.photo_cd_format = pcd_format == 1 ? 1 : 0;
+    const auto pcd_level = v.get_int("photo_cd_level", 2);
+    s.photo_cd_level = pcd_level >= 0 && pcd_level <= 4 ? static_cast<int>(pcd_level) : 2;
+    s.photo_cd_color = v.get_int("photo_cd_color", 0) == 1 ? 1 : 0;
+    s.photo_cd_upright = v.get_bool("photo_cd_upright", true);
     s.show_start_page = v.get_bool("show_start_page", true);
     s.last_page = v.get_string("last_page", "copy-disc");
     return s;
@@ -87,6 +93,10 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("sacd_output", settings.sacd_output);
     v.set("sacd_multichannel", settings.sacd_multichannel);
     v.set("sacd_pcm_rate", static_cast<int>(settings.sacd_pcm_rate));
+    v.set("photo_cd_format", settings.photo_cd_format);
+    v.set("photo_cd_level", settings.photo_cd_level);
+    v.set("photo_cd_color", settings.photo_cd_color);
+    v.set("photo_cd_upright", settings.photo_cd_upright);
     v.set("show_start_page", settings.show_start_page);
     v.set("last_page", settings.last_page);
     std::error_code ec;

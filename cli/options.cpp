@@ -85,6 +85,8 @@ std::string usage() {
            "  licenses       Show the full licence text and the notices of the third-party components\n"
            "  sacd IMAGE     Copy the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files\n"
            "  master FILE... Master audio files to an audio CD: 16-bit WAV files and a CUE sheet\n"
+           "  photocd IMAGE  Copy the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac\n"
+           "                 file (IMGnnnn.PCD), to PNG or TIFF files\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -137,6 +139,13 @@ std::string usage() {
            "  --album T            The album title (default: the tag of the first file)\n"
            "  --artist A           The album artist (default: the tag of the first file)\n"
            "\n"
+           "Options of photocd (with --out, --tracks for the pictures, --overwrite and --quiet):\n"
+           "  --format F           png (default) or tiff\n"
+           "  --size S             base16 (192x128), base4 (384x256), base (768x512, default), 4base\n"
+           "                       (1536x1024) or 16base (3072x2048). A picture without it gives its largest\n"
+           "  --color C            kodak (default, Kodak's display colours) or srgb\n"
+           "  --stored             Keep the stored orientation (default: turn each picture upright)\n"
+           "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
            "\n"
@@ -176,10 +185,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.sacd_image = args[1];
         } else if (c == "master") {
             o.command = Command::master;
+        } else if (c == "photocd") {
+            o.command = Command::photocd;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "photocd needs the disc image or the Image Pac file");
+            }
+            o.photo_cd_input = args[1];
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
-        i = o.command == Command::sacd ? 2 : 1;
+        i = o.command == Command::sacd || o.command == Command::photocd ? 2 : 1;
         if (o.command == Command::master) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.master.inputs.emplace_back(args[i]);
@@ -245,6 +260,51 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 return fail(ErrorCode::invalid_argument, "Unknown SACD format: " + v.value());
             }
+        } else if (a == "--format" && o.command == Command::photocd) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "png") {
+                o.photo_cd.format = PictureFormat::png;
+            } else if (v.value() == "tiff" || v.value() == "tif") {
+                o.photo_cd.format = PictureFormat::tiff;
+            } else {
+                return fail(ErrorCode::invalid_argument, "Unknown picture format: " + v.value());
+            }
+        } else if (a == "--size" && o.command == Command::photocd) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const std::string& t = v.value();
+            if (t == "base16") {
+                o.photo_cd.level = fs::PcdLevel::base16;
+            } else if (t == "base4") {
+                o.photo_cd.level = fs::PcdLevel::base4;
+            } else if (t == "base") {
+                o.photo_cd.level = fs::PcdLevel::base;
+            } else if (t == "4base") {
+                o.photo_cd.level = fs::PcdLevel::four_base;
+            } else if (t == "16base") {
+                o.photo_cd.level = fs::PcdLevel::sixteen_base;
+            } else {
+                return fail(ErrorCode::invalid_argument, "Unknown Photo CD size: " + t);
+            }
+        } else if (a == "--color" && o.command == Command::photocd) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "kodak") {
+                o.photo_cd.color = fs::PcdColor::kodak;
+            } else if (v.value() == "srgb") {
+                o.photo_cd.color = fs::PcdColor::srgb;
+            } else {
+                return fail(ErrorCode::invalid_argument, "Unknown Photo CD colour: " + v.value());
+            }
+        } else if (a == "--stored" && o.command == Command::photocd) {
+            o.photo_cd.upright = false;
         } else if (a == "--hdcd" && o.command == Command::master) {
             o.master.encoding = mastering::CdEncoding::hdcd;
         } else if (a == "--lufs" && o.command == Command::master) {
@@ -414,6 +474,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.sacd.overwrite = o.settings.overwrite;
     o.master.output_dir = o.settings.output_dir;
     o.master.overwrite = o.settings.overwrite;
+    o.photo_cd.output_dir = o.settings.output_dir;
+    o.photo_cd.pictures = o.settings.tracks;
+    o.photo_cd.overwrite = o.settings.overwrite;
     return o;
 }
 

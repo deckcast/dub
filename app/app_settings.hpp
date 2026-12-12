@@ -30,6 +30,10 @@ struct AppSettings {
     int sacd_output{0};                             ///< The SACD copy format: 0 DSF, 1 DSDIFF, 2 FLAC (SacdOutput).
     bool sacd_multichannel{false};                  ///< Copy the multi-channel area of an SACD image.
     u32 sacd_pcm_rate{88200};                       ///< The FLAC rate of an SACD copy: 88200 or 176400.
+    int photo_cd_format{0};                         ///< The Photo CD picture format: 0 PNG, 1 TIFF (PictureFormat).
+    int photo_cd_level{2};                          ///< The Photo CD size: 0 Base/16 to 4 16Base (fs::PcdLevel).
+    int photo_cd_color{0};                          ///< The Photo CD colour: 0 Kodak, 1 sRGB (fs::PcdColor).
+    bool photo_cd_upright{true};                    ///< Turn each Photo CD picture upright.
     bool show_start_page{true};                     ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.
