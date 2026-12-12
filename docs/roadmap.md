@@ -175,12 +175,15 @@ Core plan: `docs/specs/dsd.md` and `docs/specs/hi-res-mastering.md` in DeckCast 
 | 3 | SACD images: Copy an SACD ISO to DSF, DSDIFF (DST frames without a change) or FLAC. Explore shows the areas, the tracks and the text |
 | 4 | HDCD mastering: in CD mastering (milestone 6), an HDCD output in place of the 16-bit dither. The check decodes the result and gives the difference from the master |
 | 5 | DSD mastering: a DSD project with tracks and index markers on SACD frames (1/75 s), cuts without a change of the DSD bits, fades and effects in DXD regions, and PCM masters through PCM to DSD. The SACD rule checker of `dub-re-psa` |
-| 6 | SACD outputs: the DSDIFF Edited Master for an authoring facility, DST for multi-channel areas, the CD layer as a DDP fileset, the SA-CD audio DVD, and an SACD image without encryption for archives |
+| 6 | SACD outputs: the plant-ready SACD master (the HD layer image, the DSDIFF Edited Master and the CD layer as DDP, see below), DST for multi-channel areas, the SA-CD audio DVD, and an SACD image without encryption for archives |
 | 7 | DVD-Audio: `AUDIO_TS` with AMG, ATS, AOB and SAMG files, LPCM or MLP, text and still pictures, and an optional DVD-Video part (milestone 7) for players without DVD-Audio |
 
 Status: step 2 is done in the engine, the command-line program (`--hdcd-decode`), the window (**Decode HDCD** and the track status) and the rip catalog of the library (schema version 2). The Explore tab (milestone 4) does not exist yet. When it opens an audio CD, it will show HDCD with the same scan. Step 3 is done in the engine and the command-line program (`sacd`): plain areas to DSF, DSDIFF or FLAC, and DST areas to DSDIFF. The window has the page **Copy › SACD image** (`--sacd-image` opens an image on it). DST to DSF or FLAC waits for the DST decoder. Explore (milestone 4) does not show SACD images yet.
 
-A pressed SACD needs a cutting master and a disc mark from licensed tools. Dub gives the DSDIFF Edited Master and the DDP fileset of the CD layer to the facility that makes them. Dub does not make CPPM or SACD encryption.
+Plant-ready SACD master (step 6): Dub gives the plant everything except two parts that only the plant can add. The package is the complete Scarlet Book HD layer as an image (the master TOC, the area TOCs, the text, and the DST or plain audio sectors), checked by the SACD rule checker of `dub-re-psa`, the DSDIFF Edited Master, and the CD layer as a DDP fileset. The plant adds:
+
+- the disc mark (PSP): a physical change of the pit width that the laser beam recorder writes when it cuts the glass master. It is not in a file, so no program can make it. SACD players look for it.
+- the SACD encryption: its keys are licensed to the plant's formatter. Dub does not make SACD encryption or CPPM.
 
 ## Milestone 9: Video CD and Super Video CD authoring
 
@@ -218,7 +221,7 @@ Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these dis
 
 ## Not planned now
 
-- A pressed-SACD cutting master and the SACD disc mark: they need licensed tools (milestone 8 gives the masters for a facility).
+- The SACD disc mark (PSP) and the SACD encryption: the plant adds them when it cuts (milestone 8, step 6 gives the plant-ready master).
 - CD+G authoring (`dub-re-kbpro`): this belongs to DeckCast Vox. Dub writes CD+G discs only.
 - Photo CD authoring: the Image Pac encoder is Kodak's licensed format. Dub reads Photo CDs only (milestone 10).
 - Vendor commands to change the DVD book type and disc changers from `dub-re-imgburn`.
