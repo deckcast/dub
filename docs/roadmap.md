@@ -116,13 +116,13 @@ Status: step 1 is done in core: `write_data_disc()` writes 2048-byte sectors to 
 
 | Step | Contents | Reference |
 | --- | --- | --- |
-| 1 | Core: image container readers and writers: ISO, BIN/CUE, CloneCD (CCD, IMG, SUB), Alcohol (MDS, MDF), Nero (NRG), DiscJuggler (CDI) | `dub-re-buster`, `dub-re-imgburn` |
+| 1 | Core: image container readers and writers: ISO, BIN/CUE, CloneCD (CCD, IMG, SUB), Alcohol (MDS, MDF), Nero (NRG), DiscJuggler (CDI), Roxio Toast (`.toast`), and Apple disk images (`.cdr`, and DMG/UDIF: raw, zlib, bzip2, ADC, LZFSE and LZMA chunks to read; raw and zlib to write). All containers open as one disc model (sessions, tracks, modes, indexes, ISRC, the sub-channel), so the other steps work with each format | `dub-re-buster`, `dub-re-imgburn` |
 | 2 | Read mode: read a disc to ISO, BIN/CUE or CloneCD with the sub-channel. Software and hardware retries. Unreadable sectors in the log | `dub-re-imgburn` (Read), `dub-re-buster` |
 | 3 | Write an image file to a disc, with all its sessions and tracks | `dub-re-imgburn` (Write) |
 | 4 | Image browser and the Explore tab: show the files of ISO 9660, Joliet, Rock Ridge, UDF, HFS and the disk file systems of core, for an image, a disc or a drive, and extract files | `dub-re-buster` |
 | 4a | Changes in Explore: add, replace, rename and delete files, write a new session, close a session, finalize a disc, blank a rewritable disc, and change an image in place or write it again. See [Changes in Explore](#changes-in-explore) and [Dates and volume headers](#dates-and-volume-headers) | `dub-re-imgburn` (Build, multisession), `dub-re-buster` |
 | 5 | Convert images between formats. Checksum files (MD5, SHA-1, SHA-256) | `dub-re-buster` |
-| 6 | Compressed and virtual disk images: CSO, ZSO, GZ, ZIP, VHD, VHDX, VMDK, VDI, QCOW2, DMG | `dub-re-buster` |
+| 6 | Compressed and virtual disk images: CSO, ZSO, GZ, ZIP, VHD, VHDX, VMDK, VDI, QCOW2 (DMG is in step 1) | `dub-re-buster` |
 | 7 | Discovery: write test data and examine the surface of the disc. Speed graph | `dub-re-imgburn` (Discovery) |
 | 8 | Forensics, in core so that other programs can use it: deleted files in FAT, exFAT, NTFS, HFS, HFS+, ext and APFS, sessions and tracks that a later session hides or writes over, lost files found by their headers in free space, and forensic images (E01, Ex01, L01). The scans do not write to the drive that they examine. The Explore tab shows the results (Files, Sessions, Lost files). See `external/core/docs/specs/disc-storage.md` | `dub-re-buster` |
 
