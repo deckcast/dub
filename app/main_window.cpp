@@ -405,6 +405,13 @@ void MainWindow::build() {
         settings_.disc_image = on;
         update_rip_controls();
     });
+    std::vector<std::string> image_formats;
+    for (const auto output : kImageOutputs) {
+        image_formats.emplace_back(image_output_name(output));
+    }
+    image_format_ = &track_row.emplace<ui::Dropdown>(std::move(image_formats), settings_.image_format);
+    image_format_->set_fixed_size({220, 0});
+    image_format_->on_change([this](u64 i) { settings_.image_format = static_cast<int>(i); });
     hdcd_box_ = &track_row.emplace<ui::CheckBox>("Decode HDCD", settings_.hdcd_decode);
     hdcd_box_->on_change([this](bool on) { settings_.hdcd_decode = on; });
     library_box_ = &track_row.emplace<ui::CheckBox>("Add to library", settings_.add_to_library);
@@ -898,6 +905,8 @@ void MainWindow::update_rip_controls() {
     format_->set_enabled(state_ == State::ready && !image_mode());
     gaps_->set_enabled(state_ == State::ready && !image_mode());
     hdcd_box_->set_enabled(state_ == State::ready && !image_mode());
+    // A DVD or a BD always goes to an ISO file.
+    image_format_->set_enabled(state_ == State::ready && image_mode() && !(loaded_ && loaded_->disc.dvd_or_bd()));
 }
 
 /// Shows the notice of the kind with the texts, and hides the others. An empty title hides all.
@@ -1029,16 +1038,22 @@ void MainWindow::start_rip() {
 
 /// Names the image after the album, then rips it on the worker thread with the progress in the bar.
 void MainWindow::start_image_rip(const RipSettings& settings) {
+    if (loaded_->disc.dvd_or_bd()) {
+        start_data_read(settings);
+        return;
+    }
     auto bin = image_path(settings, album_, loaded_->disc);
     if (!bin.ok()) {
         show_notice(ui::NoticeKind::error, "Cannot start the rip", bin.error().message);
         return;
     }
-    ImageSettings image;
-    image.bin = bin.value();
-    image.min_equal_reads = settings.rip.min_reads;
-    image.max_reads = settings.rip.max_reads;
-    image.read_offset = settings.rip.read_offset;
+    CdReadSettings image;
+    image.format = kImageOutputs[static_cast<usize>(std::clamp(settings_.image_format, 0, 8))];
+    image.output = bin.value();
+    image.output.replace_extension(image_output_extension(image.format));
+    image.rip.min_equal_reads = settings.rip.min_reads;
+    image.rip.max_reads = settings.rip.max_reads;
+    image.rip.read_offset = settings.rip.read_offset;
     image_report_.reset();
     report_.reset();
     show_notice(ui::NoticeKind::info, "", "");
@@ -1046,25 +1061,25 @@ void MainWindow::start_image_rip(const RipSettings& settings) {
     progress_text_->set_text("Ripping the disc image");
     set_state(State::ripping);
     auto last = std::make_shared<int>(-1);
-    auto progress = [this, last](f64 p) {
+    ImageConvertProgress progress = [this, last](std::string_view part, f64 p) {
         const int percent = static_cast<int>(p * 100.0);
         if (percent == *last) {
             return;
         }
         *last = percent;
-        post_([this, p, percent] {
+        post_([this, p, percent, name = std::string(part)] {
             progress_->set_progress(static_cast<f32>(p));
-            progress_text_->set_text("Disc image " + std::to_string(percent) + "%");
+            progress_text_->set_text(name + " " + std::to_string(percent) + "%");
         });
     };
     run_worker([this, drive = selected_drive(), disc = *loaded_, album = album_, image, progress] {
-        auto report = source_->rip_image(drive, disc, album, image, progress, &cancel_);
+        auto report = source_->read_image(drive, disc, album, image, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_image_report(std::move(report)); });
     });
 }
 
 /// Shows the files of the image, or why it failed.
-void MainWindow::apply_image_report(Result<ImageReport> report) {
+void MainWindow::apply_image_report(Result<CdReadReport> report) {
     set_state(loaded_ ? State::ready : State::idle);
     if (!report.ok()) {
         progress_->set_progress(0.0f);
@@ -1077,11 +1092,11 @@ void MainWindow::apply_image_report(Result<ImageReport> report) {
         return;
     }
     image_report_ = std::move(report).value();
-    const auto& r = *image_report_;
+    const auto& r = image_report_->rip;
     progress_->set_progress(1.0f);
     progress_->set_done(true);
     progress_text_->set_text("Done");
-    std::string files = "Files: " + path_to_utf8(r.cue) + ".";
+    std::string files = "Files: " + path_to_utf8(image_report_->files.front()) + ".";
     if (r.sessions.size() > 1) {
         files += " The image has " + std::to_string(r.sessions.size()) + " sessions.";
     }
@@ -1091,12 +1106,85 @@ void MainWindow::apply_image_report(Result<ImageReport> report) {
     if (!r.cdt.empty()) {
         files += " The CD-TEXT is in the CDT file.";
     }
+    for (const auto& loss : image_report_->losses) {
+        files += " " + loss;
+    }
+    if (!image_report_->log.empty()) {
+        files += " The log is " + path_to_utf8(image_report_->log.filename()) + ".";
+    }
     if (r.secure()) {
         show_notice(ui::NoticeKind::success, "The disc image is secure", files);
     } else {
         show_notice(ui::NoticeKind::warning, "The disc image is complete, with problems",
                     std::to_string(r.suspicious.size()) + " suspicious and " + std::to_string(r.unreadable.size()) +
                         " unreadable sectors. " + files);
+    }
+}
+
+/// Names the ISO file after the album, then reads the DVD or BD on the worker thread with the progress in the bar.
+void MainWindow::start_data_read(const RipSettings& settings) {
+    auto path = image_path(settings, album_, loaded_->disc);
+    if (!path.ok()) {
+        show_notice(ui::NoticeKind::error, "Cannot start the read", path.error().message);
+        return;
+    }
+    DataReadSettings read;
+    read.iso = path.value();
+    read.iso.replace_extension(".iso");
+    read.max_reads = std::max(1, settings.rip.max_reads);
+    data_report_.reset();
+    image_report_.reset();
+    report_.reset();
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Reading the disc to an ISO file");
+    set_state(State::ripping);
+    auto last = std::make_shared<int>(-1);
+    auto progress = [this, last](f64 p) {
+        const int percent = static_cast<int>(p * 100.0);
+        if (percent == *last) {
+            return;
+        }
+        *last = percent;
+        post_([this, p, percent] {
+            progress_->set_progress(static_cast<f32>(p));
+            progress_text_->set_text("ISO " + std::to_string(percent) + "%");
+        });
+    };
+    run_worker([this, drive = selected_drive(), sectors = loaded_->disc.toc.leadout, read, progress] {
+        auto report = source_->read_data_disc(drive, sectors, read, progress, &cancel_);
+        post_([this, report = std::move(report)]() mutable { apply_data_read(std::move(report)); });
+    });
+}
+
+/// Shows the ISO file of a DVD or BD read, or why it failed.
+void MainWindow::apply_data_read(Result<DataReadReport> report) {
+    set_state(loaded_ ? State::ready : State::idle);
+    if (!report.ok()) {
+        progress_->set_progress(0.0f);
+        progress_text_->set_text("");
+        if (report.error().code == ErrorCode::conflict && cancel_) {
+            show_notice(ui::NoticeKind::warning, "The read was cancelled", "The ISO file was removed.");
+        } else {
+            show_notice(ui::NoticeKind::error, "The read stopped", report.error().message);
+        }
+        return;
+    }
+    data_report_ = std::move(report).value();
+    const auto& r = *data_report_;
+    progress_->set_progress(1.0f);
+    progress_->set_done(true);
+    progress_text_->set_text("Done");
+    std::string files = "File: " + path_to_utf8(r.iso) + ", " + std::to_string(r.sectors) + " sectors.";
+    if (!r.log.empty()) {
+        files += " The log is " + path_to_utf8(r.log.filename()) + ".";
+    }
+    if (r.complete()) {
+        show_notice(ui::NoticeKind::success, "The ISO file is complete", files);
+    } else {
+        show_notice(
+            ui::NoticeKind::warning, "The ISO file is complete, with unreadable sectors",
+            std::to_string(r.unreadable.size()) + " sectors could not be read and are zeros in the file. " + files);
     }
 }
 

@@ -26,18 +26,19 @@ struct AppSettings {
     bool online{true};                              ///< Ask MusicBrainz and AccurateRip.
     bool add_to_library{true};                      ///< Add the files of a rip to the shared library.
     bool disc_image{false};                         ///< Rip a disc image (BIN, CUE and SUB) and no track files.
-    bool hdcd_decode{false};                        ///< Also write a decoded 24-bit file of each HDCD track.
-    int sacd_output{0};                             ///< The SACD copy format: 0 DSF, 1 DSDIFF, 2 FLAC (SacdOutput).
-    bool sacd_multichannel{false};                  ///< Copy the multi-channel area of an SACD image.
-    u32 sacd_pcm_rate{88200};                       ///< The FLAC rate of an SACD copy: 88200 or 176400.
-    int photo_cd_format{0};                         ///< The Photo CD picture format: 0 PNG, 1 TIFF (PictureFormat).
-    int photo_cd_level{2};                          ///< The Photo CD size: 0 Base/16 to 4 16Base (fs::PcdLevel).
-    int photo_cd_color{0};                          ///< The Photo CD colour: 0 Kodak, 1 sRGB (fs::PcdColor).
-    bool photo_cd_upright{true};                    ///< Turn each Photo CD picture upright.
-    int photo_cd_make_level{2};                     ///< The size of a new Photo CD: 0 Base, 1 4Base, 2 16Base.
-    int photo_cd_make_color{0};                     ///< The colour of a new Photo CD: 0 Kodak, 1 sRGB.
-    int photo_cd_make_cdi{3};                       ///< The CD-i viewer of a new Photo CD: 0 none, 1 click to
-                                                    ///< go on, 2 5 s, 3 8 s, 4 15 s for each picture.
+    int image_format{0};  ///< The container of a disc image on Copy › CD or DVD: an index of dc::dub::kImageOutputs.
+    bool hdcd_decode{false};        ///< Also write a decoded 24-bit file of each HDCD track.
+    int sacd_output{0};             ///< The SACD copy format: 0 DSF, 1 DSDIFF, 2 FLAC (SacdOutput).
+    bool sacd_multichannel{false};  ///< Copy the multi-channel area of an SACD image.
+    u32 sacd_pcm_rate{88200};       ///< The FLAC rate of an SACD copy: 88200 or 176400.
+    int photo_cd_format{0};         ///< The Photo CD picture format: 0 PNG, 1 TIFF (PictureFormat).
+    int photo_cd_level{2};          ///< The Photo CD size: 0 Base/16 to 4 16Base (fs::PcdLevel).
+    int photo_cd_color{0};          ///< The Photo CD colour: 0 Kodak, 1 sRGB (fs::PcdColor).
+    bool photo_cd_upright{true};    ///< Turn each Photo CD picture upright.
+    int photo_cd_make_level{2};     ///< The size of a new Photo CD: 0 Base, 1 4Base, 2 16Base.
+    int photo_cd_make_color{0};     ///< The colour of a new Photo CD: 0 Kodak, 1 sRGB.
+    int photo_cd_make_cdi{3};       ///< The CD-i viewer of a new Photo CD: 0 none, 1 click to
+                                    ///< go on, 2 5 s, 3 8 s, 4 15 s for each picture.
     int data_systems{3};       ///< The file systems of Create › Data disc: 0 ISO 9660 to 4 UDF (FileSystems order).
     int data_udf{0};           ///< The UDF revision of Create › Data disc: 0 1.02 to 5 2.60.
     int data_media{1};         ///< The disc of Create › Data disc for the space: an entry of kDataMedia.

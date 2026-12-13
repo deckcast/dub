@@ -32,8 +32,17 @@ bool DiscInfo::needs_image() const {
     return toc.audio_tracks().empty() || toc.disc_type == cd::DiscType::cd_i;
 }
 
-/// Names the disc from its type, its tracks and its CD+G, CD+EG or CD+MIDI data.
+/// Tells if the media profile is a DVD or a BD.
+bool DiscInfo::dvd_or_bd() const {
+    const auto family = cd::media_family(profile);
+    return family == cd::MediaFamily::dvd || family == cd::MediaFamily::bd;
+}
+
+/// Names the disc from its media, its type, its tracks and its CD+G, CD+EG or CD+MIDI data.
 std::string DiscInfo::kind() const {
+    if (dvd_or_bd()) {
+        return cd::profile_name(profile);
+    }
     if (toc.disc_type == cd::DiscType::cd_i) {
         return "CD-i";
     }

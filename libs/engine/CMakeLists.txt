@@ -27,6 +27,7 @@ dub_add_library(engine
     src/checksum_files.cpp
     src/file_manager_menus.cpp
     src/disc_image.cpp
+    src/disc_read.cpp
     src/drive_offset.cpp
     src/dsd_input.cpp
     src/gap_plan.cpp
@@ -80,6 +81,7 @@ dub_add_library(engine
     tests/cue_sheet_test.cpp
     tests/disc_test.cpp
     tests/disc_image_test.cpp
+    tests/disc_read_test.cpp
     tests/drive_offset_test.cpp
     tests/dsd_input_test.cpp
     tests/gap_plan_test.cpp

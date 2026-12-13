@@ -17,6 +17,7 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_burn.hpp>
@@ -80,11 +81,18 @@ public:
                                                 const AlbumMetadata& album, const RipSettings& settings,
                                                 const RipEvents& events, const std::atomic<bool>* cancel) = 0;
 
-    /// Rips a disc image of the disc in a drive. See rip_image().
-    [[nodiscard]] virtual Result<ImageReport> rip_image(const std::string& drive, const LoadedDisc& disc,
-                                                        const AlbumMetadata& album, const ImageSettings& settings,
-                                                        const std::function<void(f64)>& progress,
-                                                        const std::atomic<bool>* cancel) = 0;
+    /// Reads the disc in a drive to a disc image of a container (Read mode). See read_cd_image().
+    [[nodiscard]] virtual Result<CdReadReport> read_image(const std::string& drive, const LoadedDisc& disc,
+                                                          const AlbumMetadata& album, const CdReadSettings& settings,
+                                                          const ImageConvertProgress& progress,
+                                                          const std::atomic<bool>* cancel) = 0;
+
+    /// Reads the DVD or BD in a drive to an ISO file of sectors 2048-byte sectors, with software retries. See
+    /// read_data_image().
+    [[nodiscard]] virtual Result<DataReadReport> read_data_disc(const std::string& drive, s32 sectors,
+                                                                const DataReadSettings& settings,
+                                                                const std::function<void(f64)>& progress,
+                                                                const std::atomic<bool>* cancel) = 0;
 
     /// Gets the front cover of the album: from the Cover Art Archive for a MusicBrainz release when
     /// online is true. An album with no cover gives nothing. It runs on a worker thread.
@@ -153,5 +161,9 @@ public:
 
 /// Makes the source of the demo disc. Each read of the demo rip waits delay_us microseconds.
 [[nodiscard]] std::unique_ptr<DiscSource> make_demo_source(int delay_us);
+
+/// Makes a demo source with a DVD-ROM of 4096 sectors in its drive, in place of the demo audio CD. Each
+/// part of a read waits delay_us microseconds. The sectors in unreadable fail on each read.
+[[nodiscard]] std::unique_ptr<DiscSource> make_demo_dvd_source(int delay_us, std::vector<s32> unreadable = {});
 
 }  // namespace dc::dub::app
