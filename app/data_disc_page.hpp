@@ -125,6 +125,21 @@ public:
     void cancel();
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
+    /// What the page does when the files of open_folder() are read and planned.
+    enum class AfterOpen {
+        nothing,  ///< Show the project.
+        image,    ///< Build the image.
+        burn,     ///< Select the smallest disc that the image fits on, build the image and give it to the burn action.
+        usb,      ///< Build the image and give it to the USB action.
+    };
+    /// Replaces the list with the folder and the label, the file systems and the UDF revision of the settings, then
+    /// does the after step. Create › Folder uses it.
+    void open_folder(const DataBuildSettings& settings, AfterOpen after);
+    /// Sets the UDF revision.
+    void set_udf(fs::UdfRevision revision);
+    /// Sets the function that writes a built image to USB drives.
+    void set_usb_action(std::function<void(const std::filesystem::path&)> usb) { usb_ = std::move(usb); }
+
     /// Sets the function that opens a built image on the burn page.
     void set_burn_action(std::function<void(const std::filesystem::path&)> burn) { burn_ = std::move(burn); }
 
@@ -204,6 +219,9 @@ private:
     DataBootSettings boot_;
     std::shared_ptr<ui::StringTableModel> model_;
     std::function<void(const std::filesystem::path&)> burn_;
+    std::function<void(const std::filesystem::path&)> usb_;
+    AfterOpen after_{AfterOpen::nothing};  ///< The step after the next plan of open_folder().
+    bool to_usb_{false};                   ///< The running build goes to the USB action.
     std::function<void(DataBuildSettings)> session_;
 
     std::thread worker_;

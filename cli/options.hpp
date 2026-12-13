@@ -46,6 +46,7 @@ enum class Command {
     build,         ///< Make a data image (.iso or .udf) from files and folders.
     drive,         ///< Run a drive tool: show the drive, lock the tray, close the disc, set the region and others.
     usb,           ///< List the USB drives, or write an image to one or more USB drives.
+    scan,          ///< Examine a folder and tell the tasks that agree with it.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -101,6 +102,7 @@ struct Options {
     bool yes{false};                       ///< Erase, or run a drive tool that cannot be undone, without the question.
     DriveToolRequest drive_tool;           ///< The drive command: the tool and its value.
     std::filesystem::path usb_image;       ///< The usb command: the image to write. Empty lists the drives.
+    std::filesystem::path scan_folder;     ///< The scan command: the folder to examine.
     std::vector<std::string> usb_targets;  ///< The usb command: the drives of --to.
     bool usb_verify{true};                 ///< The usb command: verify each drive (off with --no-verify).
     std::optional<UsbWriteMode>

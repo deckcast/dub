@@ -33,9 +33,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::create_image, Tab::create, "create-image", "Image file",
      "Open a disc image, see its sessions, tracks and files, extract files, and convert it to other formats. "
      "Milestone 4 of the roadmap adds this page."},
-    {Page::create_folder, Tab::create, "create-folder", "Folder",
-     "Open a folder: Dub finds VIDEO_TS, AUDIO_TS, BDMV, audio, video or data files, and offers a project, a "
-     "burn as it is, or an image. Milestone 3 of the roadmap adds this page."},
+    {Page::create_folder, Tab::create, "create-folder", "Folder", ""},
     {Page::copy_disc, Tab::copy, "copy-disc", "CD or DVD", ""},
     {Page::copy_sacd, Tab::copy, "copy-sacd", "SACD image", ""},
     {Page::copy_photo_cd, Tab::copy, "copy-photo-cd", "Photo CD", ""},

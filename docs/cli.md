@@ -25,6 +25,7 @@
 | `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `drive` | Runs a drive tool: shows the drive, locks the tray, closes a track, a session or the disc, sets the read speed or the DVD region, formats a BD-RE, or shows a sector. See [Drive tools](#drive-tools) |
 | `usb` | Lists the USB drives and memory cards, or writes an image to one or more of them and verifies each drive. See [USB drives](#usb-drives) |
+| `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
 
 ## Options
@@ -170,6 +171,25 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | `--hybrid-code FILE` | The BIOS boot code of a USB drive, such as `isohdpfx.bin` of SYSLINUX (432 to 512 bytes). Sets `--hybrid`. Needs `--boot` |
 
 For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`, or for a bootable disc `deckcast-dub-cli build ~/rescue --boot ~/rescue-boot/isolinux.bin --boot-info-table --boot-efi ~/rescue-boot/efi.img --hybrid-code ~/rescue-boot/isohdpfx.bin`. The program writes the path of the image. Write the image to a disc with `burn`.
+
+### Examine a folder
+
+`deckcast-dub-cli scan FOLDER` examines a folder as **Create › Folder** does. It writes the kind (DVD-Video, DVD-Audio, Blu-ray, CD image, audio, video or data), the files and their size, the CUE sheets, the check of each IFO file of a `VIDEO_TS` folder, the notes, the tasks, and a `build` command line with the file systems and the label of the kind. For example:
+
+```
+Folder: /home/me/My Movie
+Kind: DVD-Video
+Files: 7, 30.2 MB (0 audio, 3 video)
+VIDEO_TS.IFO: good
+VTS_01_0.IFO: good
+Note: The IFO tables and the VOB files agree (2 IFO files)
+Task: Burn as it is
+Task: Make an image
+Task: Open as a data disc
+Image: deckcast-dub-cli build "/home/me/My Movie" --fs iso+udf --udf 1.02 --label "MY_MOVIE"
+```
+
+The check compares the sector values of each IFO table (the IFO, the menu VOB, the title VOBs and the BUP file) with the sizes of the files. The exit status is 2 when a check found a problem.
 
 ### Data discs
 

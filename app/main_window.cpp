@@ -251,6 +251,27 @@ void MainWindow::build() {
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);
     burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
     usb_page_ = std::make_unique<UsbPage>(root_, *shell_, post_, *source_, settings_);
+    folder_page_ = std::make_unique<FolderPage>(root_, *shell_, post_, settings_);
+    folder_page_->set_action([this](const FolderScan& scan, FolderOffer offer) {
+        if (offer == FolderOffer::open_cue) {
+            if (!scan.cue_sheets.empty()) {
+                shell_->show(Page::burn_disc);
+                burn_page_->open_cue(scan.cue_sheets.front());
+            }
+            return;
+        }
+        using After = DataDiscPage::AfterOpen;
+        const After after = offer == FolderOffer::burn    ? After::burn
+                            : offer == FolderOffer::image ? After::image
+                            : offer == FolderOffer::usb   ? After::usb
+                                                          : After::nothing;
+        shell_->show(Page::create_data);
+        data_disc_page_->open_folder(folder_build_settings(scan), after);
+    });
+    data_disc_page_->set_usb_action([this](const std::filesystem::path& image) {
+        shell_->show(Page::burn_usb);
+        usb_page_->set_image(image);
+    });
     data_disc_page_->set_burn_action([this](const std::filesystem::path& image) {
         shell_->show(Page::burn_disc);
         burn_page_->open_cue(image);

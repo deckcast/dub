@@ -138,6 +138,8 @@ std::string usage() {
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
            "  usb [IMAGE]    List the USB drives, or write an image to the USB drives of --to\n"
+           "  scan FOLDER    Examine a folder: DVD-Video, DVD-Audio, Blu-ray, a CD image, audio, video or data,\n"
+           "                 and the tasks that agree with it\n"
            "  drive [TOOL [VALUE]]  Run a drive tool (default: info). TOOL is info, lock, unlock, rezero,\n"
            "                 sync, speed KBPS (0 for the maximum), close-track N, close-session,\n"
            "                 close-disc, region, set-region N, format-bd, format-bd-no-spare, sector LBA\n"
@@ -344,6 +346,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             if (args.size() >= 2 && !args[1].starts_with("-")) {
                 o.usb_image = args[1];
             }
+        } else if (c == "scan") {
+            o.command = Command::scan;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "scan needs the folder");
+            }
+            o.scan_folder = args[1];
         } else if (c == "drive") {
             o.command = Command::drive;
             if (args.size() >= 2 && !args[1].starts_with("-")) {
@@ -372,7 +380,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
         i = o.command == Command::sacd || o.command == Command::photocd || o.command == Command::burn ||
-                    o.command == Command::verify
+                    o.command == Command::verify || o.command == Command::scan
                 ? 2
                 : 1;
         if (o.command == Command::usb && !o.usb_image.empty()) {

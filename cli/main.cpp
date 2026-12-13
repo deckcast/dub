@@ -18,6 +18,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -1119,6 +1120,41 @@ int run_usb(const dub::cli::Options& o) {
     return result.value().ok() ? 0 : 2;
 }
 
+/// Examines a folder and writes what it holds, the checks, the notes, the tasks and the build command line.
+int run_scan(const dub::cli::Options& o) {
+    auto scan = dub::scan_folder(o.scan_folder);
+    if (!scan.ok()) {
+        note("deckcast-dub-cli: " + scan.error().message);
+        return 1;
+    }
+    const auto& s = scan.value();
+    std::printf("Folder: %s\nKind: %s\nFiles: %zu, %s", dc::path_to_utf8(s.folder).c_str(),
+                dub::folder_kind_name(s.kind), s.files, dub::format_size(s.bytes).c_str());
+    if (s.audio_files > 0 || s.video_files > 0) {
+        std::printf(" (%zu audio, %zu video)", s.audio_files, s.video_files);
+    }
+    std::printf("\n");
+    for (const auto& cue : s.cue_sheets) {
+        std::printf("CUE sheet: %s\n", dc::path_to_utf8(cue).c_str());
+    }
+    for (const auto& check : s.video_ts) {
+        std::printf("%s: %s\n", check.name.c_str(), check.problem.empty() ? "good" : check.problem.c_str());
+    }
+    for (const auto& n : s.notes) {
+        std::printf("Note: %s\n", n.c_str());
+    }
+    for (const auto offer : s.offers) {
+        std::printf("Task: %s\n", dub::folder_offer_label(offer));
+    }
+    if (s.kind != dub::FolderKind::empty && s.kind != dub::FolderKind::cd_image) {
+        const auto build = dub::folder_build_settings(s);
+        std::printf("Image: deckcast-dub-cli build \"%s\" --fs %s --udf %s --label \"%s\"\n",
+                    dc::path_to_utf8(s.folder).c_str(), std::string(dub::file_systems_name(build.systems)).c_str(),
+                    build.udf == dc::fs::UdfRevision::r2_50 ? "2.50" : "1.02", build.label.c_str());
+    }
+    return s.video_ts_ok() ? 0 : 2;
+}
+
 /// Builds a data image from the files and folders, and writes the path of the image.
 int run_build(const dub::cli::Options& o) {
     dub::DataBuildSettings settings = o.data_build;
@@ -1180,6 +1216,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::verify: return run_verify(options.value());
         case dub::cli::Command::drive: return run_drive(options.value());
         case dub::cli::Command::usb: return run_usb(options.value());
+        case dub::cli::Command::scan: return run_scan(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());
     }
