@@ -23,6 +23,7 @@
 | `verify CUE` | Compares the disc in the drive with a CUE sheet, sector by sector, and gives the MD5 of the image and of the disc. See [Verify a disc](#verify-a-disc) |
 | `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
+| `drive` | Runs a drive tool: shows the drive, locks the tray, closes a track, a session or the disc, sets the read speed or the DVD region, formats a BD-RE, or shows a sector. See [Drive tools](#drive-tools) |
 | `help` | Shows the options |
 
 ## Options
@@ -260,6 +261,29 @@ Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
 ```
 
 `deckcast-dub-cli erase` shows the same line, then asks you to type `yes`, then erases the table of contents of the CD-RW. This takes about a minute. `--full` erases the whole disc, which takes as long as a write. `--yes` erases without the question, for scripts. A CD-R cannot be erased.
+
+### Drive tools
+
+`deckcast-dub-cli drive TOOL [VALUE]` runs one tool on the drive of `--drive` and writes the result. With no tool, it shows the drive (`info`).
+
+| Tool | Effect |
+| --- | --- |
+| `info` | The vendor, the product and the firmware, the disc in the drive, the media that the drive knows (the profile list), the media that it reads and writes, the audio features (accurate stream, C2 pointers, R-W sub-channel, ISRC, catalogue number), the tray and its lock, the buffer, the write speeds and the DVD region |
+| `lock`, `unlock` | Locks or unlocks the tray. A locked tray does not open with the button of the drive |
+| `rezero` | The drive moves to the start of the disc |
+| `sync` | The drive writes its cache to the disc |
+| `speed KBPS` | Sets the read speed in kB/s (176 kB/s is 1x for CD, 1385 kB/s is 1x for DVD). 0 sets the maximum |
+| `close-track N` | Closes track N |
+| `close-session` | Closes the session. More sessions can follow |
+| `close-disc` | Closes the session and finalizes the disc. No more data can be added. The program asks you to type `yes` |
+| `region` | Shows the DVD region of the drive and the changes that are left |
+| `set-region N` | Changes the DVD region to N (1 to 8). The drive allows only a few changes (usually 5). After the last change, the region cannot change again. The program asks you to type the region again |
+| `format-bd` | Formats a BD-RE with spare areas: the drive replaces bad sectors. The program asks you to type `yes` |
+| `format-bd-no-spare` | Formats a BD-RE without spare areas: more space, but no replacement of bad sectors. The program asks you to type `yes` |
+| `sector LBA` | Shows a data sector (2048 bytes) as hexadecimal bytes and characters |
+| `raw-sector LBA` | Shows a CD sector as on the disc (2352 bytes and 96 bytes of sub-channel) |
+
+`--yes` skips the question of `close-disc` and the formats, for scripts. `set-region` always asks. For example: `deckcast-dub-cli drive sector 16 --drive /dev/sr0` shows the volume descriptor of an ISO 9660 disc.
 
 ## Exit status
 

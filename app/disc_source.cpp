@@ -243,6 +243,15 @@ public:
         }
         return opened.value().eject(true);
     }
+
+    /// Opens the drive and runs the tool.
+    Result<std::vector<std::string>> drive_tool(const std::string& drive, const DriveToolRequest& request) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return run_drive_tool(opened.value(), request);
+    }
 };
 
 /// Reads the sectors of the audio in memory: the demo "disc" after a demo write. Sectors after the
@@ -625,6 +634,66 @@ public:
     /// Does nothing.
     Result<void> eject(const std::string& /*drive*/) override { return {}; }
 
+    /// Runs a tool on the demo writer: it has a tray with a lock, DVD region 2 with 4 changes, and the data of
+    /// the last data session as its sectors. It has no BD-RE and no raw CD sectors.
+    Result<std::vector<std::string>> drive_tool(const std::string& /*drive*/,
+                                                const DriveToolRequest& request) override {
+        if (auto checked = check_drive_tool(request); !checked.ok()) {
+            return checked.error();
+        }
+        using Lines = std::vector<std::string>;
+        switch (request.tool) {
+            case DriveTool::info: {
+                Lines lines{"Drive: DeckCast Demo Writer 1.0", "Disc: " + describe_media(media_),
+                            "Media: CD-R, CD-RW, DVD+R, DVD+R DL, BD-R"};
+                cd::DriveCapabilities caps;
+                caps.read_cd_r = caps.read_cd_rw = caps.read_dvd_rom = caps.read_dvd_r = true;
+                caps.write_cd_r = caps.write_cd_rw = caps.test_write = caps.write_dvd_r = true;
+                caps.cd_da_commands = caps.accurate_stream = caps.c2_pointers = caps.rw_subchannel = true;
+                caps.reads_isrc = caps.reads_upc = caps.lockable = caps.ejectable = true;
+                caps.locked = tray_locked_;
+                caps.loading_mechanism = 1;
+                caps.buffer_kb = 2048;
+                caps.write_speed_kbps = 7056;
+                for (auto& line : describe_capabilities(caps)) {
+                    lines.push_back(std::move(line));
+                }
+                lines.push_back(describe_region(region_));
+                return lines;
+            }
+            case DriveTool::lock_tray: tray_locked_ = true; return Lines{"The tray is locked"};
+            case DriveTool::unlock_tray: tray_locked_ = false; return Lines{"The tray is unlocked"};
+            case DriveTool::rezero: return Lines{"The drive is at the start of the disc"};
+            case DriveTool::sync_cache: return Lines{"The cache is written"};
+            case DriveTool::read_speed:
+                return Lines{request.value == 0 ? "The read speed is the maximum"
+                                                : "The read speed is " + std::to_string(request.value) + " kB/s"};
+            case DriveTool::close_track: return Lines{"Track " + std::to_string(request.value) + " is closed"};
+            case DriveTool::close_session: return Lines{"The session is closed"};
+            case DriveTool::close_disc:
+                if (media_.status == cd::DiscStatus::empty) {
+                    return fail(ErrorCode::conflict, "The disc is blank: there is nothing to close");
+                }
+                media_.status = cd::DiscStatus::complete;
+                media_.free = 0;
+                return Lines{"The disc is closed"};
+            case DriveTool::show_region: return Lines{describe_region(region_)};
+            case DriveTool::set_region:
+                if (region_.user_changes == 0) {
+                    return fail(ErrorCode::conflict, "The drive has no region changes left");
+                }
+                region_.region_mask = static_cast<u8>(~(1U << static_cast<unsigned>(request.value - 1)) & 0xFFU);
+                --region_.user_changes;
+                region_.type = region_.user_changes == 0 ? 3 : (region_.user_changes == 1 ? 2 : 1);
+                return Lines{"The region is changed", describe_region(region_)};
+            case DriveTool::format_bd_re:
+            case DriveTool::format_bd_re_no_spare: return fail(ErrorCode::unsupported, "The demo disc is not a BD-RE");
+            case DriveTool::view_sector: return demo_sector(static_cast<s64>(request.value));
+            case DriveTool::view_raw_sector: return fail(ErrorCode::unsupported, "The demo disc has no raw CD sectors");
+        }
+        return fail(ErrorCode::invalid_argument, "Unknown drive tool");
+    }
+
 private:
     /// Gives a blank 80-minute CD-RW.
     static MediaState blank_demo_media() {
@@ -661,10 +730,38 @@ private:
         u64 offset_;
     };
 
+    /// Gives a sector of the demo disc: the data of the last data session, and zeros where the disc has no data.
+    Result<std::vector<std::string>> demo_sector(s64 lba) {
+        std::vector<u8> sector(cd::data_sector_bytes, 0);
+        if (!last_session_.empty() && lba >= last_start_) {
+            std::ifstream in(last_session_, std::ios::binary);
+            in.seekg(static_cast<std::streamoff>((lba - last_start_) * static_cast<s64>(cd::data_sector_bytes)));
+            in.read(reinterpret_cast<char*>(sector.data()), static_cast<std::streamsize>(sector.size()));
+        }
+        std::vector<std::string> lines{"Sector " + std::to_string(lba) + ": 2048 bytes"};
+        for (auto& line : hex_dump(sector)) {
+            lines.push_back(std::move(line));
+        }
+        return lines;
+    }
+
+    /// Gives the region state of the demo writer: region 2, 4 changes left.
+    static cd::RegionState demo_region() {
+        cd::RegionState region;
+        region.type = 1;
+        region.vendor_resets = 4;
+        region.user_changes = 4;
+        region.region_mask = 0xFD;
+        region.rpc2 = true;
+        return region;
+    }
+
     MediaState media_{blank_demo_media()};
-    std::filesystem::path last_session_;  ///< The image of the last session that the demo wrote.
-    s32 last_start_{0};                   ///< The first sector of that session on the demo disc.
-    std::vector<u8> written_;             ///< The audio of the last demo write with verify, from LBA 0.
+    std::filesystem::path last_session_;     ///< The image of the last session that the demo wrote.
+    s32 last_start_{0};                      ///< The first sector of that session on the demo disc.
+    bool tray_locked_{false};                ///< The demo tray is locked.
+    cd::RegionState region_{demo_region()};  ///< The DVD region of the demo writer.
+    std::vector<u8> written_;                ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
     std::optional<CoverArt> cover_;
 };

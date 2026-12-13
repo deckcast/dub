@@ -18,6 +18,7 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_verify.hpp>
+#include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/net/metadata.hpp>
@@ -121,6 +122,9 @@ public:
     [[nodiscard]] virtual Result<void> erase(const std::string& drive, bool full) = 0;
     /// Opens the tray of a drive.
     [[nodiscard]] virtual Result<void> eject(const std::string& drive) = 0;
+    /// Runs one drive tool on a drive and gives the lines of its result. See run_drive_tool().
+    [[nodiscard]] virtual Result<std::vector<std::string>> drive_tool(const std::string& drive,
+                                                                      const DriveToolRequest& request) = 0;
 };
 
 /// Makes the cover of the demo album: a PNG image of 320 by 320 pixels.

@@ -137,6 +137,10 @@ std::string usage() {
            "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
+           "  drive [TOOL [VALUE]]  Run a drive tool (default: info). TOOL is info, lock, unlock, rezero,\n"
+           "                 sync, speed KBPS (0 for the maximum), close-track N, close-session,\n"
+           "                 close-disc, region, set-region N, format-bd, format-bd-no-spare, sector LBA\n"
+           "                 or raw-sector LBA\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -220,6 +224,10 @@ std::string usage() {
            "Options of erase (with --drive):\n"
            "  --full               Erase the whole disc (as long as a write), not only the table of contents\n"
            "  --yes                Do not ask before the erasure\n"
+           "\n"
+           "Options of drive (with --drive):\n"
+           "  --yes                Do not ask before close-disc, format-bd and format-bd-no-spare. set-region\n"
+           "                       always asks: type the region again\n"
            "\n"
            "Options of photocd (with --out, --tracks for the pictures, --overwrite and --quiet):\n"
            "  --format F           png (default) or tiff\n"
@@ -323,6 +331,25 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, c + " needs the CUE sheet");
             }
             o.burn_cue = args[1];
+        } else if (c == "drive") {
+            o.command = Command::drive;
+            if (args.size() >= 2 && !args[1].starts_with("-")) {
+                const auto tool = parse_drive_tool(args[1]);
+                if (!tool) {
+                    return fail(ErrorCode::invalid_argument, "Unknown drive tool: " + args[1]);
+                }
+                o.drive_tool.tool = *tool;
+                if (drive_tool_has_value(*tool)) {
+                    const auto n = args.size() >= 3 ? to_int(args[2], 0, 0x7FFFFFFF) : std::nullopt;
+                    if (!n) {
+                        return fail(ErrorCode::invalid_argument, "drive " + args[1] + " needs a number");
+                    }
+                    o.drive_tool.value = *n;
+                }
+                if (auto checked = check_drive_tool(o.drive_tool); !checked.ok()) {
+                    return checked.error();
+                }
+            }
         } else if (c == "build") {
             o.command = Command::build;
         } else if (c == "photocd-make") {
@@ -335,6 +362,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                     o.command == Command::verify
                 ? 2
                 : 1;
+        if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
+            i = drive_tool_has_value(o.drive_tool.tool) ? 3 : 2;
+        }
         if (o.command == Command::build) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.data_build.sources.emplace_back(args[i]);
@@ -789,7 +819,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.copy.keep_image = true;
         } else if (a == "--full" && o.command == Command::erase) {
             o.erase_full = true;
-        } else if (a == "--yes" && o.command == Command::erase) {
+        } else if (a == "--yes" && (o.command == Command::erase || o.command == Command::drive)) {
             o.yes = true;
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);
