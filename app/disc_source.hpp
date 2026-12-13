@@ -14,6 +14,7 @@
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_verify.hpp>
@@ -81,6 +82,13 @@ public:
                                                            const DataBurnSettings& settings,
                                                            const std::function<void(f64)>& progress,
                                                            const std::atomic<bool>* cancel) = 0;
+    /// Adds a session to the appendable disc in a drive: builds the image of the new session with the files of the
+    /// last session at build.output, then writes it. See append_data_session().
+    [[nodiscard]] virtual Result<SessionAppend> append_data(const std::string& drive, const DataBuildSettings& build,
+                                                            const DataBurnSettings& settings,
+                                                            const std::function<void(f64)>& progress,
+                                                            const std::atomic<bool>* cancel) = 0;
+
     /// Reads the audio CD in a drive to an image (copy.bin and copy.cue) in the temporary folder of
     /// the settings, for Copy CD. See read_drive_image(). The page writes the copies from copy.cue.
     [[nodiscard]] virtual Result<CopyImage> read_copy(const std::string& drive, const CopySettings& settings,

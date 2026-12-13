@@ -128,6 +128,14 @@ public:
     /// Sets the function that opens a built image on the burn page.
     void set_burn_action(std::function<void(const std::filesystem::path&)> burn) { burn_ = std::move(burn); }
 
+    /// Sets what "Add session..." does with the settings of a new session: the window gives them to Burn › Disc or
+    /// floppy.
+    void set_session_action(std::function<void(DataBuildSettings)> session) { session_ = std::move(session); }
+
+    /// Gives the settings of a new session to the session action: the files, the label and the file systems without
+    /// UDF, with the image in the temporary folder. A list for UDF alone shows a warning.
+    void start_session();
+
     /// Gives the fields of the volume header other than the label.
     [[nodiscard]] const HeaderFields& header() const noexcept { return header_; }
     /// Gives the boot settings.
@@ -196,6 +204,7 @@ private:
     DataBootSettings boot_;
     std::shared_ptr<ui::StringTableModel> model_;
     std::function<void(const std::filesystem::path&)> burn_;
+    std::function<void(DataBuildSettings)> session_;
 
     std::thread worker_;
     std::atomic<bool> cancel_{false};
@@ -221,6 +230,7 @@ private:
     ui::Button* cancel_button_{nullptr};
     ui::Button* build_button_{nullptr};
     ui::Button* burn_button_{nullptr};
+    ui::Button* session_button_{nullptr};  ///< "Add session...": a new session on an appendable disc.
     ui::ProgressBar* progress_{nullptr};
     ui::Label* progress_text_{nullptr};
 };

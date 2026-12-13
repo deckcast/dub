@@ -4,6 +4,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/iso_session.hpp>
 #include <deckcast/fs/volume_header.hpp>
 
 #include <algorithm>
@@ -304,8 +305,30 @@ Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<
         }
     }
 
+    // A new session keeps the files of the last session. The files of the sources come first, so they replace the
+    // old files with the same path.
+    if (settings.previous != nullptr) {
+        if (settings.systems == FileSystems::udf || settings.systems == FileSystems::iso9660_udf ||
+            settings.systems == FileSystems::iso9660_joliet_udf) {
+            return Error{ErrorCode::unsupported, "A new session can have ISO 9660 and Joliet, but not UDF."};
+        }
+        if (settings.hybrid || !settings.hybrid_code.empty()) {
+            return Error{ErrorCode::invalid_argument, "A new session cannot have a hybrid partition table."};
+        }
+        auto imported = fs::import_session(*settings.previous, builder);
+        if (!imported.ok()) {
+            return imported.error();
+        }
+        prepared.report.kept_files = imported.value().files;
+        prepared.report.kept_folders = imported.value().folders;
+        prepared.report.replaced = imported.value().replaced;
+    }
+
     // The volume header and the file systems.
     std::string label = settings.label;
+    if (label.empty() && settings.previous != nullptr) {
+        label = settings.previous->info().label;
+    }
     if (label.empty()) {
         label = one_folder ? path_to_utf8(settings.sources[0].filename()) : "DATA";
         if (label.empty()) {
@@ -337,6 +360,10 @@ Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<
         }
     }
     options.level = settings.iso_level;
+    if (settings.previous != nullptr) {
+        options.session_start = settings.session_start;
+        prepared.report.session_start = settings.session_start;
+    }
     options.iso9660 = settings.systems != FileSystems::udf;
     options.joliet =
         settings.systems == FileSystems::iso9660_joliet || settings.systems == FileSystems::iso9660_joliet_udf;

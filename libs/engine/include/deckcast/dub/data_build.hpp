@@ -106,6 +106,11 @@ struct DataBuildSettings {
                          ///< UEFI boot image or hybrid_code.
     std::filesystem::path hybrid_code;  ///< The BIOS boot code of a hybrid image, such as isohdpfx.bin of SYSLINUX
                                         ///< (432 to 512 bytes). Needs a BIOS boot image. Sets hybrid.
+    fs::IsoVolume* previous{nullptr};   ///< For a new session of a multisession disc: the volume of the last
+                                        ///< session. Its files and folders go into the image after the sources, and
+                                        ///< a source with the same path replaces the old file. Needs ISO 9660 without
+                                        ///< UDF and without a hybrid partition table. An empty label keeps its label.
+    u64 session_start{0};               ///< The first block of the new session on the disc, with previous.
 };
 
 /// The result of a data image.
@@ -116,6 +121,10 @@ struct DataBuildReport {
     u64 files{0};                 ///< The number of files.
     u64 folders{0};               ///< The number of folders, without the root.
     u64 bytes{0};                 ///< The bytes of file data.
+    u64 kept_files{0};            ///< With previous: the files of the earlier sessions in the image.
+    u64 kept_folders{0};          ///< With previous: the folders of the earlier sessions in the image.
+    u64 replaced{0};              ///< With previous: the old files that a source replaced.
+    u64 session_start{0};         ///< The first block of the session on the disc: 0, or session_start.
 };
 
 /// Gives the date of a file or a folder on the disk in the local time zone, with the offset from

@@ -191,6 +191,19 @@ For example: `deckcast-dub-cli burn backup.iso --drive /dev/sr0 --keep-open`.
 
 After each disc, the program shows the media, the size, the first sector and the state of the disc (closed, appendable or written). `--write-speed` sets the speed of CDs. Most DVD and BD drives write at their own speed. With `--verify`, the program reads each sector of the image back from the disc (READ (10)) and compares it with the file. It shows the MD5 of the disc, or the number of sectors that are not the same and the first of them. A sector that the drive cannot read counts as not the same. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
 
+#### Add a session
+
+`deckcast-dub-cli build PATH... --append` adds a session to a disc that was left open (`--keep-open`). The program:
+
+1. Reads the state of the disc and the start of its last session (READ TOC, session information).
+2. Opens the ISO 9660 volume of the last session (the Joliet names when it has them).
+3. Builds the image of the new session in `--out`: the new files and folders, then the files and folders of the last session. A new file with the same path replaces the old file. The old files keep their sectors on the disc, so only the new files take space.
+4. Writes the image at the next writable sector of the disc, with the write options of `burn`.
+
+The new session needs `--fs iso` or `--fs iso+joliet`: UDF and `--hybrid` are refused. An empty `--label` keeps the label of the last session. A blank disc, a closed disc, and a disc whose last session has no ISO 9660 volume are refused. It uses `--drive`, `--write-speed`, `--test`, `--verify`, `--keep-open` (to add another session later) and `--write-mode`.
+
+For example: `deckcast-dub-cli build Photos --append --fs iso+joliet --drive /dev/sr0 --keep-open`.
+
 ### Copy an audio CD
 
 `deckcast-dub-cli copy` reads the audio CD in the drive of `--drive` to an image in the temporary folder, then writes each copy from the image. Dub never writes a copy from encoded files.

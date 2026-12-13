@@ -69,6 +69,16 @@ public:
     /// Reads a CUE sheet and checks its files on the worker thread. A data image (.iso or .udf) is
     /// opened as a data disc.
     void open_cue(const std::filesystem::path& cue);
+
+    /// Takes the files of Create › Data disc for a new session on the appendable disc in the drive. Burn builds the
+    /// image of the session with the files of the last session, then writes it (one copy).
+    void open_session(DataBuildSettings build);
+
+    /// Gives the files of a new session, when the page has them.
+    [[nodiscard]] const std::optional<DataBuildSettings>& session() const noexcept { return session_; }
+
+    /// Gives the result of the last new session, if there is one.
+    [[nodiscard]] const std::optional<SessionAppend>& last_session() const noexcept { return last_session_; }
     /// Sets the box "Leave the disc open" of a data image.
     void set_keep_open(bool keep);
     /// Lists the drives of the source again.
@@ -150,6 +160,10 @@ private:
     void burn_data_one();
     /// Shows the result of one copy of the data image, and asks for the next disc.
     void apply_data_burn(Result<DataBurnResult> result);
+    /// Builds and writes the new session on the worker thread.
+    void burn_session();
+    /// Shows the result of a new session.
+    void apply_session(Result<SessionAppend> result);
     /// Asks for the next disc after copy copy_, or ends the job. Gives true when the page waits.
     bool wait_or_finish();
     /// Adds a line to the job log.
@@ -204,6 +218,8 @@ private:
     bool copy_mode_{false};
     std::optional<CopyImage> image_;
     std::optional<DataImage> data_;
+    std::optional<DataBuildSettings> session_;   ///< The files of a new session, from Create › Data disc.
+    std::optional<SessionAppend> last_session_;  ///< The result of the last new session.
 
     std::thread worker_;
     std::atomic<bool> cancel_{false};

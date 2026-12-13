@@ -243,6 +243,7 @@ void BurnPage::open_cue(const std::filesystem::path& cue) {
     if (state_ != State::idle) {
         return;
     }
+    session_.reset();
     if (is_data_image_name(cue)) {
         set_state(State::reading);
         show_notice(ui::NoticeKind::info, "", "");
@@ -324,6 +325,28 @@ void BurnPage::apply_data(std::filesystem::path file, Result<DataImage> image) {
     show_notice(ui::NoticeKind::info, "", "");
 }
 
+/// Forgets the sheet and the image, and keeps the files of the session.
+void BurnPage::open_session(DataBuildSettings build) {
+    if (state_ != State::idle) {
+        return;
+    }
+    if (copy_mode_) {
+        set_copy_mode(false);
+    }
+    cue_.clear();
+    plan_.reset();
+    data_.reset();
+    written_ = 0;
+    add_log("New session from Create \u203a Data disc: " + std::to_string(build.sources.size()) +
+            (build.sources.size() == 1 ? " item" : " items"));
+    session_ = std::move(build);
+    update_rows();
+    set_state(State::idle);
+    show_notice(ui::NoticeKind::info, "Add a session to a disc",
+                "Put the disc that you left open in the drive, then click Burn. The new session keeps the files of the "
+                "earlier sessions.");
+}
+
 /// Checks or clears the box "Leave the disc open".
 void BurnPage::set_keep_open(bool keep) {
     keep_open_box_->set_checked(keep);
@@ -331,7 +354,8 @@ void BurnPage::set_keep_open(bool keep) {
 
 /// Tells if a write can start: a plan, a data image (or the copy mode) and a drive.
 bool BurnPage::can_burn() const noexcept {
-    return state_ == State::idle && (plan_.has_value() || data_.has_value() || copy_mode_) && !drives_.empty();
+    return state_ == State::idle && (plan_.has_value() || data_.has_value() || session_.has_value() || copy_mode_) &&
+           !drives_.empty();
 }
 
 /// Switches the mode and forgets the sheet or the image of the other mode.
@@ -347,6 +371,7 @@ void BurnPage::set_copy_mode(bool copy) {
         plan_.reset();
         image_.reset();
         data_.reset();
+        session_.reset();
         written_ = 0;
         update_rows();
         show_notice(ui::NoticeKind::info, "", "");
@@ -508,6 +533,10 @@ void BurnPage::next_copy() {
 
 /// Writes copy copy_ of copies_ on the worker thread.
 void BurnPage::burn_one() {
+    if (session_) {
+        burn_session();
+        return;
+    }
     if (data_) {
         burn_data_one();
         return;
@@ -634,6 +663,80 @@ void BurnPage::burn_data_one() {
         auto result = source_.burn_data(drive, file, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { apply_data_burn(std::move(result)); });
     });
+}
+
+/// Writes the new session: one disc, with the settings of the page.
+void BurnPage::burn_session() {
+    DataBurnSettings settings;
+    settings.write_kbps = burn_speed_kbps(static_cast<int>(speed_->selected()));
+    settings.test_write = test_box_->checked();
+    settings.verify = verify_box_->checked();
+    settings.keep_appendable = keep_open_box_->checked();
+    copies_ = 1;
+    const std::string what = settings.test_write ? "Simulating the new session" : "Writing the new session";
+    set_state(State::writing);
+    show_notice(ui::NoticeKind::info, "", "");
+    add_log(what + " in " + selected_drive() + (settings.keep_appendable ? ", the disc stays open" : ""));
+    progress_->set_progress(0.0f);
+    progress_text_->set_text(what);
+    shell_.set_job("Data disc", what, 0.0f);
+    auto progress = [this, what](f64 p) {
+        post_([this, what, p] {
+            if (state_ != State::writing) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(p));
+            shell_.set_job("Data disc", what, static_cast<f32>(p));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, drive = selected_drive(), build = *session_, settings, progress] {
+        auto result = source_.append_data(drive, build, settings, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { apply_session(std::move(result)); });
+    });
+}
+
+/// Shows the session and its files, or the error.
+void BurnPage::apply_session(Result<SessionAppend> result) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    set_state(State::idle);
+    if (!result.ok()) {
+        progress_->set_progress(0.0f);
+        const bool cancelled = cancel_ && result.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The write was cancelled" : "The session could not be added", result.error().message);
+        return;
+    }
+    progress_->set_progress(1.0f);
+    progress_text_->set_text("Done");
+    last_session_ = std::move(result).value();
+    const auto& r = *last_session_;
+    const bool test = test_box_->checked();
+    const std::string files = std::to_string(r.build.files - r.build.kept_files) + " new files, " +
+                              std::to_string(r.build.kept_files) + " kept, " + std::to_string(r.build.replaced) +
+                              " replaced";
+    add_log("Session " + std::to_string(r.target.sessions + 1) + " at sector " + std::to_string(r.build.session_start) +
+            ": " + files);
+    std::string verified;
+    if (!r.burn.verified.empty()) {
+        verify_lines_ = {describe_data_verify(r.burn.verified.back())};
+        notes_label_->set_text(join_lines(verify_lines_));
+        add_log(verify_lines_.front());
+        if (!r.burn.verified.back().ok()) {
+            show_notice(ui::NoticeKind::warning, "The session is not the same as the image",
+                        verify_lines_.front() + ". The log is below.");
+            return;
+        }
+        verified = " The verify found no difference.";
+    }
+    if (media_) {
+        check_disc();
+    }
+    show_notice(ui::NoticeKind::success,
+                std::string(test ? "Simulated session " : "Added session ") + std::to_string(r.target.sessions + 1),
+                "Volume " + r.build.label + ": " + files + "." + verified);
+    when_done();
 }
 
 /// Opens the tray and waits for the next blank disc, or ends the job.
@@ -939,6 +1042,15 @@ void BurnPage::update_rows() {
             "Dub writes the image as one data track. The disc in the drive gives the write: track at once on a CD, at "
             "once or incremental on a DVD-R, a closed or open session on DVD+R and BD-R, and a write from the start "
             "on DVD+RW, DVD-RAM and BD-RE. Leave the disc open to add a session later.");
+    } else if (session_) {
+        summary_label_->set_text("New session: " + std::to_string(session_->sources.size()) +
+                                 (session_->sources.size() == 1 ? " item" : " items") +
+                                 " from Create \u203a Data disc" +
+                                 (session_->label.empty() ? std::string() : ", volume " + session_->label));
+        notes_label_->set_text(
+            "Dub reads the last session of the disc in the drive, builds a new ISO 9660 volume with the new files and "
+            "the files of the earlier sessions, and writes it after the last session. A new file with the same path "
+            "replaces the old one. Leave the disc open to add another session later.");
     } else if (!plan_) {
         summary_label_->set_text(
             copy_mode_ ? "Copy an audio CD: Dub reads the original in the Read from drive to an image in the image "

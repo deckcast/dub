@@ -155,6 +155,17 @@ public:
         return burn_data_image(opened.value(), image, settings, progress, {}, cancel);
     }
 
+    /// Opens the drive and adds the session.
+    Result<SessionAppend> append_data(const std::string& drive, const DataBuildSettings& build,
+                                      const DataBurnSettings& settings, const std::function<void(f64)>& progress,
+                                      const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return append_data_session(opened.value(), build, settings, progress, cancel);
+    }
+
     /// Opens the drive and reads its disc to an image.
     Result<CopyImage> read_copy(const std::string& drive, const CopySettings& settings,
                                 const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
@@ -380,9 +391,64 @@ public:
             media_.sessions = 1;
             media_.tracks = 1;
             media_.used = disc.sectors;
-            media_.free = 0;
+            media_.free = settings.keep_appendable ? kDemoCapacity - disc.sectors : 0;
+            last_session_ = result.image.file;
+            last_start_ = 0;
         }
         return result;
+    }
+
+    /// Adds a session to the demo disc: the last image that the demo wrote is the last session. The new session
+    /// starts at the end of the used sectors.
+    Result<SessionAppend> append_data(const std::string& drive, const DataBuildSettings& build,
+                                      const DataBurnSettings& settings, const std::function<void(f64)>& progress,
+                                      const std::atomic<bool>* cancel) override {
+        if (media_.status != cd::DiscStatus::incomplete || last_session_.empty()) {
+            return fail(ErrorCode::invalid_argument,
+                        "The disc is not appendable. Write a disc and leave it open first.");
+        }
+        auto file = fs::FileSource::open(last_session_, 2048);
+        if (!file.ok()) {
+            return file.error();
+        }
+        // The old session is at last_start_ on the disc: the file source reads it from there.
+        OffsetSource source(*file.value(), static_cast<u64>(last_start_));
+        fs::IsoOptions options;
+        options.session_start = static_cast<u64>(last_start_);
+        auto volume = fs::open_iso9660(source, options);
+        if (!volume.ok()) {
+            return volume.error();
+        }
+        SessionAppend out;
+        out.target.sessions = media_.sessions;
+        out.target.last_session = last_start_;
+        out.target.next_writable = media_.used;
+        out.target.free = media_.free;
+        out.target.label = volume.value().info().label;
+        DataBuildSettings session = build;
+        session.previous = &volume.value();
+        session.session_start = static_cast<u64>(media_.used);
+        auto built = build_data_image(session, progress, cancel);
+        if (!built.ok()) {
+            return built.error();
+        }
+        out.build = std::move(built).value();
+        DataBurnSettings one = settings;
+        one.copies = 1;
+        auto written = burn_data(drive, out.build.image, one, {}, cancel);
+        if (!written.ok()) {
+            return written.error();
+        }
+        out.burn = std::move(written).value();
+        out.burn.discs.front().start = out.target.next_writable;
+        if (!settings.test_write) {
+            media_.sessions = out.target.sessions + 1;
+            media_.tracks = media_.sessions;
+            media_.used = out.target.next_writable + static_cast<s32>(out.build.sectors);
+            media_.free = settings.keep_appendable ? kDemoCapacity - media_.used : 0;
+            last_start_ = out.target.next_writable;
+        }
+        return out;
     }
 
     /// Reads the demo disc to an image, with a Q sub-channel made from its TOC and pregaps.
@@ -459,8 +525,35 @@ private:
         return media;
     }
 
+    /// The sectors of the demo DVD+R.
+    static constexpr s32 kDemoCapacity = 2295104;
+
+    /// A source that gives the blocks of a file at a block offset, as the disc has them.
+    class OffsetSource final : public fs::BlockSource {
+    public:
+        /// Puts block 0 of the file at block offset.
+        OffsetSource(fs::BlockSource& file, u64 offset) : file_(file), offset_(offset) {}
+        /// Gives the block size of the file.
+        [[nodiscard]] u32 block_size() const noexcept override { return file_.block_size(); }
+        /// Gives the blocks up to the end of the file.
+        [[nodiscard]] u64 block_count() const noexcept override { return offset_ + file_.block_count(); }
+        /// Reads the blocks of the file; the blocks before the offset are zeros.
+        Result<void> read(u64 first, u32 count, std::span<u8> out) override {
+            if (first < offset_) {
+                return fail(ErrorCode::invalid_argument, "The demo disc has no data before the last session");
+            }
+            return file_.read(first - offset_, count, out);
+        }
+
+    private:
+        fs::BlockSource& file_;
+        u64 offset_;
+    };
+
     MediaState media_{blank_demo_media()};
-    std::vector<u8> written_;  ///< The audio of the last demo write with verify, from LBA 0.
+    std::filesystem::path last_session_;  ///< The image of the last session that the demo wrote.
+    s32 last_start_{0};                   ///< The first sector of that session on the demo disc.
+    std::vector<u8> written_;             ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
     std::optional<CoverArt> cover_;
 };

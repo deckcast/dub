@@ -259,6 +259,10 @@ std::string usage() {
            "  --boot-info-table    Write the boot information table into the BIOS image (ISOLINUX)\n"
            "  --hybrid             Also make the image bootable from a USB drive (needs --boot-efi or --hybrid-code)\n"
            "  --hybrid-code FILE   The BIOS boot code of a USB drive, such as isohdpfx.bin; needs --boot\n"
+           "  --append             Add the image as a new session to the appendable disc in the drive. The\n"
+           "                       new session keeps the files of the earlier sessions; a file with the same\n"
+           "                       path replaces the old one. Needs --fs iso or iso+joliet. With --drive,\n"
+           "                       --write-speed, --test, --verify, --keep-open and --write-mode\n"
            "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
@@ -561,6 +565,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.data_build.hybrid_code = v.value();
+        } else if (a == "--append" && o.command == Command::build) {
+            o.data_append = true;
         } else if (a == "--iso-level" && o.command == Command::build) {
             auto v = value(a);
             if (!v.ok()) {
@@ -703,13 +709,15 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return n.error();
             }
             o.burn.copies = n.value();
-        } else if (a == "--write-speed" && (o.command == Command::burn || o.command == Command::copy)) {
+        } else if (a == "--write-speed" &&
+                   (o.command == Command::burn || o.command == Command::copy || o.command == Command::build)) {
             auto n = number(a, 1, 99);
             if (!n.ok()) {
                 return n.error();
             }
             o.burn.write_kbps = static_cast<u16>(n.value() * 176);
-        } else if (a == "--test" && (o.command == Command::burn || o.command == Command::copy)) {
+        } else if (a == "--test" &&
+                   (o.command == Command::burn || o.command == Command::copy || o.command == Command::build)) {
             o.burn.test_write = true;
         } else if (a == "--write-offset" && (o.command == Command::burn || o.command == Command::copy)) {
             auto n = number(a, -5880, 5880);
@@ -717,7 +725,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return n.error();
             }
             o.burn.write_offset = n.value();
-        } else if (a == "--verify" && (o.command == Command::burn || o.command == Command::copy)) {
+        } else if (a == "--verify" &&
+                   (o.command == Command::burn || o.command == Command::copy || o.command == Command::build)) {
             o.burn.verify = true;
         } else if (a == "--verify-offset" &&
                    (o.command == Command::burn || o.command == Command::copy || o.command == Command::verify)) {
@@ -731,9 +740,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.burn.plan.cd_text = false;
         } else if (a == "--eject" && o.command == Command::burn) {
             o.burn.eject_when_done = true;
-        } else if (a == "--keep-open" && o.command == Command::burn) {
+        } else if (a == "--keep-open" && (o.command == Command::burn || o.command == Command::build)) {
             o.keep_open = true;
-        } else if (a == "--write-mode" && o.command == Command::burn) {
+        } else if (a == "--write-mode" && (o.command == Command::burn || o.command == Command::build)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -862,6 +871,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         o.photo_cd_make.overwrite = o.settings.overwrite;
     }
     if (o.command == Command::build) {
+        if (!o.data_append && (o.keep_open || o.burn.test_write || o.burn.verify || o.burn.write_kbps != 0xFFFF ||
+                               o.data_mode != cd::DataWriteMode::automatic)) {
+            return fail(ErrorCode::invalid_argument, "The write options of build need --append");
+        }
         o.data_build.overwrite = o.settings.overwrite;
         if (!o.boot_bios.file.empty()) {
             o.data_build.boot.push_back(o.boot_bios);
