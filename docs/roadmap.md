@@ -120,6 +120,7 @@ Status: step 1 is done in core: `write_data_disc()` writes 2048-byte sectors to 
 | 2 | Read mode: read a disc to ISO, BIN/CUE or CloneCD with the sub-channel. Software and hardware retries. Unreadable sectors in the log | `dub-re-imgburn` (Read), `dub-re-buster` |
 | 3 | Write an image file to a disc, with all its sessions and tracks | `dub-re-imgburn` (Write) |
 | 4 | Image browser and the Explore tab: show the files of ISO 9660, Joliet, Rock Ridge, UDF, HFS and the disk file systems of core, for an image, a disc or a drive, and extract files | `dub-re-buster` |
+| 4b | Core: more file systems to read, for the image browser and Explore: HFS+, High Sierra, ext2, ext3 and ext4, Xbox XDVDFS and FATX, SquashFS and CramFS, UFS/FFS (BSD and Solaris), Minix, ReiserFS, XFS, and the 3DO Opera file system. Each one is written from its public specification or documentation, and each one gets tests with images that the tools of its system make (black-box) | `dub-re-buster` |
 | 4a | Changes in Explore: add, replace, rename and delete files, write a new session, close a session, finalize a disc, blank a rewritable disc, and change an image in place or write it again. See [Changes in Explore](#changes-in-explore) and [Dates and volume headers](#dates-and-volume-headers) | `dub-re-imgburn` (Build, multisession), `dub-re-buster` |
 | 5 | Convert images between formats. Checksum files (MD5, SHA-1, SHA-256) | `dub-re-buster` |
 | 6 | Compressed and virtual disk images: CSO, ZSO, GZ, ZIP, VHD, VHDX, VMDK, VDI, QCOW2 (DMG is in step 1) | `dub-re-buster` |
@@ -138,6 +139,7 @@ Status: step 1 is done in core: `write_data_disc()` writes 2048-byte sectors to 
 | 5 | Whole drives, USB sticks and memory cards: make an image and restore it. VHD files (fixed, dynamic and differencing) |
 | 6 | Batch jobs: read many floppies, one after the other, with names from a pattern |
 | 7 | Lists of the files as text, HTML or XML |
+| 8 | Core: the floppy file systems of other computers, to read and write in their images: Amiga OFS and FFS (ADF), Atari ST, Apple ProDOS and DOS 3.3, Commodore 1541 (D64), CP/M, Acorn ADFS, and the PC-98 floppy formats |
 
 ## Milestone 6: CD mastering (reference design: `dub-re-cda`)
 
