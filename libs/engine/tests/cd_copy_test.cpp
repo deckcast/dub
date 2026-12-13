@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "deckcast/dub/cue_burn.hpp"
 #include "emulated_burner.hpp"
 #include "emulated_disc.hpp"
+#include "raw_disc.hpp"
 #include "reading_burner.hpp"
 #include "test_dir.hpp"
 
@@ -265,6 +268,59 @@ TEST(CdCopy, Cancel) {
     ASSERT_FALSE(image.ok());
     EXPECT_EQ(image.error().code, ErrorCode::conflict);
     EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "copy.bin"));
+}
+
+/// Copies the R-W data of a CD+G disc: the image gets copy.cdg, and each written sector has its packs.
+/// The delayed symbols of the packs of the last 2 sectors are in the lead-out, so those packs are
+/// zeros. A disc with no packs gives no copy.cdg, and the settings can turn the R-W copy off.
+TEST(CdCopy, CopiesCdg) {
+    Fixture f;
+    const auto sectors = cd::layout_sectors(f.layout);
+    const auto packs = test::make_cdg_packs(sectors);
+    test::RawDisc raw(sectors);
+    raw.set_subchannel(cd::encode_rw(packs, cd::RwLayout::swap_delay));
+    f.source.raw = &raw;
+    auto image = read_copy_image(f.source, f.settings);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_TRUE(image.value().layout.rw_subcode);
+    ASSERT_EQ(image.value().cdg, f.dir.path() / "copy.cdg");
+    std::ifstream in(image.value().cdg, std::ios::binary);
+    const std::vector<u8> file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    constexpr s32 kTail = 2;
+    const auto body = static_cast<usize>(sectors - kTail) * 96;
+    ASSERT_EQ(file.size(), packs.size());
+    EXPECT_TRUE(std::equal(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(body), packs.begin()));
+
+    auto state = std::make_shared<BurnerState>();
+    auto drive = make_drive(state);
+    auto report = write_copies(drive, image.value(), f.settings, false);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    int good = 0;
+    for (s32 lba = 0; lba < sectors; ++lba) {
+        const auto& sector = state->sectors.at(lba);
+        ASSERT_EQ(sector.size(), 2448U);
+        good += std::equal(sector.begin() + 2352, sector.end(), file.begin() + lba * 96) ? 1 : 0;
+    }
+    EXPECT_EQ(good, sectors);
+
+    auto plan = read_cue_burn(image.value().cue);
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    EXPECT_TRUE(plan.value().layout.rw_subcode);
+    remove_copy_image(image.value());
+    EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "copy.cdg"));
+
+    test::RawDisc plain(sectors);
+    f.source.raw = &plain;
+    image = read_copy_image(f.source, f.settings);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_FALSE(image.value().layout.rw_subcode);
+    EXPECT_TRUE(image.value().cdg.empty());
+
+    f.source.raw = &raw;
+    f.settings.cdg = false;
+    image = read_copy_image(f.source, f.settings);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_FALSE(image.value().layout.rw_subcode);
 }
 
 }  // namespace

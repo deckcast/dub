@@ -1,18 +1,22 @@
-# The command-line program
+#The command - line program
 
-`deckcast-dub-cli` rips and writes audio CDs without a window. It uses the same rip engine as the window program. Use it in scripts, on computers with no window system, and to test a drive.
+`deckcast - dub -
+    cli` rips and writes audio CDs without a window.It uses the same rip engine as the window program.Use it in scripts,
+    on computers with no window system,
+    and to test a drive.
 
-## Commands
+        ##Commands
 
-| Command | Effect |
-| --- | --- |
-| `rip` | Rips the disc. This is the command when you give only options |
-| `info` | Shows the disc: the kind (audio, CD+G, CD+EG, CD+MIDI, CD-i, data), the TOC, the pregaps, the ISRCs, the disc IDs, the album data and the MusicBrainz releases |
-| `drives` | Lists the CD drives |
-| `offset` | Finds the read offset of the drive: from the AccurateRip drive offset list, and with the disc in the drive. See [discs.md](discs.md#read-offsets) |
-| `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
-| `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
-| `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
+        | Command | Effect | | -- - | -- - | | `rip` | Rips the disc.This is the command when you give only options |
+        | `info` | Shows the disc : the kind(audio, CD + G, CD + EG, CD + MIDI, CD - i, data),
+    the TOC, the pregaps, the ISRCs, the disc IDs,
+    the album data and the MusicBrainz releases | | `drives` | Lists the CD drives |
+        | `offset` | Finds the read offset of the drive : from the AccurateRip drive offset list,
+    and with the disc in the drive.See[discs.md](discs.md #read - offsets) | | `version` | Shows the version,
+    the source code URL,
+    the licence and the third - party components. `--version` does the same | | `licenses` |
+        Shows the full licence text and the notice of each third - party component. `--licenses` does the same |
+        | `sacd IMAGE` | Copies the tracks of an SACD image(ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
 | `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
@@ -146,17 +150,17 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 `deckcast-dub-cli copy` reads the audio CD in the drive of `--drive` to an image in the temporary folder, then writes each copy from the image. Dub never writes a copy from encoded files.
 
 1. The program scans the layout of the disc from the TOC and the Q sub-channel: the pregaps, the index marks, the ISRCs, the catalogue number and the flags. It also reads the CD-TEXT.
-2. It checks that the folder has space for the whole disc, then reads the audio securely to `copy.bin`, with the read offset of the drive (`--offset`, or the drive offset list, as for a rip) and the reads of `--min-reads` and `--max-reads`. It also writes `copy.cue`, which `burn` can write later.
+2. It checks that the folder has space for the whole disc, then reads the audio securely to `copy.bin`, with the read offset of the drive (`--offset`, or the drive offset list, as for a rip) and the reads of `--min-reads` and `--max-reads`. It also writes `copy.cue`, which `burn` can write later. When the disc has CD+G or CD+EG graphics, it reads the R-W sub-channel of the whole disc to `copy.cdg`, and each copy gets the graphics. `burn copy.cue` writes `copy.cdg` too. `--no-cdg` copies the audio only.
 3. It writes the copies at once (DAO). With one drive, it opens the tray and waits for Enter before each disc, also the first one. With `--target DEV`, the second drive writes, and the program waits only before the second and later copies.
 4. It removes the image, unless you give `--keep-image`.
 
-It uses `--drive`, `--offset`, `--no-offset-list`, `--min-reads`, `--max-reads`, `--no-c2`, `--quiet`, the burn options `--copies`, `--write-speed`, `--test`, `--write-offset`, `--no-cd-text`, `--verify` and `--verify-offset`, and these options:
+It uses `--drive`, `--offset`, `--no-offset-list`, `--min-reads`, `--max-reads`, `--no-c2`, `--quiet`, the burn options `--copies`, `--write-speed`, `--test`, `--write-offset`, `--no-cd-text`, `--no-cdg`, `--verify` and `--verify-offset`, and these options:
 
 | Option | Effect |
 | --- | --- |
 | `--target DEV` | The drive that writes the copies. The default is the drive that reads |
 | `--temp DIR` | The folder of the image. The default is the temporary folder of the system |
-| `--keep-image` | Keep `copy.bin` and `copy.cue` after the last copy |
+| `--keep-image` | Keep `copy.bin`, `copy.cue` and `copy.cdg` after the last copy |
 
 For example: `deckcast-dub-cli copy --drive /dev/sr0 --target /dev/sr1 --copies 3`.
 

@@ -164,10 +164,10 @@ std::string usage() {
            "                       for a copy with one drive the read offset of the drive, else 0)\n"
            "\n"
            "Options of copy (with --drive, --offset, --min-reads, --max-reads, --no-c2, --quiet and the\n"
-           "options of burn except --eject):\n"
+           "options of burn except --eject, and --no-cdg):\n"
            "  --target DEV         The drive that writes the copies (default: the drive that reads)\n"
            "  --temp DIR           The folder of the image (default: the temporary folder of the system)\n"
-           "  --keep-image         Keep copy.bin and copy.cue in the folder after the last copy\n"
+           "  --keep-image         Keep copy.bin, copy.cue and copy.cdg in the folder after the last copy\n"
            "\n"
            "Options of verify: --drive, --offset or --verify-offset, and --quiet\n"
            "\n"
@@ -632,6 +632,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.copy.write_offset = o.burn.write_offset;
     o.copy.cd_text = o.burn.plan.cd_text;
     o.burn.plan.cdg_files = o.settings.write_cdg;
+    o.copy.cdg = o.settings.write_cdg;
     if (!o.verify_offset_given && o.offset_given) {
         o.burn.verify_with.read_offset = o.settings.rip.read_offset;
     }
