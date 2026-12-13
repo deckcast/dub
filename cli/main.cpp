@@ -772,7 +772,42 @@ bool ask_next_disc(int copy) {
     return std::fgets(line.data(), static_cast<int>(line.size()), stdin) != nullptr && !g_cancel.load();
 }
 
-/// Writes an audio CD from a CUE sheet, one or more times.
+/// Writes a data image (.iso or .udf) to the disc in the drive, once for each copy.
+int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
+    dub::DataBurnSettings settings;
+    settings.write_kbps = o.burn.write_kbps;
+    settings.test_write = o.burn.test_write;
+    settings.mode = o.data_mode;
+    settings.keep_appendable = o.keep_open;
+    settings.copies = o.burn.copies;
+    settings.eject_when_done = o.burn.eject_when_done;
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        const char* verb = o.burn.test_write ? "Simulating" : "Writing";
+        progress = [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto result = dub::burn_data_image(drive, o.burn_cue, settings, progress, ask_next_disc, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    const auto& r = result.value();
+    if (!r.image.label.empty()) {
+        note("Volume: " + r.image.label);
+    }
+    for (const auto& disc : r.discs) {
+        note(dub::describe_data_disc(disc, o.burn.test_write));
+    }
+    note(std::string(o.burn.test_write ? "Simulated " : "Wrote ") + std::to_string(r.copies) + " of " +
+         std::to_string(o.burn.copies) + " disc(s)");
+    return r.stopped ? 2 : 0;
+}
+
+/// Writes an audio CD from a CUE sheet, one or more times, or a data image (.iso or .udf).
 int run_burn(const dub::cli::Options& o) {
     auto device = pick_drive(o);
     if (!device.ok()) {
@@ -783,6 +818,9 @@ int run_burn(const dub::cli::Options& o) {
     if (!opened.ok()) {
         note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
         return 1;
+    }
+    if (dub::is_data_image_name(o.burn_cue)) {
+        return run_burn_data(o, opened.value());
     }
     std::function<void(f64)> progress;
     if (!o.quiet) {

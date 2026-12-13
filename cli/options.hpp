@@ -10,6 +10,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_session.hpp>
@@ -95,6 +96,10 @@ struct Options {
     /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a
     /// copy with one drive the read offset of the drive.
     bool verify_offset_given{false};
+    /// The burn command of a data image (.iso or .udf): close the session but not the disc.
+    bool keep_open{false};
+    /// The burn command of a data image: the write type of --write-mode.
+    cd::DataWriteMode data_mode{cd::DataWriteMode::automatic};
 };
 
 /// Gives the usage text.

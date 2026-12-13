@@ -95,7 +95,7 @@ Status: step 2 is done in the engine and the command-line program (`burn`) for C
 
 ## Milestone 3: data discs (CD, DVD, BD)
 
-Core does not build file systems and does not write data discs at this time.
+Core builds ISO 9660 volumes with Joliet (`deckcast/fs/iso_builder.hpp`) and writes data discs (`deckcast/cd/data_burn.hpp`). It does not build UDF volumes yet.
 
 | Step | Contents | Reference |
 | --- | --- | --- |
@@ -109,6 +109,8 @@ Core does not build file systems and does not write data discs at this time.
 | 8 | Drive tools: capabilities, tray lock, read speed, close the disc, region code | `dub-re-imgburn` |
 | 9 | Burn › USB drive: write an image to one or more USB drives as it is, or make a bootable drive from an ISO (FAT32 or NTFS, BIOS and UEFI). Verify each drive after the write. Show only removable drives and ask before Dub writes | `dub-re-imgburn` (El Torito), `dub-re-wimg` (whole drives) |
 | 10 | Create from a folder: Dub examines the folder and offers a project, a burn or an image. See [Create from a folder](#create-from-a-folder) | `dub-re-imgburn` (Build) |
+
+Status: step 1 is done in core: `write_data_disc()` writes 2048-byte sectors to CD-R/RW (TAO), DVD-R/RW (DAO or incremental), DVD+R, DVD+R DL and BD-R (close or finalize), and DVD-RAM, DVD+RW and BD-RE (with the background format of a new DVD+RW). The command-line program writes `.iso` and `.udf` files with `burn` (`--keep-open`, `--write-mode`). The tests use the emulated writer of core; no real disc was written yet. The ISO 9660 and Joliet builder of step 2 is in core (levels 1 to 3, file dates, the volume header, files of 4 GiB and more in more than one extent). The verification of a data disc, the window, and the formatting of a BD-RE (step 8) are still open.
 
 ## Milestone 4: disc images
 

@@ -344,4 +344,21 @@ TEST(Options, PhotoCdMakeCommand) {
 }
 
 }  // namespace
+/// Reads the options of a data burn: --keep-open and each --write-mode, and refuses a bad mode.
+TEST(Options, DataBurn) {
+    auto o = parse_options({"burn", "backup.iso", "--keep-open", "--write-mode", "incremental", "--copies", "2"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::burn);
+    EXPECT_EQ(o.value().burn_cue, "backup.iso");
+    EXPECT_TRUE(o.value().keep_open);
+    EXPECT_EQ(o.value().data_mode, dc::cd::DataWriteMode::incremental);
+    EXPECT_EQ(o.value().burn.copies, 2);
+    EXPECT_EQ(parse_options({"burn", "a.iso", "--write-mode", "dao"}).value().data_mode,
+              dc::cd::DataWriteMode::at_once);
+    EXPECT_EQ(parse_options({"burn", "a.iso", "--write-mode", "tao"}).value().data_mode,
+              dc::cd::DataWriteMode::track_at_once);
+    EXPECT_FALSE(parse_options({"burn", "a.iso", "--write-mode", "sao"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--keep-open"}).ok());
+}
+
 }  // namespace dc::dub::cli

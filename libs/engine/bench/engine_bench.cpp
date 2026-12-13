@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <span>
 #include <string>
 #include <system_error>
@@ -27,6 +28,7 @@
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
+#include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
@@ -40,6 +42,7 @@
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
 #include "deckcast/dub/wav_writer.hpp"
+#include "emulated_burner.hpp"
 #include "emulated_disc.hpp"
 #include "hdcd_audio.hpp"
 #include "raw_disc.hpp"
@@ -534,5 +537,32 @@ void BM_VerifyDisc10Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{750} * 2352);
 }
 BENCHMARK(BM_VerifyDisc10Seconds)->Unit(benchmark::kMillisecond);
+
+/// Burns a 16 MiB data image file to an emulated DVD+R: the file read, the ISO check and the write.
+void BM_BurnDataImage16MiB(benchmark::State& state) {
+    const auto file = std::filesystem::temp_directory_path() / "dub_bench_data.iso";
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        const std::vector<char> block(1 << 20, 'd');
+        for (int i = 0; i < 16; ++i) {
+            out.write(block.data(), static_cast<std::streamsize>(block.size()));
+        }
+    }
+    for (auto _ : state) {
+        auto burner = std::make_shared<dc::cd::test::BurnerState>();
+        burner->profile = dc::cd::profile::dvd_plus_r;
+        burner->last_lead_out = 2295104;
+        auto drive = dc::cd::test::make_drive(burner);
+        auto result = dub::burn_data_image(drive, file, {});
+        if (!result.ok()) {
+            state.SkipWithError("burn_data_image failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
+}
+BENCHMARK(BM_BurnDataImage16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace
