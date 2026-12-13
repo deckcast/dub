@@ -110,7 +110,9 @@ public:
     explicit ChecksumSet(const ChecksumKinds& kinds);
     /// Ends the digests.
     ~ChecksumSet();
+    /// Takes the digests of another set.
     ChecksumSet(ChecksumSet&&) noexcept;
+    /// Takes the digests of another set.
     ChecksumSet& operator=(ChecksumSet&&) noexcept;
 
     /// Adds bytes to each digest.
