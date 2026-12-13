@@ -244,7 +244,7 @@ The **Convert** menu is in the menu bar, between **View** and **Tools**. Each it
 | 2 | **Audio files**: each file that core decodes (FFmpeg) to FLAC, ALAC, WAV, AIFF, and the lossy codecs that the FFmpeg build has (MP3, AAC, Opus, Vorbis). DSF and DSDIFF (plain DSD or DST) to PCM through the DSD to PCM converter of core, and PCM to DSF or DSDIFF through the modulator of core. Sample rate, bit depth and dither. The tags and the front cover stay | Now: core has the decoders, the encoders and the encode queue |
 | 3 | **Floppy or disk image**: IMA, IMG, VFD, FLP and IMZ, VHD (fixed and dynamic) and raw drive images, and flux files (SCP, KryoFlux stream files) to sector images | With milestone 5 |
 | 4 | **Pictures**: Photo CD Image Pacs (`.pcd`) to PNG or TIFF at a selected resolution, and PNG or TIFF to Image Pacs. The engine has this in Copy › Photo CD | With milestone 10 |
-| 5 | **Video files**: video to MPEG-1 for Video CD and MPEG-2 for Super Video CD and DVD-Video, with the encoders of core | With milestones 7 and 9 |
+| 5 | **Video files**: input is each video file that the FFmpeg build of core decodes, also older formats: MPEG-1 and MPEG-2 (`.mpg`, `.mpeg`, `.dat` of a Video CD, `.vob`), AVI (Cinepak, Indeo, Microsoft Video 1, MJPEG, DivX and Xvid), Bink and Smacker, QuickTime (`.mov`), RealMedia, ASF and WMV, FLV, DV and MPEG-4 Part 2. The output is MPEG-1 for Video CD, MPEG-2 for Super Video CD and DVD-Video, and the other encoders that the FFmpeg build has. Core needs a video decoder and encoder in `dc_media` for this: today `dc_media` has audio only | With milestones 7 and 9 |
 
 ## Not planned now
 
