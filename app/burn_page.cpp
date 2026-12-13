@@ -251,12 +251,22 @@ void BurnPage::open_cue(const std::filesystem::path& cue) {
         return;
     }
     session_.reset();
-    if (is_data_image_name(cue)) {
+    auto route = burn_route(cue);
+    if (route.ok() && route.value() == BurnRoute::data) {
         set_state(State::reading);
         show_notice(ui::NoticeKind::info, "", "");
         run_worker([this, cue] {
             auto image = read_data_image(cue);
             post_([this, cue, image = std::move(image)]() mutable { apply_data(cue, std::move(image)); });
+        });
+        return;
+    }
+    if (!route.ok() || route.value() == BurnRoute::image) {
+        set_state(State::reading);
+        show_notice(ui::NoticeKind::info, "", "");
+        run_worker([this, cue, route = std::move(route)] {
+            auto image = route.ok() ? read_burn_image(cue) : Result<ImageBurnInfo>(route.error());
+            post_([this, image = std::move(image)]() mutable { apply_disc_image(std::move(image)); });
         });
         return;
     }
@@ -295,6 +305,7 @@ void BurnPage::apply_plan(std::filesystem::path cue, Result<CueBurnPlan> plan) {
     cue_ = std::move(cue);
     plan_ = std::move(plan).value();
     data_.reset();
+    disc_.reset();
     add_log("Opened " + path_to_utf8(cue_) + ": " + std::to_string(plan_->layout.tracks.size()) + " tracks, " +
             format_sector_time(cd::layout_sectors(plan_->layout)));
     for (const auto& note : plan_->notes) {
@@ -317,6 +328,7 @@ void BurnPage::apply_data(std::filesystem::path file, Result<DataImage> image) {
         cue_.clear();
         plan_.reset();
         data_.reset();
+        disc_.reset();
         update_rows();
         set_state(State::idle);
         show_notice(ui::NoticeKind::error, "Dub cannot write this image", image.error().message);
@@ -324,12 +336,45 @@ void BurnPage::apply_data(std::filesystem::path file, Result<DataImage> image) {
     }
     cue_ = std::move(file);
     plan_.reset();
+    disc_.reset();
     data_ = std::move(image).value();
     add_log("Opened " + path_to_utf8(cue_) + ": " + format_size(static_cast<u64>(data_->sectors) * 2048U) +
             (data_->label.empty() ? std::string() : ", volume " + data_->label));
     update_rows();
     set_state(State::idle);
     show_notice(ui::NoticeKind::info, "", "");
+}
+
+/// Keeps the disc image and shows its tracks, or the error.
+void BurnPage::apply_disc_image(Result<ImageBurnInfo> image) {
+    written_ = 0;
+    cue_.clear();
+    plan_.reset();
+    data_.reset();
+    disc_.reset();
+    if (!image.ok()) {
+        update_rows();
+        set_state(State::idle);
+        show_notice(ui::NoticeKind::error, "Dub cannot write this image", image.error().message);
+        return;
+    }
+    cue_ = image.value().file;
+    disc_ = std::move(image).value();
+    add_log("Opened " + path_to_utf8(cue_) + ": " + disc_->format + ", " +
+            std::to_string(disc_->layout.sessions.size()) +
+            (disc_->layout.sessions.size() == 1 ? " session, " : " sessions, ") +
+            std::to_string(disc_->layout.tracks.size()) + (disc_->layout.tracks.size() == 1 ? " track" : " tracks"));
+    for (const auto& note : disc_->notes) {
+        add_log("Note: " + note);
+    }
+    update_rows();
+    set_state(State::idle);
+    if (disc_->notes.empty()) {
+        show_notice(ui::NoticeKind::info, "", "");
+    } else {
+        show_notice(ui::NoticeKind::warning, "Dub does not write all of this image",
+                    "The notes below the tracks tell what.");
+    }
 }
 
 /// Forgets the sheet and the image, and keeps the files of the session.
@@ -343,6 +388,7 @@ void BurnPage::open_session(DataBuildSettings build) {
     cue_.clear();
     plan_.reset();
     data_.reset();
+    disc_.reset();
     written_ = 0;
     add_log("New session from Create \u203a Data disc: " + std::to_string(build.sources.size()) +
             (build.sources.size() == 1 ? " item" : " items"));
@@ -366,7 +412,8 @@ void BurnPage::set_keep_open(bool keep) {
 
 /// Tells if a write can start: a plan, a data image (or the copy mode) and a drive.
 bool BurnPage::can_burn() const noexcept {
-    return state_ == State::idle && (plan_.has_value() || data_.has_value() || session_.has_value() || copy_mode_) &&
+    return state_ == State::idle &&
+           (plan_.has_value() || data_.has_value() || disc_.has_value() || session_.has_value() || copy_mode_) &&
            !drives_.empty();
 }
 
@@ -383,6 +430,7 @@ void BurnPage::set_copy_mode(bool copy) {
         plan_.reset();
         image_.reset();
         data_.reset();
+        disc_.reset();
         session_.reset();
         written_ = 0;
         update_rows();
@@ -553,6 +601,10 @@ void BurnPage::burn_one() {
         burn_data_one();
         return;
     }
+    if (disc_) {
+        burn_image_one();
+        return;
+    }
     auto settings = burn_settings();
     if (!settings.ok()) {
         show_notice(ui::NoticeKind::warning, "Check the write offset", settings.error().message);
@@ -675,6 +727,39 @@ void BurnPage::burn_data_one() {
     run_worker([this, drive = selected_drive(), file = cue_, settings, progress] {
         auto result = source_.burn_data(drive, file, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { apply_data_burn(std::move(result)); });
+    });
+}
+
+/// Writes one copy of the disc image on the worker thread.
+void BurnPage::burn_image_one() {
+    ImageBurnSettings settings;
+    settings.write_kbps = burn_speed_kbps(static_cast<int>(speed_->selected()));
+    settings.test_write = test_box_->checked();
+    settings.verify = verify_box_->checked();
+    settings.keep_open = keep_open_box_->checked();
+    const std::string verb = settings.test_write ? "Simulating" : "Writing";
+    const std::string what =
+        copies_ > 1 ? verb + " copy " + std::to_string(copy_) + " of " + std::to_string(copies_) : verb;
+    set_state(State::writing);
+    show_notice(ui::NoticeKind::info, "", "");
+    add_log(what + " " + path_to_utf8(cue_.filename()) + " in " + selected_drive() +
+            (settings.keep_open ? ", the disc stays open" : ""));
+    progress_->set_progress(0.0f);
+    progress_text_->set_text(what);
+    shell_.set_job("Disc image", what, 0.0f);
+    auto progress = [this, what](f64 p) {
+        post_([this, what, p] {
+            if (state_ != State::writing) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(p));
+            shell_.set_job("Disc image", what, static_cast<f32>(p));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, drive = selected_drive(), file = cue_, settings, progress] {
+        auto result = source_.burn_disc_image(drive, file, settings, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { apply_image_burn(std::move(result)); });
     });
 }
 
@@ -814,6 +899,62 @@ void BurnPage::apply_data_burn(Result<DataBurnResult> result) {
         ui::NoticeKind::success,
         std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
         disc + "." + verified + (test ? " The disc is still blank: a test write leaves it as it was." : ""));
+    when_done();
+}
+
+/// Shows the result of one copy of the disc image.
+void BurnPage::apply_image_burn(Result<ImageBurnReport> result) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    if (!result.ok()) {
+        set_state(State::idle);
+        progress_->set_progress(0.0f);
+        const bool cancelled = cancel_ && result.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The write was cancelled" : "The disc could not be written",
+                    result.error().message +
+                        (written_ > 0 ? ". " + std::to_string(written_) + " copies were written before." : ""));
+        return;
+    }
+    ++written_;
+    progress_->set_progress(1.0f);
+    const auto& r = result.value();
+    const bool test = test_box_->checked();
+    add_log(describe_image_burn(r, 1, test));
+    std::string verified;
+    if (!r.verified.empty()) {
+        verify_lines_ = {describe_data_verify(r.verified.back()), "Image MD5: " + r.verified.back().image_md5,
+                         "Disc MD5: " + r.verified.back().disc_md5};
+        notes_label_->set_text(join_lines(verify_lines_));
+        for (const auto& line : verify_lines_) {
+            add_log(line);
+        }
+        if (!r.verified.back().ok()) {
+            const std::string what = copies_ > 1 ? "Copy " + std::to_string(copy_) : "The disc";
+            show_notice(ui::NoticeKind::warning, what + " is not the same as the image",
+                        verify_lines_.front() + ". The log is below.");
+            (void)wait_or_finish();
+            return;
+        }
+        verified = " The verify of the data tracks found no difference.";
+    }
+    if (wait_or_finish()) {
+        show_notice(ui::NoticeKind::info,
+                    "Copy " + std::to_string(copy_) + " of " + std::to_string(copies_) + " is done",
+                    "Put a blank disc in the drive, then click Write next copy. Cancel stops the copies.");
+        return;
+    }
+    progress_text_->set_text("Done");
+    if (media_) {
+        check_disc();
+    }
+    show_notice(
+        ui::NoticeKind::success,
+        std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
+        r.format + ", " + std::to_string(r.sessions) + (r.sessions == 1 ? " session, " : " sessions, ") +
+            std::to_string(r.tracks) + (r.tracks == 1 ? " track, " : " tracks, ") +
+            format_sector_time(r.sectors + 150) + "." + verified +
+            (test ? " The disc is still blank: a test write leaves it as it was." : ""));
     when_done();
 }
 
@@ -1158,6 +1299,30 @@ void BurnPage::update_rows() {
             rows.push_back(std::move(row));
         }
     }
+    if (disc_) {
+        const auto& layout = disc_->layout;
+        for (const auto& t : layout.tracks) {
+            std::vector<std::string> row(kColumnCount);
+            row[kNumber] = std::to_string(t.number);
+            row[kTitle] = burn_track_mode(t, layout) +
+                          (layout.sessions.size() > 1 ? ", session " + std::to_string(t.session) : std::string());
+            row[kLength] = format_sector_time(t.end - t.start);
+            row[kPregap] = format_sector_time(t.start - t.pregap);
+            row[kIsrc] = t.isrc;
+            std::string flags;
+            if ((t.control & fs::kControlPreEmphasis) != 0 && t.mode == fs::TrackMode::audio) {
+                flags += "PRE ";
+            }
+            if ((t.control & fs::kControlCopy) != 0) {
+                flags += "DCP ";
+            }
+            if (!t.indexes.empty()) {
+                flags += std::to_string(t.indexes.size() + 1) + " indexes";
+            }
+            row[kFlags] = flags;
+            rows.push_back(std::move(row));
+        }
+    }
     model_->set_rows(std::move(rows));
     if (model_->row_count() != old_count) {
         table_->rows_changed(root_.context());
@@ -1173,6 +1338,23 @@ void BurnPage::update_rows() {
             "Dub writes the image as one data track. The disc in the drive gives the write: track at once on a CD, at "
             "once or incremental on a DVD-R, a closed or open session on DVD+R and BD-R, and a write from the start "
             "on DVD+RW, DVD-RAM and BD-RE. Leave the disc open to add a session later.");
+    } else if (disc_) {
+        const auto& layout = disc_->layout;
+        std::string text =
+            path_to_utf8(cue_.filename()) + ": " + disc_->format + ", " + std::to_string(layout.sessions.size()) +
+            (layout.sessions.size() == 1 ? " session, " : " sessions, ") + std::to_string(layout.tracks.size()) +
+            (layout.tracks.size() == 1 ? " track, " : " tracks, ") + format_sector_time(layout.tracks.back().end + 150);
+        if (!layout.catalog.empty()) {
+            text += ", catalogue number " + layout.catalog;
+        }
+        summary_label_->set_text(text);
+        std::string notes =
+            "Dub writes the image to a CD-R or CD-RW session at once, with all its sessions and tracks. Leave the "
+            "disc open to add a session later.";
+        for (const auto& n : disc_->notes) {
+            notes += "\n" + n;
+        }
+        notes_label_->set_text(notes);
     } else if (session_) {
         summary_label_->set_text("New session: " + std::to_string(session_->sources.size()) +
                                  (session_->sources.size() == 1 ? " item" : " items") +
@@ -1187,8 +1369,9 @@ void BurnPage::update_rows() {
             copy_mode_ ? "Copy an audio CD: Dub reads the original in the Read from drive to an image in the image "
                          "folder, then writes each copy from the image. The copies get the pregaps, the index marks, "
                          "the ISRCs, the catalogue number and the CD-TEXT of the original."
-                       : "Open a CUE sheet with WAV, FLAC or BIN files for an audio CD, or an ISO image for a data "
-                         "disc on CD, DVD or BD. Floppies come in a later milestone of the roadmap.");
+                       : "Open a CUE sheet with WAV, FLAC or BIN files for an audio CD, an ISO image for a data "
+                         "disc on CD, DVD or BD, or a disc image (CloneCD, Alcohol 120%, Nero, DiscJuggler, DMG) for a "
+                         "CD. Floppies come in a later milestone of the roadmap.");
         notes_label_->set_text("");
     } else {
         const auto& layout = plan_->layout;
@@ -1234,7 +1417,7 @@ void BurnPage::set_state(State state) {
     test_box_->set_enabled(idle);
     cd_text_box_->set_enabled(idle);
     verify_box_->set_enabled(idle);
-    keep_open_box_->set_enabled(idle && data_.has_value());
+    keep_open_box_->set_enabled(idle && (data_.has_value() || disc_.has_value()));
     layer_list_->set_enabled(idle && data_.has_value());
     verify_button_->set_enabled(idle && !drives_.empty() && plan_.has_value() && !cue_.empty());
     offset_field_->set_enabled(idle);
@@ -1278,7 +1461,9 @@ void BurnPage::choose_cue() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a CUE sheet or a disc image";
-    options.filters = {{"CUE sheets and disc images", {"*.cue", "*.iso", "*.udf"}}, {"All files", {"*"}}};
+    options.filters = {{"CUE sheets and disc images",
+                        {"*.cue", "*.iso", "*.udf", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.dmg", "*.toast", "*.cdr"}},
+                       {"All files", {"*"}}};
     ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
         if (result.status == ui::FileDialogStatus::failed) {
             show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);

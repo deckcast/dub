@@ -39,6 +39,7 @@
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
+#include "deckcast/dub/image_burn.hpp"
 #include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/photo_cd_cdi.hpp"
@@ -619,6 +620,37 @@ void BM_BurnDataImage16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
 }
 BENCHMARK(BM_BurnDataImage16MiB)->Unit(benchmark::kMillisecond);
+
+/// Burns a CUE sheet with one Mode 1 track of 7200 raw sectors (about 16 MiB) to an emulated CD-R and verifies
+/// it: the image read, the session-at-once write and the READ (10) compare of each data sector.
+void BM_BurnDiscImage16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_disc_image";
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream out(folder / "data.bin", std::ios::binary | std::ios::trunc);
+        std::vector<char> sector(2352, 'd');
+        sector[15] = 1;
+        for (int i = 0; i < 7200; ++i) {
+            out.write(sector.data(), static_cast<std::streamsize>(sector.size()));
+        }
+    }
+    std::ofstream(folder / "data.cue") << "FILE \"data.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n";
+    dub::ImageBurnSettings settings;
+    settings.verify = true;
+    for (auto _ : state) {
+        auto burner = std::make_shared<dc::cd::test::BurnerState>();
+        auto drive = dc::cd::test::make_drive(burner);
+        auto result = dub::burn_image(drive, folder / "data.cue", settings);
+        if (!result.ok()) {
+            state.SkipWithError("burn_image failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
+    state.SetBytesProcessed(state.iterations() * std::int64_t{7200} * 2352);
+}
+BENCHMARK(BM_BurnDiscImage16MiB)->Unit(benchmark::kMillisecond);
 
 /// Writes a 16 MiB image file to two drives in memory and verifies them: the file read, the writes, the
 /// read back and the MD5 of each drive.

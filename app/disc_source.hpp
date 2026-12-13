@@ -19,6 +19,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/usb_write.hpp>
@@ -101,6 +102,13 @@ public:
                                                            const DataBurnSettings& settings,
                                                            const std::function<void(f64)>& progress,
                                                            const std::atomic<bool>* cancel) = 0;
+    /// Writes a disc image with all its sessions and tracks to the CD in a drive. See burn_image(). Each call
+    /// writes one disc: the page asks for the next disc itself.
+    [[nodiscard]] virtual Result<ImageBurnReport> burn_disc_image(const std::string& drive,
+                                                                  const std::filesystem::path& image,
+                                                                  const ImageBurnSettings& settings,
+                                                                  const std::function<void(f64)>& progress,
+                                                                  const std::atomic<bool>* cancel) = 0;
     /// Adds a session to the appendable disc in a drive: builds the image of the new session with the files of the
     /// last session at build.output, then writes it. See append_data_session().
     [[nodiscard]] virtual Result<SessionAppend> append_data(const std::string& drive, const DataBuildSettings& build,

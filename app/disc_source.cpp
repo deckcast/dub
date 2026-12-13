@@ -186,6 +186,17 @@ public:
         return burn_data_image(opened.value(), image, settings, progress, {}, cancel);
     }
 
+    /// Opens the drive and writes the disc image to its CD.
+    Result<ImageBurnReport> burn_disc_image(const std::string& drive, const std::filesystem::path& image,
+                                            const ImageBurnSettings& settings, const std::function<void(f64)>& progress,
+                                            const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return burn_image(opened.value(), image, settings, progress, {}, cancel);
+    }
+
     /// Opens the drive and adds the session.
     Result<SessionAppend> append_data(const std::string& drive, const DataBuildSettings& build,
                                       const DataBurnSettings& settings, const std::function<void(f64)>& progress,
@@ -466,6 +477,75 @@ public:
                 return checked.error();
             }
             report.verified.push_back(std::move(checked).value());
+        }
+        return report;
+    }
+
+    /// Reads each sector of the disc image as a write to a blank CD-R would, and gives the result of that write.
+    /// With verify, the disc is the image, so the MD5 values of the data tracks agree.
+    Result<ImageBurnReport> burn_disc_image(const std::string& /*drive*/, const std::filesystem::path& image,
+                                            const ImageBurnSettings& settings, const std::function<void(f64)>& progress,
+                                            const std::atomic<bool>* cancel) override {
+        auto opened = fs::open_disc_image(image);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        auto info = read_burn_image(image);
+        if (!info.ok()) {
+            return info.error();
+        }
+        const auto& layout = info.value().layout;
+        ImageBurnReport report;
+        report.format = info.value().format;
+        report.notes = info.value().notes;
+        report.sessions = static_cast<int>(layout.sessions.size());
+        report.tracks = static_cast<int>(layout.tracks.size());
+        report.sectors = layout.tracks.back().end;
+        s64 total = 0;
+        for (const auto& t : layout.tracks) {
+            total += t.end - t.pregap;
+        }
+        std::vector<u8> part(75 * 2352);
+        cd::Md5 md5;
+        s64 done = 0;
+        for (const auto& t : layout.tracks) {
+            for (s32 lba = t.pregap; lba < t.end; lba += 75) {
+                if (cancel != nullptr && cancel->load()) {
+                    return fail(ErrorCode::conflict, "The burn was cancelled");
+                }
+                const auto count = static_cast<u32>(std::min<s32>(75, t.end - lba));
+                auto bytes = std::span<u8>(part).first(count * 2352U);
+                if (auto read = opened.value()->read_raw(lba, count, bytes); !read.ok()) {
+                    return read.error();
+                }
+                if (t.mode != fs::TrackMode::audio && lba >= t.start) {
+                    md5.update(std::span<const u8>(bytes));
+                }
+                if (delay_us_ > 0) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(delay_us_));
+                }
+                done += count;
+                if (progress) {
+                    progress(static_cast<f64>(done) / static_cast<f64>(total));
+                }
+            }
+        }
+        if (!settings.test_write) {
+            media_.status = settings.keep_open ? cd::DiscStatus::incomplete : cd::DiscStatus::complete;
+            media_.sessions = report.sessions;
+            media_.tracks = report.tracks;
+            media_.used = report.sectors;
+            media_.free = 0;
+        }
+        report.copies = 1;
+        if (settings.verify && !settings.test_write) {
+            DataVerify verify;
+            for (const auto& t : layout.tracks) {
+                verify.sectors += t.mode == fs::TrackMode::audio ? 0 : t.end - t.start;
+            }
+            verify.image_md5 = md5.finish_hex();
+            verify.disc_md5 = verify.image_md5;
+            report.verified.push_back(std::move(verify));
         }
         return report;
     }

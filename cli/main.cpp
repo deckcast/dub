@@ -22,6 +22,7 @@
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/folder_scan.hpp>
+#include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
@@ -833,6 +834,43 @@ int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
     return r.stopped || !same ? 2 : 0;
 }
 
+/// Writes a disc image with all its sessions and tracks (CloneCD, Alcohol 120%, Nero, DiscJuggler, DMG,
+/// or a CUE sheet with data tracks) to the CD in the drive, once for each copy.
+int run_burn_image(const dub::cli::Options& o, dc::cd::Drive& drive) {
+    dub::ImageBurnSettings settings;
+    settings.write_kbps = o.burn.write_kbps;
+    settings.copies = o.burn.copies;
+    settings.test_write = o.burn.test_write;
+    settings.keep_open = o.keep_open;
+    settings.eject_when_done = o.burn.eject_when_done;
+    settings.verify = o.burn.verify;
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        const char* verb = o.burn.test_write ? "Simulating" : "Writing";
+        progress = [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto result = dub::burn_image(drive, o.burn_cue, settings, progress, ask_next_disc, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    const auto& r = result.value();
+    for (const auto& line : r.notes) {
+        note(line);
+    }
+    note(dub::describe_image_burn(r, o.burn.copies, o.burn.test_write));
+    bool same = true;
+    for (const auto& checked : r.verified) {
+        note(dub::describe_data_verify(checked));
+        same = same && checked.ok();
+    }
+    return r.stopped || !same ? 2 : 0;
+}
+
 /// Builds the image of a new session with the files of the last session of the disc, then writes it.
 int run_append(const dub::cli::Options& o, const dub::DataBuildSettings& build) {
     auto device = pick_drive(o);
@@ -883,7 +921,7 @@ int run_append(const dub::cli::Options& o, const dub::DataBuildSettings& build) 
     return same ? 0 : 2;
 }
 
-/// Writes an audio CD from a CUE sheet, one or more times, or a data image (.iso or .udf).
+/// Writes an audio CD from a CUE sheet, a data image (.iso or .udf) or another disc image, one or more times.
 int run_burn(const dub::cli::Options& o) {
     auto device = pick_drive(o);
     if (!device.ok()) {
@@ -895,8 +933,16 @@ int run_burn(const dub::cli::Options& o) {
         note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
         return 1;
     }
-    if (dub::is_data_image_name(o.burn_cue)) {
+    auto route = dub::burn_route(o.burn_cue);
+    if (!route.ok()) {
+        note("deckcast-dub-cli: " + route.error().message);
+        return 1;
+    }
+    if (route.value() == dub::BurnRoute::data) {
         return run_burn_data(o, opened.value());
+    }
+    if (route.value() == dub::BurnRoute::image) {
+        return run_burn_image(o, opened.value());
     }
     std::function<void(f64)> progress;
     if (!o.quiet) {

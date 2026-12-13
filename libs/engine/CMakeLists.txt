@@ -15,6 +15,7 @@ dub_add_library(engine
     src/cue_burn.cpp
     src/data_build.cpp
     src/data_burn.cpp
+    src/image_burn.cpp
     src/data_session.cpp
     src/drive_tools.cpp
     src/folder_scan.cpp
@@ -71,6 +72,7 @@ dub_add_library(engine
     tests/cue_burn_test.cpp
     tests/data_build_test.cpp
     tests/data_burn_test.cpp
+    tests/image_burn_test.cpp
     tests/data_session_test.cpp
     tests/drive_tools_test.cpp
     tests/folder_scan_test.cpp

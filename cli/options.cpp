@@ -132,6 +132,8 @@ std::string usage() {
            "                 and UDF\n"
            "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
            "  burn ISO       Write a data image (.iso or .udf) to a CD, DVD or BD\n"
+           "  burn IMAGE     Write a disc image (.ccd, .mds, .nrg, .cdi, .dmg, .toast, .cdr, or a CUE sheet\n"
+           "                 with data tracks) to a CD, with all its sessions and tracks\n"
            "  copy           Copy the audio CD: read it to an image in the temporary folder, then write\n"
            "                 the copies with the same drive or with --target\n"
            "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
@@ -220,7 +222,7 @@ std::string usage() {
            "                       for a copy with one drive the read offset of the drive, else 0)\n"
            "\n"
            "Options of burn for a data image (.iso or .udf, with --drive, --copies, --write-speed, --test,\n"
-           "--eject, --verify and --quiet):\n"
+           "--eject, --verify and --quiet; a disc image takes --keep-open too):\n"
            "  --keep-open          Close the session but not the disc, so that a later session can follow\n"
            "  --write-mode M       auto (default), dao or incremental (DVD-R), tao (CD)\n"
            "  --layer-break N      DVD-R DL and DVD+R DL: the sectors on layer 0 (a multiple of 16), or half\n"
@@ -391,7 +393,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         } else if (c == "burn" || c == "verify") {
             o.command = c == "burn" ? Command::burn : Command::verify;
             if (args.size() < 2 || args[1].starts_with("-")) {
-                return fail(ErrorCode::invalid_argument, c + " needs the CUE sheet");
+                return fail(ErrorCode::invalid_argument,
+                            c + (c == "burn" ? " needs the CUE sheet or the image" : " needs the CUE sheet"));
             }
             o.burn_cue = args[1];
         } else if (c == "usb") {

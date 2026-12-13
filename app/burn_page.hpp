@@ -20,6 +20,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/image_burn.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -133,6 +134,8 @@ public:
     [[nodiscard]] State state() const noexcept { return state_; }
     /// Gives the data image that is open, if there is one.
     [[nodiscard]] const std::optional<DataImage>& data_image() const noexcept { return data_; }
+    /// Gives the disc image (CloneCD, Nero, ... or a CUE sheet with data tracks) that is open, if there is one.
+    [[nodiscard]] const std::optional<ImageBurnInfo>& disc_image() const noexcept { return disc_; }
     /// Gives the plan of the open sheet, if there is one.
     [[nodiscard]] const std::optional<CueBurnPlan>& plan() const noexcept { return plan_; }
     /// Gives the number of discs that the last job wrote.
@@ -171,6 +174,12 @@ private:
     void burn_data_one();
     /// Shows the result of one copy of the data image, and asks for the next disc.
     void apply_data_burn(Result<DataBurnResult> result);
+    /// Shows the disc image that the worker opened, or the error.
+    void apply_disc_image(Result<ImageBurnInfo> image);
+    /// Writes one copy of the disc image on the worker thread.
+    void burn_image_one();
+    /// Shows the result of one copy of the disc image, and asks for the next disc.
+    void apply_image_burn(Result<ImageBurnReport> result);
     /// Builds and writes the new session on the worker thread.
     void burn_session();
     /// Shows the result of a new session.
@@ -230,6 +239,7 @@ private:
     bool copy_mode_{false};
     std::optional<CopyImage> image_;
     std::optional<DataImage> data_;
+    std::optional<ImageBurnInfo> disc_;          ///< A disc image with all its sessions and tracks.
     std::optional<DataBuildSettings> session_;   ///< The files of a new session, from Create › Data disc.
     std::optional<SessionAppend> last_session_;  ///< The result of the last new session.
 
