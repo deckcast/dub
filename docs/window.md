@@ -79,10 +79,12 @@ Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [disc
 2. Click **Add files...** or **Add folder...**. The table shows each file and folder, with the number of files in a folder and the size. **Remove** and **Clear** change the list. One folder alone gives its contents to the disc, and its name becomes the label. With more items, each one goes into the root folder of the disc.
 3. Select the disc in the space list: CD-R 74 or 80 min, DVD±R, DVD±R DL, BD-R or BD-R DL. The bar and the text next to it show the exact size of the image and the free space on that disc. A warning tells when the files do not fit.
 4. Type the volume label, or leave the field empty for the automatic label. Select the file systems (the default is ISO 9660 + UDF) and the UDF revision.
+   - Click **Volume header...** to change the other fields of the header: the system, the volume set, the publisher, the data preparer, the application, the copyright, abstract and bibliographic files, and the dates (created, modified, expires, effective) as `YYYY-MM-DD HH:MM:SS`. An empty field keeps the default.
+   - Click **Boot...** to make a bootable disc: the BIOS image with its emulation and the boot information table, the UEFI image, and the hybrid partition table for USB drives with its BIOS code. The space includes the boot images.
 5. Type the image file, or a folder for a file with the name of the label. Click **Browse...** to select it. Turn on **Replace the image file** to write over a file that exists.
 6. Click **Build image**. Or click **Build and burn**: Dub builds the image, then opens it on **Burn › Disc or floppy**. **Cancel** stops the build and removes the image file.
 
-The command-line program has more options, such as bootable discs. See [cli.md](cli.md#data-images).
+The command-line program has the same options. See [cli.md](cli.md#data-images).
 
 ## Write an audio CD
 

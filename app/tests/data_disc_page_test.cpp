@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -155,6 +156,55 @@ TEST(DataDiscPage, BuildsAnImage) {
     page.start_build(false);
     f.finish(page);
     EXPECT_NE(page.notice_text().find("could not be built"), std::string::npos) << page.notice_text();
+}
+
+/// Builds a bootable image with header fields: the boot record and the publisher are in the image.
+TEST(DataDiscPage, HeaderAndBoot) {
+    Fixture f;
+    write_file(f.dir.path() / "Disc" / "a.txt", 100);
+    write_file(f.dir.path() / "boot" / "loader.bin", 2048);
+    write_file(f.dir.path() / "boot" / "efi.img", 4096);
+    DataDiscPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    page.add_items({f.dir.path() / "Disc"});
+    f.finish(page);
+    ASSERT_TRUE(page.plan().has_value()) << page.notice_text();
+    const u64 plain = page.plan()->sectors;
+
+    // The dialogs open with the fields of the page.
+    page.edit_header();
+    page.edit_boot();
+
+    HeaderFields header;
+    header.publisher = "DECKCAST";
+    page.set_header(header);
+    f.finish(page);
+    EXPECT_EQ(page.header().publisher, "DECKCAST");
+    DataBootSettings boot;
+    boot.bios = f.dir.path() / "boot" / "loader.bin";
+    boot.efi = f.dir.path() / "boot" / "efi.img";
+    boot.hybrid = true;
+    page.set_boot(boot);
+    f.finish(page);
+    ASSERT_TRUE(page.plan().has_value()) << page.notice_text();
+    EXPECT_GT(page.plan()->sectors, plain);
+
+    page.start_build(false);
+    f.finish(page);
+    ASSERT_TRUE(page.last_report().has_value()) << page.notice_text();
+    std::ifstream in(page.last_report()->image, std::ios::binary);
+    const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ASSERT_GT(bytes.size(), 18U * 2048);
+    EXPECT_EQ(std::string(bytes.data() + 17 * 2048 + 7, 23), "EL TORITO SPECIFICATION");
+    EXPECT_EQ(static_cast<u8>(bytes[510]), 0x55);  // The hybrid partition table.
+    EXPECT_EQ(std::string(bytes.data() + 16 * 2048 + 318, 8), "DECKCAST");
+
+    // A missing boot image stops the plan and tells why.
+    boot.efi = f.dir.path() / "boot" / "missing.img";
+    page.set_boot(boot);
+    f.finish(page);
+    EXPECT_FALSE(page.plan().has_value());
+    EXPECT_FALSE(page.can_build());
+    EXPECT_NE(page.notice_text().find("cannot be built"), std::string::npos) << page.notice_text();
 }
 
 /// Keeps an item that does not read out of the plan until it is removed, and clears the list.

@@ -14,6 +14,42 @@ namespace dc::dub::cli {
 
 namespace {
 
+/// Gives the text field of the volume header that an option sets, or nullptr for another option.
+std::string* header_text_field(HeaderFields& h, std::string_view option) {
+    const std::pair<std::string_view, std::string*> fields[] = {
+        {"--system", &h.system},
+        {"--volume-set", &h.volume_set},
+        {"--publisher", &h.publisher},
+        {"--preparer", &h.preparer},
+        {"--application", &h.application},
+        {"--copyright-file", &h.copyright_file},
+        {"--abstract-file", &h.abstract_file},
+        {"--bibliographic-file", &h.bibliographic_file},
+    };
+    for (const auto& [name, field] : fields) {
+        if (name == option) {
+            return field;
+        }
+    }
+    return nullptr;
+}
+
+/// Gives the date field of the volume header that an option sets, or nullptr for another option.
+fs::DateTime* header_date_field(HeaderFields& h, std::string_view option) {
+    const std::pair<std::string_view, fs::DateTime*> fields[] = {
+        {"--created", &h.created},
+        {"--modified", &h.modified},
+        {"--expires", &h.expires},
+        {"--effective", &h.effective},
+    };
+    for (const auto& [name, field] : fields) {
+        if (name == option) {
+            return field;
+        }
+    }
+    return nullptr;
+}
+
 /// Reads a whole decimal integer in a range.
 std::optional<int> to_int(std::string_view text, int low, int high) {
     int value = 0;
@@ -208,6 +244,12 @@ std::string usage() {
            "  --udf R              The UDF revision: 1.02 (default), 1.50, 2.00, 2.01, 2.50 or 2.60\n"
            "  --iso-level N        The ISO 9660 level: 1 (8.3 names, default), 2 (31 characters) or 3\n"
            "                       (also files of 4 GiB and more)\n"
+           "  --system T, --volume-set T, --publisher T, --preparer T, --application T\n"
+           "                       The text fields of the volume header\n"
+           "  --copyright-file F, --abstract-file F, --bibliographic-file F\n"
+           "                       The files of the volume header, in the root folder of the image\n"
+           "  --created D, --modified D, --expires D, --effective D\n"
+           "                       The dates of the volume header: YYYY-MM-DD [HH:MM[:SS]], local time\n"
            "  --boot FILE          Make the disc bootable on a BIOS computer with this boot image\n"
            "  --boot-efi FILE      Make the disc bootable on a UEFI computer with this image (a FAT image)\n"
            "  --boot-emulation E   The emulation of the BIOS image: none (default), 1.2, 1.44, 2.88 or hd\n"
@@ -426,6 +468,22 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.data_build.label = v.value();
+        } else if (o.command == Command::build && header_text_field(o.data_build.header, a) != nullptr) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            *header_text_field(o.data_build.header, a) = v.value();
+        } else if (o.command == Command::build && header_date_field(o.data_build.header, a) != nullptr) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto date = parse_header_date(v.value());
+            if (!date.ok()) {
+                return fail(ErrorCode::invalid_argument, a + ": " + date.error().message);
+            }
+            *header_date_field(o.data_build.header, a) = date.value();
         } else if (a == "--fs" && o.command == Command::build) {
             auto v = value(a);
             if (!v.ok()) {

@@ -200,6 +200,10 @@ void DataDiscPage::build() {
         settings_.data_udf = static_cast<int>(std::min<usize>(i, kUdf.size() - 1));
         start_plan();
     });
+    header_button_ = &options_row.emplace<ui::Button>("Volume header...");
+    header_button_->on_click([this] { edit_header(); });
+    boot_button_ = &options_row.emplace<ui::Button>("Boot...");
+    boot_button_->on_click([this] { edit_boot(); });
     overwrite_box_ = &options_row.emplace<ui::CheckBox>("Replace the image file", false);
 
     auto& output_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -249,6 +253,22 @@ DataBuildSettings DataDiscPage::make_settings() const {
     s.udf = kUdf[clamp_index(settings_.data_udf, kUdf.size(), 0)];
     s.output = path_from_utf8(output_field_->text());
     s.overwrite = overwrite_box_->checked();
+    s.header = header_;
+    if (!boot_.bios.empty()) {
+        BootImage bios;
+        bios.file = boot_.bios;
+        bios.emulation = boot_.emulation;
+        bios.info_table = boot_.info_table;
+        s.boot.push_back(bios);
+    }
+    if (!boot_.efi.empty()) {
+        BootImage efi;
+        efi.file = boot_.efi;
+        efi.platform = fs::BootPlatform::efi;
+        s.boot.push_back(efi);
+    }
+    s.hybrid = boot_.hybrid;
+    s.hybrid_code = boot_.hybrid_code;
     return s;
 }
 
@@ -421,6 +441,145 @@ void DataDiscPage::set_medium(usize index) {
     set_state(state_);
 }
 
+/// Keeps the fields and plans again.
+void DataDiscPage::set_header(const HeaderFields& header) {
+    header_ = header;
+    start_plan();
+}
+
+/// Keeps the boot settings and plans again, because the boot images take space.
+void DataDiscPage::set_boot(const DataBootSettings& boot) {
+    boot_ = boot;
+    set_state(state_);
+    start_plan();
+}
+
+/// Shows one row for each field of the header. OK checks the dates, then keeps the fields.
+void DataDiscPage::edit_header() {
+    if (state_ != State::idle) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Volume header", 620.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    struct TextRow {
+        const char* name;
+        std::string HeaderFields::*field;
+    };
+    static constexpr TextRow kTextRows[] = {
+        {"System", &HeaderFields::system},
+        {"Volume set", &HeaderFields::volume_set},
+        {"Publisher", &HeaderFields::publisher},
+        {"Data preparer", &HeaderFields::preparer},
+        {"Application", &HeaderFields::application},
+        {"Copyright file", &HeaderFields::copyright_file},
+        {"Abstract file", &HeaderFields::abstract_file},
+        {"Bibliographic file", &HeaderFields::bibliographic_file},
+    };
+    struct DateRow {
+        const char* name;
+        fs::DateTime HeaderFields::*field;
+    };
+    static constexpr DateRow kDateRows[] = {
+        {"Created", &HeaderFields::created},
+        {"Modified", &HeaderFields::modified},
+        {"Expires", &HeaderFields::expires},
+        {"Effective", &HeaderFields::effective},
+    };
+    const auto row = [&](const char* name, const std::string& text, const char* hint) -> ui::TextField& {
+        auto& r = body.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+        r.set_align(ui::Align::center);
+        r.emplace<ui::Label>(name, ui::TextRole::body).set_fixed_size({150, 0});
+        auto& field = r.emplace<ui::TextField>(text, hint);
+        field.set_flex(1);
+        return field;
+    };
+    std::vector<ui::TextField*> texts;
+    for (const auto& r : kTextRows) {
+        texts.push_back(&row(r.name, header_.*r.field, "Default"));
+    }
+    std::vector<ui::TextField*> dates;
+    for (const auto& r : kDateRows) {
+        dates.push_back(
+            &row(r.name, header_date_text(header_.*r.field),
+                 r.field == &HeaderFields::expires ? "Never (YYYY-MM-DD HH:MM:SS)" : "Now (YYYY-MM-DD HH:MM:SS)"));
+    }
+    auto& error = body.emplace<ui::Label>("", ui::TextRole::caption);
+    error.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_checked_button(
+        "OK",
+        [this, texts, dates, &error] {
+            HeaderFields h;
+            for (usize i = 0; i < texts.size(); ++i) {
+                h.*kTextRows[i].field = texts[i]->text();
+            }
+            for (usize i = 0; i < dates.size(); ++i) {
+                auto date = parse_header_date(dates[i]->text());
+                if (!date.ok()) {
+                    error.set_text(std::string(kDateRows[i].name) + ": " + date.error().message);
+                    relayout();
+                    return false;
+                }
+                h.*kDateRows[i].field = date.value();
+            }
+            set_header(h);
+            return true;
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows the BIOS image, its emulation and table, the UEFI image, and the hybrid table. OK keeps them.
+void DataDiscPage::edit_boot() {
+    if (state_ != State::idle) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Boot images (El Torito)", 640.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    const auto file_row = [&](const char* name, const std::filesystem::path& file, const char* hint) -> ui::TextField& {
+        auto& r = body.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+        r.set_align(ui::Align::center);
+        r.emplace<ui::Label>(name, ui::TextRole::body).set_fixed_size({150, 0});
+        auto& field = r.emplace<ui::TextField>(path_to_utf8(file), hint);
+        field.set_flex(1);
+        return field;
+    };
+    auto& bios = file_row("BIOS image", boot_.bios, "None, for example isolinux.bin");
+    auto& emulation_row = body.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    emulation_row.set_align(ui::Align::center);
+    emulation_row.emplace<ui::Label>("BIOS emulation", ui::TextRole::body).set_fixed_size({150, 0});
+    constexpr std::array<fs::BootEmulation, 5> kEmulations{
+        fs::BootEmulation::none, fs::BootEmulation::floppy_1_2, fs::BootEmulation::floppy_1_44,
+        fs::BootEmulation::floppy_2_88, fs::BootEmulation::hard_disk};
+    usize current = 0;
+    for (usize i = 0; i < kEmulations.size(); ++i) {
+        current = kEmulations[i] == boot_.emulation ? i : current;
+    }
+    auto& emulation = emulation_row.emplace<ui::Dropdown>(
+        std::vector<std::string>{"None", "1.2 MB floppy", "1.44 MB floppy", "2.88 MB floppy", "Hard disk"}, current);
+    emulation.set_fixed_size({200, 0});
+    auto& table = body.emplace<ui::CheckBox>("Write the boot information table (ISOLINUX)", boot_.info_table);
+    auto& efi = file_row("UEFI image", boot_.efi, "None, for example efiboot.img");
+    auto& hybrid = body.emplace<ui::CheckBox>("Also boot from a USB drive (hybrid partition table)", boot_.hybrid);
+    auto& code = file_row("Hybrid BIOS code", boot_.hybrid_code, "None, for example isohdpfx.bin");
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_checked_button(
+        "OK",
+        [this, &bios, &emulation, &table, &efi, &hybrid, &code, kEmulations] {
+            DataBootSettings b;
+            b.bios = path_from_utf8(bios.text());
+            b.emulation = kEmulations[std::min(emulation.selected(), kEmulations.size() - 1)];
+            b.info_table = table.checked();
+            b.efi = path_from_utf8(efi.text());
+            b.hybrid_code = path_from_utf8(code.text());
+            b.hybrid = hybrid.checked() || !b.hybrid_code.empty();
+            set_boot(b);
+            return true;
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
 /// Puts the image file or the folder in the field.
 void DataDiscPage::set_output(const std::filesystem::path& output) {
     output_field_->set_text(path_to_utf8(output));
@@ -587,6 +746,9 @@ void DataDiscPage::set_state(State state) {
     systems_->set_enabled(idle);
     udf_->set_enabled(idle && has_udf(kSystems[clamp_index(settings_.data_systems, kSystems.size(), 3)]));
     medium_->set_enabled(idle);
+    header_button_->set_enabled(idle);
+    boot_button_->set_enabled(idle);
+    boot_button_->set_text(boot_.bootable() ? "Boot: on..." : "Boot...");
     overwrite_box_->set_enabled(idle);
     output_field_->set_enabled(idle);
     output_button_->set_enabled(idle);
