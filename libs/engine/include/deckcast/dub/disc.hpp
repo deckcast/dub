@@ -39,6 +39,11 @@ struct DiscInfo {
     std::string musicbrainz_id;         ///< The MusicBrainz disc ID.
     u32 freedb_id{0};                   ///< The freedb disc ID.
     std::optional<CdgFormat> cdg;       ///< The CD+G format, when the disc has CD+G graphics.
+    /// The media profile of GET CONFIGURATION (for example cd::profile::dvd_rom), or 0 when it is not known.
+    u16 profile{0};
+
+    /// Tells if the disc is a DVD or a BD: a disc of 2048-byte sectors that Dub reads to an ISO file.
+    [[nodiscard]] bool dvd_or_bd() const;
 
     /// Gives the number of the first audio track, or 0 when there is none.
     [[nodiscard]] int first_audio_track() const;

@@ -65,6 +65,49 @@ net::MusicBrainzClient make_musicbrainz(net::HttpClient& http) {
     return net::MusicBrainzClient(http, options);
 }
 
+/// The sectors of the demo DVD-ROM.
+constexpr s32 kDemoDvdSectors = 4096;
+
+/// Gives the loaded disc of a DVD or a BD: one data track of sectors 2048-byte sectors from LBA 0.
+LoadedDisc data_disc(u16 profile, s32 sectors) {
+    LoadedDisc loaded;
+    loaded.disc.profile = profile;
+    cd::TocTrack track;
+    track.number = 1;
+    track.audio = false;
+    loaded.disc.toc.tracks.push_back(track);
+    loaded.disc.toc.leadout = sectors;
+    loaded.disc.scan_note = "A DVD or a BD has no Q sub-channel";
+    return loaded;
+}
+
+/// Reads the demo DVD-ROM: each byte of a sector is the low byte of its LBA, and some sectors fail.
+class DemoDataReader final : public DataSectorReader {
+public:
+    /// Keeps the sectors that fail and the delay of each read.
+    DemoDataReader(std::vector<s32> unreadable, int delay_us)
+        : unreadable_(std::move(unreadable)), delay_us_(delay_us) {}
+
+    /// Fills each sector, or fails when the range has a sector that fails.
+    Result<void> read_data(s32 lba, u32 count, std::span<u8> out) override {
+        for (u32 i = 0; i < count; ++i) {
+            const s32 at = lba + static_cast<s32>(i);
+            if (std::find(unreadable_.begin(), unreadable_.end(), at) != unreadable_.end()) {
+                return fail(ErrorCode::io, "Unrecovered read error at LBA " + std::to_string(at));
+            }
+            std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(i) * 2048, 2048, static_cast<u8>(at & 0xFF));
+        }
+        if (delay_us_ > 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(delay_us_));
+        }
+        return {};
+    }
+
+private:
+    std::vector<s32> unreadable_;
+    int delay_us_;
+};
+
 /// The CD drives of the system, with MusicBrainz and AccurateRip over libcurl.
 class DriveSource final : public DiscSource {
 public:
@@ -76,6 +119,17 @@ public:
         auto opened = cd::Drive::open(drive);
         if (!opened.ok()) {
             return opened.error();
+        }
+        // A DVD or a BD has 2048-byte sectors only: Dub reads it to an ISO file.
+        if (auto profile = opened.value().current_profile(); profile.ok()) {
+            const auto family = cd::media_family(profile.value());
+            if (family == cd::MediaFamily::dvd || family == cd::MediaFamily::bd) {
+                auto sectors = read_capacity(opened.value());
+                if (!sectors.ok()) {
+                    return sectors.error();
+                }
+                return data_disc(profile.value(), sectors.value());
+            }
         }
         auto disc = read_disc(opened.value());
         if (!disc.ok()) {
@@ -127,6 +181,18 @@ public:
         }
         DriveRawReader raw(opened.value());
         return read_cd_image(raw, disc.disc, album, settings, progress, cancel);
+    }
+
+    /// Opens the drive and reads its DVD or BD to an ISO file.
+    Result<DataReadReport> read_data_disc(const std::string& drive, s32 sectors, const DataReadSettings& settings,
+                                          const std::function<void(f64)>& progress,
+                                          const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        DriveDataReader reader(opened.value());
+        return read_data_image(reader, sectors, settings, progress, cancel);
     }
 
     /// Asks MusicBrainz for the disc ID and the TOC.
@@ -342,11 +408,28 @@ public:
     /// Keeps the delay of each read.
     explicit DemoSource(int delay_us) : delay_us_(delay_us) {}
 
+    /// Puts the demo DVD-ROM in the demo drive, with sectors that fail on each read.
+    void use_dvd(std::vector<s32> unreadable) {
+        dvd_ = true;
+        unreadable_ = std::move(unreadable);
+    }
+
+    /// Reads the demo DVD-ROM: each byte of a sector is its LBA, and the sectors of unreadable_ fail.
+    Result<DataReadReport> read_data_disc(const std::string& /*drive*/, s32 sectors, const DataReadSettings& settings,
+                                          const std::function<void(f64)>& progress,
+                                          const std::atomic<bool>* cancel) override {
+        DemoDataReader reader(unreadable_, delay_us_);
+        return read_data_image(reader, sectors, settings, progress, cancel);
+    }
+
     /// Gives one demo drive.
     std::vector<std::string> drives() override { return {"Demo drive"}; }
 
-    /// Gives the demo disc. The demo has no AccurateRip data.
+    /// Gives the demo disc, or the demo DVD-ROM. The demo has no AccurateRip data.
     Result<LoadedDisc> load(const std::string& /*drive*/, bool /*online*/) override {
+        if (dvd_) {
+            return data_disc(cd::profile::dvd_rom, kDemoDvdSectors);
+        }
         LoadedDisc loaded;
         loaded.disc = demo_disc_info();
         loaded.c2 = true;
@@ -804,6 +887,8 @@ private:
     cd::RegionState region_{demo_region()};                ///< The DVD region of the demo writer.
     std::vector<u8> written_;  ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
+    bool dvd_{false};              ///< The demo drive has the demo DVD-ROM in place of the audio CD.
+    std::vector<s32> unreadable_;  ///< The sectors of the demo DVD-ROM that fail.
     std::optional<CoverArt> cover_;
     std::mutex cover_mutex_;  ///< Guards cover_, which two threads can make.
 };
@@ -852,6 +937,13 @@ std::unique_ptr<DiscSource> make_drive_source() {
 /// Makes the demo source.
 std::unique_ptr<DiscSource> make_demo_source(int delay_us) {
     return std::make_unique<DemoSource>(delay_us);
+}
+
+/// Makes the demo source with the demo DVD-ROM.
+std::unique_ptr<DiscSource> make_demo_dvd_source(int delay_us, std::vector<s32> unreadable) {
+    auto source = std::make_unique<DemoSource>(delay_us);
+    source->use_dvd(std::move(unreadable));
+    return source;
 }
 
 }  // namespace dc::dub::app

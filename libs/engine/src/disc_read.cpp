@@ -98,6 +98,10 @@ Result<DataReadReport> read_data_image(DataSectorReader& reader, s32 sectors, co
     if (!settings.overwrite && std::filesystem::exists(settings.iso)) {
         return Error{ErrorCode::conflict, path_to_utf8(settings.iso) + " exists"};
     }
+    if (settings.iso.has_parent_path()) {
+        std::error_code folder_error;
+        std::filesystem::create_directories(settings.iso.parent_path(), folder_error);
+    }
     auto temp = settings.iso;
     temp += ".part";
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);

@@ -7,6 +7,7 @@
 
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <system_error>
@@ -238,6 +239,39 @@ TEST(MainWindow, RipsADiscImageToCloneCd) {
     EXPECT_EQ(files.front().extension(), ".ccd");
     auto img = files.front();
     EXPECT_EQ(std::filesystem::file_size(img.replace_extension(".img")), 12450U * 2352U);
+    std::filesystem::remove_all(dir, ec);
+}
+
+/// Reads the demo DVD-ROM to an ISO file: the disc needs an image, the read keeps a sector that fails as zeros,
+/// and the notice and the log tell about it.
+TEST(MainWindow, ReadsADvdToAnIsoFile) {
+    const auto dir = std::filesystem::temp_directory_path() / "dub_test_main_window_dvd";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    PostQueue posts;
+    AppSettings settings;
+    settings.output_dir = dir;
+    settings.online = false;
+    MainWindow window(root, posts.poster(), make_demo_dvd_source(0, {100}), settings, {});
+    root.layout({1280, 800});
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_EQ(window.state(), MainWindow::State::ready);
+    window.start_rip();
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_TRUE(window.last_data_read().has_value());
+    const auto& r = *window.last_data_read();
+    EXPECT_EQ(r.iso.extension(), ".iso");
+    EXPECT_EQ(r.sectors, 4096);
+    EXPECT_EQ(r.unreadable, std::vector<s32>{100});
+    EXPECT_EQ(std::filesystem::file_size(r.iso), 4096U * 2048U);
+    EXPECT_FALSE(r.log.empty());
+    EXPECT_FALSE(window.last_image().has_value());
+    std::ifstream in(r.iso, std::ios::binary);
+    in.seekg(101 * 2048);
+    EXPECT_EQ(in.get(), 101);
     std::filesystem::remove_all(dir, ec);
 }
 

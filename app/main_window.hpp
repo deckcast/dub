@@ -201,6 +201,8 @@ public:
 
     /// Gives the report of the last disc image rip, if there is one.
     [[nodiscard]] const std::optional<CdReadReport>& last_image() const noexcept { return image_report_; }
+    /// Gives the result of the last read of a DVD or a BD to an ISO file, if there was one.
+    [[nodiscard]] const std::optional<DataReadReport>& last_data_read() const noexcept { return data_report_; }
 
     /// Tells if the next rip makes a disc image: the disc needs one, or the user chose one.
     [[nodiscard]] bool image_mode() const noexcept;
@@ -254,6 +256,10 @@ private:
     void start_image_rip(const RipSettings& settings);
     /// Shows the result of a disc image rip.
     void apply_image_report(Result<CdReadReport> report);
+    /// Reads the DVD or BD to an ISO file on the worker thread.
+    void start_data_read(const RipSettings& settings);
+    /// Shows the ISO file and the log of a DVD or BD read, or why it failed.
+    void apply_data_read(Result<DataReadReport> report);
     /// Gets the cover of the album on the cover thread, and shows it. A newer request replaces an older one.
     void load_cover();
     /// Sets the text of the rip button and the disc image box for the loaded disc.
@@ -310,7 +316,8 @@ private:
     std::map<int, std::string> track_status_;  ///< The status text of each track during and after a rip.
     std::map<int, std::string> track_crc_;     ///< The copy CRC of each ripped track.
     int ripped_tracks_{0};
-    std::optional<CdReadReport> image_report_;  ///< The result of the last disc image rip.
+    std::optional<CdReadReport> image_report_;   ///< The result of the last disc image rip.
+    std::optional<DataReadReport> data_report_;  ///< The result of the last read of a DVD or a BD.
     int rip_track_count_{0};
 
     std::unique_ptr<Shell> shell_;         ///< The frame. The rip widgets are in its Copy › CD or DVD page.
