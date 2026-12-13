@@ -12,7 +12,8 @@
 /// (blank, appendable or closed, and the free space), erases a CD-RW after a question, and verifies
 /// a written disc against the CUE sheet: after each write, or with the Verify disc button. In the
 /// "Copy a disc" mode, the page reads an audio CD to an image in the temporary folder (Copy CD), then
-/// writes each copy from the image with the same drive or another drive.
+/// writes each copy from the image with the same drive or another drive. The page keeps a log of
+/// each job (the Log button shows it), and after the last disc it can open the tray or close Dub.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -93,6 +94,12 @@ public:
     void verify_disc();
     /// Sets the Verify box: verify each disc after its write.
     void set_verify(bool verify);
+    /// Sets the action of "When done: close Dub". MainWindow gives the quit action of the window.
+    void set_close_action(std::function<void()> close) { close_ = std::move(close); }
+    /// Sets what the page does after the last disc: 0 nothing, 1 open the tray, 2 close Dub.
+    void set_when_done(int choice);
+    /// Shows the log of the jobs in a dialog, with a button that copies it to the clipboard.
+    void show_log();
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
 
@@ -108,6 +115,8 @@ public:
     [[nodiscard]] bool copy_mode() const noexcept { return copy_mode_; }
     /// Gives the image of the copy mode, while it is in the temporary folder.
     [[nodiscard]] const std::optional<CopyImage>& copy_image() const noexcept { return image_; }
+    /// Gives the lines of the job log, oldest first.
+    [[nodiscard]] const std::vector<std::string>& log_lines() const noexcept { return log_; }
     /// Gives the log lines of the last verification, or nothing.
     [[nodiscard]] const std::vector<std::string>& verify_lines() const noexcept { return verify_lines_; }
     /// Gives the model of the track table.
@@ -128,6 +137,10 @@ private:
     void burn_one();
     /// Shows the result of one copy, and asks for the next disc.
     void apply_burn(Result<BurnReport> report);
+    /// Adds a line to the job log.
+    void add_log(std::string line);
+    /// Does the action of the When done list after the last disc of a job.
+    void when_done();
     /// Reads the original to an image on the worker thread.
     void start_copy();
     /// Keeps the image and writes the first copy, or asks for a blank disc when one drive reads and writes.
@@ -171,6 +184,8 @@ private:
     std::optional<MediaState> media_;
     std::string media_text_;
     std::vector<std::string> verify_lines_;
+    std::vector<std::string> log_;
+    std::function<void()> close_;
     bool copy_mode_{false};
     std::optional<CopyImage> image_;
 
@@ -198,6 +213,8 @@ private:
     ui::CheckBox* verify_box_{nullptr};
     ui::Button* verify_button_{nullptr};
     ui::TextField* offset_field_{nullptr};
+    ui::Button* log_button_{nullptr};
+    ui::Dropdown* when_done_list_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::Button* next_button_{nullptr};
     ui::Button* burn_button_{nullptr};

@@ -177,6 +177,13 @@ void BurnPage::build() {
     progress_->set_flex(1);
     progress_text_ = &action_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({200, 0});
+    log_button_ = &action_row.emplace<ui::Button>("Log...");
+    log_button_->on_click([this] { show_log(); });
+    when_done_list_ = &action_row.emplace<ui::Dropdown>(
+        std::vector<std::string>{"When done: nothing", "When done: eject", "When done: close Dub"},
+        static_cast<usize>(std::clamp(settings_.burn_when_done, 0, 2)));
+    when_done_list_->set_fixed_size({200, 0});
+    when_done_list_->on_change([this](usize i) { settings_.burn_when_done = static_cast<int>(i); });
     cancel_button_ = &action_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel(); });
     next_button_ = &action_row.emplace<ui::Button>("Write next copy");
@@ -269,6 +276,11 @@ void BurnPage::apply_plan(std::filesystem::path cue, Result<CueBurnPlan> plan) {
     }
     cue_ = std::move(cue);
     plan_ = std::move(plan).value();
+    add_log("Opened " + path_to_utf8(cue_) + ": " + std::to_string(plan_->layout.tracks.size()) + " tracks, " +
+            format_sector_time(cd::layout_sectors(plan_->layout)));
+    for (const auto& note : plan_->notes) {
+        add_log("Note: " + note);
+    }
     update_rows();
     set_state(State::idle);
     if (plan_->notes.empty()) {
@@ -467,6 +479,8 @@ void BurnPage::burn_one() {
         copies_ > 1 ? verb + " copy " + std::to_string(copy_) + " of " + std::to_string(copies_) : verb;
     set_state(State::writing);
     show_notice(ui::NoticeKind::info, "", "");
+    add_log(what + " in " + selected_drive() + " at " + speed_->options()[speed_->selected()] + ", write offset " +
+            std::to_string(settings.value().write_offset));
     progress_->set_progress(0.0f);
     progress_text_->set_text(what);
     shell_.set_job("Audio CD", what, 0.0f);
@@ -519,6 +533,9 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
         }
         verify_lines_ = verify_log(r.verified.back());
         notes_label_->set_text(join_lines(verify_lines_));
+        for (const auto& line : verify_lines_) {
+            add_log(line);
+        }
     }
     if (copy_ < copies_) {
         (void)source_.eject(selected_drive());
@@ -540,6 +557,7 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
         std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT" : "") +
             (r.cdg ? ", with CD+G graphics." : ".") + (r.verified.empty() ? "" : " The verify found no difference.") +
             (test ? " The disc is still blank: a test write leaves it as it was." : ""));
+    when_done();
 }
 
 /// Compares the disc with the sheet on the worker thread.
@@ -587,6 +605,9 @@ void BurnPage::verify_disc() {
 /// Shows the result of a verification and keeps its log lines.
 void BurnPage::show_verify(const DiscVerify& result, const std::string& what) {
     verify_lines_ = verify_log(result);
+    for (const auto& line : verify_lines_) {
+        add_log(line);
+    }
     notes_label_->set_text(join_lines(verify_lines_));
     if (result.ok()) {
         show_notice(ui::NoticeKind::success, what + " is the same as the image",
@@ -595,6 +616,51 @@ void BurnPage::show_verify(const DiscVerify& result, const std::string& what) {
         show_notice(ui::NoticeKind::warning, what + " is not the same as the image",
                     verify_lines_.front() + ". The log is below the tracks.");
     }
+}
+
+/// Keeps the choice of the When done list.
+void BurnPage::set_when_done(int choice) {
+    const int clamped = std::clamp(choice, 0, 2);
+    when_done_list_->set_selected(static_cast<usize>(clamped));
+    settings_.burn_when_done = clamped;
+}
+
+/// Opens the tray or closes Dub after the last disc, as the When done list says.
+void BurnPage::when_done() {
+    switch (when_done_list_->selected()) {
+        case 1:
+            add_log("When done: the tray opens");
+            (void)source_.eject(selected_drive());
+            break;
+        case 2:
+            add_log("When done: Dub closes");
+            if (close_) {
+                close_();
+            }
+            break;
+        default: break;
+    }
+}
+
+/// Adds a line to the log, and keeps the last 2000 lines.
+void BurnPage::add_log(std::string line) {
+    constexpr usize kMaxLines = 2000;
+    if (log_.size() >= kMaxLines) {
+        log_.erase(log_.begin());
+    }
+    log_.push_back(std::move(line));
+}
+
+/// Shows the log in a read-only text area, with Copy and Close buttons.
+void BurnPage::show_log() {
+    auto dialog = std::make_unique<ui::Dialog>("Log of Burn › Disc or floppy", 760.0F);
+    const std::string text = log_.empty() ? std::string("No job yet.") : join_lines(log_);
+    auto& area = dialog->set_body(std::make_unique<ui::TextArea>(text));
+    area.set_read_only(true);
+    area.set_rows(18);
+    dialog->add_button("Copy", [this, text] { root_.context().set_clipboard_text(text); });
+    dialog->add_button("Close", {}, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
 /// Reads the disc state on the worker thread.
@@ -623,6 +689,7 @@ void BurnPage::apply_media(Result<MediaState> state) {
         media_text_ = describe_media(*media_);
     }
     media_label_->set_text(media_text_);
+    add_log("Disc: " + media_text_);
     set_state(state_);
 }
 
@@ -767,6 +834,7 @@ void BurnPage::set_state(State state) {
     keep_box_->set_enabled(idle);
     drive_list_->set_enabled(idle && !drives_.empty());
     speed_->set_enabled(idle);
+    when_done_list_->set_enabled(idle || state == State::waiting);
     copies_list_->set_enabled(idle);
     test_box_->set_enabled(idle);
     cd_text_box_->set_enabled(idle);
@@ -784,6 +852,9 @@ void BurnPage::set_state(State state) {
 
 /// Shows the notice of the kind with the text, and hides the others.
 void BurnPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+    if (!title.empty()) {
+        add_log(title + (detail.empty() ? "" : ": " + detail));
+    }
     for (auto* n : notices_) {
         const bool show = !title.empty() && n->kind() == kind;
         n->set_visible(show);
