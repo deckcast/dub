@@ -205,7 +205,7 @@ Clean room: a format note `dub/clean-room/vcd-format.md` in the project files, f
 | 6 | Make the disc: a BIN/CUE image, then write it with the CD writer of milestone 2 (disc-at-once). An optional data area with extra files |
 | 7 | Copy and Explore: read the MPEG tracks of a VCD or SVCD (Form 2 sectors) to `.mpg` files, and show the tracks, entries and PBC lists. Open an existing VCD or SVCD image as a project |
 | 8 | Tests: the test discs from the vectors play in software players. Tests on real DVD and VCD players (needs hardware) |
-| 9 | CD-i: an original VCD player program in the `CDI` folder, for CD-i players with the Digital Video Cartridge. It plays the sequences and the PBC lists with the remote control. Build it with cdi-sdk (clang-retro), whose libcdi plays MPEG streams on the cartridge. Test it in MAME (`cdimono1` with the cartridge) with player firmware from the user. SVCD has no CD-i program, because the cartridge does not decode MPEG-2 |
+| 9 | CD-i: an original VCD player program in the `CDI` folder, for CD-i players with the Digital Video Cartridge. It plays the sequences and the PBC lists with the remote control. Build it with cdi-sdk (clang-retro), whose libcdi plays MPEG streams on the cartridge. Test it in MAME (`cdimono1` with the cartridge) with player firmware from the user. SVCD has no CD-i program, because the cartridge does not decode MPEG-2. **Status:** the player (`player/vcd`) and `vcd_cdi_folder` are done and pass the emulated 68000 test; step 4 puts the folder on each VCD. See [vcd-cdi-player.md](vcd-cdi-player.md) |
 
 The Mode 2 sector code of step 1 is shared with CD-i. If the shelved CD-i work adds it to core first, step 1 uses that code.
 

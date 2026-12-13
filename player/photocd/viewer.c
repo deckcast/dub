@@ -10,7 +10,7 @@
  * Rules for this file: no writable global or static data (the code is a read-only OS-9
  * module), no C library, and only the short type names from os9.h.
  */
-#include "os9.h"
+#include "../common/os9.h"
 
 #define WIDTH 384
 #define FULL_LINES 280

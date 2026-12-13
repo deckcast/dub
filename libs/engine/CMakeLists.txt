@@ -32,6 +32,7 @@ dub_add_library(engine
     src/rip_session.cpp
     src/time_format.cpp
     src/user_dirs.cpp
+    src/vcd_cdi.cpp
     src/version.cpp
     src/wav_writer.cpp
   DEPS
@@ -70,6 +71,7 @@ dub_add_library(engine
     tests/sacd_copy_test.cpp
     tests/time_format_test.cpp
     tests/user_dirs_test.cpp
+    tests/vcd_cdi_test.cpp
     tests/wav_writer_test.cpp
   TEST_DEPS
     dub_test_support
@@ -96,3 +98,13 @@ foreach(target dub_engine_tests dub_engine_bench)
     target_link_libraries(${target} PRIVATE deckcast::zlib)
   endif()
 endforeach()
+
+# The CD-i VCD player module (player/vcd) is built with cdi-sdk (clang-retro). libcdi (MIT) and parts of
+# the C library (picolibc) are linked into it.
+if(COMMAND dc_about_add_component)
+  dc_about_add_component(NAME libcdi VERSION 19a02fa LICENSE MIT HOMEPAGE https://github.com/clang-retro/cdi-sdk
+                         LICENSE_FILE "${PROJECT_SOURCE_DIR}/player/vcd/LICENSE.libcdi")
+  dc_about_add_component(NAME picolibc VERSION clang-retro LICENSE BSD-3-Clause
+                         HOMEPAGE https://github.com/clang-retro/picolibc
+                         LICENSE_FILE "${PROJECT_SOURCE_DIR}/player/vcd/LICENSE.picolibc")
+endif()

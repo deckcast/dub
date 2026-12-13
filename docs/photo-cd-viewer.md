@@ -48,13 +48,13 @@ The system calls and the display instructions are the ones in the clean-room des
 
 ## Source and build
 
-The source is in `player/photocd`: `viewer.c`, `start.s` (the entry point, the system call gate and the 32-bit arithmetic) and `os9.h`. The program has no writable static data, because a module is read-only.
+The source is in `player/photocd`: `viewer.c` and `start.s` (the entry point). The system call gate and the 32-bit arithmetic (`os9gate.s`), `os9.h` and the build helper `build68k.py` are in `player/common`. The program has no writable static data, because a module is read-only.
 
 1. Install the 68000 cross compiler (`gcc-m68k-linux-gnu` on Ubuntu).
 2. Run `python3 -I player/photocd/build.py`. The script writes `libs/engine/src/photo_cd_viewer_code.inc`.
 3. Commit the new include file. A normal Dub build uses the committed file and does not need the cross compiler.
 
-The CI job **CD-i Photo CD viewer** builds the program again and stops when the include file is different. Then it runs `player/photocd/smoke_test.py`. This test runs the viewer on an emulated 68000 (Unicorn) with a small fake of the system calls. It checks the order of the pictures, the clicks, the line tables, the 240-line fallback and the exit status. It does not show that a real player shows the pictures.
+The CI job **CD-i programs** builds the program again and stops when the include file is different. Then it runs `player/photocd/smoke_test.py`. This test runs the viewer on an emulated 68000 (Unicorn) with a small fake of the system calls. It checks the order of the pictures, the clicks, the line tables, the 240-line fallback and the exit status. It does not show that a real player shows the pictures.
 
 ## Test on a CD-i player
 
