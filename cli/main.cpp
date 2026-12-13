@@ -1094,6 +1094,7 @@ int run_usb(const dub::cli::Options& o) {
     dub::UsbWriteSettings settings;
     settings.verify = o.usb_verify;
     settings.ntfs = o.usb_ntfs;
+    settings.split_wim = o.usb_split_wim;
     settings.mode = o.usb_mode.value_or(facts.value().suggested_mode());
     if (!o.quiet) {
         std::fprintf(stderr, "%s\nMode: %s\n", dub::describe_usb_image(facts.value()).c_str(),
@@ -1115,6 +1116,11 @@ int run_usb(const dub::cli::Options& o) {
     std::printf("Image: %s, %s, MD5 %s%s\n", dc::path_to_utf8(o.usb_image).c_str(),
                 dub::usb_write_mode_name(settings.mode), result.value().image_md5.c_str(),
                 settings.mode == dub::UsbWriteMode::uefi ? " (of the files)" : "");
+    if (result.value().wim_parts > 0) {
+        std::printf("sources/install.wim: %zu .swm parts\n", result.value().wim_parts);
+    } else if (result.value().split) {
+        std::printf("Partitions: FAT32 boot partition and NTFS partition\n");
+    }
     for (const auto& d : result.value().drives) {
         std::printf("%s\n", dub::describe_usb_drive(d, o.usb_verify).c_str());
     }

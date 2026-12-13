@@ -10,6 +10,7 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/wim_split.hpp>
 
 #include <algorithm>
 #include <array>
@@ -226,12 +227,80 @@ u64 boot_partition_bytes(const std::vector<fs::FatNode>& nodes) {
     return std::max<u64>(64ULL << 20U, (bytes + (1ULL << 20U) - 1) / (1ULL << 20U) * (1ULL << 20U));
 }
 
+/// The files of a UEFI drive: the FAT32 files of a drive with one partition, or the NTFS layout.
+struct UefiPlan {
+    std::vector<fs::FatNode> files;  ///< The files of the single FAT32 partition, when ntfs is false.
+    bool ntfs{false};                ///< Make a FAT32 boot partition and an NTFS partition with all the files.
+    usize wim_parts{0};              ///< The parts of sources/install.wim in files, or 0 when it is not split.
+};
+
+/// Tells if a path is sources/install.wim, the Windows image of a Windows ISO.
+bool is_install_wim(std::string_view path) {
+    return same_path(path, "sources/install.wim");
+}
+
+/// Splits sources/install.wim into sources/install.swm, install2.swm, ... and gives the other files with the parts
+/// in its place. It fails with the error of split_wim().
+Result<std::vector<fs::FatNode>> nodes_with_split_wim(const IsoFiles& iso, u64 max_part, usize& parts) {
+    std::vector<fs::FatNode> out;
+    for (const auto& n : iso.nodes) {
+        if (n.folder || !is_install_wim(n.path)) {
+            out.push_back(n);
+            continue;
+        }
+        fs::WimSplitOptions options;
+        options.max_part_bytes = max_part;
+        auto split = fs::split_wim(n.size, n.read, "install", options);
+        if (!split.ok()) {
+            return split.error();
+        }
+        const std::string folder = n.path.substr(0, n.path.size() - std::string_view("install.wim").size());
+        for (auto& part : split.value()) {
+            fs::FatNode node;
+            node.path = folder + part.name;
+            node.size = part.size;
+            node.modified = n.modified;
+            node.read = std::move(part.read);
+            out.push_back(std::move(node));
+        }
+        parts = split.value().size();
+    }
+    return out;
+}
+
+/// Chooses the files of the UEFI drives. An ISO without files of 4 GiB or more gets one FAT32 partition. When the
+/// only such file is sources/install.wim, or when split_wim is set and the ISO has sources/install.wim, it is split
+/// into parts on the one FAT32 partition, as Windows Setup reads them. Other ISOs with such files, an install.wim
+/// that cannot be split (solid resources), and ntfs give the NTFS layout.
+UefiPlan plan_uefi(const IsoFiles& iso, const UsbWriteSettings& settings) {
+    UefiPlan plan;
+    const bool has_wim = std::any_of(iso.nodes.begin(), iso.nodes.end(),
+                                     [](const fs::FatNode& n) { return !n.folder && is_install_wim(n.path); });
+    const bool only_wim =
+        !iso.large_files.empty() && std::all_of(iso.large_files.begin(), iso.large_files.end(),
+                                                [](const std::string& p) { return is_install_wim(p); });
+    if (!settings.ntfs && has_wim && (only_wim || settings.split_wim)) {
+        auto split = nodes_with_split_wim(iso, settings.wim_part_bytes, plan.wim_parts);
+        if (split.ok()) {
+            plan.files = std::move(split).value();
+            return plan;
+        }
+        plan.wim_parts = 0;
+    }
+    plan.ntfs = settings.ntfs || !iso.large_files.empty();
+    if (!plan.ntfs) {
+        plan.files = iso.nodes;
+    }
+    return plan;
+}
+
 /// Makes one drive bootable with UEFI: clears the old tables, writes the volumes with the files, then the MBR.
-/// An ISO without files of 4 GiB or more gets one FAT32 partition. An ISO with such files (or any ISO when ntfs is
-/// true) gets an active FAT32 boot partition (type 0Ch) with the boot files and an NTFS partition (type 07h) with all
-/// the files. The progress of this drive goes from 0 to 1.
-Result<UefiDrive> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const std::string& label, bool ntfs,
-                                   const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+/// Without plan.ntfs, the drive gets one FAT32 partition with plan.files. With plan.ntfs, it gets an active FAT32
+/// boot partition (type 0Ch) with the boot files and an NTFS partition (type 07h) with all the files. The progress
+/// of this drive goes from 0 to 1.
+Result<UefiDrive> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const UefiPlan& plan,
+                                   const std::string& label, const std::function<void(f64)>& progress,
+                                   const std::atomic<bool>* cancel) {
     const u32 ss = drive.sector_size();
     const u64 first = kPartitionStart / ss;
     const u64 sectors = std::min<u64>(drive.size() / ss > first ? drive.size() / ss - first : 0, 0xFFFFFFFFULL);
@@ -240,12 +309,12 @@ Result<UefiDrive> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, con
     }
     const u32 id = static_cast<u32>(std::chrono::system_clock::now().time_since_epoch().count());
     UefiDrive out;
-    out.split = ntfs || !iso.large_files.empty();
+    out.split = plan.ntfs;
     std::vector<const fs::FatNode*> sources;
     if (out.split) {
         sources = boot_nodes(iso);
     } else {
-        for (const auto& n : iso.nodes) {
+        for (const auto& n : plan.files) {
             sources.push_back(&n);
         }
     }
@@ -410,8 +479,11 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
             return fail(ErrorCode::invalid_argument, t.device + ": " + plan.error().message);
         }
     }
+    const UefiPlan plan = plan_uefi(iso, settings);
     UsbWriteResult result;
     result.image = image;
+    result.split = plan.ntfs;
+    result.wim_parts = plan.wim_parts;
     result.image_bytes = size;
     result.mode = UsbWriteMode::uefi;
     const f64 share = 1.0 / static_cast<f64>(targets.size());
@@ -427,8 +499,7 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
                 }
             };
         };
-        auto report =
-            write_uefi_drive(*targets[i].drive, iso, iso.label, settings.ntfs, step(0.0, write_share), cancel);
+        auto report = write_uefi_drive(*targets[i].drive, iso, plan, iso.label, step(0.0, write_share), cancel);
         if (!report.ok()) {
             if (report.error().code == ErrorCode::conflict) {
                 return report.error();
@@ -438,7 +509,6 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
             continue;
         }
         r.written = report.value().written;
-        result.split = report.value().split;
         if (auto flushed = targets[i].drive->flush(); !flushed.ok()) {
             r.error = flushed.error().message;
         } else if (settings.verify) {
@@ -502,6 +572,9 @@ Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
     facts.from_udf = iso.value().udf != nullptr;
     facts.file_bytes = iso.value().file_bytes;
     facts.large_files = iso.value().large_files;
+    if (!facts.large_files.empty()) {
+        facts.wim_parts = plan_uefi(iso.value(), {}).wim_parts;
+    }
     for (const auto& node : iso.value().nodes) {
         if (node.folder) {
             continue;
@@ -541,7 +614,8 @@ std::string describe_usb_image(const UsbImageFacts& facts) {
         line += ", UEFI boot file " + facts.efi_loader;
     }
     if (!facts.large_files.empty()) {
-        line += ", " + std::to_string(facts.large_files.size()) + " files of 4 GiB or more";
+        line += ", " + std::to_string(facts.large_files.size()) + (facts.large_files.size() == 1 ? " file" : " files") +
+                " of 4 GiB or more";
     }
     return line;
 }

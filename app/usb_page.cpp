@@ -178,7 +178,7 @@ void UsbPage::set_image(const std::filesystem::path& image) {
 }
 
 /// Shows the facts in one line and selects the mode of the image. A file of 4 GiB or more gets a note about the
-/// NTFS partition.
+/// split install.wim or the NTFS partition.
 void UsbPage::apply_facts(Result<UsbImageFacts> facts) {
     set_state(State::idle);
     if (!facts.ok()) {
@@ -192,6 +192,11 @@ void UsbPage::apply_facts(Result<UsbImageFacts> facts) {
     if (facts_->volume && !facts_->hybrid && facts_->efi_loader.empty()) {
         show_notice(ui::NoticeKind::warning, "This ISO has no UEFI boot file and no partition table",
                     "A drive written as it is may not start a computer. The ISO may boot only from a disc.");
+    } else if (facts_->wim_parts > 0) {
+        show_notice(ui::NoticeKind::info, "A file is 4 GiB or larger",
+                    facts_->large_files.front() + ": FAT32 cannot keep it. For a bootable copy, Dub splits it into " +
+                        std::to_string(facts_->wim_parts) +
+                        " parts (install.swm, install2.swm, ...), which Windows Setup reads.");
     } else if (!facts_->large_files.empty()) {
         show_notice(ui::NoticeKind::info, "A file is 4 GiB or larger",
                     facts_->large_files.front() +
@@ -256,7 +261,7 @@ void UsbPage::confirm_write() {
             text += "\n" + describe_removable_drive(d);
         }
     }
-    const bool split = facts_ && !facts_->large_files.empty();
+    const bool split = facts_ && !facts_->large_files.empty() && facts_->wim_parts == 0;
     if (mode_ != UsbWriteMode::uefi) {
         text += "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
     } else if (split) {

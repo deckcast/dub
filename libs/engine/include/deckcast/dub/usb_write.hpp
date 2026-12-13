@@ -24,8 +24,8 @@ namespace dc::dub {
 enum class UsbWriteMode {
     as_is,  ///< Write the image as it is, from the first sector. For hybrid ISOs and drive images.
     uefi,   ///< Make an MBR with one FAT32 partition and copy the files of the ISO to it. UEFI boots from
-            ///< \EFI\BOOT. For ISOs that are not hybrid. An ISO with a file of 4 GiB or more also gets an NTFS
-            ///< partition with all the files.
+            ///< \EFI\BOOT. For ISOs that are not hybrid. A Windows install.wim of 4 GiB or more is split into
+            ///< .swm parts. An ISO with another file of 4 GiB or more also gets an NTFS partition with all the files.
 };
 
 /// Gives the name of a mode for the command line: "as-is" or "uefi".
@@ -39,6 +39,8 @@ struct UsbWriteSettings {
     bool verify{true};                       ///< Read each drive again after the write and compare it with the image.
     UsbWriteMode mode{UsbWriteMode::as_is};  ///< How the image goes on the drives.
     bool ntfs{false};  ///< uefi mode: also make the NTFS partition with all the files when no file is 4 GiB or more.
+    bool split_wim{false};  ///< uefi mode: split sources/install.wim into .swm parts when it is less than 4 GiB too.
+    u64 wim_part_bytes{u64{3800} << 20U};  ///< uefi mode: the largest part of a split install.wim.
 };
 
 /// The facts of an image for a USB drive.
@@ -52,7 +54,8 @@ struct UsbImageFacts {
     usize files{0};                        ///< The files of the volume.
     u64 file_bytes{0};                     ///< The bytes of the files.
     std::string efi_loader;                ///< The UEFI boot file, for example "EFI/BOOT/BOOTX64.EFI", or empty.
-    std::vector<std::string> large_files;  ///< The files of 4 GiB or more, which go to an NTFS partition.
+    std::vector<std::string> large_files;  ///< The files of 4 GiB or more.
+    usize wim_parts{0};  ///< The .swm parts of sources/install.wim in uefi mode, or 0 when the large files go to NTFS.
 
     /// Gives the mode that fits the image: as_is for a hybrid image or an image without a volume of files, and uefi
     /// for an ISO with a UEFI boot file and no partition table.
@@ -91,6 +94,8 @@ struct UsbWriteResult {
     UsbWriteMode mode{UsbWriteMode::as_is};  ///< The mode of the write.
     bool split{false};                       ///< uefi mode: the drives have a FAT32 boot partition and an NTFS
                                              ///< partition, because the ISO has a file of 4 GiB or more.
+    usize wim_parts{0};                      ///< uefi mode: sources/install.wim went to the drives as this many
+                                             ///< .swm parts, or 0.
     u64 image_bytes{0};                      ///< The size of the image.
     std::string image_md5;                   ///< The MD5 of the image.
     std::vector<UsbDriveResult> drives;      ///< The result of each drive, in the order of the targets.
@@ -101,8 +106,11 @@ struct UsbWriteResult {
 
 /// Writes the image to each drive with the mode of the settings. In uefi mode, each drive in turn gets a new MBR
 /// with one active FAT32 partition (type 0Ch) from 1 MiB to the end, with the files and folders of the UDF volume
-/// (when the image has one) or of the ISO 9660 volume, and the volume label. When the ISO has a file of 4 GiB or
-/// more, the drive gets two partitions instead: an active FAT32 boot partition with the files that boot (for a
+/// (when the image has one) or of the ISO 9660 volume, and the volume label. When the only file of 4 GiB or more is
+/// sources/install.wim (or with split_wim), the image goes to the partition as sources/install.swm, install2.swm, ...
+/// (dc::fs::split_wim()), which Windows Setup reads; the verify compares the parts. When the ISO has another file of
+/// 4 GiB or more, an install.wim that cannot be split (solid resources), or with ntfs, the drive gets two partitions
+/// instead: an active FAT32 boot partition with the files that boot (for a
 /// Windows ISO, all except sources, and sources/boot.wim), then an NTFS partition (type 07h) to the end with all
 /// the files. UEFI starts from the FAT32 partition, and Windows Setup finds install.wim on the NTFS partition. The
 /// verify then reads each file from each partition and compares it with the ISO; the MD5 values are of the files

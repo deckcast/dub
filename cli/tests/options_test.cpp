@@ -473,6 +473,10 @@ TEST(Options, Usb) {
     o = parse_options({"usb", "win.iso", "--to", "/dev/sdb", "--mode", "uefi", "--ntfs"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_TRUE(o.value().usb_ntfs);
+    EXPECT_FALSE(o.value().usb_split_wim);
+    o = parse_options({"usb", "win.iso", "--to", "/dev/sdb", "--split-wim"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().usb_split_wim);
     EXPECT_FALSE(parse_options({"usb", "live.iso", "--to", "/dev/sdb", "--mode", "bios"}).ok());
     EXPECT_FALSE(parse_options({"usb", "rescue.img"}).ok());
     EXPECT_FALSE(parse_options({"usb", "--to", "/dev/sdb"}).ok());
