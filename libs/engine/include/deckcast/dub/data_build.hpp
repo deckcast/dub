@@ -72,6 +72,10 @@ struct DataBuildSettings {
                                                     ///< GiB and more).
     bool overwrite{false};                          ///< Replace the image file when it exists.
     std::vector<BootImage> boot;  ///< The boot images, at most 8. The first is the default entry. Needs ISO 9660.
+    bool hybrid{false};  ///< Write a hybrid partition table, so that the image also boots from a USB drive. Needs a
+                         ///< UEFI boot image or hybrid_code.
+    std::filesystem::path hybrid_code;  ///< The BIOS boot code of a hybrid image, such as isohdpfx.bin of SYSLINUX
+                                        ///< (432 to 512 bytes). Needs a BIOS boot image. Sets hybrid.
 };
 
 /// The result of a data image.

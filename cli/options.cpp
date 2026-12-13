@@ -215,6 +215,8 @@ std::string usage() {
            "  --boot-sectors N     The 512-byte sectors that the BIOS loads, 1 to 65535 (default: 4)\n"
            "  --boot-id TEXT       The developer ID of the boot catalog, up to 24 characters\n"
            "  --boot-info-table    Write the boot information table into the BIOS image (ISOLINUX)\n"
+           "  --hybrid             Also make the image bootable from a USB drive (needs --boot-efi or --hybrid-code)\n"
+           "  --hybrid-code FILE   The BIOS boot code of a USB drive, such as isohdpfx.bin; needs --boot\n"
            "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
@@ -493,6 +495,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.boot_bios.id = v.value();
         } else if (a == "--boot-info-table" && o.command == Command::build) {
             o.boot_bios.info_table = true;
+        } else if (a == "--hybrid" && o.command == Command::build) {
+            o.data_build.hybrid = true;
+        } else if (a == "--hybrid-code" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.data_build.hybrid_code = v.value();
         } else if (a == "--iso-level" && o.command == Command::build) {
             auto v = value(a);
             if (!v.ok()) {
