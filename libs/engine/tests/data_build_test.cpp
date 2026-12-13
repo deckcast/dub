@@ -116,6 +116,46 @@ TEST(DataBuild, UdfAloneAndTwoSources) {
     EXPECT_FALSE(fs::open_iso9660(source).ok());
 }
 
+/// Builds a bootable image with a BIOS and a UEFI boot image: the boot record follows the primary descriptor, and
+/// the catalog points to the bytes of each image.
+TEST(DataBuild, Bootable) {
+    test::TestDir dir;
+    write_file(dir.path() / "boot" / "loader.bin", 2048, 9);
+    write_file(dir.path() / "boot" / "efi.img", 4096, 3);
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir)};
+    s.output = dir.path() / "boot.iso";
+    BootImage bios;
+    bios.file = dir.path() / "boot" / "loader.bin";
+    bios.id = "Dub";
+    BootImage efi;
+    efi.file = dir.path() / "boot" / "efi.img";
+    efi.platform = fs::BootPlatform::efi;
+    s.boot = {bios, efi};
+    auto report = build_data_image(s);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const std::vector<u8> bytes = read_file(s.output);
+    const u8* record = bytes.data() + 17 * 2048;
+    EXPECT_EQ(std::memcmp(record + 7, "EL TORITO SPECIFICATION", 23), 0);
+    const u32 catalog = record[71] | (u32{record[72]} << 8U) | (u32{record[73]} << 16U);
+    const u8* c = bytes.data() + catalog * 2048;
+    EXPECT_EQ(c[32], 0x88);
+    const u32 bios_block = c[40] | (u32{c[41]} << 8U) | (u32{c[42]} << 16U);
+    EXPECT_EQ(std::vector<u8>(bytes.data() + bios_block * 2048, bytes.data() + bios_block * 2048 + 2048),
+              read_file(bios.file));
+    EXPECT_EQ(c[64], 0x91);
+    EXPECT_EQ(c[65], 0xEF);
+
+    s.boot[1].file = dir.path() / "boot" / "missing.img";
+    s.overwrite = true;
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::not_found);
+    s.boot = {bios};
+    s.systems = FileSystems::udf;
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::invalid_argument);
+    EXPECT_EQ(parse_boot_emulation("1.44").value(), fs::BootEmulation::floppy_1_44);
+    EXPECT_FALSE(parse_boot_emulation("zip").ok());
+}
+
 /// Refuses an image that exists, a source that does not exist and a bad level, and removes the image after a
 /// cancel.
 TEST(DataBuild, ErrorsAndCancel) {

@@ -107,6 +107,10 @@ struct Options {
     DataBuildSettings data_build;
     /// The name of the image file of the build command. Empty: the label and ".iso" (".udf" for UDF alone).
     std::string data_build_name;
+    /// The BIOS boot image of the build command (--boot), with the settings of the --boot-... options.
+    BootImage boot_bios;
+    /// The UEFI boot image of the build command (--boot-efi).
+    std::filesystem::path boot_efi;
 };
 
 /// Gives the usage text.

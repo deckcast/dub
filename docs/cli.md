@@ -154,8 +154,15 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | `--fs F` | The file systems: `iso`, `iso+joliet`, `iso+joliet+udf`, `iso+udf` (the default) or `udf` |
 | `--udf R` | The UDF revision: `1.02` (the default), `1.50`, `2.00`, `2.01`, `2.50` or `2.60`. From 2.50, the folders are in a metadata partition |
 | `--iso-level N` | The ISO 9660 level: `1` (8.3 names, the default), `2` (31 characters) or `3`. Only level 3 takes files of 4 GiB and more |
+| `--boot FILE` | Make the disc bootable on a BIOS computer with this boot image (El Torito). The image is on the disc but not in the folders |
+| `--boot-efi FILE` | Make the disc bootable on a UEFI computer with this image, usually a FAT image with `EFI/BOOT/BOOTX64.EFI`. The firmware loads the whole image |
+| `--boot-emulation E` | The emulation of the BIOS image: `none` (the default), `1.2`, `1.44` or `2.88` (a floppy image of that size), or `hd` (a hard disk image) |
+| `--boot-segment HEX` | The load segment of the BIOS image. The default is `07C0` |
+| `--boot-sectors N` | The 512-byte sectors that the BIOS loads, with no emulation. The default is 4 |
+| `--boot-id TEXT` | The developer ID in the boot catalog, up to 24 characters |
+| `--boot-info-table` | Write the boot information table into the BIOS image, as ISOLINUX needs |
 
-For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`. The program writes the path of the image. Write the image to a disc with `burn`.
+For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`, or for a bootable disc `deckcast-dub-cli build ~/rescue --boot ~/rescue-boot/isolinux.bin --boot-info-table --boot-efi ~/rescue-boot/efi.img`. The program writes the path of the image. Write the image to a disc with `burn`.
 
 ### Data discs
 

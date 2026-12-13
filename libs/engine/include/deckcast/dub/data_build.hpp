@@ -41,6 +41,21 @@ enum class FileSystems {
 /// invalid_argument for another text.
 [[nodiscard]] Result<fs::UdfRevision> parse_udf_revision(std::string_view text);
 
+/// One boot image of a bootable data image.
+struct BootImage {
+    std::filesystem::path file;                            ///< The boot image file.
+    fs::BootPlatform platform{fs::BootPlatform::x86};      ///< The platform: BIOS (x86) or UEFI (efi).
+    fs::BootEmulation emulation{fs::BootEmulation::none};  ///< The emulation.
+    u16 load_segment{0};                                   ///< The load segment. 0 is the default, 0x07C0.
+    u16 sectors{0};          ///< The 512-byte sectors to load. 0: 4 for BIOS, the whole image for UEFI.
+    std::string id;          ///< The developer ID, up to 24 characters.
+    bool info_table{false};  ///< Write the boot information table into the image, as ISOLINUX needs.
+};
+
+/// Reads a boot emulation: "none", "1.2", "1.44", "2.88" or "hd". It fails with invalid_argument for
+/// another text.
+[[nodiscard]] Result<fs::BootEmulation> parse_boot_emulation(std::string_view text);
+
 /// The settings of a data image.
 struct DataBuildSettings {
     /// The files and folders, in order. One folder alone gives its contents to the root folder of
@@ -56,6 +71,7 @@ struct DataBuildSettings {
     s32 iso_level{1};                               ///< The ISO 9660 level: 1 (8.3 names), 2 or 3 (files of 4
                                                     ///< GiB and more).
     bool overwrite{false};                          ///< Replace the image file when it exists.
+    std::vector<BootImage> boot;  ///< The boot images, at most 8. The first is the default entry. Needs ISO 9660.
 };
 
 /// The result of a data image.

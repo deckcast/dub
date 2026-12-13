@@ -365,6 +365,18 @@ TEST(Options, Build) {
     EXPECT_FALSE(parse_options({"build", "x", "--fs", "hfs"}).ok());
     EXPECT_FALSE(parse_options({"build", "x", "--udf", "3.0"}).ok());
     EXPECT_FALSE(parse_options({"build", "x", "--iso-level", "4"}).ok());
+
+    o = parse_options({"build", "x", "--boot", "isolinux.bin", "--boot-efi", "efi.img", "--boot-segment", "1000",
+                       "--boot-sectors", "8", "--boot-id", "Dub", "--boot-info-table"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    ASSERT_EQ(o.value().data_build.boot.size(), 2U);
+    EXPECT_EQ(o.value().data_build.boot[0].file, std::filesystem::path("isolinux.bin"));
+    EXPECT_EQ(o.value().data_build.boot[0].load_segment, 0x1000);
+    EXPECT_EQ(o.value().data_build.boot[0].sectors, 8);
+    EXPECT_TRUE(o.value().data_build.boot[0].info_table);
+    EXPECT_EQ(o.value().data_build.boot[1].platform, fs::BootPlatform::efi);
+    EXPECT_FALSE(parse_options({"build", "x", "--boot-segment", "G0"}).ok());
+    EXPECT_FALSE(parse_options({"build", "x", "--boot-emulation", "zip"}).ok());
 }
 
 }  // namespace

@@ -208,6 +208,13 @@ std::string usage() {
            "  --udf R              The UDF revision: 1.02 (default), 1.50, 2.00, 2.01, 2.50 or 2.60\n"
            "  --iso-level N        The ISO 9660 level: 1 (8.3 names, default), 2 (31 characters) or 3\n"
            "                       (also files of 4 GiB and more)\n"
+           "  --boot FILE          Make the disc bootable on a BIOS computer with this boot image\n"
+           "  --boot-efi FILE      Make the disc bootable on a UEFI computer with this image (a FAT image)\n"
+           "  --boot-emulation E   The emulation of the BIOS image: none (default), 1.2, 1.44, 2.88 or hd\n"
+           "  --boot-segment HEX   The load segment of the BIOS image (default: 07C0)\n"
+           "  --boot-sectors N     The 512-byte sectors that the BIOS loads, 1 to 65535 (default: 4)\n"
+           "  --boot-id TEXT       The developer ID of the boot catalog, up to 24 characters\n"
+           "  --boot-info-table    Write the boot information table into the BIOS image (ISOLINUX)\n"
            "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
@@ -437,6 +444,55 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "--udf: " + revision.error().message);
             }
             o.data_build.udf = revision.value();
+        } else if ((a == "--boot" || a == "--boot-efi") && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            (a == "--boot" ? o.boot_bios.file : o.boot_efi) = v.value();
+        } else if (a == "--boot-emulation" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto e = parse_boot_emulation(v.value());
+            if (!e.ok()) {
+                return fail(ErrorCode::invalid_argument, "--boot-emulation: " + e.error().message);
+            }
+            o.boot_bios.emulation = e.value();
+        } else if (a == "--boot-segment" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            u32 segment = 0;
+            const auto& t = v.value();
+            const auto r = std::from_chars(t.data(), t.data() + t.size(), segment, 16);
+            if (t.empty() || r.ec != std::errc() || r.ptr != t.data() + t.size() || segment > 0xFFFF) {
+                return fail(ErrorCode::invalid_argument, "--boot-segment needs a hex number up to FFFF");
+            }
+            o.boot_bios.load_segment = static_cast<u16>(segment);
+        } else if (a == "--boot-sectors" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 1, 65535);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--boot-sectors needs 1 to 65535");
+            }
+            o.boot_bios.sectors = static_cast<u16>(*n);
+        } else if (a == "--boot-id" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value().size() > 24) {
+                return fail(ErrorCode::invalid_argument, "--boot-id needs at most 24 characters");
+            }
+            o.boot_bios.id = v.value();
+        } else if (a == "--boot-info-table" && o.command == Command::build) {
+            o.boot_bios.info_table = true;
         } else if (a == "--iso-level" && o.command == Command::build) {
             auto v = value(a);
             if (!v.ok()) {
@@ -739,6 +795,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     }
     if (o.command == Command::build) {
         o.data_build.overwrite = o.settings.overwrite;
+        if (!o.boot_bios.file.empty()) {
+            o.data_build.boot.push_back(o.boot_bios);
+        }
+        if (!o.boot_efi.empty()) {
+            BootImage efi;
+            efi.file = o.boot_efi;
+            efi.platform = fs::BootPlatform::efi;
+            efi.id = o.boot_bios.id;
+            o.data_build.boot.push_back(efi);
+        }
         o.data_build.output =
             o.data_build_name.empty() ? o.settings.output_dir : o.settings.output_dir / o.data_build_name;
     }

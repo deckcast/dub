@@ -128,6 +128,26 @@ Result<fs::UdfRevision> parse_udf_revision(std::string_view text) {
     return Error{ErrorCode::invalid_argument, "The UDF revision must be 1.02, 1.50, 2.00, 2.01, 2.50 or 2.60"};
 }
 
+/// Looks the text up.
+Result<fs::BootEmulation> parse_boot_emulation(std::string_view text) {
+    if (text == "none") {
+        return fs::BootEmulation::none;
+    }
+    if (text == "1.2") {
+        return fs::BootEmulation::floppy_1_2;
+    }
+    if (text == "1.44") {
+        return fs::BootEmulation::floppy_1_44;
+    }
+    if (text == "2.88") {
+        return fs::BootEmulation::floppy_2_88;
+    }
+    if (text == "hd") {
+        return fs::BootEmulation::hard_disk;
+    }
+    return Error{ErrorCode::invalid_argument, "The boot emulation must be none, 1.2, 1.44, 2.88 or hd"};
+}
+
 /// Converts the file time to the system clock, then to the local calendar time and its offset from UTC.
 fs::DateTime file_date(const std::filesystem::path& path) {
     std::error_code ec;
@@ -236,6 +256,21 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
     const bool udf = settings.systems == FileSystems::iso9660_joliet_udf ||
                      settings.systems == FileSystems::iso9660_udf || settings.systems == FileSystems::udf;
     options.udf = udf ? settings.udf : fs::UdfRevision::none;
+    for (const BootImage& image : settings.boot) {
+        fs::BootEntry e;
+        e.platform = image.platform;
+        e.emulation = image.emulation;
+        e.load_segment = image.load_segment;
+        e.sectors = image.sectors;
+        e.id = image.id;
+        e.info_table = image.info_table;
+        e.size = std::filesystem::file_size(image.file, ec);
+        if (ec) {
+            return Error{ErrorCode::not_found, "The boot image " + image.file.string() + " does not exist."};
+        }
+        e.read = fs::file_reader(image.file);
+        options.boot.push_back(std::move(e));
+    }
     if (auto plan = builder.plan(options); !plan.ok()) {
         return plan.error();
     }
