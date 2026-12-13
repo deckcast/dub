@@ -28,6 +28,7 @@
 
 #include "app_settings.hpp"
 #include "burn_page.hpp"
+#include "convert_audio_page.hpp"
 #include "convert_image_page.hpp"
 #include "data_disc_page.hpp"
 #include "disc_source.hpp"
@@ -97,6 +98,8 @@ public:
     [[nodiscard]] SacdPage& sacd_page() noexcept { return *sacd_page_; }
     /// Gives the Convert › Disc image page.
     [[nodiscard]] ConvertImagePage& convert_image_page() noexcept { return *convert_image_page_; }
+    /// Gives the Convert › Audio files page.
+    [[nodiscard]] ConvertAudioPage& convert_audio_page() noexcept { return *convert_audio_page_; }
     /// Gives the Copy › Photo CD page.
     [[nodiscard]] PhotoCdPage& photo_cd_page() noexcept { return *photo_cd_page_; }
     /// Gives the Burn › Disc or floppy page.
@@ -306,6 +309,8 @@ private:
     std::unique_ptr<Shell> shell_;         ///< The frame. The rip widgets are in its Copy › CD or DVD page.
     std::unique_ptr<SacdPage> sacd_page_;  ///< The Copy › SACD image page. It is destroyed before the shell.
     std::unique_ptr<ConvertImagePage> convert_image_page_;  ///< The Convert › Disc image page. It is destroyed before
+                                                            ///< the shell.
+    std::unique_ptr<ConvertAudioPage> convert_audio_page_;  ///< The Convert › Audio files page. It is destroyed before
                                                             ///< the shell.
     std::unique_ptr<PhotoCdPage> photo_cd_page_;  ///< The Copy › Photo CD page. It is destroyed before the shell.
     std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;  ///< The Create › Photo CD page. It is destroyed before

@@ -53,10 +53,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "Search free space and damaged areas for files by their headers, and recover them to another drive. Milestone 4 "
      "of the roadmap adds this page."},
     {Page::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
-    {Page::convert_audio, Tab::convert, "convert-audio", "Audio files",
-     "Convert audio files to FLAC, ALAC, WAV, AIFF, MP3, AAC, Opus or Vorbis, and DSF or DSDIFF files to PCM and "
-     "back. Select the sample rate, the bit depth and the dither. The tags and the front cover stay. Step 2 of the "
-     "Convert menu in the roadmap adds this page."},
+    {Page::convert_audio, Tab::convert, "convert-audio", "Audio files", ""},
     {Page::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",
      "Convert IMA, IMG, VFD, FLP, IMZ and VHD images, raw drive images, and SCP and KryoFlux flux files to sector "
      "images. Milestone 5 of the roadmap adds this page."},

@@ -26,6 +26,7 @@
 | `drive` | Runs a drive tool: shows the drive, locks the tray, closes a track, a session or the disc, sets the read speed or the DVD region, formats a BD-RE, or shows a sector. See [Drive tools](#drive-tools) |
 | `usb` | Lists the USB drives and memory cards, or writes an image to one or more of them and verifies each drive. See [USB drives](#usb-drives) |
 | `convert IMAGE OUTPUT` | Converts a disc image to another container, with checksum files if asked. See [Convert a disc image](#convert-a-disc-image) |
+| `convert-audio FILE...` | Converts audio files to another format. See [Convert audio files](#convert-audio-files) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
 
@@ -185,6 +186,22 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 | `--checksums` | Write all ten checksum files |
 
 BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
+
+### Convert audio files
+
+`deckcast-dub-cli convert-audio FILE...` converts audio files, one after the other. The input can be each file that the FFmpeg build of core decodes, and DSF and DSDIFF files (plain DSD or DST). Each output file gets the name of its input with the extension of the format. It goes into `--out`, or next to its input without `--out`. The tags and the pictures stay. The conversion does not change the input files. It uses `--out`, `--overwrite` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--format F` | `flac` (the default), `alac`, `wav`, `aiff`, `mp3`, `aac`, `opus`, `vorbis`, `dsf` or `dsdiff`. The lossy codecs need their encoder in the FFmpeg build |
+| `--rate N` | The PCM rate in Hz. The default is the rate of the input, and 88200 for a DSD input |
+| `--bits N` | `16`, `24` or `32` (32-bit float, WAV only) for FLAC, ALAC, WAV and AIFF. The default is 16 for a 16-bit input, else 24 |
+| `--dither D` | `none`, `tpdf` (the default) or `shaped`. The dither is used when the samples lose bits or the rate changes |
+| `--bitrate N` | The bit rate of a lossy codec, in kbit/s |
+| `--dsd-rate N` | The DSD rate of a DSF or DSDIFF output: `64` (the default), `128`, `256` or `512`. PCM goes to DSD through the modulator of core. A DSD input at the same rate is copied without a change |
+| `--no-tags` | Do not copy the tags and the pictures |
+
+A file that fails gets a message, and the next file converts. The exit status is 1 when a file failed. For example: `deckcast-dub-cli convert-audio ~/Music/Album/*.flac --out ~/Music/Album-AIFF --format aiff --bits 16 --dither shaped`.
 
 ### Examine a folder
 

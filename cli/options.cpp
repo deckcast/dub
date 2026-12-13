@@ -146,6 +146,8 @@ std::string usage() {
            "                 or raw-sector LBA\n"
            "  convert IMAGE OUTPUT  Convert a disc image (ISO, BIN/CUE, CloneCD, Alcohol, Nero, Toast, CDR or\n"
            "                 DMG) to another format. The extension of OUTPUT selects the format\n"
+           "  convert-audio FILE...  Convert audio files (also DSF and DSDIFF) to FLAC, ALAC, WAV, AIFF, MP3,\n"
+           "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -249,6 +251,17 @@ std::string usage() {
            "                       blake2b, blake3, or all. Each one is OUTPUT and its extension\n"
            "  --md5, --sha1, --sha256  The same as --checksum md5, sha1 or sha256\n"
            "  --checksums          Write all ten checksum files\n"
+           "\n"
+           "Options of convert-audio (with --out, --overwrite and --quiet):\n"
+           "  --format F           flac (default), alac, wav, aiff, mp3, aac, opus, vorbis, dsf or dsdiff\n"
+           "  --rate N             The PCM rate in Hz, 8000 to 768000 (default: the rate of the input, and\n"
+           "                       88200 for a DSD input)\n"
+           "  --bits N             16, 24 or 32 (32-bit float, WAV only) for FLAC, ALAC, WAV and AIFF\n"
+           "                       (default: 16 for 16-bit inputs, else 24)\n"
+           "  --dither D           none, tpdf (default) or shaped, when the samples lose bits\n"
+           "  --bitrate N          The bit rate of a lossy codec in kbit/s\n"
+           "  --dsd-rate N         64 (default), 128, 256 or 512: the DSD rate of a DSF or DSDIFF output\n"
+           "  --no-tags            Do not copy the tags and the pictures\n"
            "\n"
            "Options of drive (with --drive):\n"
            "  --yes                Do not ask before close-disc, format-bd and format-bd-no-spare. set-region\n"
@@ -393,6 +406,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             o.convert.input = args[1];
             o.convert.output = args[2];
+        } else if (c == "convert-audio") {
+            o.command = Command::convert_audio;
         } else if (c == "build") {
             o.command = Command::build;
         } else if (c == "photocd-make") {
@@ -428,6 +443,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             if (o.photo_cd_sources.empty()) {
                 return fail(ErrorCode::invalid_argument, "photocd-make needs the pictures or a folder of pictures");
+            }
+        }
+        if (o.command == Command::convert_audio) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.audio_convert.inputs.emplace_back(args[i]);
+            }
+            if (o.audio_convert.inputs.empty()) {
+                return fail(ErrorCode::invalid_argument, "convert-audio needs one or more audio files");
             }
         }
         if (o.command == Command::master) {
@@ -481,6 +504,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.settings.output_dir = v.value();
+            o.out_given = true;
         } else if (a == "--format" && o.command == Command::convert) {
             auto v = value(a);
             if (!v.ok()) {
@@ -509,6 +533,52 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return kinds.error();
             }
             o.convert.checksums.mask |= kinds.value().mask;
+        } else if (a == "--format" && o.command == Command::convert_audio) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto format = parse_audio_output(v.value());
+            if (!format.ok()) {
+                return format.error();
+            }
+            o.audio_convert.format = format.value();
+        } else if (a == "--rate" && o.command == Command::convert_audio) {
+            auto n = number(a, 8000, 768000);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.audio_convert.sample_rate = static_cast<u32>(n.value());
+        } else if (a == "--bits" && o.command == Command::convert_audio) {
+            auto n = number(a, 16, 32);
+            if (!n.ok() || (n.value() != 16 && n.value() != 24 && n.value() != 32)) {
+                return fail(ErrorCode::invalid_argument, "--bits needs 16, 24 or 32");
+            }
+            o.audio_convert.bits = n.value();
+        } else if (a == "--dither" && o.command == Command::convert_audio) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto dither = parse_audio_dither(v.value());
+            if (!dither.ok()) {
+                return dither.error();
+            }
+            o.audio_convert.dither = dither.value();
+        } else if (a == "--bitrate" && o.command == Command::convert_audio) {
+            auto n = number(a, 8, 640);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.audio_convert.bit_rate_kbps = n.value();
+        } else if (a == "--dsd-rate" && o.command == Command::convert_audio) {
+            auto n = number(a, 64, 512);
+            if (!n.ok() || (n.value() != 64 && n.value() != 128 && n.value() != 256 && n.value() != 512)) {
+                return fail(ErrorCode::invalid_argument, "--dsd-rate needs 64, 128, 256 or 512");
+            }
+            o.audio_convert.dsd_rate = static_cast<u32>(n.value()) * 44'100;
+        } else if (a == "--no-tags" && o.command == Command::convert_audio) {
+            o.audio_convert.keep_tags = false;
         } else if (a == "--format" && o.command == Command::sacd) {
             auto v = value(a);
             if (!v.ok()) {
@@ -972,6 +1042,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         } else if (a == "--overwrite") {
             o.settings.overwrite = true;
             o.convert.overwrite = true;
+            o.audio_convert.overwrite = true;
         } else if (a == "--no-cue") {
             o.settings.write_cue = false;
         } else if (a == "--no-log") {
@@ -1044,6 +1115,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         o.data_build.output =
             o.data_build_name.empty() ? o.settings.output_dir : o.settings.output_dir / o.data_build_name;
+    }
+    if (o.command == Command::convert_audio && o.out_given) {
+        o.audio_convert.output_dir = o.settings.output_dir;
     }
     if (o.command == Command::convert && !o.convert_format_given) {
         const auto format = image_output_from_path(o.convert.output);

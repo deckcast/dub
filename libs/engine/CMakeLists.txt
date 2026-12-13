@@ -27,6 +27,7 @@ dub_add_library(engine
     src/dsd_input.cpp
     src/gap_plan.cpp
     src/hdcd_scan.cpp
+    src/audio_convert.cpp
     src/image_convert.cpp
     src/karaoke.cpp
     src/media_state.cpp
@@ -53,6 +54,7 @@ dub_add_library(engine
     deckcast::tags
   TESTS
     tests/album_test.cpp
+    tests/audio_convert_test.cpp
     tests/checksums_test.cpp
     tests/image_convert_test.cpp
     tests/cd_copy_test.cpp

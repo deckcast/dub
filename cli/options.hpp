@@ -7,6 +7,7 @@
 /// The command line of deckcast-dub-cli.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/dub/audio_convert.hpp>
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cue_burn.hpp>
@@ -28,27 +29,28 @@ namespace dc::dub::cli {
 
 /// What the program does.
 enum class Command {
-    help,          ///< Write the usage text.
-    version,       ///< Write the version, the repository, the licence and the third-party components.
-    licenses,      ///< Write the full licence text and the notices of the third-party components.
-    list_drives,   ///< Write the CD drives.
-    info,          ///< Write the facts of the disc and the album data.
-    offset,        ///< Find the read offset of the drive.
-    rip,           ///< Rip the disc.
-    sacd,          ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
-    master,        ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
-    photocd,       ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
-    photocd_make,  ///< Make a Photo CD disc image (BIN and CUE) from pictures.
-    burn,          ///< Write an audio CD from a CUE sheet.
-    media,         ///< Write the state of the writable disc: blank, appendable or closed, and the free space.
-    erase,         ///< Erase a CD-RW.
-    copy,          ///< Copy an audio CD: read it to an image, then write the copies.
-    verify,        ///< Compare the disc in the drive with a CUE sheet, sector by sector.
-    build,         ///< Make a data image (.iso or .udf) from files and folders.
-    drive,         ///< Run a drive tool: show the drive, lock the tray, close the disc, set the region and others.
-    usb,           ///< List the USB drives, or write an image to one or more USB drives.
-    scan,          ///< Examine a folder and tell the tasks that agree with it.
-    convert,       ///< Convert a disc image to another container (Convert › Disc image).
+    help,           ///< Write the usage text.
+    version,        ///< Write the version, the repository, the licence and the third-party components.
+    licenses,       ///< Write the full licence text and the notices of the third-party components.
+    list_drives,    ///< Write the CD drives.
+    info,           ///< Write the facts of the disc and the album data.
+    offset,         ///< Find the read offset of the drive.
+    rip,            ///< Rip the disc.
+    sacd,           ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
+    master,         ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
+    photocd,        ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
+    photocd_make,   ///< Make a Photo CD disc image (BIN and CUE) from pictures.
+    burn,           ///< Write an audio CD from a CUE sheet.
+    media,          ///< Write the state of the writable disc: blank, appendable or closed, and the free space.
+    erase,          ///< Erase a CD-RW.
+    copy,           ///< Copy an audio CD: read it to an image, then write the copies.
+    verify,         ///< Compare the disc in the drive with a CUE sheet, sector by sector.
+    build,          ///< Make a data image (.iso or .udf) from files and folders.
+    drive,          ///< Run a drive tool: show the drive, lock the tray, close the disc, set the region and others.
+    usb,            ///< List the USB drives, or write an image to one or more USB drives.
+    scan,           ///< Examine a folder and tell the tasks that agree with it.
+    convert,        ///< Convert a disc image to another container (Convert › Disc image).
+    convert_audio,  ///< Convert audio files to another format (Convert › Audio files).
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -136,6 +138,10 @@ struct Options {
     /// and overwrite from --overwrite.
     ImageConvertSettings convert;
     bool convert_format_given{false};  ///< True when --format sets the container of the convert command.
+    /// The settings of the convert-audio command: the inputs come from the arguments, the folder from --out, and the
+    /// rest from --format, --rate, --bits, --dither, --bitrate, --dsd-rate, --no-tags and --overwrite.
+    AudioConvertSettings audio_convert;
+    bool out_given{false};  ///< True when --out gives the output folder.
 };
 
 /// Gives the usage text.

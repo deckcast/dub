@@ -50,7 +50,15 @@ struct AppSettings {
     int convert_image_format{0};  ///< The output of Convert › Disc image: an index of dc::dub::kImageOutputs.
     u32 convert_checksums{32};    ///< The checksum files of Convert › Disc image: a dc::dub::ChecksumKinds mask
                                   ///< (32 is SHA-256).
-    bool show_start_page{true};   ///< Show the start page when Dub starts.
+    int convert_audio_format{0};  ///< The output of Convert › Audio files: an index of dc::dub::kAudioOutputs.
+    u32 convert_audio_rate{0};    ///< The PCM rate of Convert › Audio files: 0 keeps the rate.
+    int convert_audio_bits{0};    ///< The bits of Convert › Audio files: 0 keeps them, else 16, 24 or 32.
+    int convert_audio_dither{1};  ///< The dither of Convert › Audio files: 0 none, 1 TPDF, 2 shaped.
+    u32 convert_audio_dsd_rate{2822400};  ///< The DSD rate of Convert › Audio files.
+    bool convert_audio_tags{true};        ///< Convert › Audio files copies the tags and the pictures.
+    std::filesystem::path
+        convert_audio_dir;       ///< The output folder of Convert › Audio files. Empty: next to each input.
+    bool show_start_page{true};  ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.
 };
