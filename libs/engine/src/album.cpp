@@ -87,6 +87,24 @@ AlbumMetadata album_from_release(const net::ReleaseInfo& release, int medium, in
     return album;
 }
 
+/// Keeps a matched medium, else compares each medium with the TOC.
+int match_medium(const net::ReleaseInfo& release, const DiscInfo& disc) {
+    if (release.matched_medium >= 0 && static_cast<usize>(release.matched_medium) < release.media.size()) {
+        return release.matched_medium;
+    }
+    const auto toc = to_disc_toc(disc.toc);
+    int best = release.media.empty() ? -1 : 0;
+    f64 best_score = -1.0;
+    for (usize i = 0; i < release.media.size(); ++i) {
+        const f64 score = net::toc_match(release.media[i], toc, disc.musicbrainz_id);
+        if (score > best_score) {
+            best_score = score;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
 /// Uses the first source that has data, then adds the facts of the disc.
 AlbumMetadata choose_album(const DiscInfo& disc, const std::vector<net::ReleaseInfo>& releases, int release_index) {
     const int first = disc.first_audio_track();

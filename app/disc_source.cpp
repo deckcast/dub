@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -49,13 +50,27 @@ Result<RipReport> rip_album_and_cdg(cd::SectorReader& reader, RawSectorReader& r
     return report;
 }
 
+/// Makes an HTTP client over libcurl with the User-Agent of Dub.
+std::unique_ptr<net::HttpClient> make_http() {
+    net::CurlClientOptions options;
+    options.user_agent = std::string(user_agent());
+    return net::make_curl_client(options);
+}
+
+/// Makes a MusicBrainz client with the User-Agent of Dub.
+net::MusicBrainzClient make_musicbrainz(net::HttpClient& http) {
+    net::MusicBrainzOptions options;
+    options.user_agent = std::string(user_agent());
+    return net::MusicBrainzClient(http, options);
+}
+
 /// The CD drives of the system, with MusicBrainz and AccurateRip over libcurl.
 class DriveSource final : public DiscSource {
 public:
     /// Lists the drives.
     std::vector<std::string> drives() override { return cd::list_cd_drives(); }
 
-    /// Opens the drive, reads the disc, then asks MusicBrainz and AccurateRip.
+    /// Opens the drive, reads the disc, then asks AccurateRip and CTDB.
     Result<LoadedDisc> load(const std::string& drive, bool online) override {
         auto opened = cd::Drive::open(drive);
         if (!opened.ok()) {
@@ -74,17 +89,7 @@ public:
         if (!online || loaded.disc.toc.audio_tracks().empty()) {
             return loaded;  // A disc with no audio is in none of the databases.
         }
-        net::CurlClientOptions http_options;
-        http_options.user_agent = std::string(user_agent());
-        auto http = net::make_curl_client(http_options);
-        net::MusicBrainzOptions mb_options;
-        mb_options.user_agent = http_options.user_agent;
-        net::MusicBrainzClient mb(*http, mb_options);
-        if (auto found = mb.lookup_disc(to_disc_toc(loaded.disc.toc)); found.ok()) {
-            loaded.releases = std::move(found).value();
-        } else {
-            loaded.notes.push_back("MusicBrainz: " + found.error().message);
-        }
+        auto http = make_http();
         if (auto ctdb = fetch_ctdb(*http, loaded.disc.toc); ctdb.ok()) {
             loaded.ctdb = std::move(ctdb).value();
         } else {
@@ -123,14 +128,39 @@ public:
         return dub::rip_image(raw, disc.disc, album, settings, progress, cancel);
     }
 
+    /// Asks MusicBrainz for the disc ID and the TOC.
+    Result<std::vector<net::ReleaseInfo>> lookup_releases(const DiscInfo& disc) override {
+        auto http = make_http();
+        auto mb = make_musicbrainz(*http);
+        return mb.lookup_disc(to_disc_toc(disc.toc));
+    }
+
+    /// Sends the search to MusicBrainz.
+    Result<std::vector<net::ReleaseInfo>> search_releases(const net::ReleaseQuery& query) override {
+        auto http = make_http();
+        auto mb = make_musicbrainz(*http);
+        return mb.search_releases(query);
+    }
+
+    /// Gets the release from MusicBrainz.
+    Result<net::ReleaseInfo> fetch_release(const std::string& release_id) override {
+        auto http = make_http();
+        auto mb = make_musicbrainz(*http);
+        return mb.release(release_id);
+    }
+
+    /// Downloads the small cover from the Cover Art Archive.
+    Result<std::optional<CoverArt>> fetch_thumbnail(const std::string& release_id) override {
+        auto http = make_http();
+        return fetch_cover_art(*http, release_id, 250);
+    }
+
     /// Downloads the cover of the release.
     Result<std::optional<CoverArt>> fetch_cover(const AlbumMetadata& album, bool online) override {
         if (!online || album.release_id.empty()) {
             return std::optional<CoverArt>{};
         }
-        net::CurlClientOptions http_options;
-        http_options.user_agent = std::string(user_agent());
-        auto http = net::make_curl_client(http_options);
+        auto http = make_http();
         return fetch_cover_art(*http, album.release_id);
     }
 
@@ -229,6 +259,52 @@ private:
     const std::vector<u8>& audio_;
 };
 
+/// Tells if a text has the words of a search, with no regard to case. An empty search fits each text.
+bool contains_words(const std::string& text, const std::string& words) {
+    const auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    return lower(text).find(lower(words)) != std::string::npos;
+}
+
+/// Makes the two demo releases of the demo album: the album, and a deluxe edition with other track titles. With
+/// tracks, each has one CD medium with the tracks of the demo disc.
+std::vector<net::ReleaseInfo> demo_releases(bool tracks) {
+    const AlbumMetadata album = demo_album();
+    std::vector<net::ReleaseInfo> out;
+    for (int edition = 0; edition < 2; ++edition) {
+        net::ReleaseInfo r;
+        r.source = "musicbrainz";
+        r.id = edition == 0 ? "demo-release-1" : "demo-release-2";
+        r.artist = album.artist;
+        r.title = album.title + (edition == 0 ? "" : " (Deluxe Edition)");
+        r.date = edition == 0 ? "2026-01-16" : "2026-06-05";
+        r.country = edition == 0 ? "XW" : "GB";
+        r.label = "DeckCast Records";
+        r.catalog_number = edition == 0 ? "DC-001" : "DC-001D";
+        r.barcode = edition == 0 ? "0123456789012" : "0123456789029";
+        net::MediumInfo medium;
+        medium.position = 1;
+        medium.format = "CD";
+        medium.track_count = static_cast<int>(album.tracks.size());
+        if (tracks) {
+            for (const auto& t : album.tracks) {
+                net::TrackInfo info;
+                info.position = std::to_string(t.number);
+                info.title = edition == 0 ? t.title : t.title + " (Remastered)";
+                info.artist = t.artist;
+                medium.tracks.push_back(std::move(info));
+            }
+            r.matched_medium = 0;
+        }
+        r.media.push_back(std::move(medium));
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
 /// The demo disc in a demo drive.
 class DemoSource final : public DiscSource {
 public:
@@ -260,6 +336,38 @@ public:
                                   const std::atomic<bool>* cancel) override {
         DemoSectorReader reader(delay_us_);
         return dub::rip_image(reader, disc.disc, album, settings, progress, cancel);
+    }
+
+    /// Gives the two demo releases, with the tracks of the demo disc.
+    Result<std::vector<net::ReleaseInfo>> lookup_releases(const DiscInfo& /*disc*/) override {
+        return demo_releases(true);
+    }
+
+    /// Gives the demo releases whose artist or title has the words of the query, without their tracks.
+    Result<std::vector<net::ReleaseInfo>> search_releases(const net::ReleaseQuery& query) override {
+        std::vector<net::ReleaseInfo> out;
+        for (auto& r : demo_releases(false)) {
+            if (contains_words(r.artist, query.artist) && contains_words(r.title, query.title) &&
+                (query.barcode.empty() || r.barcode == query.barcode)) {
+                out.push_back(std::move(r));
+            }
+        }
+        return out;
+    }
+
+    /// Gives the demo release with the ID.
+    Result<net::ReleaseInfo> fetch_release(const std::string& release_id) override {
+        for (auto& r : demo_releases(true)) {
+            if (r.id == release_id) {
+                return std::move(r);
+            }
+        }
+        return fail(ErrorCode::not_found, "MusicBrainz has no release " + release_id);
+    }
+
+    /// Gives the demo cover for each release.
+    Result<std::optional<CoverArt>> fetch_thumbnail(const std::string& /*release_id*/) override {
+        return fetch_cover({}, true);
     }
 
     /// Gives the cover of the demo album: a PNG with the colours of the suite, made the first time.

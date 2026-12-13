@@ -20,6 +20,7 @@
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/net/metadata.hpp>
+#include <deckcast/net/musicbrainz.hpp>
 
 #include <atomic>
 #include <functional>
@@ -32,8 +33,7 @@ namespace dc::dub::app {
 
 /// The facts of a disc and its data from the internet.
 struct LoadedDisc {
-    DiscInfo disc;                               ///< The disc facts.
-    std::vector<net::ReleaseInfo> releases;      ///< The MusicBrainz releases, best match first.
+    DiscInfo disc;                               ///< The disc facts. Its CD-TEXT is the first album data.
     std::optional<AccurateRipData> accuraterip;  ///< The AccurateRip data, when the download worked.
     std::optional<cd::CtdbData> ctdb;            ///< The CTDB data, when the lookup worked.
     bool c2{false};                              ///< True when the drive gives C2 error pointers.
@@ -49,8 +49,24 @@ public:
     /// Gives the device names of the drives.
     [[nodiscard]] virtual std::vector<std::string> drives() = 0;
 
-    /// Reads the disc in a drive, and with online, its MusicBrainz releases and AccurateRip data.
+    /// Reads the disc in a drive, and with online, its AccurateRip and CTDB data. It does not look up the album:
+    /// see lookup_releases().
     [[nodiscard]] virtual Result<LoadedDisc> load(const std::string& drive, bool online) = 0;
+
+    /// Finds the MusicBrainz releases of a disc from its TOC (the disc ID, then the TOC), best match first, with
+    /// their tracks. It fails with not_found when MusicBrainz knows no such disc. It runs on a worker thread.
+    [[nodiscard]] virtual Result<std::vector<net::ReleaseInfo>> lookup_releases(const DiscInfo& disc) = 0;
+
+    /// Searches the MusicBrainz releases by artist, title, barcode or catalogue number. The results have no tracks:
+    /// see fetch_release(). It runs on a worker thread.
+    [[nodiscard]] virtual Result<std::vector<net::ReleaseInfo>> search_releases(const net::ReleaseQuery& query) = 0;
+
+    /// Gets one MusicBrainz release with its media and tracks. It runs on a worker thread.
+    [[nodiscard]] virtual Result<net::ReleaseInfo> fetch_release(const std::string& release_id) = 0;
+
+    /// Gets a small front cover (250 pixels wide) of a release, to tell the releases apart. A release with no
+    /// cover gives nothing. It runs on a worker thread.
+    [[nodiscard]] virtual Result<std::optional<CoverArt>> fetch_thumbnail(const std::string& release_id) = 0;
 
     /// Rips the disc in a drive with the rip engine and checks it against AccurateRip and CTDB. See
     /// rip_album(). For a CD+G disc it also writes the .cdg files when RipSettings::write_cdg is set,

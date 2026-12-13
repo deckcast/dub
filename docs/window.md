@@ -27,10 +27,13 @@ At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** c
 1. Click **Copy**, then **CD or DVD**.
 1. When the window opens, choose a database in the dialog **Connect to a database?**, or click **No database** to work with the files only. **Database...** shows the dialog again. See [library.md](library.md#connect-to-a-database).
 2. Put an audio CD in the drive. The program reads the disc when it starts. Click **Read disc** after you change the disc.
-3. The program gets the album data from MusicBrainz, and the front cover from the Cover Art Archive. The cover is on the right of the track table. When MusicBrainz has more than one release, select the correct release in the list on the right of the album fields. The last item of the list uses the CD-TEXT of the disc.
-4. Change the album artist, the album title, the year and the genre if necessary. Select a track in the table to change its title and its artist.
-5. Select the format, the gap mode, the read offset of the drive and the output folder. Type the folder, or click **Browse...** to choose it in the folder dialog. When a database is connected, keep **Add to library** on to add the files to its library. See [library.md](library.md).
-6. Click **Start ripping**. The Status column shows the progress of each track as a bar and a percentage. **Cancel** stops the rip.
+3. The fields and the track table show the CD-TEXT of the disc. A disc with no CD-TEXT shows empty titles.
+4. To get the album data online, click **Look up online**. The program finds the releases of the disc at MusicBrainz from its TOC. When MusicBrainz has one release, the fields get its data at once. When it has more than one release, the list **Choose the release** shows the front cover, the artist, the title, the date, the country, the label, the catalogue number, the barcode and the media of each release. Click **Use** next to the correct release.
+5. To find a release that the TOC does not find, click **Search...**. Type the artist, the album title, the barcode or the catalogue number, and click **Search**. Then click **Use** next to the release in the list. The program gets the tracks of the release and uses the medium that fits the disc.
+6. Click **Use CD-TEXT** to show the CD-TEXT of the disc again.
+7. Change the album artist, the album title, the year and the genre if necessary. Select a track in the table to change its title, its artist and its songwriter. The fields and the table are the data that the rip writes: the tags, the CUE sheet, the CD-TEXT file of an image and the library.
+8. Select the format, the gap mode, the read offset of the drive and the output folder. Type the folder, or click **Browse...** to choose it in the folder dialog. When a database is connected, keep **Add to library** on to add the files to its library. See [library.md](library.md).
+9. Click **Start ripping**. The Status column shows the progress of each track as a bar and a percentage. **Cancel** stops the rip.
 
 The status bar shows the kind of the disc: Audio CD, CD+G, CD+EG, CD+MIDI (or graphics and MIDI), CD-i, Enhanced CD, Mixed-mode CD or Data CD. For a CD+G or CD+EG disc, the rip also writes a `.cdg` file next to each audio file. For a CD+MIDI disc, it writes a `.mid` file next to each audio file with MIDI data. Turn on **Disc image** to rip a disc image (BIN, CUE, SUB and CDT) of all sessions in place of track files. For a CD-i disc or a disc with no audio, **Disc image** is always on, and the button is **Rip disc image**. See [discs.md](discs.md).
 
