@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # deckcast-dub: the window program.
 
-add_library(dub_app STATIC app_settings.cpp burn_page.cpp data_disc_page.cpp disc_source.cpp main_window.cpp photo_cd_make_page.cpp photo_cd_page.cpp sacd_page.cpp shell.cpp usb_page.cpp)
+add_library(dub_app STATIC app_settings.cpp burn_page.cpp data_disc_page.cpp disc_source.cpp folder_page.cpp main_window.cpp photo_cd_make_page.cpp photo_cd_page.cpp sacd_page.cpp shell.cpp usb_page.cpp)
 target_include_directories(dub_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dub_app PUBLIC deckcast::dub_engine deckcast::dub_catalog deckcast::ui deckcast::net)
 dc_set_warnings(dub_app)
@@ -15,7 +15,7 @@ if(MSVC)
 endif()
 
 if(DUB_BUILD_TESTS)
-  add_executable(dub_app_tests tests/burn_page_test.cpp tests/data_disc_page_test.cpp tests/main_window_test.cpp tests/photo_cd_make_page_test.cpp tests/photo_cd_page_test.cpp tests/sacd_page_test.cpp tests/shell_test.cpp tests/usb_page_test.cpp)
+  add_executable(dub_app_tests tests/burn_page_test.cpp tests/data_disc_page_test.cpp tests/folder_page_test.cpp tests/main_window_test.cpp tests/photo_cd_make_page_test.cpp tests/photo_cd_page_test.cpp tests/sacd_page_test.cpp tests/shell_test.cpp tests/usb_page_test.cpp)
   target_link_libraries(dub_app_tests PRIVATE dub_app dub_test_support GTest::gtest_main)
   dc_set_warnings(dub_app_tests)
   # The Photo CD page test reads the clean-room Photo CD vectors of core.

@@ -350,6 +350,7 @@ void DataDiscPage::apply_items(std::vector<DataItem> items, Result<DataBuildRepo
         show_notice(ui::NoticeKind::info, "", "");
     }
     if (bad > 0) {
+        after_ = AfterOpen::nothing;
         plan_.reset();
         plan_error_.clear();
         update_space();
@@ -385,8 +386,35 @@ void DataDiscPage::start_plan() {
     });
 }
 
-/// Keeps the plan or its error, and shows the space.
+/// Clears the list, sets the options, and adds the folder. The after step runs in apply_plan().
+void DataDiscPage::open_folder(const DataBuildSettings& settings, AfterOpen after) {
+    if (state_ != State::idle) {
+        return;
+    }
+    clear();
+    set_label(settings.label);
+    const auto system = std::find(kSystems.begin(), kSystems.end(), settings.systems);
+    set_file_systems(static_cast<usize>(system - kSystems.begin()));
+    set_udf(settings.udf);
+    if (output_field_->text().empty()) {
+        set_output(settings.output.empty() ? settings_.output_dir : settings.output);
+    }
+    after_ = after;
+    add_items(settings.sources);
+}
+
+/// Selects the revision in the list and keeps it in the settings.
+void DataDiscPage::set_udf(fs::UdfRevision revision) {
+    const auto found = std::find(kUdf.begin(), kUdf.end(), revision);
+    const usize i = found == kUdf.end() ? 0 : static_cast<usize>(found - kUdf.begin());
+    settings_.data_udf = static_cast<int>(i);
+    udf_->set_selected(i);
+    start_plan();
+}
+
+/// Keeps the plan or its error, and shows the space. After open_folder(), it runs the after step.
 void DataDiscPage::apply_plan(Result<DataBuildReport> plan) {
+    const AfterOpen after = std::exchange(after_, AfterOpen::nothing);
     if (plan.ok()) {
         plan_ = std::move(plan).value();
         plan_error_.clear();
@@ -399,6 +427,24 @@ void DataDiscPage::apply_plan(Result<DataBuildReport> plan) {
     }
     update_space();
     set_state(state_);
+    if (!plan_ || after == AfterOpen::nothing) {
+        return;
+    }
+    if (after == AfterOpen::burn) {
+        for (usize i = 0; i < kDataMedia.size(); ++i) {
+            if (plan_->sectors <= kDataMedia[i].sectors) {
+                set_medium(i);
+                break;
+            }
+        }
+        if (!fits()) {
+            show_notice(ui::NoticeKind::error, "The image does not fit on a disc",
+                        "The folder is larger than the largest disc of the list.");
+            return;
+        }
+    }
+    to_usb_ = after == AfterOpen::usb;
+    start_build(after == AfterOpen::burn);
 }
 
 /// Selects the row in the table.
@@ -669,6 +715,7 @@ void DataDiscPage::apply_report(Result<DataBuildReport> report, bool burn) {
     shell_.set_job("", "", 0.0f);
     set_state(State::idle);
     if (!report.ok()) {
+        to_usb_ = false;
         progress_->set_progress(0.0f);
         progress_text_->set_text("");
         const bool cancelled = cancel_ && report.error().code == ErrorCode::conflict;
@@ -685,6 +732,8 @@ void DataDiscPage::apply_report(Result<DataBuildReport> report, bool burn) {
                 path_to_utf8(report_->image));
     if (burn && burn_) {
         burn_(report_->image);
+    } else if (std::exchange(to_usb_, false) && usb_) {
+        usb_(report_->image);
     }
 }
 

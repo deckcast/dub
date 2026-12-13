@@ -87,6 +87,26 @@ Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [disc
 
 The command-line program has the same options. See [cli.md](cli.md#data-images).
 
+## Create from a folder
+
+1. Click **Create**, then **Folder**.
+2. Click **Browse...** and select a folder, or type it and click **Examine**. Dub examines the folder and the folders below it. The line below the header gives the kind, the files and the size. The table gives the facts: the CUE sheets, the check of each IFO file of a `VIDEO_TS` folder, the notes, and the file systems of the image.
+3. Click a task. Dub shows only the tasks that agree with the folder:
+
+| The folder has | Kind | Tasks |
+| --- | --- | --- |
+| `VIDEO_TS` with IFO and VOB files | DVD-Video | **Burn as it is** (only when the IFO tables and the VOB files agree), **Make an image**, **Open as a data disc** |
+| `AUDIO_TS` with AOB files | DVD-Audio | **Burn as it is**, **Make an image**, **Open as a data disc** |
+| `BDMV` and `CERTIFICATE` | Blu-ray | **Burn as it is**, **Make an image**, **Open as a data disc** |
+| A CUE sheet with its BIN or audio files | CD image | **Open the CUE sheet**, **Open as a data disc** |
+| Audio files only | Audio | **Open as a data disc**, **Make an image**. The Audio CD project comes in milestone 6 |
+| Video files | Video | **Open as a data disc**, **Make an image**, **Write to a USB drive**. The DVD-Video project comes in milestone 7 |
+| Other files | Data | **Open as a data disc**, **Burn as it is**, **Make an image**, **Write to a USB drive** |
+
+Covers, playlists, logs and checksum files do not change the kind of an audio folder or a CD image. When you select a `VIDEO_TS`, `AUDIO_TS` or `BDMV` folder itself, Dub uses the folder above it.
+
+The tasks open **Create › Data disc** with the folder and the file systems of its kind: UDF 1.02 with ISO 9660 for DVD-Video and DVD-Audio (as players need), UDF 2.50 alone for Blu-ray, and ISO 9660, Joliet and UDF for the other kinds. **Make an image** then builds the image. **Burn as it is** selects the smallest disc that the image fits on, builds the image and opens it on **Burn › Disc or floppy**. **Write to a USB drive** builds the image and opens it on **Burn › USB drive**. **Open the CUE sheet** opens the first CUE sheet on **Burn › Disc or floppy**. See [cli.md](cli.md#examine-a-folder).
+
 ## Write an audio CD
 
 ![Burn › Disc or floppy with a CUE sheet of two tracks](images/burn-page-light.png)

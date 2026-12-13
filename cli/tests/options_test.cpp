@@ -475,4 +475,14 @@ TEST(Options, Usb) {
     EXPECT_FALSE(parse_options({"burn", "a.iso", "--to", "/dev/sdb"}).ok());
 }
 
+/// Reads the scan command and its folder.
+TEST(Options, Scan) {
+    auto o = parse_options({"scan", "My Movie"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::scan);
+    EXPECT_EQ(o.value().scan_folder, "My Movie");
+    EXPECT_FALSE(parse_options({"scan"}).ok());
+    EXPECT_FALSE(parse_options({"scan", "--quiet"}).ok());
+}
+
 }  // namespace dc::dub::cli
