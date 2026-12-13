@@ -445,6 +445,41 @@ void BM_CueBurnStream30Seconds(benchmark::State& state) {
 }
 BENCHMARK(BM_CueBurnStream30Seconds)->Unit(benchmark::kMillisecond);
 
+/// Gives the audio stream and the R-W sub-channel of a CUE sheet with a 30 s CD+G BIN file (2448-byte
+/// sectors), as the writer reads them: 26 sectors at a time.
+void BM_CueBurnCdg30Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_cue_burn_cdg");
+    constexpr std::size_t kSectors = 30 * 75;
+    {
+        std::vector<char> bytes(kSectors * 2448);
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<char>((i * 31U) & 0x3FU);
+        }
+        std::ofstream(dir.path() / "a.bin", std::ios::binary)
+            .write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    std::ofstream(dir.path() / "a.cue") << "FILE a.bin BINARY\nTRACK 01 CDG\nINDEX 01 00:00:00\n";
+    auto plan = dub::read_cue_burn(dir.path() / "a.cue");
+    if (!plan.ok()) {
+        state.SkipWithError("Cannot plan the CUE sheet");
+        return;
+    }
+    std::vector<dc::u8> audio(std::size_t{26} * 2352);
+    std::vector<dc::u8> sub(std::size_t{26} * 96);
+    for (auto _ : state) {
+        auto source = dub::burn_stream(plan.value());
+        auto subcode = dub::burn_subcode(plan.value());
+        for (std::size_t done = 0; done < kSectors; done += 26) {
+            const auto count = std::min<std::size_t>(26, kSectors - done);
+            benchmark::DoNotOptimize(source(std::span<dc::u8>(audio).first(count * 2352)).ok());
+            benchmark::DoNotOptimize(subcode(std::span<dc::u8>(sub).first(count * 96)).ok());
+        }
+        benchmark::DoNotOptimize(sub.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(kSectors * 2448));
+}
+BENCHMARK(BM_CueBurnCdg30Seconds)->Unit(benchmark::kMillisecond);
+
 /// Reads 10 s of a one-track emulated disc to a copy image: the layout scan, the secure read with two
 /// reads of each sector, and the BIN file.
 void BM_CopyImage10Seconds(benchmark::State& state) {

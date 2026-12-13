@@ -357,7 +357,8 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
     show_notice(
         ui::NoticeKind::success,
         std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
-        std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT." : ".") +
+        std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT" : "") +
+            (r.cdg ? ", with CD+G graphics." : ".") +
             (test ? " The disc is still blank: a test write leaves it as it was." : ""));
 }
 

@@ -27,6 +27,15 @@ constexpr u32 kCdRate = 44100;
 /// The bytes of one sample frame of CD audio.
 constexpr s64 kFrameBytes = 4;
 
+/// The bytes of one sector of a CDG file: the audio, then the R-W sub-channel.
+constexpr s64 kCdgSectorBytes = 2448;
+
+/// The bytes of the audio of one sector.
+constexpr s64 kAudioSectorBytes = 2352;
+
+/// The bytes of the R-W sub-channel of one sector.
+constexpr usize kSubcodeBytes = 96;
+
 /// The sample frames of one decode step, so that a cancel stops quickly.
 constexpr usize kStepFrames = 16384;
 
@@ -87,9 +96,23 @@ Result<std::unique_ptr<media::Decoder>> open_decoder(const std::filesystem::path
 }
 
 /// Gives the length of a file in sample frames. A decoded file is decoded once; a raw file has
-/// 4 bytes for each frame.
+/// 4 bytes for each frame, and a CDG file 2448 bytes for each 588 frames.
 Result<s64> measure(const std::filesystem::path& file, BurnFileKind kind, std::vector<std::string>& notes,
                     const std::atomic<bool>* cancel) {
+    if (kind == BurnFileKind::raw_cdg) {
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size(file, ec);
+        if (ec) {
+            return fail(ErrorCode::io, "Cannot read " + file.string());
+        }
+        const auto sector = static_cast<std::uintmax_t>(kCdgSectorBytes);
+        if (bytes % sector != 0) {
+            notes.push_back(file.filename().string() +
+                            " does not end on a whole 2448-byte sector; Dub leaves out the last " +
+                            std::to_string(bytes % sector) + " bytes.");
+        }
+        return static_cast<s64>(bytes / sector) * kFramesPerSector;
+    }
     if (kind != BurnFileKind::decoded) {
         std::error_code ec;
         const auto bytes = std::filesystem::file_size(file, ec);
@@ -313,6 +336,9 @@ private:
             }
             open_file_ = segment.file;
         }
+        if (segment.kind == BurnFileKind::raw_cdg) {
+            return read_cdg_audio(segment, at, out);
+        }
         raw_.seekg(static_cast<std::streamoff>(at * kFrameBytes));
         raw_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
         if (raw_.gcount() != static_cast<std::streamsize>(out.size())) {
@@ -326,6 +352,24 @@ private:
         return {};
     }
 
+    /// Reads the audio of a CDG file from frame at: the audio part of each 2448-byte sector.
+    Result<void> read_cdg_audio(const BurnSegment& segment, s64 at, std::span<u8> out) {
+        while (!out.empty()) {
+            const s64 sector = at / kFramesPerSector;
+            const s64 within = at % kFramesPerSector;
+            const auto take = static_cast<usize>(
+                std::min<s64>((kFramesPerSector - within) * kFrameBytes, static_cast<s64>(out.size())));
+            raw_.seekg(static_cast<std::streamoff>(sector * kCdgSectorBytes + within * kFrameBytes));
+            raw_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(take));
+            if (raw_.gcount() != static_cast<std::streamsize>(take)) {
+                return fail(ErrorCode::io, segment.file.filename().string() + " is shorter than when Dub checked it");
+            }
+            out = out.subspan(take);
+            at += static_cast<s64>(take) / kFrameBytes;
+        }
+        return {};
+    }
+
     std::vector<BurnSegment> segments_;
     const std::atomic<bool>* cancel_;
     usize segment_{0};
@@ -335,6 +379,75 @@ private:
     std::ifstream raw_;
     std::vector<f32> buffer_;
 };
+
+/// The state of the R-W sub-channel stream of a plan: the segment and the frame in it.
+class SubcodeState {
+public:
+    /// Makes the state of a plan.
+    SubcodeState(std::vector<BurnSegment> segments, const std::atomic<bool>* cancel)
+        : segments_(std::move(segments)), cancel_(cancel) {}
+
+    /// Fills the bytes with the R-W data of the next sectors: 96 bytes for each sector.
+    Result<void> fill(std::span<u8> out) {
+        if (out.size() % kSubcodeBytes != 0) {
+            return fail(ErrorCode::invalid_argument, "The writer asked for part of the sub-channel of a sector");
+        }
+        if (cancelled(cancel_)) {
+            return fail(ErrorCode::conflict, "The burn was cancelled");
+        }
+        for (usize at = 0; at < out.size(); at += kSubcodeBytes) {
+            auto part = out.subspan(at, kSubcodeBytes);
+            std::fill(part.begin(), part.end(), u8{0});
+            while (segment_ < segments_.size() && position_ >= segments_[segment_].frames) {
+                position_ -= segments_[segment_].frames;
+                ++segment_;
+            }
+            if (segment_ < segments_.size() && segments_[segment_].kind == BurnFileKind::raw_cdg) {
+                if (auto read = read_sector(segments_[segment_], part); !read.ok()) {
+                    return read;
+                }
+            }
+            position_ += kFramesPerSector;
+        }
+        return {};
+    }
+
+private:
+    /// Reads the R-W data of the sector at the position in a CDG file segment.
+    Result<void> read_sector(const BurnSegment& segment, std::span<u8> out) {
+        if (!file_.is_open() || open_file_ != segment.file) {
+            file_.close();
+            file_.clear();
+            file_.open(segment.file, std::ios::binary);
+            if (!file_) {
+                return fail(ErrorCode::io, "Cannot open " + segment.file.string());
+            }
+            open_file_ = segment.file;
+        }
+        const s64 sector = (segment.first + position_) / kFramesPerSector;
+        file_.seekg(static_cast<std::streamoff>(sector * kCdgSectorBytes + kAudioSectorBytes));
+        file_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        if (file_.gcount() != static_cast<std::streamsize>(out.size())) {
+            return fail(ErrorCode::io, segment.file.filename().string() + " is shorter than when Dub checked it");
+        }
+        return {};
+    }
+
+    std::vector<BurnSegment> segments_;
+    const std::atomic<bool>* cancel_;
+    usize segment_{0};
+    s64 position_{0};  ///< The frame in the segment.
+    std::filesystem::path open_file_;
+    std::ifstream file_;
+};
+
+/// Gives the upper-case text of a TRACK type.
+std::string upper_type(const std::string& type) {
+    std::string upper = type;
+    std::transform(upper.begin(), upper.end(), upper.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return upper;
+}
 
 /// Makes the CD-TEXT of a sheet, or nothing when the sheet has no text.
 std::optional<cd::CdText> make_cd_text(const formats::CueSheet& sheet, const std::vector<PlanTrack>& tracks) {
@@ -378,6 +491,20 @@ Result<CueBurnPlan> plan_cue_burn(const formats::CueSheet& sheet, const std::fil
         const auto& cue_file = sheet.files[f];
         PlanFile file;
         file.kind = file_kind(cue_file.type);
+        const auto cdg_tracks = std::count_if(cue_file.tracks.begin(), cue_file.tracks.end(),
+                                              [](const formats::CueTrack& t) { return upper_type(t.type) == "CDG"; });
+        if (cdg_tracks > 0) {
+            if (file.kind != BurnFileKind::raw_little_endian) {
+                return fail(ErrorCode::unsupported, "A CDG track must be in a BINARY file with 2448-byte sectors (" +
+                                                        cue_file.path + " is " + cue_file.type + ")");
+            }
+            if (static_cast<usize>(cdg_tracks) != cue_file.tracks.size()) {
+                return fail(ErrorCode::invalid_argument,
+                            cue_file.path + " has CDG tracks and AUDIO tracks; all its tracks must be CDG tracks");
+            }
+            file.kind = BurnFileKind::raw_cdg;
+            plan.layout.rw_subcode = true;
+        }
         auto found = find_file(cue_file.path, folder, notes);
         if (!found.ok()) {
             return found.error();
@@ -405,10 +532,8 @@ Result<CueBurnPlan> plan_cue_burn(const formats::CueSheet& sheet, const std::fil
     std::vector<PlanTrack> tracks;
     for (usize f = 0; f < sheet.files.size(); ++f) {
         for (const auto& cue_track : sheet.files[f].tracks) {
-            std::string type = cue_track.type;
-            std::transform(type.begin(), type.end(), type.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-            if (type != "AUDIO") {
+            const std::string type = upper_type(cue_track.type);
+            if (type != "AUDIO" && type != "CDG") {
                 return fail(ErrorCode::unsupported, track_name(cue_track) + " is a data track (" + cue_track.type +
                                                         "); Dub writes only audio tracks from a CUE sheet");
             }
@@ -535,6 +660,12 @@ cd::BurnSource burn_stream(const CueBurnPlan& plan, const std::atomic<bool>* can
     return [state](std::span<u8> out) { return state->fill(out); };
 }
 
+/// Gives the R-W sub-channel of a plan as a source for the writer.
+cd::BurnSource burn_subcode(const CueBurnPlan& plan, const std::atomic<bool>* cancel) {
+    auto state = std::make_shared<SubcodeState>(plan.segments, cancel);
+    return [state](std::span<u8> out) { return state->fill(out); };
+}
+
 /// Makes the plan of a CUE sheet file and writes it one time for each copy.
 Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, const BurnSettings& settings,
                             const std::function<void(f64)>& progress, const NextDisc& next_disc,
@@ -559,6 +690,7 @@ Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, 
     report.tracks = static_cast<int>(plan.value().layout.tracks.size());
     report.sectors = cd::layout_sectors(plan.value().layout);
     report.cd_text = plan.value().layout.cd_text.has_value();
+    report.cdg = plan.value().layout.rw_subcode;
     report.notes = plan.value().notes;
 
     cd::BurnOptions options;
@@ -580,11 +712,15 @@ Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, 
             return fail(ErrorCode::conflict, "The burn was cancelled");
         }
         const f64 base = kPlanShare + copy_share * static_cast<f64>(copy - 1);
-        auto written =
-            cd::write_disc(drive, plan.value().layout, burn_stream(plan.value(), cancel), options, [&](f64 p) {
-                report_progress(base + write_share * p);
-                return !cancelled(cancel);
-            });
+        const cd::BurnProgress write_progress = [&](f64 p) {
+            report_progress(base + write_share * p);
+            return !cancelled(cancel);
+        };
+        const auto& layout = plan.value().layout;
+        auto written = layout.rw_subcode
+                           ? cd::write_disc(drive, layout, burn_stream(plan.value(), cancel),
+                                            burn_subcode(plan.value(), cancel), options, write_progress)
+                           : cd::write_disc(drive, layout, burn_stream(plan.value(), cancel), options, write_progress);
         if (!written.ok()) {
             return written.error();
         }
