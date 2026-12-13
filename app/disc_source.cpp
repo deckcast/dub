@@ -686,12 +686,12 @@ private:
     }
 
     MediaState media_{blank_demo_media()};
-    std::filesystem::path last_session_;     ///< The image of the last session that the demo wrote.
-    s32 last_start_{0};                      ///< The first sector of that session on the demo disc.
-    bool tray_locked_{false};                ///< The demo tray is locked.
+    std::filesystem::path last_session_;                   ///< The image of the last session that the demo wrote.
+    s32 last_start_{0};                                    ///< The first sector of that session on the demo disc.
+    bool tray_locked_{false};                              ///< The demo tray is locked.
     std::array<std::unique_ptr<fs::MemoryDrive>, 2> usb_;  ///< The demo USB drives, made at the first write.
-    cd::RegionState region_{demo_region()};  ///< The DVD region of the demo writer.
-    std::vector<u8> written_;                ///< The audio of the last demo write with verify, from LBA 0.
+    cd::RegionState region_{demo_region()};                ///< The DVD region of the demo writer.
+    std::vector<u8> written_;  ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
     std::optional<CoverArt> cover_;
 };

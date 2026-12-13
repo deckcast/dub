@@ -18,7 +18,6 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
-#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -26,6 +25,7 @@
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 #include <deckcast/dub/time_format.hpp>
+#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/net/http.hpp>

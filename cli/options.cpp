@@ -857,7 +857,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         } else if (a == "--no-verify" && o.command == Command::usb) {
             o.usb_verify = false;
-        } else if (a == "--yes" && (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {
+        } else if (a == "--yes" &&
+                   (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {
             o.yes = true;
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);

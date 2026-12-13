@@ -211,7 +211,8 @@ Result<void> verify_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const f
             if (!wanted.ok()) {
                 return wanted.error();
             }
-            auto read = drive.read(volume + place.offset + at, std::span<u8>(got).first(static_cast<usize>(round_up(data, ss))));
+            auto read = drive.read(volume + place.offset + at,
+                                   std::span<u8>(got).first(static_cast<usize>(round_up(data, ss))));
             if (!read.ok()) {
                 r.error = "Verify: " + read.error().message;
                 return {};
@@ -284,7 +285,8 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
                 }
             };
         };
-        auto report = write_uefi_drive(*targets[i].drive, iso, iso.volume->info().label, step(0.0, write_share), cancel);
+        auto report =
+            write_uefi_drive(*targets[i].drive, iso, iso.volume->info().label, step(0.0, write_share), cancel);
         if (!report.ok()) {
             if (report.error().code == ErrorCode::conflict) {
                 return report.error();
@@ -298,8 +300,8 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
         if (auto flushed = targets[i].drive->flush(); !flushed.ok()) {
             r.error = flushed.error().message;
         } else if (settings.verify) {
-            auto verified = verify_uefi_drive(*targets[i].drive, iso, report.value(), r, result.image_md5,
-                                              step(0.5, 0.5), cancel);
+            auto verified =
+                verify_uefi_drive(*targets[i].drive, iso, report.value(), r, result.image_md5, step(0.5, 0.5), cancel);
             if (!verified.ok()) {
                 return verified.error();
             }
@@ -468,7 +470,8 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
                 continue;
             }
             const u64 bytes = round_up(data, targets[i].drive->sector_size());
-            auto written = targets[i].drive->write(offset, std::span<const u8>(buffer).first(static_cast<usize>(bytes)));
+            auto written =
+                targets[i].drive->write(offset, std::span<const u8>(buffer).first(static_cast<usize>(bytes)));
             if (!written.ok()) {
                 r.error = written.error().message;
                 continue;
@@ -517,8 +520,8 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
             }
             drive_md5.update(std::span<const u8>(back).first(static_cast<usize>(data)));
             if (r.first_difference < 0) {
-                const auto at = std::mismatch(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(data),
-                                              back.begin());
+                const auto at =
+                    std::mismatch(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(data), back.begin());
                 if (at.first != buffer.begin() + static_cast<std::ptrdiff_t>(data)) {
                     r.first_difference = static_cast<s64>(offset) + (at.first - buffer.begin());
                 }

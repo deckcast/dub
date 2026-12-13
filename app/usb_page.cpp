@@ -27,7 +27,7 @@ std::vector<ui::Column> drive_columns() {
         c.sortable = false;
         return c;
     };
-    return {col("Device", 150, 0, false), col("Model", 180, 2, false), col("Bus", 70, 0, false),
+    return {col("Device", 150, 0, false), col("Model", 180, 2, false),      col("Bus", 70, 0, false),
             col("Size", 90, 0, true),     col("Mounted at", 140, 1, false), col("Status", 240, 1, false)};
 }
 
@@ -253,18 +253,18 @@ void UsbPage::confirm_write() {
             text += "\n" + describe_removable_drive(d);
         }
     }
-    text += mode_ == UsbWriteMode::uefi
-                ? "\n\nDub makes a FAT32 partition on each drive and copies the files of " + image_field_->text() +
-                      " to it."
-                : "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
+    text += mode_ == UsbWriteMode::uefi ? "\n\nDub makes a FAT32 partition on each drive and copies the files of " +
+                                              image_field_->text() + " to it."
+                                        : "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
     auto dialog = std::make_unique<ui::Dialog>(
         chosen_.size() == 1 ? "Write to this drive?" : "Write to " + std::to_string(chosen_.size()) + " drives?",
         560.0F);
     auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
     label.set_wrap(true);
     dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
-    dialog->add_button(chosen_.size() == 1 ? "Write to the drive" : "Write to the drives",
-                       [this] { post_([this] { start_write(); }); }, ui::DialogButton::accept);
+    dialog->add_button(
+        chosen_.size() == 1 ? "Write to the drive" : "Write to the drives",
+        [this] { post_([this] { start_write(); }); }, ui::DialogButton::accept);
     ui::Dialog::show(root_.context(), std::move(dialog));
 }
 

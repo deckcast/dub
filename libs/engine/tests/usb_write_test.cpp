@@ -52,8 +52,8 @@ std::vector<u8> make_image(const std::filesystem::path& file, usize bytes) {
     for (usize i = 0; i < bytes; ++i) {
         data[i] = static_cast<u8>(i * 7 + i / 4096);
     }
-    std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(data.data()),
-                                                static_cast<std::streamsize>(data.size()));
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
     return data;
 }
 
@@ -81,7 +81,7 @@ TEST(UsbWrite, WritesAndVerifiesTwoDrives) {
     for (const auto* drive : {&one, &two}) {
         EXPECT_TRUE(std::equal(bytes.begin(), bytes.end(), drive->bytes().begin()));
         EXPECT_EQ(drive->bytes()[bytes.size()], 0);  // The zeros to the end of the last sector.
-        EXPECT_EQ(drive->bytes().back(), 0xEE);     // The rest of the drive is not written.
+        EXPECT_EQ(drive->bytes().back(), 0xEE);      // The rest of the drive is not written.
         EXPECT_EQ(drive->flushes(), 1);
     }
     EXPECT_EQ(result.value().drives[0].written, (5U << 20U) + 512U);
@@ -128,8 +128,7 @@ TEST(UsbWrite, Refusals) {
     EXPECT_EQ(write_usb_image(image, {{"small", &small}}).error().code, ErrorCode::invalid_argument);
     EXPECT_EQ(write_usb_image(dir.path() / "none.img", {{"large", &large}}).error().code, ErrorCode::not_found);
     std::ofstream(dir.path() / "empty.img").close();
-    EXPECT_EQ(write_usb_image(dir.path() / "empty.img", {{"large", &large}}).error().code,
-              ErrorCode::invalid_argument);
+    EXPECT_EQ(write_usb_image(dir.path() / "empty.img", {{"large", &large}}).error().code, ErrorCode::invalid_argument);
     std::atomic<bool> cancel{true};
     EXPECT_EQ(write_usb_image(image, {{"large", &large}}, {}, {}, &cancel).error().code, ErrorCode::conflict);
     EXPECT_FALSE(write_usb_devices(image, {"/dev/not-a-drive"}).ok());

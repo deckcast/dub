@@ -41,15 +41,15 @@ struct UsbWriteSettings {
 
 /// The facts of an image for a USB drive.
 struct UsbImageFacts {
-    u64 bytes{0};                         ///< The size of the image file.
-    bool iso9660{false};                  ///< The image has an ISO 9660 volume.
-    bool hybrid{false};                   ///< The image has an MBR partition table (a hybrid ISO or a drive image).
-    bool udf{false};                      ///< The image has a UDF volume.
-    std::string label;                    ///< The ISO 9660 volume label.
-    usize files{0};                       ///< The files of the ISO 9660 volume.
-    u64 file_bytes{0};                    ///< The bytes of the files.
-    std::string efi_loader;               ///< The UEFI boot file, for example "EFI/BOOT/BOOTX64.EFI", or empty.
-    std::vector<std::string> large_files; ///< The files of 4 GiB or more, which FAT32 cannot keep.
+    u64 bytes{0};                          ///< The size of the image file.
+    bool iso9660{false};                   ///< The image has an ISO 9660 volume.
+    bool hybrid{false};                    ///< The image has an MBR partition table (a hybrid ISO or a drive image).
+    bool udf{false};                       ///< The image has a UDF volume.
+    std::string label;                     ///< The ISO 9660 volume label.
+    usize files{0};                        ///< The files of the ISO 9660 volume.
+    u64 file_bytes{0};                     ///< The bytes of the files.
+    std::string efi_loader;                ///< The UEFI boot file, for example "EFI/BOOT/BOOTX64.EFI", or empty.
+    std::vector<std::string> large_files;  ///< The files of 4 GiB or more, which FAT32 cannot keep.
 
     /// Gives the mode that fits the image: as_is for a hybrid image or an image that is not ISO 9660, and uefi
     /// for an ISO with a UEFI boot file and no partition table.
@@ -71,12 +71,12 @@ struct UsbTarget {
 
 /// The result of one drive.
 struct UsbDriveResult {
-    std::string device;      ///< The device name.
-    u64 written{0};          ///< The bytes written, with the zeros to the end of the last sector.
-    bool verified{false};    ///< The verification ran to the end.
-    std::string drive_md5;   ///< The MD5 of the first image bytes of the drive, after the verification.
+    std::string device;        ///< The device name.
+    u64 written{0};            ///< The bytes written, with the zeros to the end of the last sector.
+    bool verified{false};      ///< The verification ran to the end.
+    std::string drive_md5;     ///< The MD5 of the first image bytes of the drive, after the verification.
     s64 first_difference{-1};  ///< The byte offset of the first byte that differs from the image, or -1.
-    std::string error;       ///< Why the write or the verification of this drive stopped. Empty when it worked.
+    std::string error;         ///< Why the write or the verification of this drive stopped. Empty when it worked.
 
     /// Tells if the drive was written, and verified with no difference when a verification ran.
     [[nodiscard]] bool ok() const noexcept { return error.empty() && first_difference < 0; }
@@ -84,11 +84,11 @@ struct UsbDriveResult {
 
 /// The result of a write to USB drives.
 struct UsbWriteResult {
-    std::filesystem::path image;          ///< The image file.
+    std::filesystem::path image;             ///< The image file.
     UsbWriteMode mode{UsbWriteMode::as_is};  ///< The mode of the write.
-    u64 image_bytes{0};                   ///< The size of the image.
-    std::string image_md5;                ///< The MD5 of the image.
-    std::vector<UsbDriveResult> drives;   ///< The result of each drive, in the order of the targets.
+    u64 image_bytes{0};                      ///< The size of the image.
+    std::string image_md5;                   ///< The MD5 of the image.
+    std::vector<UsbDriveResult> drives;      ///< The result of each drive, in the order of the targets.
 
     /// Tells if each drive is good.
     [[nodiscard]] bool ok() const noexcept;
@@ -100,8 +100,8 @@ struct UsbWriteResult {
 /// values are of the files in the order of the volume. uefi mode fails with invalid_argument for an image without
 /// ISO 9660, for a file of 4 GiB or more, and for a drive that is too small for FAT32 or for the files.
 ///
-/// In as_is mode, it writes the image to each drive from byte 0, in parts of 4 MiB: each part goes to each drive in turn, so
-/// the image is read one time. The last part gets zeros to a whole sector. A drive that fails is noted in its
+/// In as_is mode, it writes the image to each drive from byte 0, in parts of 4 MiB: each part goes to each drive in
+/// turn, so the image is read one time. The last part gets zeros to a whole sector. A drive that fails is noted in its
 /// result and the others continue. Then each drive writes its cache, and with verify, each drive is read again
 /// and compared with the image (MD5 and the first difference). The progress gives 0 to 1. It fails with
 /// invalid_argument for no targets, an empty image or an image larger than a drive, with not_found and io
