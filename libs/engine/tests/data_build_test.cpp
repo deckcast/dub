@@ -55,6 +55,28 @@ TEST(DataBuild, Names) {
     EXPECT_FALSE(parse_udf_revision("2.10").ok());
 }
 
+/// Plans an image without a write: the plan gives the same size and facts as the build, and an image file that
+/// exists does not stop it.
+TEST(DataBuild, Plan) {
+    test::TestDir dir;
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir)};
+    s.output = dir.path();
+    s.systems = FileSystems::iso9660_joliet_udf;
+    auto plan = plan_data_image(s);
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    EXPECT_EQ(plan.value().image, dir.path() / "Holiday.iso");
+    EXPECT_FALSE(std::filesystem::exists(plan.value().image));
+    auto report = build_data_image(s);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(plan.value().sectors, report.value().sectors);
+    EXPECT_EQ(plan.value().files, report.value().files);
+    EXPECT_EQ(plan.value().bytes, 12000U);
+    EXPECT_TRUE(plan_data_image(s).ok());
+    s.sources = {dir.path() / "missing"};
+    EXPECT_EQ(plan_data_image(s).error().code, ErrorCode::not_found);
+}
+
 /// Builds an ISO 9660, Joliet and UDF image of one folder: its contents go into the root folder, and the label is
 /// the folder name. The image opens as a data image, and ISO 9660 reads each file.
 TEST(DataBuild, BuildsBridgeImage) {

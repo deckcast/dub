@@ -187,10 +187,20 @@ fs::DateTime file_date(const std::filesystem::path& path) {
     return d;
 }
 
-/// Walks the sources, adds each folder and file to the builder with its date, and writes the image through a
-/// file sink. The reader of each file counts the bytes for the progress and checks the cancel flag.
-Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, const std::function<void(f64)>& progress,
-                                         const std::atomic<bool>* cancel) {
+namespace {
+
+/// A builder with all files and folders, its options, and the facts of the plan.
+struct Prepared {
+    std::unique_ptr<fs::IsoBuilder> builder;  ///< The builder.
+    fs::IsoBuildOptions options;              ///< The options of the build.
+    std::filesystem::path output;             ///< The image file.
+    DataBuildReport report;                   ///< The facts of the plan.
+};
+
+/// Walks the sources, adds each folder and file to the builder with its date, and plans the image. The reader of
+/// each file counts the bytes for the progress and checks the cancel flag.
+Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<void(f64)>& progress,
+                         const std::atomic<bool>* cancel) {
     if (settings.sources.empty()) {
         return Error{ErrorCode::invalid_argument, "Give at least one file or folder for the image."};
     }
@@ -213,7 +223,9 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
         }
     }
 
-    fs::IsoBuilder builder;
+    Prepared prepared;
+    prepared.builder = std::make_unique<fs::IsoBuilder>();
+    fs::IsoBuilder& builder = *prepared.builder;
     for (const auto& [path, disk] : tree.folders) {
         if (auto ok = builder.add_folder(path, file_date(disk)); !ok.ok()) {
             return ok.error();
@@ -249,7 +261,7 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
             label = path_to_utf8(settings.sources[0].parent_path().filename());
         }
     }
-    fs::IsoBuildOptions options;
+    fs::IsoBuildOptions& options = prepared.options;
     options.header = fs::default_header(settings.program, label, fs::now_local());
     options.level = settings.iso_level;
     options.iso9660 = settings.systems != FileSystems::udf;
@@ -290,7 +302,8 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
             return Error{ErrorCode::io, "The hybrid boot code " + settings.hybrid_code.string() + " does not read."};
         }
     }
-    if (auto plan = builder.plan(options); !plan.ok()) {
+    auto plan = builder.plan(options);
+    if (!plan.ok()) {
         return plan.error();
     }
 
@@ -305,6 +318,37 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
         }
         output /= path_from_utf8(name + (settings.systems == FileSystems::udf ? ".udf" : ".iso"));
     }
+    prepared.output = output;
+    prepared.report.image = output;
+    prepared.report.label = label;
+    prepared.report.sectors = plan.value().blocks;
+    prepared.report.files = plan.value().files;
+    prepared.report.folders = plan.value().folders;
+    prepared.report.bytes = tree.bytes;
+    return prepared;
+}
+
+}  // namespace
+
+/// Plans the image without writing it.
+Result<DataBuildReport> plan_data_image(const DataBuildSettings& settings) {
+    auto prepared = prepare(settings, {}, nullptr);
+    if (!prepared.ok()) {
+        return prepared.error();
+    }
+    return prepared.value().report;
+}
+
+/// Prepares the builder, then writes the image through a file sink.
+Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, const std::function<void(f64)>& progress,
+                                         const std::atomic<bool>* cancel) {
+    auto ready = prepare(settings, progress, cancel);
+    if (!ready.ok()) {
+        return ready.error();
+    }
+    Prepared& prepared = ready.value();
+    const std::filesystem::path& output = prepared.output;
+    std::error_code ec;
     if (std::filesystem::exists(output, ec) && !settings.overwrite) {
         return Error{ErrorCode::conflict, output.string() + " exists. Use overwrite to replace it."};
     }
@@ -312,19 +356,14 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
     if (!sink.ok()) {
         return sink.error();
     }
-    auto result = builder.build(*sink.value(), options);
+    auto result = prepared.builder->build(*sink.value(), prepared.options);
     sink.value().reset();
     if (!result.ok()) {
         std::filesystem::remove(output, ec);
         return result.error();
     }
-    DataBuildReport report;
-    report.image = output;
-    report.label = label;
+    DataBuildReport report = prepared.report;
     report.sectors = result.value().blocks;
-    report.files = result.value().files;
-    report.folders = result.value().folders;
-    report.bytes = tree.bytes;
     return report;
 }
 

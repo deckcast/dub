@@ -75,6 +75,12 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.photo_cd_make_color = v.get_int("photo_cd_make_color", 0) == 1 ? 1 : 0;
     const auto make_cdi = v.get_int("photo_cd_make_cdi", 3);
     s.photo_cd_make_cdi = make_cdi >= 0 && make_cdi <= 4 ? static_cast<int>(make_cdi) : 3;
+    const auto data_systems = v.get_int("data_systems", 3);
+    s.data_systems = data_systems >= 0 && data_systems <= 4 ? static_cast<int>(data_systems) : 3;
+    const auto data_udf = v.get_int("data_udf", 0);
+    s.data_udf = data_udf >= 0 && data_udf <= 5 ? static_cast<int>(data_udf) : 0;
+    const auto data_media = v.get_int("data_media", 1);
+    s.data_media = data_media >= 0 && data_media <= 5 ? static_cast<int>(data_media) : 1;
     const auto burn_speed = v.get_int("burn_speed", 0);
     s.burn_speed = burn_speed >= 0 && burn_speed <= 8 ? static_cast<int>(burn_speed) : 0;
     const auto write_offset = v.get_int("burn_write_offset", 0);
@@ -113,6 +119,9 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("photo_cd_make_level", settings.photo_cd_make_level);
     v.set("photo_cd_make_color", settings.photo_cd_make_color);
     v.set("photo_cd_make_cdi", settings.photo_cd_make_cdi);
+    v.set("data_systems", settings.data_systems);
+    v.set("data_udf", settings.data_udf);
+    v.set("data_media", settings.data_media);
     v.set("burn_speed", settings.burn_speed);
     v.set("burn_write_offset", settings.burn_write_offset);
     v.set("burn_cd_text", settings.burn_cd_text);

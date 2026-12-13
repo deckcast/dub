@@ -92,6 +92,10 @@ struct DataBuildReport {
 /// UTC. A date that does not read gives a date that is not set.
 [[nodiscard]] fs::DateTime file_date(const std::filesystem::path& path);
 
+/// Plans the image without writing it: the report gives the image file, the label and the exact size in sectors.
+/// It fails as build_data_image does, but not for an image file that exists.
+[[nodiscard]] Result<DataBuildReport> plan_data_image(const DataBuildSettings& settings);
+
 /// Builds the image. progress gets the part of the file data done, from 0 to 1. A set cancel
 /// stops the build with ErrorCode::conflict and removes the image file. It fails with
 /// invalid_argument for settings that cannot be written, with not_found for a source that does not
