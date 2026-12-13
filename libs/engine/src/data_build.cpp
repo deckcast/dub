@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <deckcast/dub/data_build.hpp>
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/volume_header.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <ctime>
+#include <memory>
+#include <utility>
+
+namespace dc::dub {
+
+namespace {
+
+/// The names of the sets of file systems, in the order of FileSystems.
+constexpr std::array<std::pair<FileSystems, std::string_view>, 5> kSystemNames{{
+    {FileSystems::iso9660, "iso"},
+    {FileSystems::iso9660_joliet, "iso+joliet"},
+    {FileSystems::iso9660_joliet_udf, "iso+joliet+udf"},
+    {FileSystems::iso9660_udf, "iso+udf"},
+    {FileSystems::udf, "udf"},
+}};
+
+/// The texts of the UDF revisions.
+constexpr std::array<std::pair<fs::UdfRevision, std::string_view>, 6> kRevisions{{
+    {fs::UdfRevision::r1_02, "1.02"},
+    {fs::UdfRevision::r1_50, "1.50"},
+    {fs::UdfRevision::r2_00, "2.00"},
+    {fs::UdfRevision::r2_01, "2.01"},
+    {fs::UdfRevision::r2_50, "2.50"},
+    {fs::UdfRevision::r2_60, "2.60"},
+}};
+
+/// Gives the seconds of a calendar time, as if it were UTC, to find the offset of the local time zone.
+s64 seconds_of(const std::tm& t) noexcept {
+    const s64 days = static_cast<s64>(t.tm_year) * 365 + t.tm_yday + (t.tm_year + 1899) / 4;
+    return ((days * 24 + t.tm_hour) * 60 + t.tm_min) * 60 + t.tm_sec;
+}
+
+/// One file of the image and its source.
+struct SourceFile {
+    std::string path;            ///< The path in the image, with a "/" at the start.
+    std::filesystem::path disk;  ///< The file on the disk.
+    u64 size{0};                 ///< The size in bytes.
+};
+
+/// The files and folders that the walk found.
+struct Tree {
+    std::vector<std::pair<std::string, std::filesystem::path>> folders;  ///< Each folder: image path and disk path.
+    std::vector<SourceFile> files;                                       ///< Each file, in order.
+    u64 bytes{0};                                                        ///< The sum of the file sizes.
+};
+
+/// Adds a file or a folder and, for a folder, all that it holds, sorted by name. Links and other kinds of
+/// entries are not added.
+Result<void> walk(const std::filesystem::path& disk, const std::string& image_path, Tree& tree) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(disk, ec);
+    if (ec) {
+        return Error{ErrorCode::not_found, disk.string() + " does not exist."};
+    }
+    if (std::filesystem::is_regular_file(status)) {
+        const u64 size = std::filesystem::file_size(disk, ec);
+        if (ec) {
+            return Error{ErrorCode::io, "Dub cannot read the size of " + disk.string() + "."};
+        }
+        tree.files.push_back({image_path, disk, size});
+        tree.bytes += size;
+        return {};
+    }
+    if (!std::filesystem::is_directory(status)) {
+        return {};
+    }
+    if (!image_path.empty()) {
+        tree.folders.emplace_back(image_path, disk);
+    }
+    std::vector<std::filesystem::path> children;
+    for (std::filesystem::directory_iterator it(disk, ec), end; !ec && it != end; it.increment(ec)) {
+        children.push_back(it->path());
+    }
+    if (ec) {
+        return Error{ErrorCode::io, "Dub cannot read the folder " + disk.string() + "."};
+    }
+    std::sort(children.begin(), children.end());
+    for (const auto& child : children) {
+        if (auto ok = walk(child, image_path + "/" + path_to_utf8(child.filename()), tree); !ok.ok()) {
+            return ok;
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
+/// Looks the name up in the table.
+std::string_view file_systems_name(FileSystems systems) noexcept {
+    for (const auto& [value, name] : kSystemNames) {
+        if (value == systems) {
+            return name;
+        }
+    }
+    return "iso+udf";
+}
+
+/// Looks the name up in the table.
+Result<FileSystems> parse_file_systems(std::string_view name) {
+    for (const auto& [value, text] : kSystemNames) {
+        if (text == name) {
+            return value;
+        }
+    }
+    return Error{ErrorCode::invalid_argument,
+                 "The file systems must be iso, iso+joliet, iso+joliet+udf, iso+udf or udf"};
+}
+
+/// Looks the text up in the table.
+Result<fs::UdfRevision> parse_udf_revision(std::string_view text) {
+    for (const auto& [value, name] : kRevisions) {
+        if (name == text) {
+            return value;
+        }
+    }
+    return Error{ErrorCode::invalid_argument, "The UDF revision must be 1.02, 1.50, 2.00, 2.01, 2.50 or 2.60"};
+}
+
+/// Converts the file time to the system clock, then to the local calendar time and its offset from UTC.
+fs::DateTime file_date(const std::filesystem::path& path) {
+    std::error_code ec;
+    const auto time = std::filesystem::last_write_time(path, ec);
+    if (ec) {
+        return {};
+    }
+    const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
+    const std::time_t t = std::chrono::system_clock::to_time_t(system);
+    std::tm local{};
+    std::tm utc{};
+#ifdef _WIN32
+    if (localtime_s(&local, &t) != 0 || gmtime_s(&utc, &t) != 0) {
+        return {};
+    }
+#else
+    if (localtime_r(&t, &local) == nullptr || gmtime_r(&t, &utc) == nullptr) {
+        return {};
+    }
+#endif
+    fs::DateTime d;
+    d.year = local.tm_year + 1900;
+    d.month = local.tm_mon + 1;
+    d.day = local.tm_mday;
+    d.hour = local.tm_hour;
+    d.minute = local.tm_min;
+    d.second = local.tm_sec;
+    d.utc_offset_min = static_cast<int>((seconds_of(local) - seconds_of(utc)) / 60);
+    return d;
+}
+
+/// Walks the sources, adds each folder and file to the builder with its date, and writes the image through a
+/// file sink. The reader of each file counts the bytes for the progress and checks the cancel flag.
+Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, const std::function<void(f64)>& progress,
+                                         const std::atomic<bool>* cancel) {
+    if (settings.sources.empty()) {
+        return Error{ErrorCode::invalid_argument, "Give at least one file or folder for the image."};
+    }
+    if (settings.iso_level < 1 || settings.iso_level > 3) {
+        return Error{ErrorCode::invalid_argument, "The ISO 9660 level must be 1, 2 or 3."};
+    }
+    std::error_code ec;
+
+    // The files and folders: one folder alone gives its contents to the root folder.
+    Tree tree;
+    const bool one_folder = settings.sources.size() == 1 && std::filesystem::is_directory(settings.sources[0], ec);
+    for (const auto& given : settings.sources) {
+        const std::filesystem::path source = given.has_filename() ? given : given.parent_path();
+        const std::string name = one_folder ? std::string() : "/" + path_to_utf8(source.filename());
+        if (!std::filesystem::exists(source, ec)) {
+            return Error{ErrorCode::not_found, source.string() + " does not exist."};
+        }
+        if (auto ok = walk(source, name, tree); !ok.ok()) {
+            return ok.error();
+        }
+    }
+
+    fs::IsoBuilder builder;
+    for (const auto& [path, disk] : tree.folders) {
+        if (auto ok = builder.add_folder(path, file_date(disk)); !ok.ok()) {
+            return ok.error();
+        }
+    }
+    auto done = std::make_shared<u64>(0);
+    const u64 total = std::max<u64>(tree.bytes, 1);
+    for (const SourceFile& f : tree.files) {
+        fs::FileReader read = fs::file_reader(f.disk);
+        fs::FileReader counted = [read, done, total, progress, cancel](u64 offset, std::span<u8> out) -> Result<void> {
+            if (cancel != nullptr && cancel->load()) {
+                return Error{ErrorCode::conflict, "The build was cancelled."};
+            }
+            if (auto ok = read(offset, out); !ok.ok()) {
+                return ok;
+            }
+            *done += out.size();
+            if (progress) {
+                progress(static_cast<f64>(*done) / static_cast<f64>(total));
+            }
+            return {};
+        };
+        if (auto ok = builder.add_file(f.path, f.size, file_date(f.disk), std::move(counted)); !ok.ok()) {
+            return ok.error();
+        }
+    }
+
+    // The volume header and the file systems.
+    std::string label = settings.label;
+    if (label.empty()) {
+        label = one_folder ? path_to_utf8(settings.sources[0].filename()) : "DATA";
+        if (label.empty()) {
+            label = path_to_utf8(settings.sources[0].parent_path().filename());
+        }
+    }
+    fs::IsoBuildOptions options;
+    options.header = fs::default_header(settings.program, label, fs::now_local());
+    options.level = settings.iso_level;
+    options.iso9660 = settings.systems != FileSystems::udf;
+    options.joliet =
+        settings.systems == FileSystems::iso9660_joliet || settings.systems == FileSystems::iso9660_joliet_udf;
+    const bool udf = settings.systems == FileSystems::iso9660_joliet_udf ||
+                     settings.systems == FileSystems::iso9660_udf || settings.systems == FileSystems::udf;
+    options.udf = udf ? settings.udf : fs::UdfRevision::none;
+    if (auto plan = builder.plan(options); !plan.ok()) {
+        return plan.error();
+    }
+
+    // The image file: a folder gets the label as the file name, without the characters that file names cannot have.
+    std::filesystem::path output = settings.output;
+    if (std::filesystem::is_directory(output, ec)) {
+        std::string name = label;
+        for (char& c : name) {
+            if (std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos || static_cast<u8>(c) < 0x20) {
+                c = '_';
+            }
+        }
+        output /= path_from_utf8(name + (settings.systems == FileSystems::udf ? ".udf" : ".iso"));
+    }
+    if (std::filesystem::exists(output, ec) && !settings.overwrite) {
+        return Error{ErrorCode::conflict, output.string() + " exists. Use overwrite to replace it."};
+    }
+    auto sink = fs::FileSink::create(output, 2048);
+    if (!sink.ok()) {
+        return sink.error();
+    }
+    auto result = builder.build(*sink.value(), options);
+    sink.value().reset();
+    if (!result.ok()) {
+        std::filesystem::remove(output, ec);
+        return result.error();
+    }
+    DataBuildReport report;
+    report.image = output;
+    report.label = label;
+    report.sectors = result.value().blocks;
+    report.files = result.value().files;
+    report.folders = result.value().folders;
+    report.bytes = tree.bytes;
+    return report;
+}
+
+}  // namespace dc::dub

@@ -12,6 +12,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
@@ -931,6 +932,33 @@ int run_media(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Builds a data image from the files and folders, and writes the path of the image.
+int run_build(const dub::cli::Options& o) {
+    dub::DataBuildSettings settings = o.data_build;
+    settings.program = std::string(dub::program_name());
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rBuilding: %3.0f%%", p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::build_data_image(settings, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    std::printf("%s\n", dc::path_to_utf8(r.image).c_str());
+    if (!o.quiet) {
+        note(std::string(dub::file_systems_name(settings.systems)) + " volume " + r.label + ": " +
+             std::to_string(r.files) + " files, " + std::to_string(r.folders) + " folders, " +
+             std::to_string(r.sectors) + " sectors");
+    }
+    return 0;
+}
+
 /// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -957,6 +985,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::master: return run_master(options.value());
         case dub::cli::Command::photocd: return run_photo_cd(options.value());
         case dub::cli::Command::photocd_make: return run_photo_cd_make(options.value());
+        case dub::cli::Command::build: return run_build(options.value());
         case dub::cli::Command::burn: return run_burn(options.value());
         case dub::cli::Command::verify: return run_verify(options.value());
         case dub::cli::Command::media:

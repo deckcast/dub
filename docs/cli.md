@@ -1,26 +1,23 @@
-#The command - line program
+# The command-line program
 
-`deckcast - dub -
-    cli` rips and writes audio CDs without a window.It uses the same rip engine as the window program.Use it in scripts,
-    on computers with no window system,
-    and to test a drive.
+`deckcast-dub-cli` rips and writes audio CDs without a window. It uses the same rip engine as the window program. Use it in scripts, on computers with no window system, and to test a drive.
 
-        ##Commands
+## Commands
 
-        | Command | Effect | | -- - | -- - | | `rip` | Rips the disc.This is the command when you give only options |
-        | `info` | Shows the disc : the kind(audio, CD + G, CD + EG, CD + MIDI, CD - i, data),
-    the TOC, the pregaps, the ISRCs, the disc IDs,
-    the album data and the MusicBrainz releases | | `drives` | Lists the CD drives |
-        | `offset` | Finds the read offset of the drive : from the AccurateRip drive offset list,
-    and with the disc in the drive.See[discs.md](discs.md #read - offsets) | | `version` | Shows the version,
-    the source code URL,
-    the licence and the third - party components. `--version` does the same | | `licenses` |
-        Shows the full licence text and the notice of each third - party component. `--licenses` does the same |
-        | `sacd IMAGE` | Copies the tracks of an SACD image(ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
+| Command | Effect |
+| --- | --- |
+| `rip` | Rips the disc. This is the command when you give only options |
+| `info` | Shows the disc: the kind (audio, CD+G, CD+EG, CD+MIDI, CD-i, data), the TOC, the pregaps, the ISRCs, the disc IDs, the album data and the MusicBrainz releases |
+| `drives` | Lists the CD drives |
+| `offset` | Finds the read offset of the drive: from the AccurateRip drive offset list, and with the disc in the drive. See [discs.md](discs.md#read-offsets) |
+| `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
+| `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
+| `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
 | `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
+| `build PATH...` | Makes a data image (`.iso` or `.udf`) from files and folders, with ISO 9660, Joliet and UDF. See [Data images](#data-images) |
 | `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
 | `copy` | Copies an audio CD: reads it to an image in the temporary folder, then writes the copies. See [Copy an audio CD](#copy-an-audio-cd) |
 | `verify CUE` | Compares the disc in the drive with a CUE sheet, sector by sector, and gives the MD5 of the image and of the disc. See [Verify a disc](#verify-a-disc) |
@@ -145,6 +142,20 @@ It uses `--drive` and `--quiet`, and these options:
 For example: `deckcast-dub-cli burn album.cue --copies 2 --write-speed 16`.
 
 A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
+
+### Data images
+
+`deckcast-dub-cli build PATH...` makes a data image from files and folders. When you give one folder, its contents go into the root folder of the image. Else each file and folder goes into the root folder with its name. The image keeps the date of each file and folder. It uses `--out` (the folder of the image), `--overwrite` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--label L` | The volume label. The default is the name of the one folder, else `DATA` |
+| `--name FILE` | The name of the image file. The default is the label with `.iso`, or with `.udf` for UDF alone |
+| `--fs F` | The file systems: `iso`, `iso+joliet`, `iso+joliet+udf`, `iso+udf` (the default) or `udf` |
+| `--udf R` | The UDF revision: `1.02` (the default), `1.50`, `2.00`, `2.01`, `2.50` or `2.60`. From 2.50, the folders are in a metadata partition |
+| `--iso-level N` | The ISO 9660 level: `1` (8.3 names, the default), `2` (31 characters) or `3`. Only level 3 takes files of 4 GiB and more |
+
+For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`. The program writes the path of the image. Write the image to a disc with `burn`.
 
 ### Data discs
 

@@ -343,6 +343,30 @@ TEST(Options, PhotoCdMakeCommand) {
     EXPECT_NE(usage().find("photocd-make PICTURE"), std::string::npos);
 }
 
+/// Checks the build command: the sources, the label, the name, the file systems, the UDF revision and the level.
+TEST(Options, Build) {
+    auto o = parse_options({"build", "Holiday", "notes.txt", "--out", "images", "--label", "Trip", "--name", "trip.iso",
+                            "--fs", "iso+joliet+udf", "--udf", "2.50", "--iso-level", "2", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::build);
+    EXPECT_EQ(o.value().data_build.sources.size(), 2U);
+    EXPECT_EQ(o.value().data_build.label, "Trip");
+    EXPECT_EQ(o.value().data_build.output, std::filesystem::path("images") / "trip.iso");
+    EXPECT_EQ(o.value().data_build.systems, FileSystems::iso9660_joliet_udf);
+    EXPECT_EQ(o.value().data_build.udf, fs::UdfRevision::r2_50);
+    EXPECT_EQ(o.value().data_build.iso_level, 2);
+    EXPECT_TRUE(o.value().data_build.overwrite);
+
+    o = parse_options({"build", "Holiday"});
+    ASSERT_TRUE(o.ok());
+    EXPECT_EQ(o.value().data_build.systems, FileSystems::iso9660_udf);
+    EXPECT_EQ(o.value().data_build.udf, fs::UdfRevision::r1_02);
+    EXPECT_FALSE(parse_options({"build"}).ok());
+    EXPECT_FALSE(parse_options({"build", "x", "--fs", "hfs"}).ok());
+    EXPECT_FALSE(parse_options({"build", "x", "--udf", "3.0"}).ok());
+    EXPECT_FALSE(parse_options({"build", "x", "--iso-level", "4"}).ok());
+}
+
 }  // namespace
 /// Reads the options of a data burn: --keep-open and each --write-mode, and refuses a bad mode.
 TEST(Options, DataBurn) {

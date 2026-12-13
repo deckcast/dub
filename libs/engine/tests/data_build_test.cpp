@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <gtest/gtest.h>
+
+#include <deckcast/base/types.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/iso9660.hpp>
+
+#include <atomic>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "deckcast/dub/data_build.hpp"
+#include "deckcast/dub/data_burn.hpp"
+#include "test_dir.hpp"
+
+namespace dc::dub {
+namespace {
+
+/// Writes a file of n bytes that count up from a start value.
+void write_file(const std::filesystem::path& file, usize n, u8 start) {
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream out(file, std::ios::binary);
+    for (usize i = 0; i < n; ++i) {
+        out.put(static_cast<char>(static_cast<u8>(start + i)));
+    }
+}
+
+/// Reads all bytes of a file.
+std::vector<u8> read_file(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// Makes a folder "Holiday" with two files and a subfolder.
+std::filesystem::path sample_folder(const test::TestDir& dir) {
+    const auto root = dir.path() / "Holiday";
+    write_file(root / "notes.txt", 3000, 1);
+    write_file(root / "Photos" / "beach photo.jpg", 9000, 2);
+    write_file(root / "Photos" / "empty.bin", 0, 0);
+    return root;
+}
+
+/// Reads the names, the file systems and the UDF revisions.
+TEST(DataBuild, Names) {
+    EXPECT_EQ(file_systems_name(FileSystems::iso9660_joliet_udf), "iso+joliet+udf");
+    EXPECT_EQ(parse_file_systems("udf").value(), FileSystems::udf);
+    EXPECT_FALSE(parse_file_systems("hfs").ok());
+    EXPECT_EQ(parse_udf_revision("2.60").value(), fs::UdfRevision::r2_60);
+    EXPECT_FALSE(parse_udf_revision("2.10").ok());
+}
+
+/// Builds an ISO 9660, Joliet and UDF image of one folder: its contents go into the root folder, and the label is
+/// the folder name. The image opens as a data image, and ISO 9660 reads each file.
+TEST(DataBuild, BuildsBridgeImage) {
+    test::TestDir dir;
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir)};
+    s.output = dir.path() / "holiday.iso";
+    s.systems = FileSystems::iso9660_joliet_udf;
+    s.udf = fs::UdfRevision::r2_01;
+    f64 last = 0.0;
+    auto report = build_data_image(s, [&](f64 p) { last = p; });
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().label, "Holiday");
+    EXPECT_EQ(report.value().files, 3U);
+    EXPECT_EQ(report.value().folders, 1U);
+    EXPECT_EQ(report.value().bytes, 12000U);
+    EXPECT_DOUBLE_EQ(last, 1.0);
+    EXPECT_EQ(std::filesystem::file_size(s.output), report.value().sectors * 2048);
+
+    const std::vector<u8> bytes = read_file(s.output);
+    ASSERT_GT(bytes.size(), 257U * 2048);
+    EXPECT_EQ(std::memcmp(bytes.data() + 19 * 2048 + 1, "BEA01", 5), 0);
+    EXPECT_EQ(std::memcmp(bytes.data() + 20 * 2048 + 1, "NSR03", 5), 0);
+    EXPECT_EQ(bytes[256 * 2048], 2);  // The anchor volume descriptor pointer.
+
+    fs::MemorySource source(bytes, 2048);
+    auto volume = fs::open_iso9660(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    auto photo = volume.value().find("/Photos/beach photo.jpg");
+    ASSERT_TRUE(photo.ok()) << photo.error().message;
+    std::vector<u8> data(9000);
+    ASSERT_TRUE(volume.value().read(photo.value(), 0, data).ok());
+    EXPECT_EQ(data, read_file(dir.path() / "Holiday" / "Photos" / "beach photo.jpg"));
+    EXPECT_TRUE(photo.value().modified.valid());
+
+    auto image = read_data_image(s.output);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    EXPECT_EQ(image.value().sectors, static_cast<s64>(report.value().sectors));
+    EXPECT_TRUE(image.value().iso9660);
+}
+
+/// Builds a UDF image of two sources: each goes into the root folder with its name.
+TEST(DataBuild, UdfAloneAndTwoSources) {
+    test::TestDir dir;
+    write_file(dir.path() / "a.txt", 10, 0);
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir), dir.path() / "a.txt"};
+    s.output = dir.path() / "two.udf";
+    s.systems = FileSystems::udf;
+    s.udf = fs::UdfRevision::r2_50;
+    auto report = build_data_image(s);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().label, "DATA");
+    EXPECT_EQ(report.value().files, 4U);
+    EXPECT_EQ(report.value().folders, 2U);
+    const std::vector<u8> bytes = read_file(s.output);
+    EXPECT_EQ(std::memcmp(bytes.data() + 16 * 2048 + 1, "BEA01", 5), 0);
+    fs::MemorySource source(bytes, 2048);
+    EXPECT_FALSE(fs::open_iso9660(source).ok());
+}
+
+/// Refuses an image that exists, a source that does not exist and a bad level, and removes the image after a
+/// cancel.
+TEST(DataBuild, ErrorsAndCancel) {
+    test::TestDir dir;
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir)};
+    s.output = dir.path() / "out.iso";
+    write_file(s.output, 1, 0);
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::conflict);
+    s.overwrite = true;
+    s.iso_level = 4;
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::invalid_argument);
+    s.iso_level = 1;
+    s.sources = {dir.path() / "missing"};
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::not_found);
+    s.sources = {};
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::invalid_argument);
+
+    s.sources = {dir.path() / "Holiday"};
+    std::atomic<bool> cancel{true};
+    EXPECT_EQ(build_data_image(s, {}, &cancel).error().code, ErrorCode::conflict);
+    EXPECT_FALSE(std::filesystem::exists(s.output));
+}
+
+}  // namespace
+}  // namespace dc::dub
