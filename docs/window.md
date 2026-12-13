@@ -86,6 +86,7 @@ Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [disc
    - Click **Boot...** to make a bootable disc: the BIOS image with its emulation and the boot information table, the UEFI image, and the hybrid partition table for USB drives with its BIOS code. The space includes the boot images.
 5. Type the image file, or a folder for a file with the name of the label. Click **Browse...** to select it. Turn on **Replace the image file** to write over a file that exists.
 6. Click **Build image**. Or click **Build and burn**: Dub builds the image, then opens it on **Burn › Disc or floppy**. **Cancel** stops the build and removes the image file.
+7. To add the files to a disc that you left open (**Leave the disc open**), click **Add session...**. **Burn › Disc or floppy** opens with the new session. Put the disc in the drive and click **Burn**. Dub reads the last session of the disc, builds a new volume with the new files and the files of the earlier sessions, and writes it after the last session. A new file with the same path replaces the old one. The new session has ISO 9660 (and Joliet when the list has it), without UDF.
 
 The command-line program has the same options. See [cli.md](cli.md#data-images).
 

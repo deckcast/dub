@@ -254,6 +254,11 @@ void MainWindow::build() {
         shell_->show(Page::burn_disc);
         burn_page_->open_cue(image);
     });
+    data_disc_page_->set_session_action([this](DataBuildSettings build) {
+        shell_->show(Page::burn_disc);
+        burn_page_->set_keep_open(true);
+        burn_page_->open_session(std::move(build));
+    });
     burn_page_->set_close_action([this] {
         if (quit_) {
             quit_();

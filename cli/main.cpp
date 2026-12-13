@@ -13,6 +13,7 @@
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/data_build.hpp>
+#include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
@@ -824,6 +825,56 @@ int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
     return r.stopped || !same ? 2 : 0;
 }
 
+/// Builds the image of a new session with the files of the last session of the disc, then writes it.
+int run_append(const dub::cli::Options& o, const dub::DataBuildSettings& build) {
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        note("deckcast-dub-cli: " + device.error().message);
+        return 1;
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
+        return 1;
+    }
+    dub::DataBurnSettings burn;
+    burn.write_kbps = o.burn.write_kbps;
+    burn.test_write = o.burn.test_write;
+    burn.mode = o.data_mode;
+    burn.keep_appendable = o.keep_open;
+    burn.verify = o.burn.verify;
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rNew session: %3.0f%%", p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto result = dub::append_data_session(opened.value(), build, burn, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    const auto& r = result.value();
+    std::printf("%s\n", dc::path_to_utf8(r.build.image).c_str());
+    bool same = true;
+    if (!o.quiet) {
+        note("Session " + std::to_string(r.target.sessions + 1) + " of volume " + r.build.label + " at sector " +
+             std::to_string(r.build.session_start) + ": " + std::to_string(r.build.files - r.build.kept_files) +
+             " new files, " + std::to_string(r.build.kept_files) + " kept, " + std::to_string(r.build.replaced) +
+             " replaced, " + std::to_string(r.build.sectors) + " sectors");
+        for (const auto& disc : r.burn.discs) {
+            note(dub::describe_data_disc(disc, o.burn.test_write));
+        }
+    }
+    for (const auto& checked : r.burn.verified) {
+        note(dub::describe_data_verify(checked));
+        same = same && checked.ok();
+    }
+    return same ? 0 : 2;
+}
+
 /// Writes an audio CD from a CUE sheet, one or more times, or a data image (.iso or .udf).
 int run_burn(const dub::cli::Options& o) {
     auto device = pick_drive(o);
@@ -946,6 +997,9 @@ int run_media(const dub::cli::Options& o) {
 int run_build(const dub::cli::Options& o) {
     dub::DataBuildSettings settings = o.data_build;
     settings.program = std::string(dub::program_name());
+    if (o.data_append) {
+        return run_append(o, settings);
+    }
     std::function<void(f64)> progress;
     if (!o.quiet) {
         progress = [](f64 p) { std::fprintf(stderr, "\rBuilding: %3.0f%%", p * 100.0); };

@@ -100,6 +100,7 @@ struct Options {
     bool verify_offset_given{false};
     /// The burn command of a data image (.iso or .udf): close the session but not the disc.
     bool keep_open{false};
+    bool data_append{false};  ///< build: add the image as a new session to the appendable disc in the drive.
     /// The burn command of a data image: the write type of --write-mode.
     cd::DataWriteMode data_mode{cd::DataWriteMode::automatic};
     /// The settings of the build command. The files and folders come from the arguments, the image from --out

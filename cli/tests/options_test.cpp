@@ -384,6 +384,17 @@ TEST(Options, Build) {
     EXPECT_EQ(o.value().data_build.hybrid_code, std::filesystem::path("isohdpfx.bin"));
     EXPECT_FALSE(parse_options({"build", "x", "--hybrid-code"}).ok());
 
+    o = parse_options({"build", "x", "--fs", "iso+joliet", "--append", "--drive", "/dev/sr1", "--keep-open",
+                       "--write-speed", "8", "--verify", "--write-mode", "tao"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().data_append);
+    EXPECT_TRUE(o.value().keep_open);
+    EXPECT_TRUE(o.value().burn.verify);
+    EXPECT_EQ(o.value().burn.write_kbps, 8 * 176);
+    EXPECT_EQ(o.value().data_mode, cd::DataWriteMode::track_at_once);
+    EXPECT_EQ(o.value().drive, "/dev/sr1");
+    EXPECT_FALSE(parse_options({"build", "x", "--keep-open"}).ok());
+
     o = parse_options(
         {"build", "x", "--publisher", "DeckCast", "--copyright-file", "COPYING.TXT", "--expires", "2040-01-02 03:04"});
     ASSERT_TRUE(o.ok()) << o.error().message;

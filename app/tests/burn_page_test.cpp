@@ -250,6 +250,60 @@ TEST(BurnPage, WritesDataImage) {
     EXPECT_NE(page.notice_text().find("cannot write"), std::string::npos) << page.notice_text();
 }
 
+/// Adds a session to the demo disc: a first session from Create › Data disc settings, left open, then a second
+/// session with a new file and a changed file. The demo disc keeps the files of the first session.
+TEST(BurnPage, AddsASession) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    std::filesystem::create_directories(f.dir.path() / "one");
+    std::filesystem::create_directories(f.dir.path() / "two");
+    std::ofstream(f.dir.path() / "one" / "a.txt") << "first";
+    std::ofstream(f.dir.path() / "one" / "b.txt") << "old";
+    std::ofstream(f.dir.path() / "two" / "b.txt") << "new";
+    std::ofstream(f.dir.path() / "two" / "c.txt") << "third";
+    DataBuildSettings first;
+    first.sources = {f.dir.path() / "one"};
+    first.output = f.dir.path() / "one.iso";
+    first.label = "BACKUP";
+    first.systems = FileSystems::iso9660_joliet;
+
+    // A blank disc cannot take a session.
+    page.open_session(first);
+    ASSERT_TRUE(page.session().has_value());
+    EXPECT_TRUE(page.can_burn());
+    page.start_burn();
+    f.settle(page);
+    EXPECT_FALSE(page.last_session().has_value());
+    EXPECT_NE(page.notice_text().find("not appendable"), std::string::npos) << page.notice_text();
+
+    ASSERT_TRUE(build_data_image(first).ok());
+    page.open_cue(first.output);
+    f.settle(page);
+    EXPECT_FALSE(page.session().has_value());
+    page.set_keep_open(true);
+    page.start_burn();
+    f.settle(page);
+    f.settle(page);
+
+    DataBuildSettings second = first;
+    second.sources = {f.dir.path() / "two"};
+    second.output = f.dir.path() / "two.iso";
+    second.label.clear();
+    page.open_session(second);
+    page.start_burn();
+    EXPECT_EQ(page.state(), BurnPage::State::writing);
+    f.settle(page);
+    f.settle(page);
+    ASSERT_TRUE(page.last_session().has_value()) << page.notice_text();
+    const auto& r = *page.last_session();
+    EXPECT_EQ(r.target.sessions, 1);
+    EXPECT_EQ(r.build.label, "BACKUP");
+    EXPECT_EQ(r.build.kept_files, 1U);
+    EXPECT_EQ(r.build.replaced, 1U);
+    EXPECT_GT(r.build.session_start, 0U);
+    EXPECT_NE(page.notice_text().find("Added session 2"), std::string::npos) << page.notice_text();
+}
+
 /// Copies the demo disc with one drive: the page reads the original to an image, waits for a blank
 /// disc, writes and verifies the copy, and removes the image. With Keep the image, the files stay.
 TEST(BurnPage, CopiesDisc) {

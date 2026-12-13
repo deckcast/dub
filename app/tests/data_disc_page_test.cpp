@@ -12,6 +12,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -132,12 +133,29 @@ TEST(DataDiscPage, BuildsAnImage) {
     EXPECT_EQ(page.items().size(), 1U);
     EXPECT_NE(page.notice_text().find("No new files"), std::string::npos) << page.notice_text();
 
+    // "Add session..." gives the settings without UDF, with the image in the temporary folder.
+    std::optional<DataBuildSettings> session;
+    page.set_session_action([&session](DataBuildSettings build) { session = std::move(build); });
+    page.set_file_systems(2);
+    f.finish(page);
+    page.start_session();
+    ASSERT_TRUE(session.has_value());
+    EXPECT_EQ(session->systems, FileSystems::iso9660_joliet);
+    EXPECT_EQ(session->sources.size(), 1U);
+    EXPECT_EQ(session->output.filename(), "deckcast-dub-session.iso");
+    page.set_file_systems(3);
+    f.finish(page);
+
     // UDF alone plans an image of another size.
     const u64 bridge = page.plan()->sectors;
     page.set_file_systems(4);
     f.finish(page);
     ASSERT_TRUE(page.plan().has_value());
     EXPECT_NE(page.plan()->sectors, bridge);
+    session.reset();
+    page.start_session();
+    EXPECT_FALSE(session.has_value());
+    EXPECT_NE(page.notice_text().find("needs ISO 9660"), std::string::npos) << page.notice_text();
     page.set_file_systems(3);
     f.finish(page);
 

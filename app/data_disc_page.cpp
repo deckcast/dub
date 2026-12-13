@@ -215,6 +215,8 @@ void DataDiscPage::build() {
     output_button_->on_click([this] { choose_output(); });
     cancel_button_ = &output_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel(); });
+    session_button_ = &output_row.emplace<ui::Button>("Add session...");
+    session_button_->on_click([this] { start_session(); });
     burn_button_ = &output_row.emplace<ui::Button>("Build and burn");
     burn_button_->on_click([this] { start_build(true); });
     build_button_ = &output_row.emplace<ui::Button>("Build image", ui::ButtonKind::primary);
@@ -270,6 +272,29 @@ DataBuildSettings DataDiscPage::make_settings() const {
     s.hybrid = boot_.hybrid;
     s.hybrid_code = boot_.hybrid_code;
     return s;
+}
+
+/// A new session has ISO 9660 (and Joliet) only: the UDF of the list is left out.
+void DataDiscPage::start_session() {
+    if (!can_build() || !session_) {
+        return;
+    }
+    DataBuildSettings s = make_settings();
+    switch (s.systems) {
+        case FileSystems::udf:
+            show_notice(ui::NoticeKind::warning, "A new session needs ISO 9660",
+                        "Select a list of file systems with ISO 9660. A new session cannot have UDF.");
+            return;
+        case FileSystems::iso9660_udf: s.systems = FileSystems::iso9660; break;
+        case FileSystems::iso9660_joliet_udf: s.systems = FileSystems::iso9660_joliet; break;
+        default: break;
+    }
+    s.hybrid = false;
+    s.hybrid_code.clear();
+    std::error_code ec;
+    s.output = std::filesystem::temp_directory_path(ec) / "deckcast-dub-session.iso";
+    s.overwrite = true;
+    session_(std::move(s));
 }
 
 /// Measures each new item, then plans the image with the new list, on the worker thread.
@@ -755,6 +780,7 @@ void DataDiscPage::set_state(State state) {
     cancel_button_->set_enabled(state == State::building);
     build_button_->set_enabled(can_build());
     burn_button_->set_enabled(can_build() && fits());
+    session_button_->set_enabled(can_build());
     space_label_->set_text(space_text());
     relayout();
 }
