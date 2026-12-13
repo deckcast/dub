@@ -24,6 +24,7 @@ dub_add_library(engine
     src/disc.cpp
     src/checksums.cpp
     src/checksum_files.cpp
+    src/file_manager_menus.cpp
     src/disc_image.cpp
     src/drive_offset.cpp
     src/dsd_input.cpp
@@ -59,6 +60,7 @@ dub_add_library(engine
     tests/audio_convert_test.cpp
     tests/checksums_test.cpp
     tests/checksum_files_test.cpp
+    tests/file_manager_menus_test.cpp
     tests/dat_verify_test.cpp
     tests/image_convert_test.cpp
     tests/cd_copy_test.cpp

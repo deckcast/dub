@@ -10,15 +10,15 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
-| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
+| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -187,6 +187,10 @@ The conversion does not change the input files. The command-line program does th
 
 When you add only checksum files, the page checks them. The table shows each line of the checksum files. Click **Check files**. The Status column shows OK, FAILED, MISSING or UNREADABLE for each file. **Cancel** stops the job.
 
+## File manager menus
+
+Click **Tools › File manager menus...** to add the items **Checksums** and **Convert** to the right-click menu of your file manager. Click **Add menus**. Click **Remove menus** to remove them. The items are for your user only. See [file-manager.md](file-manager.md).
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -225,6 +229,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-image FILE` | Opens a disc image on **Convert › Disc image**. With `--screenshot`: draws that page in place of the rip |
 | `--checksums PATH...` | Adds all the arguments after it on **Explore › Checksums**. When all are checksum files, the page checks them at once. With `--screenshot`: draws that page after the job, in place of the rip |
+| `--convert PATH...` | Opens one disc image on **Convert › Disc image**, or adds audio files and folders on **Convert › Audio files**: all the arguments after it |
+| `--gather ID PATH...` | The same as `--checksums` (ID `checksums`) or `--convert` (ID `convert`), for Windows Explorer. See [file-manager.md](file-manager.md#windows-explorer) |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |

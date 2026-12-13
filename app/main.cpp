@@ -16,9 +16,16 @@
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
 //   --checksums P...    Add files and folders on the page Explore › Checksums: all the arguments after it. When
 //                       all are checksum files, the page checks them at once. The file manager menus use it.
+//   --convert P...      Open one disc image on Convert › Disc image, or add audio files and folders on Convert ›
+//                       Audio files: all the arguments after it. The file manager menus use it.
+//   --gather ID P...    As --checksums (ID "checksums") or --convert (ID "convert"), for Windows Explorer, which starts
+//                       one process for each selected item. The first process collects the items of the others; the
+//                       others stop at once.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -32,6 +39,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/db/profile.hpp>
+#include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/surface.hpp>
@@ -62,7 +70,9 @@ struct Args {
     std::string photo_cd_image;
     std::string photo_cd_pictures;
     std::string burn_cue;
-    std::vector<std::string> checksums;  ///< The items of --checksums.
+    std::string menu_action;              ///< "checksums" for --checksums, "convert" for --convert, or empty.
+    std::vector<std::string> menu_items;  ///< The items of --checksums, --convert or --gather.
+    bool gather{false};                   ///< --gather: collect the items of other processes first.
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
@@ -91,9 +101,12 @@ Args parse_args(int argc, char** argv) {
             a.convert_image = argv[++i];
         } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
             a.convert_audio = argv[++i];
-        } else if (std::strcmp(argv[i], "--checksums") == 0) {
+        } else if (std::strcmp(argv[i], "--checksums") == 0 || std::strcmp(argv[i], "--convert") == 0 ||
+                   (std::strcmp(argv[i], "--gather") == 0 && i + 1 < argc)) {
+            a.gather = std::strcmp(argv[i], "--gather") == 0;
+            a.menu_action = a.gather ? std::string(argv[++i]) : std::string(argv[i] + 2);
             for (++i; i < argc; ++i) {
-                a.checksums.emplace_back(argv[i]);
+                a.menu_items.emplace_back(argv[i]);
             }
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
@@ -102,13 +115,61 @@ Args parse_args(int argc, char** argv) {
     return a;
 }
 
-/// Gives the paths of the --checksums items.
-std::vector<std::filesystem::path> checksum_items(const Args& a) {
+/// Gives the paths of the menu items.
+std::vector<std::filesystem::path> menu_items(const Args& a) {
     std::vector<std::filesystem::path> items;
-    for (const auto& c : a.checksums) {
+    for (const auto& c : a.menu_items) {
         items.push_back(dc::path_from_utf8(c));
     }
     return items;
+}
+
+/// Tells if a file name has the extension of a disc image that Convert › Disc image opens.
+bool is_disc_image_name(const std::filesystem::path& file) {
+    std::string ext = dc::path_to_utf8(file.extension());
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (const char* e : {".cue", ".ccd", ".mds", ".nrg", ".cdi", ".iso", ".toast", ".cdr", ".dmg", ".img"}) {
+        if (ext == e) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Shows the page of a menu item with its items: Explore › Checksums for "checksums"; for "convert", Convert › Disc
+/// image for one disc image, else Convert › Audio files. A check of checksum files starts at once. With wait, the
+/// function waits for the worker of the page after each step and runs the posted results (the screenshot mode).
+void open_menu_items(app::MainWindow& window, const Args& a, const std::function<void()>& wait) {
+    const auto items = menu_items(a);
+    if (a.menu_action == "convert") {
+        if (items.size() == 1 && is_disc_image_name(items.front())) {
+            window.show_page(app::Page::convert_disc_image);
+            window.convert_image_page().open_image(items.front());
+            if (wait) {
+                window.convert_image_page().wait_for_worker();
+                wait();
+            }
+        } else {
+            window.show_page(app::Page::convert_audio);
+            window.convert_audio_page().add_files(items);
+        }
+        return;
+    }
+    auto& page = window.checksum_page();
+    window.show_page(app::Page::explore_checksums);
+    page.add_items(items);
+    if (wait) {
+        page.wait_for_worker();
+        wait();
+    }
+    if (page.mode() == app::ChecksumPage::Mode::check || wait) {
+        page.start();
+        if (wait) {
+            page.wait_for_worker();
+            wait();
+        }
+    }
 }
 
 /// Opens the demo library: a database in memory, so the demo does not change the library of the user.
@@ -190,14 +251,8 @@ int screenshot(const Args& a) {
     } else if (!a.convert_audio.empty()) {
         window.show_page(app::Page::convert_audio);
         window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
-    } else if (!a.checksums.empty()) {
-        window.show_page(app::Page::explore_checksums);
-        window.checksum_page().add_items(checksum_items(a));
-        window.checksum_page().wait_for_worker();
-        drain();
-        window.checksum_page().start();
-        window.checksum_page().wait_for_worker();
-        drain();
+    } else if (!a.menu_items.empty()) {
+        open_menu_items(window, a, drain);
     } else if (a.database_dialog) {
         window.show_database_dialog();
     } else {
@@ -224,13 +279,32 @@ int screenshot(const Args& a) {
 
 /// Writes the version, draws a screenshot, or opens the main window and runs the event loop.
 int main(int argc, char** argv) {
-    const Args a = parse_args(argc, argv);
+    Args a = parse_args(argc, argv);
     if (a.version) {
         std::printf("%s", dc::format_about(dc::dub::about_info()).c_str());
         return 0;
     }
     if (!a.screenshot.empty()) {
         return screenshot(a);
+    }
+
+    if (a.gather) {
+        if (dc::dub::find_menu_action(a.menu_action) == nullptr) {
+            std::fprintf(stderr, "deckcast-dub: unknown menu item %s\n", a.menu_action.c_str());
+            return 1;
+        }
+        auto gathered = dc::dub::gather_items(dc::dub::default_gather_spool() / a.menu_action, menu_items(a));
+        if (!gathered.ok()) {
+            std::fprintf(stderr, "deckcast-dub: %s\n", gathered.error().message.c_str());
+            return 1;
+        }
+        if (!gathered.value()) {
+            return 0;  // Another process shows these items.
+        }
+        a.menu_items.clear();
+        for (const auto& p : *gathered.value()) {
+            a.menu_items.push_back(dc::path_to_utf8(p));
+        }
     }
 
     auto created = ui::App::create();
@@ -273,13 +347,8 @@ int main(int argc, char** argv) {
     } else if (!a.convert_audio.empty()) {
         main_window.show_page(app::Page::convert_audio);
         main_window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
-    } else if (!a.checksums.empty()) {
-        main_window.show_page(app::Page::explore_checksums);
-        auto& page = main_window.checksum_page();
-        page.add_items(checksum_items(a));
-        if (page.mode() == app::ChecksumPage::Mode::check) {
-            page.start();
-        }
+    } else if (!a.menu_items.empty()) {
+        open_menu_items(main_window, a, {});
     }
     return application->run();
 }

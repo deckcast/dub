@@ -54,6 +54,7 @@ enum class Command {
     convert_audio,  ///< Convert audio files to another format (Convert › Audio files).
     check_image,    ///< Give the checksums of each track of a disc image, and check them against DAT files.
     checksum,       ///< Write checksum files of files and folders, or check the files of checksum files.
+    menus,          ///< Show, add or remove the "Checksums with DeckCast Dub" item of the file manager menus.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -146,6 +147,8 @@ struct Options {
     std::vector<std::filesystem::path> checksum_items;  ///< The files and folders, or the checksum files, of checksum.
     ChecksumKinds checksum_kinds;                       ///< The kinds of checksum (--checksum). Empty: SHA-256.
     bool checksum_check{false};                         ///< checksum --check: check the checksum files.
+    std::string menus_action{"status"};                 ///< menus: "status", "install" or "remove".
+    std::filesystem::path menus_program;    ///< menus --program: the window program. Empty: the one next to the CLI.
     std::filesystem::path checksum_output;  ///< checksum --output: the path of the checksum files, without extension.
     bool convert_format_given{false};       ///< True when --format sets the container of the convert command.
     /// The settings of the convert-audio command: the inputs come from the arguments, the folder from --out, and the

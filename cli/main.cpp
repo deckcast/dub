@@ -20,6 +20,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
@@ -1328,6 +1329,36 @@ int run_checksum(const dub::cli::Options& o) {
     return status;
 }
 
+/// Shows, adds or removes the file manager menu items of this user. Writes one line for each item.
+int run_menus(const dub::cli::Options& o) {
+    const auto place = dub::default_menu_place();
+    if (o.menus_action == "status") {
+        const auto lines = dub::installed_file_manager_menus(place);
+        if (lines.empty()) {
+            std::printf("No file manager menu items. Add them with: deckcast-dub-cli menus install\n");
+        }
+        for (const auto& line : lines) {
+            std::printf("%s\n", line.c_str());
+        }
+        return 0;
+    }
+    auto program = o.menus_program.empty() ? dub::window_program() : std::filesystem::absolute(o.menus_program);
+    auto lines = o.menus_action == "install" ? dub::install_file_manager_menus(program, place)
+                                             : dub::remove_file_manager_menus(place);
+    if (!lines.ok()) {
+        note("deckcast-dub-cli: " + lines.error().message +
+             (program.empty() && o.menus_action == "install" ? ". Give it with --program." : ""));
+        return 1;
+    }
+    for (const auto& line : lines.value()) {
+        std::printf("%s\n", line.c_str());
+    }
+    if (lines.value().empty()) {
+        note(o.menus_action == "install" ? "No file manager found" : "No items to remove");
+    }
+    return 0;
+}
+
 /// Converts the audio files one after the other, and writes the path of each output file. A file that fails gets a
 /// message, and the exit status is 1 when a file failed.
 int run_convert_audio(const dub::cli::Options& o) {
@@ -1424,6 +1455,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::convert: return run_convert(options.value());
         case dub::cli::Command::check_image: return run_check_image(options.value());
         case dub::cli::Command::checksum: return run_checksum(options.value());
+        case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());

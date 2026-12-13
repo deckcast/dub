@@ -5,6 +5,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/time_format.hpp>
 #include <deckcast/dub/version.hpp>
 
@@ -228,6 +229,7 @@ void MainWindow::build() {
         }
     };
     actions.about = [this] { show_about(); };
+    actions.menus = [this] { show_menus_dialog(); };
     actions.quit = [this] {
         if (quit_) {
             quit_();
@@ -1140,6 +1142,57 @@ void MainWindow::show_about() {
         info.version = std::string(version());
     }
     ui::show_about(root_.context(), std::move(info));
+}
+
+/// Shows the items that are installed, with a button to add them and a button to remove them. The result of a button
+/// shows in a second dialog.
+void MainWindow::show_menus_dialog() {
+    const auto installed = installed_file_manager_menus(default_menu_place());
+    std::string text =
+        "Add the items \"Checksums\" and \"Convert\" to the right-click menu of the file manager, in the submenu \"" +
+        std::string(kMenuName) +
+        "\" where the file manager has submenus. They open Explore \u203a Checksums and the Convert pages with the "
+        "selected files and folders. The items are for your user only.\n\n";
+    if (installed.empty()) {
+        text += "The items are not installed.";
+    } else {
+        text += "Installed now:";
+        for (const auto& line : installed) {
+            text += "\n" + line;
+        }
+    }
+    auto dialog = std::make_unique<ui::Dialog>("File manager menus", 640.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    auto result = [this](const std::string& title, const Result<std::vector<std::string>>& lines) {
+        std::string detail;
+        if (!lines.ok()) {
+            detail = lines.error().message;
+        } else if (lines.value().empty()) {
+            detail = "No file manager was found.";
+        } else {
+            for (const auto& line : lines.value()) {
+                detail += (detail.empty() ? "" : "\n") + line;
+            }
+        }
+        auto done = std::make_unique<ui::Dialog>(lines.ok() ? title : "The menus did not change", 640.0F);
+        done->set_body(std::make_unique<ui::Label>(detail, ui::TextRole::body)).set_wrap(true);
+        done->add_button("Close", {}, ui::DialogButton::accept);
+        ui::Dialog::show(root_.context(), std::move(done));
+    };
+    if (!installed.empty()) {
+        dialog->add_button("Remove menus", [result] {
+            result("The menus are removed", remove_file_manager_menus(default_menu_place()));
+        });
+    }
+    dialog->add_button("Close", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        installed.empty() ? "Add menus" : "Add menus again",
+        [result] {
+            result("The menus are added", install_file_manager_menus(current_program(), default_menu_place()));
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
 /// Shows the dialog with the choices. Each button closes the dialog, then calls its action.

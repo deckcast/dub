@@ -91,6 +91,7 @@ struct ShellActions {
     std::function<void()> import_cue;         ///< File › Import CUE sheet...
     std::function<void()> quit;               ///< File › Quit.
     std::function<void()> database;           ///< Tools › Database... and the Database button.
+    std::function<void()> menus;              ///< Tools › File manager menus...
     std::function<void()> about;              ///< Help › About DeckCast Dub.
     std::function<void(bool)> start_setting;  ///< The box "Show this page when Dub starts" changed.
     std::function<void(Page)> page_changed;   ///< The user went to another page.

@@ -578,4 +578,17 @@ TEST(Options, Checksum) {
     EXPECT_FALSE(parse_options({"checksum", "a", "--checksum", "crc8"}).ok());
 }
 
+/// Checks the menus command: the action, the default action, --program and a bad action.
+TEST(Options, Menus) {
+    auto o = parse_options({"menus"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::menus);
+    EXPECT_EQ(o.value().menus_action, "status");
+    o = parse_options({"menus", "install", "--program", "/opt/dub/deckcast-dub"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().menus_action, "install");
+    EXPECT_EQ(o.value().menus_program, "/opt/dub/deckcast-dub");
+    EXPECT_FALSE(parse_options({"menus", "add"}).ok());
+}
+
 }  // namespace dc::dub::cli

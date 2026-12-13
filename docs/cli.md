@@ -29,6 +29,7 @@
 | `convert-audio FILE...` | Converts audio files to another format. See [Convert audio files](#convert-audio-files) |
 | `check-image IMAGE` | Gives the checksums of each track of a disc image, and checks them against DAT files of Redump, TOSEC or No-Intro. See [Check a disc image](#check-a-disc-image) |
 | `checksum PATH...` | Writes checksum files for files, groups of files and folders, or checks the files of checksum files with `--check`. See [Checksum files](#checksum-files) |
+| `menus [ACTION]` | Shows (`status`, the default), adds (`install`) or removes (`remove`) the right-click menu items of the file managers. See [file-manager.md](file-manager.md) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
 
