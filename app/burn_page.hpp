@@ -108,6 +108,14 @@ public:
     void ask_erase();
     /// Erases the CD-RW in the selected drive on the worker thread, without a question.
     void erase(bool full);
+    /// Shows the drive tools: a list of the tools, a value, and Run.
+    void show_drive_tools();
+    /// Asks before a tool that cannot be undone, then runs it. The region asks the user to type the region again.
+    void ask_drive_tool(DriveToolRequest request);
+    /// Runs one drive tool on the selected drive on the worker thread, without a question, and shows its result.
+    void run_drive_tool(DriveToolRequest request);
+    /// Gives the lines of the last drive tool, or its error.
+    [[nodiscard]] const std::vector<std::string>& tool_lines() const noexcept { return tool_lines_; }
     /// Compares the disc in the selected drive with the open CUE sheet on the worker thread.
     void verify_disc();
     /// Sets the Verify box: verify each disc after its write.
@@ -217,6 +225,7 @@ private:
     std::string media_text_;
     std::vector<std::string> verify_lines_;
     std::vector<std::string> log_;
+    std::vector<std::string> tool_lines_;  ///< The lines of the last drive tool.
     std::function<void()> close_;
     bool copy_mode_{false};
     std::optional<CopyImage> image_;
@@ -240,6 +249,7 @@ private:
     ui::Label* media_label_{nullptr};
     ui::Button* check_button_{nullptr};
     ui::Button* erase_button_{nullptr};
+    ui::Button* tools_button_{nullptr};  ///< Opens the drive tools.
     ui::Dropdown* drive_list_{nullptr};
     ui::Dropdown* speed_{nullptr};
     ui::Dropdown* copies_list_{nullptr};

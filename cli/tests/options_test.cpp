@@ -429,4 +429,27 @@ TEST(Options, DataBurn) {
     EXPECT_FALSE(parse_options({"build", "x", "--append", "--layer-break", "16"}).ok());
 }
 
+/// Reads the drive command: the default tool, a tool with a value, --yes, and refuses an unknown tool, a missing
+/// value and a value out of range.
+TEST(Options, Drive) {
+    auto o = parse_options({"drive"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::drive);
+    EXPECT_EQ(o.value().drive_tool.tool, DriveTool::info);
+    o = parse_options({"drive", "set-region", "2", "--drive", "/dev/sr1"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().drive_tool.tool, DriveTool::set_region);
+    EXPECT_EQ(o.value().drive_tool.value, 2);
+    EXPECT_EQ(o.value().drive, "/dev/sr1");
+    o = parse_options({"drive", "close-disc", "--yes"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().drive_tool.tool, DriveTool::close_disc);
+    EXPECT_TRUE(o.value().yes);
+    EXPECT_EQ(parse_options({"drive", "sector", "16"}).value().drive_tool.value, 16);
+    EXPECT_FALSE(parse_options({"drive", "explode"}).ok());
+    EXPECT_FALSE(parse_options({"drive", "sector"}).ok());
+    EXPECT_FALSE(parse_options({"drive", "set-region", "9"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--yes"}).ok());
+}
+
 }  // namespace dc::dub::cli

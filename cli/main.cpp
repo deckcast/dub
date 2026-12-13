@@ -17,6 +17,7 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
+#include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -994,6 +995,61 @@ int run_media(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Reads one line of the user from the standard input, without the line end.
+std::string read_answer() {
+    std::array<char, 32> answer{};
+    if (std::fgets(answer.data(), static_cast<int>(answer.size()), stdin) == nullptr) {
+        return {};
+    }
+    std::string text(answer.data());
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+        text.pop_back();
+    }
+    return text;
+}
+
+/// Runs one drive tool and writes its lines. A tool that cannot be undone asks first: set-region always
+/// asks for the region again, the others ask for "yes" unless --yes is given.
+int run_drive(const dub::cli::Options& o) {
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        note("deckcast-dub-cli: " + device.error().message);
+        return 1;
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
+        return 1;
+    }
+    const auto& request = o.drive_tool;
+    if (request.tool == dub::DriveTool::set_region) {
+        std::fprintf(stderr,
+                     "Change the DVD region of %s to %lld? The drive allows only a few changes, and after the "
+                     "last one the region stays. Type the region again: ",
+                     device.value().c_str(), static_cast<long long>(request.value));
+        if (read_answer() != std::to_string(request.value)) {
+            note("The region was not changed");
+            return 1;
+        }
+    } else if (dub::drive_tool_is_permanent(request.tool) && !o.yes) {
+        std::fprintf(stderr, "%s in %s? This cannot be undone. Type yes: ",
+                     std::string(dub::drive_tool_label(request.tool)).c_str(), device.value().c_str());
+        if (read_answer() != "yes") {
+            note("Nothing was changed");
+            return 1;
+        }
+    }
+    auto lines = dub::run_drive_tool(opened.value(), request);
+    if (!lines.ok()) {
+        note("deckcast-dub-cli: " + lines.error().message);
+        return 1;
+    }
+    for (const auto& line : lines.value()) {
+        std::printf("%s\n", line.c_str());
+    }
+    return 0;
+}
+
 /// Builds a data image from the files and folders, and writes the path of the image.
 int run_build(const dub::cli::Options& o) {
     dub::DataBuildSettings settings = o.data_build;
@@ -1053,6 +1109,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::build: return run_build(options.value());
         case dub::cli::Command::burn: return run_burn(options.value());
         case dub::cli::Command::verify: return run_verify(options.value());
+        case dub::cli::Command::drive: return run_drive(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());
     }

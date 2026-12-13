@@ -382,4 +382,47 @@ TEST(BurnPage, LogAndWhenDone) {
 }
 
 }  // namespace
+/// Runs drive tools on the demo writer: the drive facts, the tray lock, a sector of the written data image, the
+/// close of the disc, a region change, and the refusal of a BD-RE format.
+TEST(BurnPage, DriveTools) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    const auto run = [&](DriveTool tool, s64 value = 0) {
+        page.run_drive_tool({tool, value});
+        f.settle(page);
+        EXPECT_EQ(page.state(), BurnPage::State::idle);
+        return page.tool_lines();
+    };
+    auto lines = run(DriveTool::info);
+    ASSERT_FALSE(lines.empty());
+    EXPECT_EQ(lines.front(), "Drive: DeckCast Demo Writer 1.0");
+    EXPECT_EQ(lines.back(), "Region: 2 (RPC Phase II, region set), 4 user changes and 4 vendor resets left");
+    EXPECT_EQ(run(DriveTool::lock_tray).front(), "The tray is locked");
+
+    // A data image on the demo disc: sector 16 has the bytes of the image.
+    const auto image = f.dir.path() / "backup.iso";
+    {
+        std::ofstream out(image, std::ios::binary);
+        for (int i = 0; i < 32; ++i) {
+            out << std::string(2048, static_cast<char>('A' + i % 26));
+        }
+    }
+    page.open_cue(image);
+    f.settle(page);
+    page.set_keep_open(true);
+    page.start_burn();
+    f.settle(page);
+    f.settle(page);
+    lines = run(DriveTool::view_sector, 16);
+    ASSERT_EQ(lines.size(), 129U);
+    EXPECT_EQ(lines[1].substr(lines[1].size() - 16), "QQQQQQQQQQQQQQQQ");
+
+    EXPECT_EQ(run(DriveTool::close_disc).front(), "The disc is closed");
+    EXPECT_NE(page.media_text().find("Closed"), std::string::npos) << page.media_text();
+    EXPECT_EQ(run(DriveTool::set_region, 1).back(),
+              "Region: 1 (RPC Phase II, region set), 3 user changes and 4 vendor resets left");
+    lines = run(DriveTool::format_bd_re);
+    EXPECT_NE(lines.front().find("not a BD-RE"), std::string::npos) << lines.front();
+}
+
 }  // namespace dc::dub::app

@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
+#include <iterator>
 #include <utility>
 
 namespace dc::dub::app {
@@ -174,6 +176,8 @@ void BurnPage::build() {
     verify_button_->on_click([this] { verify_disc(); });
     erase_button_ = &media_row.emplace<ui::Button>("Erase disc...");
     erase_button_->on_click([this] { ask_erase(); });
+    tools_button_ = &media_row.emplace<ui::Button>("Drive tools...");
+    tools_button_->on_click([this] { show_drive_tools(); });
 
     auto& action_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     action_row.set_align(ui::Align::center);
@@ -963,6 +967,124 @@ void BurnPage::ask_erase() {
     ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
+/// Shows the list of the tools, the value field, and Run. Run asks first for a tool that cannot be undone.
+void BurnPage::show_drive_tools() {
+    if (state_ != State::idle || drives_.empty()) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Drive tools: " + selected_drive(), 560.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    std::vector<std::string> names;
+    for (const DriveTool tool : kDriveTools) {
+        names.emplace_back(drive_tool_label(tool));
+    }
+    auto& list = body.emplace<ui::Dropdown>(names, 0);
+    auto& row = body.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    row.set_align(ui::Align::center);
+    row.emplace<ui::Label>("Value", ui::TextRole::body).set_fixed_size({80, 0});
+    auto& value = row.emplace<ui::TextField>("", "Track, speed, region or LBA");
+    value.set_flex(1);
+    auto& note = body.emplace<ui::Label>(
+        "Close the disc, Change the DVD region and the formats cannot be undone. Dub asks before them.",
+        ui::TextRole::caption);
+    note.set_wrap(true);
+    dialog->add_button("Close", {}, ui::DialogButton::cancel);
+    dialog->add_checked_button(
+        "Run",
+        [this, &list, &value] {
+            DriveToolRequest request;
+            request.tool = kDriveTools[std::min(list.selected(), std::size(kDriveTools) - 1)];
+            if (drive_tool_has_value(request.tool)) {
+                char* end = nullptr;
+                const std::string text = value.text();
+                request.value = std::strtoll(text.c_str(), &end, 10);
+                if (text.empty() || end == nullptr || *end != '\0') {
+                    show_notice(ui::NoticeKind::error, "The tool needs a value",
+                                std::string(drive_tool_label(request.tool)) + ": type a number in Value.");
+                    return false;
+                }
+            }
+            if (auto checked = check_drive_tool(request); !checked.ok()) {
+                show_notice(ui::NoticeKind::error, "The value is not correct", checked.error().message);
+                return false;
+            }
+            post_([this, request] { ask_drive_tool(request); });
+            return true;
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Runs a tool at once, or asks first for a tool that cannot be undone.
+void BurnPage::ask_drive_tool(DriveToolRequest request) {
+    if (!drive_tool_is_permanent(request.tool)) {
+        run_drive_tool(request);
+        return;
+    }
+    const bool region = request.tool == DriveTool::set_region;
+    auto dialog = std::make_unique<ui::Dialog>(std::string(drive_tool_label(request.tool)) + "?", 520.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    auto& text = body.emplace<ui::Label>(
+        region
+            ? "The drive allows only a few region changes. After the last one, the region of " + selected_drive() +
+                  " stays for ever. Type the new region (" + std::to_string(request.value) + ") again to change it."
+            : "This cannot be undone. " + std::string(drive_tool_label(request.tool)) + " in " + selected_drive() + "?",
+        ui::TextRole::body);
+    text.set_wrap(true);
+    ui::TextField* typed = region ? &body.emplace<ui::TextField>("", "Region") : nullptr;
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_checked_button(
+        region ? "Change the region" : std::string(drive_tool_label(request.tool)),
+        [this, request, typed] {
+            if (typed != nullptr && typed->text() != std::to_string(request.value)) {
+                show_notice(ui::NoticeKind::error, "The region was not changed",
+                            "Type the same region again to change it.");
+                return false;
+            }
+            post_([this, request] { run_drive_tool(request); });
+            return true;
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Runs the tool on the worker thread, then shows the lines in a dialog and reads the disc state again.
+void BurnPage::run_drive_tool(DriveToolRequest request) {
+    if (state_ != State::idle || drives_.empty()) {
+        return;
+    }
+    set_state(State::checking);
+    const std::string label(drive_tool_label(request.tool));
+    progress_text_->set_text(label);
+    add_log("Drive tool: " + label + (drive_tool_has_value(request.tool) ? " " + std::to_string(request.value) : ""));
+    run_worker([this, drive = selected_drive(), request, label] {
+        auto lines = source_.drive_tool(drive, request);
+        auto state = source_.media_state(drive);
+        post_([this, lines = std::move(lines), state = std::move(state), label]() mutable {
+            progress_text_->set_text("");
+            if (!lines.ok()) {
+                tool_lines_ = {label + ": " + lines.error().message};
+                show_notice(ui::NoticeKind::error, label + " did not work", lines.error().message);
+            } else {
+                tool_lines_ = std::move(lines).value();
+                show_notice(ui::NoticeKind::info, "", "");
+                auto dialog = std::make_unique<ui::Dialog>(label, 760.0F);
+                const std::string text = join_lines(tool_lines_);
+                auto& area = dialog->set_body(std::make_unique<ui::TextArea>(text));
+                area.set_read_only(true);
+                area.set_rows(std::clamp(static_cast<int>(tool_lines_.size()), 3, 20));
+                dialog->add_button("Copy", [this, text] { root_.context().set_clipboard_text(text); });
+                dialog->add_button("Close", {}, ui::DialogButton::accept);
+                ui::Dialog::show(root_.context(), std::move(dialog));
+            }
+            for (const auto& line : tool_lines_) {
+                add_log("  " + line);
+            }
+            apply_media(std::move(state));
+        });
+    });
+}
+
 /// Erases on the worker thread, then reads the state again.
 void BurnPage::erase(bool full) {
     if (state_ != State::idle || drives_.empty()) {
@@ -1120,6 +1242,7 @@ void BurnPage::set_state(State state) {
                                 state == State::verifying || state == State::copying);
     check_button_->set_enabled(idle && !drives_.empty());
     erase_button_->set_enabled(idle && !drives_.empty() && (!media_ || media_->erasable));
+    tools_button_->set_enabled(idle && !drives_.empty());
     next_button_->set_enabled(state == State::waiting);
     burn_button_->set_enabled(can_burn());
     relayout();
