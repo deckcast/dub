@@ -76,12 +76,15 @@ jobs:
           python3 -I external/core/tools/check_doc_summaries.py cli
 
   # The CD-i programs (the Photo CD viewer and the VCD player) are 68000 code. The build uses the
-  # committed libs/engine/src/photo_cd_viewer_code.inc and vcd_player_code.inc, so this job checks
+  # committed libs/engine/src/photo_cd_viewer_code.inc and vcd_player_module.inc, so this job checks
   # that the files match the sources, then runs each program on an emulated 68000 with a fake of
   # the system calls (and, for the VCD player, of the Digital Video Cartridge).
   cdi-programs:
     name: CD-i programs
     runs-on: ubuntu-24.04
+    env:
+      CDI_IMAGE_DIGEST: sha256:4255107109a81ce69f77d819eed84c9a8eb119a4e6ddb94a38d273d35ad25239
+      CDI_SDK_COMMIT: 11dbf4160376eec64bec1ecdfa6f279ea88326e5
     steps:
       - uses: actions/checkout@v4
       - name: Restore apt and pip packages
@@ -107,11 +110,38 @@ jobs:
             ~/apt-cache
             ~/.cache/pip
           key: m68k-viewer-${{ runner.os }}-v1
+      # The VCD player is built with cdi-sdk: the toolchain from the ghcr.io/clang-retro/cdi
+      # image (pinned by digest) and libcdi from a pinned cdi-sdk commit.
+      - name: Restore the clang-retro toolchain
+        id: clang-retro
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/clang-retro
+          key: clang-retro-${{ env.CDI_IMAGE_DIGEST }}
+      - name: Get the clang-retro toolchain
+        if: steps.clang-retro.outputs.cache-hit != 'true'
+        run: |
+          docker pull -q "ghcr.io/clang-retro/cdi@${CDI_IMAGE_DIGEST}"
+          id=$(docker create "ghcr.io/clang-retro/cdi@${CDI_IMAGE_DIGEST}")
+          docker cp "$id:/opt/clang-retro" ~/clang-retro
+          docker rm "$id"
+      - name: Save the clang-retro toolchain
+        if: always() && steps.clang-retro.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/clang-retro
+          key: clang-retro-${{ env.CDI_IMAGE_DIGEST }}
+      - name: Get cdi-sdk
+        uses: actions/checkout@v4
+        with:
+          repository: clang-retro/cdi-sdk
+          ref: ${{ env.CDI_SDK_COMMIT }}
+          path: .cdi-sdk
       - name: Build the programs and compare
         run: |
           python3 -I player/photocd/build.py
-          python3 -I player/vcd/build.py
-          git diff --exit-code -- libs/engine/src/photo_cd_viewer_code.inc libs/engine/src/vcd_player_code.inc
+          CLANG_RETRO="$HOME/clang-retro" CDI_SDK="$PWD/.cdi-sdk" python3 -I player/vcd/build.py
+          git diff --exit-code -- libs/engine/src/photo_cd_viewer_code.inc libs/engine/src/vcd_player_module.inc
       - name: Run the Photo CD viewer on an emulated 68000
         run: ~/viewer-venv/bin/python -I player/photocd/smoke_test.py
       - name: Run the VCD player on an emulated 68000

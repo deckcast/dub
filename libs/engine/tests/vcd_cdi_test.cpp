@@ -54,10 +54,8 @@ u32 be32(const std::vector<u8>& b, usize at) {
     return (u32{be16(b, at)} << 16) | be16(b, at + 2);
 }
 
-/// The player module is a correct OS-9 program with the code at its entry.
+/// The player module is a correct OS-9 program with the name and the stack that the player needs.
 TEST(VcdCdi, PlayerModule) {
-    ASSERT_GT(vcd_player_code().size(), 2000U);
-    EXPECT_EQ(vcd_player_code().size() % 2, 0U);
     auto module = vcd_player_module();
     ASSERT_TRUE(module.ok()) << module.error().message;
     auto info = formats::read_os9_module(module.value());
@@ -65,8 +63,7 @@ TEST(VcdCdi, PlayerModule) {
     EXPECT_EQ(info.value().name, kVcdPlayerModule);
     EXPECT_EQ(info.value().type, formats::Os9ModuleType::program);
     EXPECT_EQ(info.value().stack_size, 8192U);
-    const auto code = vcd_player_code();
-    EXPECT_TRUE(std::equal(code.begin(), code.end(), module.value().begin() + info.value().entry));
+    EXPECT_GT(module.value().size(), 4000U);
 }
 
 /// The index has the layout that the player reads: the header, 40-byte items, 24-byte lists and

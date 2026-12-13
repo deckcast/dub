@@ -87,9 +87,12 @@ foreach(target dub_engine_tests dub_engine_bench)
   endif()
 endforeach()
 
-# The CD-i VCD player (player/vcd) has the cartridge feed, the line-A handler and the font of libcdi
-# from cdi-sdk (clang-retro) in it, under the MIT license.
+# The CD-i VCD player module (player/vcd) is built with cdi-sdk (clang-retro). libcdi (MIT) and parts of
+# the C library (picolibc) are linked into it.
 if(COMMAND dc_about_add_component)
-  dc_about_add_component(NAME libcdi VERSION 3998f26 LICENSE MIT HOMEPAGE https://github.com/clang-retro/cdi-sdk
+  dc_about_add_component(NAME libcdi VERSION 11dbf41 LICENSE MIT HOMEPAGE https://github.com/clang-retro/cdi-sdk
                          LICENSE_FILE "${PROJECT_SOURCE_DIR}/player/vcd/LICENSE.libcdi")
+  dc_about_add_component(NAME picolibc VERSION clang-retro LICENSE BSD-3-Clause
+                         HOMEPAGE https://github.com/clang-retro/picolibc
+                         LICENSE_FILE "${PROJECT_SOURCE_DIR}/player/vcd/LICENSE.picolibc")
 endif()

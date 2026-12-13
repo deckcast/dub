@@ -48,7 +48,7 @@ The system calls and the display instructions are the ones in the clean-room des
 
 ## Source and build
 
-The source is in `player/photocd`: `viewer.c` and `start.s` (the entry point). The system call gate and the 32-bit arithmetic (`os9gate.s`), `os9.h` and the build helper `build68k.py` are in `player/common`, together with the [VCD player](vcd-cdi-player.md). The program has no writable static data, because a module is read-only.
+The source is in `player/photocd`: `viewer.c` and `start.s` (the entry point). The system call gate and the 32-bit arithmetic (`os9gate.s`), `os9.h` and the build helper `build68k.py` are in `player/common`. The program has no writable static data, because a module is read-only.
 
 1. Install the 68000 cross compiler (`gcc-m68k-linux-gnu` on Ubuntu).
 2. Run `python3 -I player/photocd/build.py`. The script writes `libs/engine/src/photo_cd_viewer_code.inc`.

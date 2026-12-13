@@ -93,10 +93,8 @@ struct VcdCdiFile {
     std::vector<u8> data;  ///< The bytes of the file.
 };
 
-/// Gives the 68000 machine code of the player, from player/vcd. The entry point is at offset 0.
-[[nodiscard]] std::span<const u8> vcd_player_code() noexcept;
-
-/// Gives the player as an OS-9 program module, for the CDI folder.
+/// Gives the player as an OS-9 program module, for the CDI folder. The module comes from
+/// player/vcd (built with cdi-sdk). It fails with internal when the module is not correct.
 [[nodiscard]] Result<std::vector<u8>> vcd_player_module();
 
 /// Gives the bytes of the play index (docs/vcd-cdi-player.md). It fails with invalid_argument

@@ -7,7 +7,10 @@ display that records the calls, real-time play (SS_Play) that fills the play con
 75 sectors a second, and the registers of the MPEG decoders and of DMA channel 1, which record
 each pack that the player sends. The test checks the order of the packs, the decoders that get
 them, the playback control and the exit status. It needs the Unicorn engine (pip install
-unicorn). The player code comes from libs/engine/src/vcd_player_code.inc.
+unicorn). The player module comes from libs/engine/src/vcd_player_module.inc. The fake does
+what F$Fork does for it (data area, initialized data and references, registers), as
+cdi-sdk docs/modules.md tells. Each read of the field parity bit of the video chip
+(libcdi gfx_swap) moves the clock 10 ms forward.
 
 The test does not prove that a real player shows the video. For that, use MAME with your own
 player firmware (docs/vcd-cdi-player.md).
@@ -18,20 +21,20 @@ import struct
 import sys
 
 from unicorn import Uc, UcError, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_INTR
-from unicorn import UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ_UNMAPPED
+from unicorn import UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ, UC_HOOK_MEM_READ_UNMAPPED
 from unicorn.m68k_const import UC_CPU_M68K_M68000, UC_M68K_REG_PC, UC_M68K_REG_SR
 from unicorn.m68k_const import UC_M68K_REG_D0, UC_M68K_REG_A0
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INC = os.path.join(HERE, '..', '..', 'libs', 'engine', 'src', 'vcd_player_code.inc')
-CODE_ADDR = 0x00100000
-STACK_TOP = 0x000F0000
-HEAP_ADDR = 0x00400000
+INC = os.path.join(HERE, '..', '..', 'libs', 'engine', 'src', 'vcd_player_module.inc')
+MODULE_ADDR = 0x00100000
+DATA_ADDR = 0x00200000
+HEAP_ADDR = 0x00300000
+CSR1R = 0x004FFFF1     # video chip status: bit 5 is the field parity
 MEM_SIZE = 0x00800000
 CART = 0x00E03000
 CART_SIZE = 0x2000
 DMA = 0x80004000
-OLD_LINEA = 0x00001234
 E_PNNF = 0xD8          # path name not found
 E_UNKSVC = 0xD0        # unknown service
 E_EOF = 0xD3
@@ -41,8 +44,8 @@ SUB_AUDIO = 0x64       # real-time, Form 2, audio
 SUB_EMPTY = 0x60
 
 
-def load_code():
-    """Reads the bytes of the player from the include file."""
+def load_module():
+    """Reads the bytes of the player module from the include file."""
     text = open(INC).read()
     return bytes(int(h, 16) for h in re.findall(r'0x([0-9a-f]{2}),', text))
 
@@ -111,7 +114,8 @@ class Fake:
         self.uc = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         self.uc.ctl_set_cpu_model(UC_CPU_M68K_M68000)
         self.uc.mem_map(0, MEM_SIZE)
-        self.uc.mem_write(CODE_ADDR, load_code())
+        self.module = load_module()
+        self.uc.mem_write(MODULE_ADDR, self.module)
         self.cartridge = cartridge
         if cartridge:
             self.uc.mem_map(CART, CART_SIZE)
@@ -120,6 +124,7 @@ class Fake:
         self.uc.hook_add(UC_HOOK_MEM_WRITE, self.on_write, begin=CART, end=CART + CART_SIZE - 1)
         self.uc.hook_add(UC_HOOK_MEM_WRITE, self.on_write, begin=DMA, end=DMA + 0xFFF)
         self.uc.hook_add(UC_HOOK_MEM_READ_UNMAPPED, self.on_unmapped)
+        self.uc.hook_add(UC_HOOK_MEM_READ, self.on_parity, begin=CSR1R, end=CSR1R)
         self.files = files
         self.moves = list(moves)
         self.limit_ms = int(seconds * 1000)
@@ -140,11 +145,8 @@ class Fake:
         self.resets = 0
         self.overruns = 0
         self.bus_error = False
-        self.lct_rows = None
-        self.map = None
-        self.texts = 0
+        self.pictures = None   # (address, bytes) of the two pictures of plane A
         self.seeks = []
-        self.w32(0x28, OLD_LINEA)  # the line-A vector of the system
         if cartridge:
             self.w16(CART + 0x105E, 0x2000)  # FMV_STS bit 13: ready for a sector
 
@@ -194,11 +196,39 @@ class Fake:
 
     # ---- Running ----
 
+    def fork(self):
+        """Does what F$Fork does: the data area, the initialized data and references, and
+        the registers. Gives the address of the entry point."""
+        mod = self.module
+        exec_off, _, mem, stack, idata, irefs = struct.unpack_from('>6I', mod, 0x30)
+        off, count = struct.unpack_from('>II', mod, idata)
+        self.uc.mem_write(DATA_ADDR + off, mod[idata + 8:idata + 8 + count])
+        p = irefs
+        for base in (MODULE_ADDR, DATA_ADDR):
+            while struct.unpack_from('>I', mod, p)[0] != 0:
+                high, n = struct.unpack_from('>HH', mod, p)
+                p += 4
+                for _ in range(n):
+                    a = DATA_ADDR + (high << 16) + struct.unpack_from('>H', mod, p)[0]
+                    p += 2
+                    self.w32(a, self.r32(a) + base)
+            p += 4
+        top = DATA_ADDR + ((mem + stack + 256 + 15) & ~15)
+        self.d(0, 2)
+        self.d(3, 3)
+        self.d(5, 0)
+        self.d(6, top - DATA_ADDR)
+        self.a(1, top)
+        self.a(3, MODULE_ADDR)
+        self.a(5, top)
+        self.a(6, DATA_ADDR + 0x8000)
+        self.a(7, top)
+        return MODULE_ADDR + exec_off
+
     def run(self):
         """Runs the player until F$Exit or the end of the scenario time."""
         self.uc.reg_write(UC_M68K_REG_SR, 0x2000)
-        self.a(7, STACK_TOP)
-        pc = CODE_ADDR
+        pc = self.fork()
         while True:
             try:
                 self.uc.emu_start(pc, 0xFFFFFFFF)
@@ -212,6 +242,19 @@ class Fake:
             self.a(7, sp)
             self.uc.mem_write(sp, bytes(14))
             pc = self.r32(0x8)
+
+    def advance(self, ms):
+        """Moves the clock forward: the disc delivers its sectors and the pointer moves."""
+        self.clock_ms += ms
+        self.deliver(0.075 * ms)
+        self.move_pointer()
+        if self.clock_ms >= self.limit_ms:
+            self.uc.emu_stop()
+
+    def on_parity(self, uc, access, address, size, value, _):
+        """Gives the field parity of the video chip, from the clock (50 fields a second)."""
+        self.advance(10)
+        uc.mem_write(CSR1R, bytes([0x20 if (self.clock_ms // 20) & 1 else 0]))
 
     def on_unmapped(self, uc, access, address, size, value, _):
         """Turns a read of the missing cartridge into a bus error."""
@@ -239,7 +282,7 @@ class Fake:
             uc.reg_write(UC_M68K_REG_PC, self.r32(sp + 2))
             return
         if intno != 32:
-            raise RuntimeError(f'exception {intno} at +${pc - CODE_ADDR:X}')
+            raise RuntimeError(f'exception {intno} at +${pc - MODULE_ADDR:X}')
         code = struct.unpack('>H', bytes(uc.mem_read(pc + 2, 2)))[0]
         uc.reg_write(UC_M68K_REG_PC, pc + 4)
         err = self.call(code)
@@ -273,8 +316,8 @@ class Fake:
             self.audio.append(self.tag())
 
     def text_pixels(self):
-        """Gives the number of pixels of the text colour (2) in plane A."""
-        return bytes(self.uc.mem_read(*self.map)).count(2)
+        """Gives the number of pixels of the text colour (2) in the pictures of plane A."""
+        return bytes(self.uc.mem_read(*self.pictures)).count(2)
 
     def tag(self):
         """Gives (tag, sector) of the pack at the DMA address."""
@@ -289,20 +332,27 @@ class Fake:
             self.status = self.d(1)
             self.uc.emu_stop()
             return 0
-        if code == 0x28:  # F$SRqMem
-            self.a(2, self.alloc(self.d(0)))
+        if code in (0x28, 0x5C):  # F$SRqMem, F$SRqCMem
+            size = self.d(0)
+            if size == 0xFFFFFFFF:
+                size = 0x80000
+            self.a(2, self.alloc(size))
+            self.d(0, size)
+            if code == 0x5C and size > 2 * 384 * 280:  # the pictures of libcdi
+                self.pictures = (self.a(2) + 1280, 2 * 384 * 280)
             return 0
-        if code == 0x15:  # F$Time, format 3
+        if code == 0x29:  # F$SRtMem
+            return 0
+        if code == 0x15:  # F$Time, format 3: seconds of the day, then rate and tick
             self.d(0, self.clock_ms // 1000)
-            self.d(2, (100 << 16) | (self.clock_ms % 1000) // 10)
+            self.d(1, 2460000)
+            self.d(2, 0)
+            self.d(3, (100 << 16) | (self.clock_ms % 1000) // 10)
             return 0
         if code == 0x0A:  # F$Sleep
-            for _ in range(max(1, self.d(0))):
-                self.clock_ms += 10
-                self.deliver(0.75)
-                self.move_pointer()
-            if self.clock_ms >= self.limit_ms:
-                self.uc.emu_stop()
+            self.advance(10 * max(1, self.d(0)))
+            return 0
+        if code == 0x09:  # F$Icpt
             return 0
         if code == 0x84:  # I$Open
             name = self.cstr(self.a(0))
@@ -379,19 +429,6 @@ class Fake:
             return 0
         if group == 0x31:  # SS_Abort
             self.play = None
-            return 0
-        if group == 0x51 and fn == 0:  # DM_Creat
-            mem = self.alloc(self.d(6))
-            self.map = (mem, self.d(6))
-            desc = self.alloc(16)
-            self.w32(desc + 4, mem)
-            self.a(0, desc)
-            return 0
-        if group == 0x56:
-            if fn in (0, 6):  # DC_CrFCT, DC_CrLCT
-                self.d(0, 0x100 + fn * 16 + self.d(3))
-            elif fn == 8:  # DC_WrLCT
-                self.lct_rows = self.d(6)
             return 0
         return 0
 
@@ -475,8 +512,6 @@ def main():
     check(fake.audio == a1 + a2, 'all audio packs go to the audio decoder, in order')
     check(fake.overruns == 0, 'no sector is lost')
     check(fake.starts == 2, 'the picture starts once for each track')
-    check(fake.lct_rows == 560, 'the plane A line table has 560 UCM rows')
-    check(fake.r32(0x28) == OLD_LINEA, 'the line-A vector is put back')
 
     # Next on the thumbpad during track 1 goes to track 2.
     fake = Fake(dict(files, **{'/cd/CDI/VCDPLAY.DAT': index}), moves=[(800, 40, 0, 0)], seconds=12)
@@ -521,7 +556,7 @@ def main():
              play_list(3, 1, ret=0, nxt=3),
              end_list()]
     pbc['/cd/CDI/VCDPLAY.DAT'] = index_file(items, lists, refs, first=0)
-    fake = Fake(pbc, moves=[(500, 0, 0, 1), (600, 0, 0, 0), (1500, 0, 0, 2), (1600, 0, 0, 0)], seconds=12)
+    fake = Fake(pbc, moves=[(1700, 0, 0, 1), (1800, 0, 0, 0), (3000, 0, 0, 2), (3100, 0, 0, 0)], seconds=12)
     status = fake.run()
     check(status == 0, f'timeout: the player stops with status 0 ({status})')
     check(tags(fake.video) == [9, 1, 9], f'select 1, return to the menu, then the timeout ({tags(fake.video)})')

@@ -80,36 +80,28 @@ After the lists, each reference is a 16-bit number. A play list refers to items,
 
 ## What the player does
 
-1. It opens `/vid` and `/ptr`, and reads `/cd/CDI/VCDPLAY.DAT`. If a name does not open, it tries the name again with `;1`.
-2. It makes plane A a CLUT7 plane of 280 lines (240 lines if the player refuses 280). Colour 0 is the colour key, so the MPEG picture of the cartridge shows through the plane. The player writes its text in plane A.
-3. It puts its line-A handler at the vector $28 and finds the cartridge. If there is no cartridge, it shows "Insert the Digital Video cartridge" for 5 seconds and stops.
+The player uses libcdi of cdi-sdk (clang-retro, MIT license) for the display, the controller and the MPEG streams.
+
+1. It starts the display of libcdi: plane A has 256 colours and two buffers, 384 × 280 pixels. Colour 0 is transparent, so the MPEG picture of the cartridge shows through the plane. The player writes its text in plane A.
+2. It reads `/cd/CDI/VCDPLAY.DAT`. If the name does not open, it tries the name again with `;1`.
+3. It finds the cartridge. If there is no cartridge, it shows "Insert the Digital Video cartridge" for 5 seconds and stops.
 4. It plays the lists from the first list, or the tracks one after the other.
-5. At the end, it puts the old line-A vector back.
+
+The player does one step in each display field: it reads the controller, draws the text, gives the sectors that came from the disc to the cartridge, and shows the frame.
 
 ### Play of an item
 
-1. The player opens the file of the item and goes to its first sector (`I$Seek` to sector × 2048).
-2. It starts the play with `I$SetStt` `SS_Play`. The play control block (PCB) asks for the video channel and the audio channel of the item. Video sectors go to the video list, audio sectors to the audio list and other sectors to the data list. Each list is a ring of play control list (PCL) cells, one sector each: 32 for video, 16 for audio and 16 for data. `PCB_AChan` is 0, thus no sector goes to the ADPCM decoder.
-3. In each clock tick, the player gives the filled cells to the cartridge by DMA channel 1 of the 68070, in supervisor mode (the line-A handler). Before each pack, the player reads the video decoder status at $E0405E. Bit 13 ($2000) set means that the decoder can take more data. A pack of an audio stream ($C0 to $DF) goes to the audio decoder. All other packs go to the video decoder. The video decoder takes only one video stream. When a pack of another video stream comes (a still picture is on stream $E1 or $E2), the player writes the stream number to $E040C4 first. Sectors that are not MPEG packs (empty sectors) are dropped. The rings are taken in turn.
-4. When the video decoder has 5 pictures, the player starts the picture. For a still picture, the player starts the picture at the end of the item.
-5. The item ends when the time of its sectors (75 sectors a second) has passed since the first sector came, or when no sector came for 1 second.
+1. The player calls `stream_play_part` of libcdi with the file of the item, its first sector, its number of sectors, and its video and audio channels. For a still picture, it adds `STREAM_STILL`. If the name does not open, it tries the name again with `;1`.
+2. libcdi starts the play with `I$SetStt` `SS_Play`. Video sectors go to a ring of 32 sectors and audio sectors to a ring of 16 sectors.
+3. In each field, libcdi gives the sectors to the cartridge by DMA. A pack of an audio stream ($C0 to $DF) goes to the audio decoder. All other packs go to the video decoder. Before the first pack of a still picture (stream $E1 or $E2), libcdi selects that video stream.
+4. When the video decoder has 5 pictures, the picture starts. A still picture shows when all of it has come, and it stays after the end of the item.
+5. The item ends when no sector came for 1 second, or when the time of its sectors (75 sectors a second) has passed since the first sector came.
 
-The registers of the cartridge and the DMA values are the ones that libcdi of cdi-sdk (clang-retro, MIT license) uses. See the cdi-sdk page "CD-i hardware". The PCB and PCL layouts are in the clean-room description `dub/clean-room/cdi-format.md`, section 16.2, and in the same cdi-sdk page.
-
-| PCB offset | Field | Value |
-| --- | --- | --- |
-| 4 | `PCB_Rec` | $7FFFFFFF (all) |
-| 8 | `PCB_Chan` | The video and the audio channel |
-| 12 | `PCB_AChan` | 0 |
-| 14 | `PCB_Video` | The channel index list (CIL) of the video ring |
-| 18 | `PCB_Audio` | The CIL of the audio ring |
-| 22 | `PCB_Data` | The CIL of the data ring |
-
-Each CIL has 32 entries, one for each channel. Only the entries of the channels of the item point to a ring.
+The cdi-sdk pages "libcdi" and "CD-i hardware" describe the stream functions, the play control block and the registers of the cartridge.
 
 ### Keys
 
-The CD-i controller is a pointer with two buttons. The player puts the pointer back in the middle of the screen after each movement. One push of the thumbpad (24 units of movement) gives one key, at most one in 0.3 s.
+The CD-i controller is a pointer with two buttons. libcdi reads it as a joypad. One push of the thumbpad in a direction gives one key.
 
 | Control | In a play list, or without playback control | In a selection list |
 | --- | --- | --- |
@@ -124,7 +116,7 @@ A key that has no list in the current list does nothing. Stop ends the player, a
 
 ### Selection lists
 
-The player plays the background item of the list. Then it shows `< 01 >  01-05` near the bottom of the screen: the number that is selected and the numbers of the list. Button 1 selects the number. When the list has a wait time and no key comes, the player goes to the timeout list (or to the default list when there is no timeout list).
+The player shows the background item of the list. Only stop works while the background comes. Then it shows `< 01 >  01-05` near the bottom of the screen: the number that is selected and the numbers of the list. Button 1 selects the number. When the list has a wait time and no key comes, the player goes to the timeout list (or to the default list when there is no timeout list).
 
 ### Without playback control
 
@@ -132,32 +124,31 @@ When the first list is $FFFF, the player plays the items that are not still pict
 
 ### On-screen text
 
-When an item with a track number starts, the player shows "Track nn" for 3 seconds. The text uses the 5 x 7 font of libcdi (MIT license, `player/vcd/font5x7.h`).
+When an item with a track number starts, the player shows "Track nn" for 3 seconds. The text uses the 5 × 7 font of libcdi.
 
 ### Exit status
 
 | Status | Reason |
 | --- | --- |
 | 0 | The end of the play, an end list, or stop |
-| $101 | `/vid` did not open |
 | $103 | The index is missing |
 | $104 | The index is not correct |
-| $105 to $107 | The display tables were refused |
-| $109 | Not sufficient memory |
+| $105 | The display did not start |
 | $10A | No Digital Video Cartridge |
 | $10B | No item can be played |
 
 ## Source and build
 
-The source is in `player/vcd`: `player.c`, `start.s` (the entry point, the line-A handler and the bus error probe) and `font5x7.h`. The system call gate, the 32-bit arithmetic, `os9.h` and the build helper `build68k.py` are in `player/common`, together with the Photo CD viewer. The program has no writable static data, because a module is read-only. The handler finds the state of the player in register a0, not in a global.
+The source is `player/vcd/player.c`. It is built with cdi-sdk: clang from clang-retro (`--target=m68k-cdi`) and libcdi. The result is an OS-9 program module with the name `cdi_dcvc` and a stack of 8 KiB. libcdi is linked into the module, so `player/vcd/LICENSE.libcdi` has its MIT license text.
 
-1. Install the 68000 cross compiler (`gcc-m68k-linux-gnu` on Ubuntu).
-2. Run `python3 -I player/vcd/build.py`. The script writes `libs/engine/src/vcd_player_code.inc`.
-3. Commit the new include file. A normal Dub build uses the committed file and does not need the cross compiler.
+1. Get the clang-retro toolchain. The image `ghcr.io/clang-retro/cdi` has it in `/opt/clang-retro`.
+2. Get a cdi-sdk checkout. The player needs `stream_play_part`, which is newer than the last toolchain release. The CI job uses the commit in `CDI_SDK_COMMIT` in `.github/workflows/ci.yml`.
+3. Run `CLANG_RETRO=/opt/clang-retro CDI_SDK=path/to/cdi-sdk python3 -I player/vcd/build.py`. The script writes the module to `libs/engine/src/vcd_player_module.inc`. The same sources give the same bytes.
+4. Commit the new include file. A normal Dub build uses the committed file and does not need the toolchain.
 
-cdi-sdk builds programs with clang from clang-retro (`--target=m68k-cdi`). That toolchain is not available as a package for CI yet, thus Dub uses GCC, as for the Photo CD viewer. The parts of libcdi that the player needs (the cartridge feed and the font) are in `player/vcd`, with their MIT license (`player/vcd/LICENSE.libcdi` has the license text). `player.c` and `start.s` tell which parts come from libcdi.
+When a toolchain release has `stream_play_part`, `CDI_SDK` is not necessary.
 
-The CI job **CD-i programs** builds the program again and stops when the include file is different. Then it runs `player/vcd/smoke_test.py`. This test runs the player on an emulated 68000 (Unicorn) with a fake of the system calls, of real-time play and of the cartridge registers. It checks:
+The CI job **CD-i programs** gets the toolchain from the image (pinned by digest, in a cache) and cdi-sdk at the pinned commit. It builds the program again and stops when the include file is different. Then it runs `player/vcd/smoke_test.py`. This test loads the module as F$Fork does and runs it on an emulated 68000 (Unicorn), with a fake of the system calls, of real-time play, of the video chip field clock and of the cartridge registers. It checks:
 
 - the packs of two tracks go to the correct decoders, in sequence, with no lost sector;
 - the next key, an item that starts at an entry point, and the picture start;
@@ -187,10 +178,12 @@ MAME from the master branch (commit ba304bcb or later) has the MPEG decoders of 
 - The keys select an item and go to the next list.
 - At the end of the last list, the program stops and the player shows its menu again.
 
-The tests found two errors, which are now repaired:
+The tests found two errors in the cartridge feed. They are repaired in libcdi (cdi-sdk pull request 7):
 
-- The status bit for "the decoder can take data" is bit 13 ($2000) of the word at $E0405E, not bit 5. With bit 5, the player did not give packs to the decoder. libcdi of cdi-sdk has the same error.
-- The decoder ignored the packs of a still picture (stream $E1) until the player selected the stream.
+- The status bit for "the decoder can take data" is bit 13 ($2000) of the word at $E0405E, not bit 5. With bit 5, no pack went to the decoder.
+- The decoder ignored the packs of a still picture (stream $E1) until the stream was selected.
+
+The tests were done again with the player built with cdi-sdk, with the same results.
 
 These items are not sure yet, and only a test on a CD-i player can show them:
 
@@ -199,7 +192,7 @@ These items are not sure yet, and only a test on a CD-i player can show them:
 
 ### How to do the test
 
-1. Make the test discs: `python3 player/vcd/make_test_vcd.py vcd --module FILE` and `python3 player/vcd/make_test_vcd.py menu --menu --module FILE`. FILE is the program module from `vcd_player_module`. The script needs FFmpeg.
+1. Make the test discs: `python3 player/vcd/make_test_vcd.py vcd --module FILE` and `python3 player/vcd/make_test_vcd.py menu --menu --module FILE`. FILE is the program module (the bytes of `vcd_player_module`, or the output of clang). The script needs FFmpeg.
 2. Make a CHD file from each CUE sheet with `chdman createcd`.
 3. Put your own `cdimono1` firmware and the Digital Video Cartridge firmware in a ROM folder.
 4. Start MAME: `mame cdimono1 -dvc vmpeg -rompath ROMS -cdrom vcd.chd`.

@@ -13,10 +13,10 @@ namespace dc::dub {
 
 namespace {
 
-/// The machine code of the player, made by player/vcd/build.py.
+/// The player as an OS-9 program module, made by player/vcd/build.py with cdi-sdk.
 // NOLINTNEXTLINE(*-avoid-c-arrays): the size comes from the include file.
-constexpr u8 kPlayerCode[] = {
-#include "vcd_player_code.inc"
+constexpr u8 kPlayerModule[] = {
+#include "vcd_player_module.inc"
 };
 
 /// The sizes of the parts of the index.
@@ -93,21 +93,13 @@ std::string check_list(const VcdCdiPlan& plan, const VcdCdiList& list) {
 
 }  // namespace
 
-/// Gives the bytes of the include file.
-std::span<const u8> vcd_player_code() noexcept {
-    return kPlayerCode;
-}
-
-/// Puts the code into a program module with an empty data area and an 8 KiB stack. The player
-/// gets its memory with F$SRqMem.
+/// Checks the module from the include file and gives a copy of it.
 Result<std::vector<u8>> vcd_player_module() {
-    formats::Os9ProgramSpec spec;
-    spec.name = std::string(kVcdPlayerModule);
-    spec.code.assign(std::begin(kPlayerCode), std::end(kPlayerCode));
-    spec.entry = 0;
-    spec.data_size = 0;
-    spec.stack_size = 8192;
-    return formats::make_os9_program(spec);
+    auto info = formats::read_os9_module(kPlayerModule);
+    if (!info.ok()) {
+        return fail(ErrorCode::internal, "The CD-i player module is not correct: " + info.error().message);
+    }
+    return std::vector<u8>(std::begin(kPlayerModule), std::end(kPlayerModule));
 }
 
 /// Checks the plan, then writes the header, the items, the lists and the references.
