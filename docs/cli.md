@@ -25,6 +25,7 @@
 | `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `drive` | Runs a drive tool: shows the drive, locks the tray, closes a track, a session or the disc, sets the read speed or the DVD region, formats a BD-RE, or shows a sector. See [Drive tools](#drive-tools) |
 | `usb` | Lists the USB drives and memory cards, or writes an image to one or more of them and verifies each drive. See [USB drives](#usb-drives) |
+| `convert IMAGE OUTPUT` | Converts a disc image to another container, with checksum files if asked. See [Convert a disc image](#convert-a-disc-image) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
 
@@ -171,6 +172,19 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | `--hybrid-code FILE` | The BIOS boot code of a USB drive, such as `isohdpfx.bin` of SYSLINUX (432 to 512 bytes). Sets `--hybrid`. Needs `--boot` |
 
 For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`, or for a bootable disc `deckcast-dub-cli build ~/rescue --boot ~/rescue-boot/isolinux.bin --boot-info-table --boot-efi ~/rescue-boot/efi.img --hybrid-code ~/rescue-boot/isohdpfx.bin`. The program writes the path of the image. Write the image to a disc with `burn`.
+
+### Convert a disc image
+
+`deckcast-dub-cli convert IMAGE OUTPUT` reads a disc image and writes it as another container. The input can be each image that core reads: ISO, BIN/CUE, CloneCD (CCD), Alcohol 120% (MDS), Nero (NRG), Toast, CDR and DMG. The extension of OUTPUT selects the container. The conversion does not change the input files. It uses `--overwrite` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--format F` | The output container, when the extension does not tell it: `bin-cue`, `ccd`, `mds`, `nrg`, `iso`, `toast`, `cdr`, `dmg` (zlib chunks) or `dmg-raw` (no compression) |
+| `--checksum LIST` | Also write checksum files of the output files. LIST has names with commas, or `all`: `crc16` (CRC-16/ARC), `crc32` (an SFV file), `crc64` (CRC-64/XZ), `md5`, `sha1`, `sha256`, `sha512`, `sha3-256`, `blake2b` (as b2sum) and `blake3` (as b3sum). Each file is OUTPUT with the extension `.crc16`, `.sfv`, `.crc64`, `.md5`, `.sha1`, `.sha256`, `.sha512`, `.sha3-256`, `.b2` or `.b3`. Each line is `digest  name`, so `md5sum -c`, `sha256sum -c`, `b2sum -c` and `b3sum -c` can check the files. The SFV file has `name CRC` lines |
+| `--md5`, `--sha1`, `--sha256` | The same as `--checksum md5`, `sha1` or `sha256` |
+| `--checksums` | Write all ten checksum files |
+
+BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
 
 ### Examine a folder
 

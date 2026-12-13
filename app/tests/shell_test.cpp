@@ -27,6 +27,10 @@ TEST(Shell, FindsEachPageFromItsKey) {
     EXPECT_EQ(first_page(Tab::copy), Page::copy_disc);
     EXPECT_EQ(first_page(Tab::burn), Page::burn_disc);
     EXPECT_EQ(first_page(Tab::explore), Page::explore_files);
+    EXPECT_EQ(first_page(Tab::convert), Page::convert_disc_image);
+    EXPECT_EQ(tab_name(Tab::convert), "Convert");
+    EXPECT_TRUE(info_of(Page::convert_disc_image).plan.empty());
+    EXPECT_FALSE(info_of(Page::convert_video).plan.empty());
 }
 
 /// Checks that the shell starts on the start page and that show makes only one page visible.

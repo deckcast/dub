@@ -10,15 +10,15 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (planned: see the [roadmap](roadmap.md#convert-menu)), **Tools** (Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
-| Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn** and **Explore**, and **Database...** |
-| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files |
+| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
+| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
-The start page shows the four tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
+The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, and **Burn › Disc or floppy** writes an audio CD from a CUE sheet. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, and **Convert › Disc image** converts a disc image to another container. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -149,6 +149,19 @@ In the mode **As it is**, Dub writes the image from the first sector to all sele
 
 Dub writes each copy from the image, never from encoded files. See [cli.md](cli.md#copy-an-audio-cd).
 
+## Convert a disc image
+
+![Convert › Disc image with a mixed-mode CUE sheet](images/convert-image-page-light.png)
+
+1. Click **Convert**, then **Disc image**. The **Convert** menu opens the same page.
+2. Type the image file, or click **Browse...**. Then click **Read image**. The page shows the container, the sessions, the tracks and the length, and a table with the session, the type, the start, the length, the pregap and the ISRC of each track.
+3. Select the output container in **Output**. The text below the row tells what the output does not keep, for example the sub-channel or the tracks after the first data track. An image without a data track cannot go to ISO, Toast, CDR or DMG.
+4. Select the checksum files in the **Checksum files** row: CRC-16, CRC-32 (an SFV file), CRC-64, MD5, SHA-1, SHA-256, SHA-512, SHA3-256, BLAKE2b and BLAKE3. Each one is a file next to the output with a line for each output file. See [cli.md](cli.md#convert-a-disc-image) for the names and the layouts.
+5. The output file is next to the input, with the extension of the container. Type another file, or click **Browse...**. Turn on **Replace files** to write over files that exist.
+6. Click **Convert**. The bar and the Jobs rail show the progress. **Cancel** stops the conversion.
+
+The conversion does not change the input files. The command-line program does the same with `convert`. See [cli.md](cli.md#convert-a-disc-image).
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -166,7 +179,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output and the checksum files of Convert › Disc image, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |
@@ -184,6 +197,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
+| `--convert-image FILE` | Opens a disc image on **Convert › Disc image**. With `--screenshot`: draws that page in place of the rip |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |
@@ -196,6 +210,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/main.cpp` | The options, the native window and the screenshot mode |
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
+| `app/convert_image_page.cpp` | The page Convert › Disc image: the read of the image and the conversion on its own worker thread |
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
 | `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
 | `app/photo_cd_make_page.cpp` | The page Create › Photo CD: the list of pictures with the previews, and the make on its own worker thread |

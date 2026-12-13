@@ -5,8 +5,8 @@
 
 /// @file
 /// The frame of the Dub window: the menu bar, the header with the Start link and the Create, Copy,
-/// Burn and Explore tabs, the row of sub-tabs, the Devices and Jobs rail, and one content page for each sub-tab.
-/// The start page is one of the pages. See docs/roadmap.md, "Interface plan".
+/// Burn, Explore and Convert tabs, the row of sub-tabs, the Devices and Jobs rail, and one content page for each
+/// sub-tab. The start page is one of the pages. See docs/roadmap.md, "Interface plan".
 
 #include <deckcast/ui/ui.hpp>
 
@@ -22,7 +22,7 @@
 namespace dc::dub::app {
 
 /// The tabs of the header. The start page has no tab: the Start link in the header shows it.
-enum class Tab { start, create, copy, burn, explore };
+enum class Tab { start, create, copy, burn, explore, convert };
 
 /// The pages of the window: the start page and one page for each sub-tab.
 enum class Page {
@@ -44,13 +44,18 @@ enum class Page {
     explore_files,       ///< Explore › Files.
     explore_sessions,    ///< Explore › Sessions.
     explore_lost,        ///< Explore › Lost files.
+    convert_disc_image,  ///< Convert › Disc image.
+    convert_audio,       ///< Convert › Audio files.
+    convert_floppy,      ///< Convert › Floppy or disk image.
+    convert_pictures,    ///< Convert › Pictures.
+    convert_video,       ///< Convert › Video files.
 };
 
 /// The number of pages.
-inline constexpr usize kPageCount = 18;
+inline constexpr usize kPageCount = 23;
 
 /// The number of tabs in the header.
-inline constexpr usize kTabCount = 4;
+inline constexpr usize kTabCount = 5;
 
 /// The facts of one page.
 struct PageInfo {
@@ -133,7 +138,7 @@ public:
     bool handle_key(const ui::KeyEvent& event);
 
 private:
-    /// Makes the menu bar.
+    /// Makes the menu bar: File, View, Convert, Tools and Help.
     void build_menu(ui::Stack& frame);
     /// Makes the header: the brand, the Start link, the tabs and the Database and Settings buttons.
     void build_header(ui::Stack& frame);

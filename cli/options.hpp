@@ -13,6 +13,7 @@
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_session.hpp>
@@ -47,6 +48,7 @@ enum class Command {
     drive,         ///< Run a drive tool: show the drive, lock the tray, close the disc, set the region and others.
     usb,           ///< List the USB drives, or write an image to one or more USB drives.
     scan,          ///< Examine a folder and tell the tasks that agree with it.
+    convert,       ///< Convert a disc image to another container (Convert › Disc image).
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -129,6 +131,11 @@ struct Options {
     BootImage boot_bios;
     /// The UEFI boot image of the build command (--boot-efi).
     std::filesystem::path boot_efi;
+    /// The settings of the convert command: the input and the output come from the arguments, the format from
+    /// --format or the extension of the output, the checksum files from --md5, --sha1, --sha256 and --checksums,
+    /// and overwrite from --overwrite.
+    ImageConvertSettings convert;
+    bool convert_format_given{false};  ///< True when --format sets the container of the convert command.
 };
 
 /// Gives the usage text.

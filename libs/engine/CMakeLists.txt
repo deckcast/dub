@@ -21,11 +21,13 @@ dub_add_library(engine
     src/cue_sheet.cpp
     src/demo_disc.cpp
     src/disc.cpp
+    src/checksums.cpp
     src/disc_image.cpp
     src/drive_offset.cpp
     src/dsd_input.cpp
     src/gap_plan.cpp
     src/hdcd_scan.cpp
+    src/image_convert.cpp
     src/karaoke.cpp
     src/media_state.cpp
     src/photo_cd_cdi.cpp
@@ -51,6 +53,8 @@ dub_add_library(engine
     deckcast::tags
   TESTS
     tests/album_test.cpp
+    tests/checksums_test.cpp
+    tests/image_convert_test.cpp
     tests/cd_copy_test.cpp
     tests/disc_verify_test.cpp
     tests/cd_master_test.cpp
