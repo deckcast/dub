@@ -10,6 +10,7 @@
 #include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/cd_copy.hpp>
+#include <deckcast/dub/checksum_files.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/dat_verify.hpp>
@@ -1269,6 +1270,64 @@ int run_check_image(const dub::cli::Options& o) {
     return v.status == dub::DatVerdict::Status::verified ? 0 : 2;
 }
 
+/// Writes the checksum files of the items, or checks the files of the checksum files. A check writes "name: OK" or
+/// "name: FAILED" for each line, as md5sum -c does. The exit status is 0 when all is well, 2 when a file failed or is
+/// missing, and 1 on an error.
+int run_checksum(const dub::cli::Options& o) {
+    std::function<void(const dub::ChecksumProgress&)> progress;
+    if (!o.quiet) {
+        progress = [](const dub::ChecksumProgress& p) {
+            const f64 f = p.total == 0 ? 1.0 : static_cast<f64>(p.done) / static_cast<f64>(p.total);
+            std::fprintf(stderr, "\rFile %zu of %zu %3.0f%%", std::min(p.file + 1, p.files), p.files, f * 100.0);
+        };
+    }
+    std::signal(SIGINT, on_interrupt);
+    if (!o.checksum_check) {
+        auto plan = dub::plan_checksums(o.checksum_items, o.checksum_output);
+        if (!plan.ok()) {
+            note("deckcast-dub-cli: " + plan.error().message);
+            return 1;
+        }
+        auto run = dub::make_checksums(plan.value(), o.checksum_kinds, progress, &g_cancel);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!run.ok()) {
+            note("deckcast-dub-cli: " + run.error().message);
+            return 1;
+        }
+        for (const auto& f : run.value().written) {
+            std::printf("%s\n", dc::path_to_utf8(f).c_str());
+        }
+        return 0;
+    }
+    int status = 0;
+    for (const auto& list : o.checksum_items) {
+        auto check = dub::check_checksum_file(list, progress, &g_cancel);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!check.ok()) {
+            note("deckcast-dub-cli: " + check.error().message);
+            if (check.error().code == dc::ErrorCode::conflict) {
+                return 1;
+            }
+            status = 1;
+            continue;
+        }
+        const auto& c = check.value();
+        for (const auto& e : c.entries) {
+            std::printf("%s: %s\n", e.entry.name.c_str(), dub::entry_status_text(e.status));
+        }
+        if (!c.all_ok()) {
+            note(dc::path_to_utf8(list) + ": " + std::to_string(c.entries.size() - c.count(dub::EntryStatus::ok)) +
+                 " of " + std::to_string(c.entries.size()) + " files did not match");
+            status = status == 0 ? 2 : status;
+        }
+    }
+    return status;
+}
+
 /// Converts the audio files one after the other, and writes the path of each output file. A file that fails gets a
 /// message, and the exit status is 1 when a file failed.
 int run_convert_audio(const dub::cli::Options& o) {
@@ -1364,6 +1423,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::scan: return run_scan(options.value());
         case dub::cli::Command::convert: return run_convert(options.value());
         case dub::cli::Command::check_image: return run_check_image(options.value());
+        case dub::cli::Command::checksum: return run_checksum(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());

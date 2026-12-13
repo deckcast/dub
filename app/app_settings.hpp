@@ -51,6 +51,7 @@ struct AppSettings {
     u32 convert_checksums{32};      ///< The checksum files of Convert › Disc image: a dc::dub::ChecksumKinds mask
                                     ///< (32 is SHA-256).
     std::string convert_dat_paths;  ///< The DAT files and folders of "Check tracks", separated by ";" (UTF-8).
+    u32 checksum_kinds{32};         ///< The checksum files of Explore › Checksums: a dc::dub::ChecksumKinds mask.
     int convert_audio_format{0};    ///< The output of Convert › Audio files: an index of dc::dub::kAudioOutputs.
     u32 convert_audio_rate{0};      ///< The PCM rate of Convert › Audio files: 0 keeps the rate.
     int convert_audio_bits{0};      ///< The bits of Convert › Audio files: 0 keeps them, else 16, 24 or 32.

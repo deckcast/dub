@@ -44,6 +44,7 @@ enum class Page {
     explore_files,       ///< Explore › Files.
     explore_sessions,    ///< Explore › Sessions.
     explore_lost,        ///< Explore › Lost files.
+    explore_checksums,   ///< Explore › Checksums.
     convert_disc_image,  ///< Convert › Disc image.
     convert_audio,       ///< Convert › Audio files.
     convert_floppy,      ///< Convert › Floppy or disk image.
@@ -52,7 +53,7 @@ enum class Page {
 };
 
 /// The number of pages.
-inline constexpr usize kPageCount = 23;
+inline constexpr usize kPageCount = 24;
 
 /// The number of tabs in the header.
 inline constexpr usize kTabCount = 5;

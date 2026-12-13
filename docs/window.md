@@ -176,6 +176,17 @@ The conversion does not change the input files. The command-line program does th
 
 The conversion does not change the input files. The command-line program does the same with `convert-audio`. See [cli.md](cli.md#convert-audio-files).
 
+## Checksums
+
+![Explore › Checksums after a check that found a changed file](images/checksum-page-light.png)
+
+1. Click **Explore**, then **Checksums**, or click **Tools › Checksums...**.
+2. Click **Add files...** or **Add folder...**. A folder adds all its files, also the files of its subfolders. **Clear list** removes all items.
+3. To write checksum files, select the kinds in **Checksum files**. Type a path in the field to change the place and the name of the checksum files. With an empty field, the place is the same as for the `checksum` command. See [cli.md](cli.md#checksum-files).
+4. Click **Write checksum files**. The Digest column shows the first selected kind.
+
+When you add only checksum files, the page checks them. The table shows each line of the checksum files. Click **Check files**. The Status column shows OK, FAILED, MISSING or UNREADABLE for each file. **Cancel** stops the job.
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -213,6 +224,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-image FILE` | Opens a disc image on **Convert › Disc image**. With `--screenshot`: draws that page in place of the rip |
+| `--checksums PATH...` | Adds all the arguments after it on **Explore › Checksums**. When all are checksum files, the page checks them at once. With `--screenshot`: draws that page after the job, in place of the rip |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |

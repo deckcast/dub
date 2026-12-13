@@ -150,6 +150,8 @@ std::string usage() {
            "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
            "  check-image IMAGE  Give the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image (or of\n"
            "                 an ISO file), and check them against Redump, TOSEC or No-Intro DAT files\n"
+           "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
+           "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -260,6 +262,14 @@ std::string usage() {
            "  --dat PATH           A DAT file (Logiqx XML or clrmamepro), or a folder of DAT files. Give it\n"
            "                       more than once for more DATs\n"
            "  --checksum LIST      Also give these checksums of each track (the names of convert --checksum)\n"
+           "\n"
+           "Options of checksum (with --quiet):\n"
+           "  --checksum LIST      The checksums to write (the names of convert --checksum; default: sha256)\n"
+           "  --check              Check the files of the checksum files (md5sum, sha256sum, b2sum, b3sum,\n"
+           "                       xxhsum, BSD tags and SFV)\n"
+           "  --output PATH        Write PATH.sha256 and so on. Default: FILE.sha256 for one file,\n"
+           "                       FOLDER/FOLDER.sha256 for one folder, and checksums.sha256 in the common\n"
+           "                       folder of more than one item\n"
            "\n"
            "Options of convert-audio (with --out, --overwrite and --quiet):\n"
            "  --format F           flac (default), alac, wav, aiff, mp3, aac, opus, vorbis, dsf or dsdiff\n"
@@ -421,6 +431,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "check-image needs the disc image");
             }
             o.check_image = args[1];
+        } else if (c == "checksum") {
+            o.command = Command::checksum;
         } else if (c == "convert-audio") {
             o.command = Command::convert_audio;
         } else if (c == "build") {
@@ -461,6 +473,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             if (o.photo_cd_sources.empty()) {
                 return fail(ErrorCode::invalid_argument, "photocd-make needs the pictures or a folder of pictures");
+            }
+        }
+        if (o.command == Command::checksum) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.checksum_items.emplace_back(args[i]);
             }
         }
         if (o.command == Command::convert_audio) {
@@ -541,7 +558,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 o.convert.checksums.set(parse_checksum(a.substr(2)).value());
             }
-        } else if (a == "--checksum" && (o.command == Command::convert || o.command == Command::check_image)) {
+        } else if (a == "--checksum" && (o.command == Command::convert || o.command == Command::check_image ||
+                                         o.command == Command::checksum)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -550,7 +568,18 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             if (!kinds.ok()) {
                 return kinds.error();
             }
-            (o.command == Command::convert ? o.convert.checksums : o.check_kinds).mask |= kinds.value().mask;
+            auto& target = o.command == Command::convert       ? o.convert.checksums
+                           : o.command == Command::check_image ? o.check_kinds
+                                                               : o.checksum_kinds;
+            target.mask |= kinds.value().mask;
+        } else if (a == "--check" && o.command == Command::checksum) {
+            o.checksum_check = true;
+        } else if (a == "--output" && o.command == Command::checksum) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.checksum_output = v.value();
         } else if (a == "--dat" && o.command == Command::check_image) {
             auto v = value(a);
             if (!v.ok()) {
@@ -1073,6 +1102,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.settings.write_log = false;
         } else if (a == "--quiet" || a == "-q") {
             o.quiet = true;
+        } else if (o.command == Command::checksum && !a.starts_with("-")) {
+            o.checksum_items.emplace_back(a);
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown option: " + a);
         }
@@ -1139,6 +1170,18 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         o.data_build.output =
             o.data_build_name.empty() ? o.settings.output_dir : o.settings.output_dir / o.data_build_name;
+    }
+    if (o.command == Command::checksum) {
+        if (o.checksum_items.empty()) {
+            return fail(ErrorCode::invalid_argument,
+                        o.checksum_check ? "checksum --check needs checksum files" : "checksum needs files or folders");
+        }
+        if (o.checksum_check && (o.checksum_kinds.any() || !o.checksum_output.empty())) {
+            return fail(ErrorCode::invalid_argument, "checksum --check takes no --checksum or --output");
+        }
+        if (!o.checksum_kinds.any()) {
+            o.checksum_kinds.set(ChecksumKind::sha256);
+        }
     }
     if (o.command == Command::convert_audio && o.out_given) {
         o.audio_convert.output_dir = o.settings.output_dir;

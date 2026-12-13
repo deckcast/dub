@@ -553,4 +553,29 @@ TEST(Options, ConvertAudio) {
     EXPECT_FALSE(parse_options({"convert-audio", "a.wav", "--format", "wma"}).ok());
 }
 
+/// Checks the checksum command: the items, the kinds, the default kind, --output, --check and the refusals.
+TEST(Options, Checksum) {
+    auto o = parse_options({"checksum", "a.iso", "folder", "--checksum", "md5,blake3", "--output", "list", "b.bin"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::checksum);
+    ASSERT_EQ(o.value().checksum_items.size(), 3U);
+    EXPECT_EQ(o.value().checksum_items[2], "b.bin");
+    EXPECT_TRUE(o.value().checksum_kinds.has(ChecksumKind::md5));
+    EXPECT_TRUE(o.value().checksum_kinds.has(ChecksumKind::blake3));
+    EXPECT_FALSE(o.value().checksum_kinds.has(ChecksumKind::sha256));
+    EXPECT_EQ(o.value().checksum_output, "list");
+    EXPECT_FALSE(o.value().checksum_check);
+    o = parse_options({"checksum", "--check", "a.sha256", "b.sfv"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().checksum_check);
+    EXPECT_EQ(o.value().checksum_items.size(), 2U);
+    o = parse_options({"checksum", "a.iso"});
+    ASSERT_TRUE(o.ok());
+    EXPECT_TRUE(o.value().checksum_kinds.has(ChecksumKind::sha256));
+    EXPECT_FALSE(parse_options({"checksum"}).ok());
+    EXPECT_FALSE(parse_options({"checksum", "--check"}).ok());
+    EXPECT_FALSE(parse_options({"checksum", "--check", "a.md5", "--checksum", "md5"}).ok());
+    EXPECT_FALSE(parse_options({"checksum", "a", "--checksum", "crc8"}).ok());
+}
+
 }  // namespace dc::dub::cli

@@ -276,7 +276,16 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
     return d;
 }
 
-/// Writes the SFV layout for CRC-32 and the md5sum layout for the others.
+namespace {
+
+/// Gives the name of a file in a checksum file: its name field, or its file name.
+std::string name_of(const FileDigests& d) {
+    return d.name.empty() ? path_to_utf8(d.file.filename()) : d.name;
+}
+
+}  // namespace
+
+/// Writes the SFV comment and lines, or one "digest  name" line for each file, with the escapes of md5sum.
 std::string checksum_file_text(ChecksumKind kind, const std::vector<FileDigests>& digests) {
     std::string text;
     if (kind == ChecksumKind::crc32) {
@@ -286,13 +295,25 @@ std::string checksum_file_text(ChecksumKind kind, const std::vector<FileDigests>
             for (auto& c : crc) {
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             }
-            text += path_to_utf8(d.file.filename()) + " " + crc + "\n";
+            text += name_of(d) + " " + crc + "\n";
         }
         return text;
     }
     const char* prefix = kind == ChecksumKind::xxh3_64 ? "XXH3_" : "";
     for (const auto& d : digests) {
-        text += prefix + d.of(kind) + "  " + path_to_utf8(d.file.filename()) + "\n";
+        const std::string name = name_of(d);
+        if (name.find_first_of("\\\n\r") == std::string::npos) {
+            text += prefix + d.of(kind) + "  " + name + "\n";
+            continue;
+        }
+        std::string escaped;
+        for (const char c : name) {
+            escaped += c == '\\'   ? std::string("\\\\")
+                       : c == '\n' ? std::string("\\n")
+                       : c == '\r' ? std::string("\\r")
+                                   : std::string(1, c);
+        }
+        text += "\\" + std::string(prefix) + d.of(kind) + "  " + escaped + "\n";
     }
     return text;
 }
