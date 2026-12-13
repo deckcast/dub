@@ -13,6 +13,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_verify.hpp>
@@ -74,6 +75,12 @@ public:
                                                   const BurnSettings& settings,
                                                   const std::function<void(f64)>& progress,
                                                   const std::atomic<bool>* cancel) = 0;
+    /// Writes a data image (.iso or .udf) to the disc in a drive. See burn_data_image(). Each call
+    /// writes one disc: the page asks for the next disc itself.
+    [[nodiscard]] virtual Result<DataBurnResult> burn_data(const std::string& drive, const std::filesystem::path& image,
+                                                           const DataBurnSettings& settings,
+                                                           const std::function<void(f64)>& progress,
+                                                           const std::atomic<bool>* cancel) = 0;
     /// Reads the audio CD in a drive to an image (copy.bin and copy.cue) in the temporary folder of
     /// the settings, for Copy CD. See read_drive_image(). The page writes the copies from copy.cue.
     [[nodiscard]] virtual Result<CopyImage> read_copy(const std::string& drive, const CopySettings& settings,

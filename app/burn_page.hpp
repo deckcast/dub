@@ -14,10 +14,12 @@
 /// "Copy a disc" mode, the page reads an audio CD to an image in the temporary folder (Copy CD), then
 /// writes each copy from the image with the same drive or another drive. The page keeps a log of
 /// each job (the Log button shows it), and after the last disc it can open the tray or close Dub.
+/// The page also writes a data image (.iso or .udf) to a CD, DVD or BD, and can leave the disc open.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/data_burn.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -64,8 +66,11 @@ public:
     BurnPage(const BurnPage&) = delete;
     BurnPage& operator=(const BurnPage&) = delete;
 
-    /// Reads a CUE sheet and checks its files on the worker thread.
+    /// Reads a CUE sheet and checks its files on the worker thread. A data image (.iso or .udf) is
+    /// opened as a data disc.
     void open_cue(const std::filesystem::path& cue);
+    /// Sets the box "Leave the disc open" of a data image.
+    void set_keep_open(bool keep);
     /// Lists the drives of the source again.
     void refresh_drives();
     /// Sets the number of copies, 1 to 20.
@@ -105,6 +110,8 @@ public:
 
     /// Gives the state.
     [[nodiscard]] State state() const noexcept { return state_; }
+    /// Gives the data image that is open, if there is one.
+    [[nodiscard]] const std::optional<DataImage>& data_image() const noexcept { return data_; }
     /// Gives the plan of the open sheet, if there is one.
     [[nodiscard]] const std::optional<CueBurnPlan>& plan() const noexcept { return plan_; }
     /// Gives the number of discs that the last job wrote.
@@ -137,6 +144,14 @@ private:
     void burn_one();
     /// Shows the result of one copy, and asks for the next disc.
     void apply_burn(Result<BurnReport> report);
+    /// Shows the data image that the worker opened, or the error.
+    void apply_data(std::filesystem::path file, Result<DataImage> image);
+    /// Writes one copy of the data image on the worker thread.
+    void burn_data_one();
+    /// Shows the result of one copy of the data image, and asks for the next disc.
+    void apply_data_burn(Result<DataBurnResult> result);
+    /// Asks for the next disc after copy copy_, or ends the job. Gives true when the page waits.
+    bool wait_or_finish();
     /// Adds a line to the job log.
     void add_log(std::string line);
     /// Does the action of the When done list after the last disc of a job.
@@ -188,6 +203,7 @@ private:
     std::function<void()> close_;
     bool copy_mode_{false};
     std::optional<CopyImage> image_;
+    std::optional<DataImage> data_;
 
     std::thread worker_;
     std::atomic<bool> cancel_{false};
@@ -211,6 +227,7 @@ private:
     ui::CheckBox* test_box_{nullptr};
     ui::CheckBox* cd_text_box_{nullptr};
     ui::CheckBox* verify_box_{nullptr};
+    ui::CheckBox* keep_open_box_{nullptr};
     ui::Button* verify_button_{nullptr};
     ui::TextField* offset_field_{nullptr};
     ui::Button* log_button_{nullptr};
