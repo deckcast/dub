@@ -40,6 +40,9 @@ struct DataImage {
 /// Tells if a file name has an extension of a data image (.iso or .udf, in any case).
 [[nodiscard]] bool is_data_image_name(const std::filesystem::path& file);
 
+/// The layer break of DataBurnSettings that puts half of the data on each layer of a DVD-R DL or DVD+R DL.
+inline constexpr s32 kBalancedLayerBreak = -1;
+
 /// The settings of a data burn.
 struct DataBurnSettings {
     u16 write_kbps{0xFFFF};                                ///< The write speed in kB/s. 0xFFFF is the maximum.
@@ -50,6 +53,10 @@ struct DataBurnSettings {
     bool eject_when_done{false};                           ///< Open the tray after the last disc.
     bool verify{
         false};  ///< Read each disc again after the write and compare it with the image (not after a test write).
+    /// DVD-R DL and DVD+R DL: the sectors on layer 0 (a multiple of 16). 0 keeps the value of the drive, and
+    /// kBalancedLayerBreak puts half of the data on each layer (only when the disc takes a layer break and
+    /// the data does not fit on layer 0).
+    s32 layer_break{0};
 };
 
 /// The verification of a data disc: each sector of the image read back and compared.

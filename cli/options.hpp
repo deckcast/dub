@@ -103,6 +103,9 @@ struct Options {
     bool data_append{false};  ///< build: add the image as a new session to the appendable disc in the drive.
     /// The burn command of a data image: the write type of --write-mode.
     cd::DataWriteMode data_mode{cd::DataWriteMode::automatic};
+    /// The burn command of a data image: the layer break of --layer-break (0: the value of the drive;
+    /// kBalancedLayerBreak: half on each layer).
+    s32 layer_break{0};
     /// The settings of the build command. The files and folders come from the arguments, the image from --out
     /// and --name, and overwrite from --overwrite.
     DataBuildSettings data_build;

@@ -93,6 +93,7 @@ Result<DataBurnResult> burn_data_image(cd::Drive& drive, const std::filesystem::
     options.burn.test_write = settings.test_write;
     options.mode = settings.mode;
     options.keep_appendable = settings.keep_appendable;
+    options.layer_break = settings.layer_break;
     const f64 share = 1.0 / static_cast<f64>(settings.copies);
     const bool verify = settings.verify && !settings.test_write;
     const f64 write_share = verify ? 0.5 * share : share;
@@ -106,6 +107,13 @@ Result<DataBurnResult> burn_data_image(cd::Drive& drive, const std::filesystem::
         }
         if (cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The burn was cancelled");
+        }
+        if (settings.layer_break == kBalancedLayerBreak) {
+            // Half on each layer, only for a disc that takes a layer break.
+            auto current = drive.current_profile();
+            options.layer_break = current.ok() && cd::takes_layer_break(current.value())
+                                      ? cd::balanced_layer_break(result.image.sectors)
+                                      : 0;
         }
         std::ifstream in(result.image.file, std::ios::binary);
         if (!in) {
@@ -239,7 +247,8 @@ std::string describe_data_disc(const cd::DataBurnReport& disc, bool test_write) 
     }
     return std::string(cd::profile_name(disc.profile)) + ": " +
            format_size(static_cast<u64>(disc.sectors) * cd::data_sector_bytes) + " at LBA " +
-           std::to_string(disc.start) + ", " + state;
+           std::to_string(disc.start) + ", " + state +
+           (disc.layer_break > 0 ? ", layer break at sector " + std::to_string(disc.layer_break) : "");
 }
 
 }  // namespace dc::dub
