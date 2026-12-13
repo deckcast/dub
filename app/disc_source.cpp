@@ -117,16 +117,16 @@ public:
         return rip_album_and_cdg(reader, raw, disc, album, settings, events, cancel);
     }
 
-    /// Opens the drive again and rips the image.
-    Result<ImageReport> rip_image(const std::string& drive, const LoadedDisc& disc, const AlbumMetadata& album,
-                                  const ImageSettings& settings, const std::function<void(f64)>& progress,
-                                  const std::atomic<bool>* cancel) override {
+    /// Opens the drive again and reads the image.
+    Result<CdReadReport> read_image(const std::string& drive, const LoadedDisc& disc, const AlbumMetadata& album,
+                                    const CdReadSettings& settings, const ImageConvertProgress& progress,
+                                    const std::atomic<bool>* cancel) override {
         auto opened = cd::Drive::open(drive);
         if (!opened.ok()) {
             return opened.error();
         }
         DriveRawReader raw(opened.value());
-        return dub::rip_image(raw, disc.disc, album, settings, progress, cancel);
+        return read_cd_image(raw, disc.disc, album, settings, progress, cancel);
     }
 
     /// Asks MusicBrainz for the disc ID and the TOC.
@@ -361,12 +361,12 @@ public:
         return rip_album_and_cdg(reader, reader, disc, album, settings, events, cancel);
     }
 
-    /// Rips an image of the demo disc.
-    Result<ImageReport> rip_image(const std::string& /*drive*/, const LoadedDisc& disc, const AlbumMetadata& album,
-                                  const ImageSettings& settings, const std::function<void(f64)>& progress,
-                                  const std::atomic<bool>* cancel) override {
+    /// Reads an image of the demo disc.
+    Result<CdReadReport> read_image(const std::string& /*drive*/, const LoadedDisc& disc, const AlbumMetadata& album,
+                                    const CdReadSettings& settings, const ImageConvertProgress& progress,
+                                    const std::atomic<bool>* cancel) override {
         DemoSectorReader reader(delay_us_);
-        return dub::rip_image(reader, disc.disc, album, settings, progress, cancel);
+        return read_cd_image(reader, disc.disc, album, settings, progress, cancel);
     }
 
     /// Gives the two demo releases, with the tracks of the demo disc.

@@ -17,6 +17,7 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/media_state.hpp>
@@ -79,11 +80,11 @@ public:
                                                 const AlbumMetadata& album, const RipSettings& settings,
                                                 const RipEvents& events, const std::atomic<bool>* cancel) = 0;
 
-    /// Rips a disc image of the disc in a drive. See rip_image().
-    [[nodiscard]] virtual Result<ImageReport> rip_image(const std::string& drive, const LoadedDisc& disc,
-                                                        const AlbumMetadata& album, const ImageSettings& settings,
-                                                        const std::function<void(f64)>& progress,
-                                                        const std::atomic<bool>* cancel) = 0;
+    /// Reads the disc in a drive to a disc image of a container (Read mode). See read_cd_image().
+    [[nodiscard]] virtual Result<CdReadReport> read_image(const std::string& drive, const LoadedDisc& disc,
+                                                          const AlbumMetadata& album, const CdReadSettings& settings,
+                                                          const ImageConvertProgress& progress,
+                                                          const std::atomic<bool>* cancel) = 0;
 
     /// Gets the front cover of the album: from the Cover Art Archive for a MusicBrainz release when
     /// online is true. An album with no cover gives nothing. It runs on a worker thread.

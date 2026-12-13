@@ -18,6 +18,7 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
@@ -1212,6 +1213,163 @@ int run_convert(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Reads the disc in the drive to an image file: a CD through the disc image rip and the conversion, a DVD or a BD
+/// to an ISO file. Gives 0, 2 when sectors were unreadable or suspicious, or 1 for a failure.
+int run_read(const dub::cli::Options& o) {
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        note("deckcast-dub-cli: " + device.error().message);
+        return 1;
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
+        return 1;
+    }
+    auto& drive = opened.value();
+    if (o.read_speed) {
+        if (auto ok = drive.set_speed(static_cast<u16>(*o.read_speed)); !ok.ok()) {
+            note("The drive kept its own speed: " + ok.error().message);
+        }
+    }
+    std::optional<dc::u8> old_retries;
+    if (o.hardware_retries) {
+        auto old = dub::set_read_retries(drive, static_cast<dc::u8>(*o.hardware_retries));
+        if (old.ok()) {
+            old_retries = old.value();
+        } else {
+            note("The drive kept its own retry count: " + old.error().message);
+        }
+    }
+    const auto restore = [&] {
+        if (old_retries) {
+            (void)dub::set_read_retries(drive, *old_retries);
+        }
+    };
+    auto profile = drive.current_profile();
+    const auto family = profile.ok() ? dc::cd::media_family(profile.value()) : dc::cd::MediaFamily::cd;
+    std::signal(SIGINT, on_interrupt);
+    const auto& output = o.convert.output;
+    if (family == dc::cd::MediaFamily::dvd || family == dc::cd::MediaFamily::bd) {
+        if (o.convert.format != dub::ImageOutput::iso) {
+            restore();
+            note("deckcast-dub-cli: A DVD or a BD gives an ISO file only");
+            return 1;
+        }
+        auto sectors = dub::read_capacity(drive);
+        if (!sectors.ok()) {
+            restore();
+            note("deckcast-dub-cli: " + sectors.error().message);
+            return 1;
+        }
+        dub::DataReadSettings settings;
+        settings.iso = output;
+        settings.max_reads = o.read_retries + 1;
+        settings.write_log = o.settings.write_log;
+        settings.overwrite = o.settings.overwrite;
+        std::function<void(f64)> progress;
+        if (!o.quiet) {
+            note(std::string("Reading the ") + dc::cd::profile_name(profile.value()) + " (" +
+                 std::to_string(sectors.value()) + " sectors) to " + dc::path_to_utf8(output));
+            progress = [](f64 p) { std::fprintf(stderr, "\rReading %3.0f%%", p * 100.0); };
+        }
+        dub::DriveDataReader reader(drive);
+        auto report = dub::read_data_image(reader, sectors.value(), settings, progress, &g_cancel);
+        restore();
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!report.ok()) {
+            note("deckcast-dub-cli: " + report.error().message);
+            return 1;
+        }
+        const auto& r = report.value();
+        std::printf("%s\n", dc::path_to_utf8(r.iso).c_str());
+        if (o.convert.checksums.any()) {
+            auto digest = dub::digest_file(r.iso, o.convert.checksums, {}, &g_cancel);
+            if (!digest.ok()) {
+                note("deckcast-dub-cli: " + digest.error().message);
+                return 1;
+            }
+            auto files = dub::write_checksum_files(r.iso, o.convert.checksums, {digest.value()});
+            if (!files.ok()) {
+                note("deckcast-dub-cli: " + files.error().message);
+                return 1;
+            }
+            for (const auto& f : files.value()) {
+                std::printf("%s\n", dc::path_to_utf8(f).c_str());
+            }
+        }
+        if (!r.log.empty()) {
+            std::printf("%s\n", dc::path_to_utf8(r.log).c_str());
+        }
+        if (!r.complete()) {
+            note(std::to_string(r.unreadable.size()) + " sectors were unreadable. They are zeros in the image.");
+            return 2;
+        }
+        return 0;
+    }
+    auto disc = dub::read_disc(drive);
+    if (!disc.ok()) {
+        restore();
+        note("deckcast-dub-cli: " + disc.error().message);
+        return 1;
+    }
+    dub::CdReadSettings settings;
+    settings.output = output;
+    settings.format = o.convert.format;
+    settings.checksums = o.convert.checksums;
+    settings.write_log = o.settings.write_log;
+    settings.rip.write_sub = o.image_sub;
+    settings.rip.read_offset = o.settings.rip.read_offset;
+    settings.rip.min_equal_reads = o.settings.rip.min_reads;
+    settings.rip.max_reads = o.settings.rip.max_reads;
+    settings.rip.overwrite = o.settings.overwrite;
+    dub::ImageConvertProgress progress;
+    if (!o.quiet) {
+        note("Reading the disc (" + disc.value().kind() + ") to " + dc::path_to_utf8(output) + " as " +
+             dub::image_output_name(settings.format));
+        progress = [](std::string_view part, f64 f) {
+            std::fprintf(stderr, "\r%-10s %3.0f%%", std::string(part).c_str(), f * 100.0);
+        };
+    }
+    dub::DriveRawReader reader(drive);
+    const auto album = dub::choose_album(disc.value(), {}, -1);
+    auto report = dub::read_cd_image(reader, disc.value(), album, settings, progress, &g_cancel);
+    restore();
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    if (!o.quiet) {
+        for (const auto& loss : r.losses) {
+            note("Note: " + loss);
+        }
+        if (r.rip.no_subchannel) {
+            note("The drive does not give the sub-channel.");
+        }
+    }
+    for (const auto& f : r.files) {
+        std::printf("%s\n", dc::path_to_utf8(f).c_str());
+    }
+    for (const auto& f : r.checksum_files) {
+        std::printf("%s\n", dc::path_to_utf8(f).c_str());
+    }
+    if (!r.log.empty()) {
+        std::printf("%s\n", dc::path_to_utf8(r.log).c_str());
+    }
+    if (!r.rip.secure()) {
+        note(std::to_string(r.rip.suspicious.size()) + " suspicious and " + std::to_string(r.rip.unreadable.size()) +
+             " unreadable sectors. The log names them.");
+        return 2;
+    }
+    return 0;
+}
+
 /// Gives the checksums of each track of a disc image (or of an ISO file) and checks them against the DAT files.
 /// The exit status is 0 when the disc is verified or no DAT is given, 2 when DAT files are given and the disc is not
 /// verified, and 1 on an error.
@@ -1453,6 +1611,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::usb: return run_usb(options.value());
         case dub::cli::Command::scan: return run_scan(options.value());
         case dub::cli::Command::convert: return run_convert(options.value());
+        case dub::cli::Command::read: return run_read(options.value());
         case dub::cli::Command::check_image: return run_check_image(options.value());
         case dub::cli::Command::checksum: return run_checksum(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
