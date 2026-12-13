@@ -76,10 +76,10 @@ struct DataReadReport {
     [[nodiscard]] bool complete() const noexcept { return unreadable.empty(); }
 };
 
-/// Reads sectors 0 to sectors - 1 of a disc to an ISO file. The file is written under a temporary name and renamed at
-/// the end. The progress is 0 to 1. It fails with invalid_argument for no sectors, with conflict when the file exists
-/// and overwrite is false or when cancel becomes true (the files are removed), and with io when it cannot write. An
-/// unreadable sector does not stop the read: it is zero in the image and the report names it.
+/// Reads sectors 0 to sectors - 1 of a disc to an ISO file, and makes its folder. The file is written under a temporary
+/// name and renamed at the end. The progress is 0 to 1. It fails with invalid_argument for no sectors, with conflict
+/// when the file exists and overwrite is false or when cancel becomes true (the files are removed), and with io when it
+/// cannot write. An unreadable sector does not stop the read: it is zero in the image and the report names it.
 [[nodiscard]] Result<DataReadReport> read_data_image(DataSectorReader& reader, s32 sectors,
                                                      const DataReadSettings& settings,
                                                      const std::function<void(f64)>& progress = {},
