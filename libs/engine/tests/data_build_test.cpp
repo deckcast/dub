@@ -141,7 +141,7 @@ TEST(DataBuild, Bootable) {
     const u8* c = bytes.data() + catalog * 2048;
     EXPECT_EQ(c[32], 0x88);
     const u32 bios_block = c[40] | (c[41] << 8U) | (c[42] << 16U);
-    EXPECT_EQ(std::vector<u8>(bytes.begin() + bios_block * 2048, bytes.begin() + bios_block * 2048 + 2048),
+    EXPECT_EQ(std::vector<u8>(bytes.data() + bios_block * 2048, bytes.data() + bios_block * 2048 + 2048),
               read_file(bios.file));
     EXPECT_EQ(c[64], 0x91);
     EXPECT_EQ(c[65], 0xEF);
