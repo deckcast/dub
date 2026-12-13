@@ -5,6 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/crc.hpp>
+#include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
 #include <algorithm>
@@ -255,6 +256,7 @@ TEST(UsbWrite, MakesUefiDrives) {
     const auto& r = result.value();
     EXPECT_TRUE(r.ok());
     EXPECT_EQ(r.mode, UsbWriteMode::uefi);
+    EXPECT_FALSE(r.bios_boot);  // No bootmgr: the MBR keeps the INT 18h code.
     ASSERT_EQ(r.drives.size(), 2U);
     for (const auto& d : r.drives) {
         EXPECT_TRUE(d.verified) << d.device;
@@ -263,6 +265,7 @@ TEST(UsbWrite, MakesUefiDrives) {
     for (const fs::MemoryDrive* drive : {&first, &second}) {
         const auto& b = drive->bytes();
         // The MBR: an active FAT32 (LBA) partition at 1 MiB.
+        EXPECT_EQ(b[0], 0xCD);
         EXPECT_EQ(b[510], 0x55);
         EXPECT_EQ(b[511], 0xAA);
         EXPECT_EQ(b[446], 0x80);
@@ -369,6 +372,7 @@ TEST(UsbWrite, MakesUefiDriveWithSplitWim) {
     std::filesystem::create_directories(tree / "sources");
     make_image(tree / "EFI" / "BOOT" / "BOOTX64.EFI", 70000);
     make_image(tree / "sources" / "boot.wim", 900000);
+    make_image(tree / "bootmgr", 50000);
     make_wim(tree / "sources" / "install.wim");
     DataBuildSettings s;
     s.sources = {tree};
@@ -376,6 +380,10 @@ TEST(UsbWrite, MakesUefiDriveWithSplitWim) {
     s.label = "CCCOMA_X64FRE";
     s.systems = FileSystems::udf;
     ASSERT_TRUE(build_data_image(s).ok());
+    auto facts = inspect_usb_image(s.output);
+    ASSERT_TRUE(facts.ok()) << facts.error().message;
+    EXPECT_TRUE(facts.value().bios_loader);
+    EXPECT_NE(describe_usb_image(facts.value()).find("BIOS boot file bootmgr"), std::string::npos);
 
     fs::MemoryDrive drive(u64{96} << 20, 512, 0xEE);
     UsbWriteSettings settings;
@@ -386,6 +394,7 @@ TEST(UsbWrite, MakesUefiDriveWithSplitWim) {
     ASSERT_TRUE(result.ok()) << result.error().message;
     EXPECT_FALSE(result.value().split);
     EXPECT_EQ(result.value().wim_parts, 4U);
+    EXPECT_TRUE(result.value().bios_boot);
     ASSERT_EQ(result.value().drives.size(), 1U);
     const auto& d = result.value().drives.front();
     EXPECT_TRUE(d.ok()) << d.error;
@@ -396,6 +405,13 @@ TEST(UsbWrite, MakesUefiDriveWithSplitWim) {
     const auto& b = drive.bytes();
     EXPECT_EQ(b[450], 0x0C);
     EXPECT_EQ(b[466], 0x00);
+    // The ISO has bootmgr, so the MBR and the volume have the BIOS boot code of core.
+    const auto mbr_code = fs::bios_mbr_code();
+    EXPECT_TRUE(std::equal(mbr_code.begin(), mbr_code.end(), b.begin()));
+    const usize volume = usize{1} << 20U;
+    EXPECT_NE(b[volume + 90], 0xCD);
+    EXPECT_EQ(b[volume + 2 * 512 + 510], 0x55);
+    EXPECT_EQ(b[volume + 2 * 512 + 511], 0xAA);
     std::vector<u16> parts;
     for (usize at = 0; at + 0xD0 <= b.size(); at += 512) {
         if (std::equal(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + 8),

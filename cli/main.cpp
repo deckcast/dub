@@ -1116,6 +1116,9 @@ int run_usb(const dub::cli::Options& o) {
     std::printf("Image: %s, %s, MD5 %s%s\n", dc::path_to_utf8(o.usb_image).c_str(),
                 dub::usb_write_mode_name(settings.mode), result.value().image_md5.c_str(),
                 settings.mode == dub::UsbWriteMode::uefi ? " (of the files)" : "");
+    if (result.value().bios_boot) {
+        std::printf("Boot: UEFI and BIOS (bootmgr)\n");
+    }
     if (result.value().wim_parts > 0) {
         std::printf("sources/install.wim: %zu .swm parts\n", result.value().wim_parts);
     } else if (result.value().split) {
