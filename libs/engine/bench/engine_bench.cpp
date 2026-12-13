@@ -700,7 +700,12 @@ void BM_ConvertImage16MiB(benchmark::State& state) {
     settings.input = folder / "in.iso";
     settings.output = folder / "out.cue";
     settings.overwrite = true;
-    settings.checksums = {state.range(0) != 0, state.range(0) != 0, state.range(0) != 0};
+    if (state.range(0) != 0) {
+        settings.checksums = dub::ChecksumKinds{}
+                                 .with(dub::ChecksumKind::md5)
+                                 .with(dub::ChecksumKind::sha1)
+                                 .with(dub::ChecksumKind::sha256);
+    }
     for (auto _ : state) {
         auto report = dub::convert_image(settings);
         if (!report.ok()) {
@@ -761,5 +766,29 @@ void BM_ConvertAudio10s(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_ConvertAudio10s)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
+
+/// Calculates all ten digests of a 16 MiB file in one read: the cost of "--checksums" for each output file.
+void BM_AllChecksums16MiB(benchmark::State& state) {
+    const auto file = std::filesystem::temp_directory_path() / "dub_bench_checksums.bin";
+    {
+        std::vector<char> bytes(std::size_t{16} << 20);
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<char>(i * 131 + (i >> 9));
+        }
+        std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    for (auto _ : state) {
+        auto d = dub::digest_file(file, dub::ChecksumKinds::all());
+        if (!d.ok()) {
+            state.SkipWithError("The checksum failed");
+            break;
+        }
+        benchmark::DoNotOptimize(d.value().hex.size());
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{16} << 20));
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+}
+BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace

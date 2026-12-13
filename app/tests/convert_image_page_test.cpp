@@ -150,7 +150,8 @@ TEST(ConvertImagePage, ReadsAndConvertsAnImage) {
 
     page.choose_output(ImageOutput::nero);
     EXPECT_EQ(page.output_file().extension(), ".nrg");
-    page.set_checksums(ChecksumKinds{false, false, true});
+    page.set_checksums(ChecksumKinds{}.with(ChecksumKind::sha256));
+    EXPECT_EQ(page.checksums().mask, ChecksumKinds{}.with(ChecksumKind::sha256).mask);
     ASSERT_TRUE(page.can_convert());
     f.convert(page);
     EXPECT_EQ(page.state(), ConvertImagePage::State::ready);

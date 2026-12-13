@@ -352,61 +352,6 @@ Result<void> write_bin_cue(const std::filesystem::path& cue, fs::DiscImage& imag
     return {};
 }
 
-/// Reads the file in parts of 1 MiB and gives each part to the selected digests.
-Result<FileDigests> digest_file(const std::filesystem::path& file, const ChecksumKinds& kinds,
-                                const std::function<void(u64)>& progress, const std::atomic<bool>* cancel) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::not_found, "Cannot open " + path_to_utf8(file));
-    }
-    cd::Md5 md5;
-    Sha1 sha1;
-    Sha256 sha256;
-    std::vector<u8> buffer(usize{1} << 20U);
-    u64 done = 0;
-    while (in) {
-        if (cancel != nullptr && cancel->load()) {
-            return fail(ErrorCode::conflict, "The checksum was cancelled");
-        }
-        in.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
-        const auto n = static_cast<usize>(in.gcount());
-        if (n == 0) {
-            break;
-        }
-        const std::span<const u8> part(buffer.data(), n);
-        if (kinds.md5) {
-            md5.update(part);
-        }
-        if (kinds.sha1) {
-            sha1.update(part);
-        }
-        if (kinds.sha256) {
-            sha256.update(part);
-        }
-        done += n;
-        if (progress) {
-            progress(done);
-        }
-    }
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
-    }
-    FileDigests d;
-    d.file = file;
-    if (kinds.md5) {
-        d.md5 = md5.finish_hex();
-    }
-    if (kinds.sha1) {
-        const auto digest = sha1.finish();
-        d.sha1 = to_hex(digest);
-    }
-    if (kinds.sha256) {
-        const auto digest = sha256.finish();
-        d.sha256 = to_hex(digest);
-    }
-    return d;
-}
-
 /// Checks the paths, writes the container, then calculates the digests and writes the checksum files.
 Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, const ImageConvertProgress& progress,
                                          const std::atomic<bool>* cancel) {
@@ -492,34 +437,11 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
         before += std::filesystem::file_size(f, ignored);
         report.digests.push_back(std::move(d.value()));
     }
-    const auto write_sums = [&](const char* extension, std::string FileDigests::*member) -> Result<void> {
-        auto path = main;
-        path += extension;
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        for (const auto& d : report.digests) {
-            out << d.*member << " *" << path_to_utf8(d.file.filename()) << "\n";
-        }
-        if (!out) {
-            return fail(ErrorCode::io, "Cannot write " + path_to_utf8(path));
-        }
-        report.checksum_files.push_back(path);
-        return {};
-    };
-    if (settings.checksums.md5) {
-        if (auto r = write_sums(".md5", &FileDigests::md5); !r.ok()) {
-            return r.error();
-        }
+    auto sum_files = write_checksum_files(main, settings.checksums, report.digests);
+    if (!sum_files.ok()) {
+        return sum_files.error();
     }
-    if (settings.checksums.sha1) {
-        if (auto r = write_sums(".sha1", &FileDigests::sha1); !r.ok()) {
-            return r.error();
-        }
-    }
-    if (settings.checksums.sha256) {
-        if (auto r = write_sums(".sha256", &FileDigests::sha256); !r.ok()) {
-            return r.error();
-        }
-    }
+    report.checksum_files = std::move(sum_files).value();
     if (progress) {
         progress("Checksums", 1.0);
     }

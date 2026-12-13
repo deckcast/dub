@@ -92,9 +92,8 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.burn_when_done = when_done >= 0 && when_done <= 2 ? static_cast<int>(when_done) : 0;
     const auto convert_format = v.get_int("convert_image_format", 0);
     s.convert_image_format = convert_format >= 0 && convert_format <= 8 ? static_cast<int>(convert_format) : 0;
-    s.convert_md5 = v.get_bool("convert_md5", false);
-    s.convert_sha1 = v.get_bool("convert_sha1", false);
-    s.convert_sha256 = v.get_bool("convert_sha256", true);
+    const auto checksums = v.get_int("convert_checksums", 32);
+    s.convert_checksums = checksums >= 0 && checksums < 1024 ? static_cast<u32>(checksums) : 32U;
     const auto audio_format = v.get_int("convert_audio_format", 0);
     s.convert_audio_format = audio_format >= 0 && audio_format <= 9 ? static_cast<int>(audio_format) : 0;
     const auto audio_rate = v.get_int("convert_audio_rate", 0);
@@ -147,9 +146,7 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("usb_verify", settings.usb_verify);
     v.set("burn_when_done", settings.burn_when_done);
     v.set("convert_image_format", settings.convert_image_format);
-    v.set("convert_md5", settings.convert_md5);
-    v.set("convert_sha1", settings.convert_sha1);
-    v.set("convert_sha256", settings.convert_sha256);
+    v.set("convert_checksums", static_cast<int>(settings.convert_checksums));
     v.set("convert_audio_format", settings.convert_audio_format);
     v.set("convert_audio_rate", static_cast<int>(settings.convert_audio_rate));
     v.set("convert_audio_bits", settings.convert_audio_bits);

@@ -5,11 +5,12 @@
 /// @file
 /// Convert › Disc image: opens a disc image of each container that core reads (ISO, BIN/CUE, CloneCD, Alcohol,
 /// Nero, Toast, CDR and DMG) and writes it as another container. It tells before the conversion what the output
-/// container cannot keep, and it can write checksum files (MD5, SHA-1, SHA-256) of the output files. A conversion
-/// never changes the input files. Run it on a worker thread.
+/// container cannot keep, and it can write checksum files (CRC-16 to BLAKE3, see checksums.hpp) of the output files. A
+/// conversion never changes the input files. Run it on a worker thread.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/checksums.hpp>
 #include <deckcast/fs/disc_image.hpp>
 
 #include <array>
@@ -58,24 +59,6 @@ inline constexpr std::array<ImageOutput, 9> kImageOutputs{
 /// Gives the container of an output file from its extension: .cue, .ccd, .mds, .nrg, .iso, .toast, .cdr or .dmg. Other
 /// extensions give no value.
 [[nodiscard]] std::optional<ImageOutput> image_output_from_path(const std::filesystem::path& file);
-
-/// The checksum files of a conversion. Each one has a line "digest *name" for each output file.
-struct ChecksumKinds {
-    bool md5{false};     ///< Write OUTPUT.md5.
-    bool sha1{false};    ///< Write OUTPUT.sha1.
-    bool sha256{false};  ///< Write OUTPUT.sha256.
-
-    /// Tells if a checksum file is selected.
-    [[nodiscard]] bool any() const noexcept { return md5 || sha1 || sha256; }
-};
-
-/// The digests of one file.
-struct FileDigests {
-    std::filesystem::path file;  ///< The file.
-    std::string md5;             ///< The MD5 digest in hexadecimal, or empty.
-    std::string sha1;            ///< The SHA-1 digest in hexadecimal, or empty.
-    std::string sha256;          ///< The SHA-256 digest in hexadecimal, or empty.
-};
 
 /// The settings of a conversion.
 struct ImageConvertSettings {
@@ -128,10 +111,5 @@ using ImageConvertProgress = std::function<void(std::string_view part, f64 fract
 [[nodiscard]] Result<void> write_bin_cue(const std::filesystem::path& cue, fs::DiscImage& image,
                                          const std::function<void(f64)>& progress = {},
                                          const std::atomic<bool>* cancel = nullptr);
-
-/// Calculates the selected digests of a file in parts. The progress gives the bytes that are done.
-[[nodiscard]] Result<FileDigests> digest_file(const std::filesystem::path& file, const ChecksumKinds& kinds,
-                                              const std::function<void(u64)>& progress = {},
-                                              const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace dc::dub

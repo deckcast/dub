@@ -181,10 +181,11 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 | Option | Effect |
 | --- | --- |
 | `--format F` | The output container, when the extension does not tell it: `bin-cue`, `ccd`, `mds`, `nrg`, `iso`, `toast`, `cdr`, `dmg` (zlib chunks) or `dmg-raw` (no compression) |
-| `--md5`, `--sha1`, `--sha256` | Also write a checksum file of the output files: `OUTPUT.md5`, `OUTPUT.sha1` or `OUTPUT.sha256`. Each line is `digest *name`, so `md5sum -c` and `sha256sum -c` can check the files |
-| `--checksums` | Write the three checksum files |
+| `--checksum LIST` | Also write checksum files of the output files. LIST has names with commas, or `all`: `crc16` (CRC-16/ARC), `crc32` (an SFV file), `crc64` (CRC-64/XZ), `md5`, `sha1`, `sha256`, `sha512`, `sha3-256`, `blake2b` (as b2sum) and `blake3` (as b3sum). Each file is OUTPUT with the extension `.crc16`, `.sfv`, `.crc64`, `.md5`, `.sha1`, `.sha256`, `.sha512`, `.sha3-256`, `.b2` or `.b3`. Each line is `digest  name`, so `md5sum -c`, `sha256sum -c`, `b2sum -c` and `b3sum -c` can check the files. The SFV file has `name CRC` lines |
+| `--md5`, `--sha1`, `--sha256` | The same as `--checksum md5`, `sha1` or `sha256` |
+| `--checksums` | Write all ten checksum files |
 
-BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --sha256`.
+BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
 
 ### Convert audio files
 
