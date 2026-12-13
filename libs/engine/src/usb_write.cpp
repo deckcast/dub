@@ -8,6 +8,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 
 #include <algorithm>
@@ -49,7 +50,7 @@ Result<void> read_part(std::ifstream& in, u64 offset, u64 file_bytes, std::span<
 
 /// The bytes of a sector of an ISO 9660 volume.
 constexpr u32 kIsoBlock = 2048;
-/// The start of the FAT32 partition: 1 MiB.
+/// The start of the first partition: 1 MiB.
 constexpr u64 kPartitionStart = 1ULL << 20U;
 
 /// An open ISO 9660 or UDF volume and the files to copy.
@@ -172,27 +173,157 @@ std::string fat_label(const std::string& iso_label) {
     return label.empty() ? std::string("DECKCAST") : label;
 }
 
-/// Makes one drive bootable with UEFI: clears the old tables, writes the FAT32 volume with the files, then the MBR.
-/// The progress of this drive goes from 0 to 1.
-Result<fs::Fat32Report> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const std::string& label,
-                                         const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+/// The place of one file on a drive, for the verification.
+struct FilePlace {
+    const fs::FatNode* node{nullptr};  ///< The file of the ISO.
+    u64 offset{0};                     ///< The byte offset of the data from the start of the drive.
+    u64 size{0};                       ///< The bytes of the file.
+};
+
+/// What write_uefi_drive() put on a drive.
+struct UefiDrive {
+    std::vector<FilePlace> files;  ///< Each file of each partition, in the order of the writes.
+    u64 written{0};                ///< The bytes from the start of the drive to the end of the last data.
+    bool split{false};             ///< The drive has a FAT32 boot partition and an NTFS partition.
+};
+
+/// Tells if a path is a path of the ISO, without case.
+bool same_path(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               const auto up = [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; };
+               return up(x) == up(y);
+           });
+}
+
+/// Gives the files and folders of the FAT32 boot partition of a drive with two partitions. For a Windows ISO
+/// (with sources/boot.wim), it is all except the files in sources, and sources/boot.wim, so that Windows Setup
+/// takes install.wim from the NTFS partition. For other ISOs, it is all except the files of 4 GiB or more.
+std::vector<const fs::FatNode*> boot_nodes(const IsoFiles& iso) {
+    const bool windows = std::any_of(iso.nodes.begin(), iso.nodes.end(),
+                                     [](const fs::FatNode& n) { return same_path(n.path, "sources/boot.wim"); });
+    std::vector<const fs::FatNode*> out;
+    for (const auto& n : iso.nodes) {
+        const bool in_sources = n.path.size() > 8 && same_path(std::string_view(n.path).substr(0, 8), "sources/");
+        if (windows && in_sources && !n.folder && !same_path(n.path, "sources/boot.wim")) {
+            continue;
+        }
+        if (!n.folder && n.size >= (1ULL << 32U)) {
+            continue;
+        }
+        out.push_back(&n);
+    }
+    return out;
+}
+
+/// Gives the size of the FAT32 boot partition for its files: the files, a tenth more and 16 MiB, in whole MiB,
+/// and at least 64 MiB.
+u64 boot_partition_bytes(const std::vector<fs::FatNode>& nodes) {
+    u64 files = 0;
+    for (const auto& n : nodes) {
+        files += n.folder ? 0 : n.size;
+    }
+    const u64 bytes = files + files / 10 + (16ULL << 20U);
+    return std::max<u64>(64ULL << 20U, (bytes + (1ULL << 20U) - 1) / (1ULL << 20U) * (1ULL << 20U));
+}
+
+/// Makes one drive bootable with UEFI: clears the old tables, writes the volumes with the files, then the MBR.
+/// An ISO without files of 4 GiB or more gets one FAT32 partition. An ISO with such files (or any ISO when ntfs is
+/// true) gets an active FAT32 boot partition (type 0Ch) with the boot files and an NTFS partition (type 07h) with all
+/// the files. The progress of this drive goes from 0 to 1.
+Result<UefiDrive> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const std::string& label, bool ntfs,
+                                   const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
     const u32 ss = drive.sector_size();
     const u64 first = kPartitionStart / ss;
     const u64 sectors = std::min<u64>(drive.size() / ss > first ? drive.size() / ss - first : 0, 0xFFFFFFFFULL);
     if (auto cleared = fs::clear_partition_tables(drive); !cleared.ok()) {
         return cleared.error();
     }
+    const u32 id = static_cast<u32>(std::chrono::system_clock::now().time_since_epoch().count());
+    UefiDrive out;
+    out.split = ntfs || !iso.large_files.empty();
+    std::vector<const fs::FatNode*> sources;
+    if (out.split) {
+        sources = boot_nodes(iso);
+    } else {
+        for (const auto& n : iso.nodes) {
+            sources.push_back(&n);
+        }
+    }
+    std::vector<fs::FatNode> fat_files;
+    fat_files.reserve(sources.size());
+    for (const auto* n : sources) {
+        fat_files.push_back(*n);
+    }
+    const u64 fat_sectors = out.split ? std::min<u64>(boot_partition_bytes(fat_files) / ss, sectors) : sectors;
+    u64 fat_bytes = 0;
+    for (const auto& n : fat_files) {
+        fat_bytes += n.folder ? 0 : n.size;
+    }
+    const f64 total = static_cast<f64>(fat_bytes + (out.split ? iso.file_bytes : 0));
+    const f64 fat_share = total > 0 ? static_cast<f64>(fat_bytes) / total : 1.0;
     fs::Fat32Options options;
     options.label = fat_label(label);
-    options.volume_id = static_cast<u32>(std::chrono::system_clock::now().time_since_epoch().count());
+    options.volume_id = id;
     options.hidden_sectors = static_cast<u32>(first);
-    auto report = fs::write_fat32(drive, first * ss, sectors * ss, iso.nodes, options, progress, cancel);
-    if (!report.ok()) {
-        return report.error();
+    auto fat = fs::write_fat32(
+        drive, first * ss, fat_sectors * ss, fat_files, options,
+        [&progress, fat_share](f64 f) {
+            if (progress) {
+                progress(fat_share * f);
+            }
+        },
+        cancel);
+    if (!fat.ok()) {
+        return fat.error();
     }
-    const std::array<fs::MbrPartition, 1> partitions{
-        fs::MbrPartition{0x0C, true, static_cast<u32>(first), static_cast<u32>(sectors)}};
-    auto mbr = fs::make_mbr(partitions, fs::no_bios_boot_code(), options.volume_id);
+    const u64 fat_start = first * ss;
+    usize file = 0;
+    for (const auto* n : sources) {
+        if (n->folder) {
+            continue;
+        }
+        const auto& place = fat.value().files.at(file++);
+        out.files.push_back({n, fat_start + place.offset, place.size});
+    }
+    out.written = fat_start + fat.value().layout.data_offset() +
+                  u64{fat.value().used_clusters} * fat.value().layout.cluster_bytes();
+    std::vector<fs::MbrPartition> partitions{
+        fs::MbrPartition{0x0C, true, static_cast<u32>(first), static_cast<u32>(fat_sectors)}};
+    if (out.split) {
+        const u64 ntfs_first = first + fat_sectors;
+        const u64 ntfs_sectors = sectors > fat_sectors ? sectors - fat_sectors : 0;
+        fs::NtfsOptions ntfs_options;
+        ntfs_options.label =
+            label.empty() ? std::string("DeckCast") : label.substr(0, std::min<usize>(label.size(), 32));
+        ntfs_options.serial = (u64{id} << 32U) | 0x44430000ULL;
+        ntfs_options.hidden_sectors = static_cast<u32>(ntfs_first);
+        ntfs_options.small_files_in_records = false;
+        auto written = fs::write_ntfs(
+            drive, ntfs_first * ss, ntfs_sectors * ss, iso.nodes, ntfs_options,
+            [&progress, fat_share](f64 f) {
+                if (progress) {
+                    progress(fat_share + (1.0 - fat_share) * f);
+                }
+            },
+            cancel);
+        if (!written.ok()) {
+            return written.error();
+        }
+        file = 0;
+        for (const auto& n : iso.nodes) {
+            if (n.folder) {
+                continue;
+            }
+            const auto& place = written.value().files.at(file++);
+            if (place.size > 0) {
+                out.files.push_back({&n, ntfs_first * ss + place.offset, place.size});
+            }
+        }
+        out.written = ntfs_first * ss + written.value().used_clusters * written.value().layout.cluster_bytes;
+        partitions.push_back(
+            fs::MbrPartition{0x07, false, static_cast<u32>(ntfs_first), static_cast<u32>(ntfs_sectors)});
+    }
+    auto mbr = fs::make_mbr(partitions, fs::no_bios_boot_code(), id);
     if (!mbr.ok()) {
         return mbr.error();
     }
@@ -201,38 +332,34 @@ Result<fs::Fat32Report> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& is
     if (auto w = drive.write(0, sector); !w.ok()) {
         return w.error();
     }
-    return report;
+    return out;
 }
 
 /// Reads each file from the drive at its place and compares it with the ISO. It keeps the MD5 of the files of the
 /// ISO and of the drive, and the first drive byte that differs.
-Result<void> verify_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const fs::Fat32Report& report,
-                               UsbDriveResult& r, std::string& image_md5, const std::function<void(f64)>& progress,
-                               const std::atomic<bool>* cancel) {
+Result<void> verify_uefi_drive(fs::RawDrive& drive, const UefiDrive& placed, UsbDriveResult& r, std::string& image_md5,
+                               const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
     const u32 ss = drive.sector_size();
-    const u64 volume = kPartitionStart / ss * ss;
     cd::Md5 iso_sum;
     cd::Md5 drive_sum;
     std::vector<u8> want(static_cast<usize>(part_bytes));
     std::vector<u8> got(static_cast<usize>(part_bytes));
+    u64 total = 0;
+    for (const auto& place : placed.files) {
+        total += place.size;
+    }
     u64 done = 0;
-    usize file = 0;
-    for (const auto& node : iso.nodes) {
-        if (node.folder) {
-            continue;
-        }
-        const auto& place = report.files.at(file++);
+    for (const auto& place : placed.files) {
         for (u64 at = 0; at < place.size; at += want.size()) {
             if (stopped(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
             const u64 data = std::min<u64>(want.size(), place.size - at);
-            auto wanted = node.read(at, std::span<u8>(want).first(static_cast<usize>(data)));
+            auto wanted = place.node->read(at, std::span<u8>(want).first(static_cast<usize>(data)));
             if (!wanted.ok()) {
                 return wanted.error();
             }
-            auto read = drive.read(volume + place.offset + at,
-                                   std::span<u8>(got).first(static_cast<usize>(round_up(data, ss))));
+            auto read = drive.read(place.offset + at, std::span<u8>(got).first(static_cast<usize>(round_up(data, ss))));
             if (!read.ok()) {
                 r.error = "Verify: " + read.error().message;
                 return {};
@@ -243,12 +370,12 @@ Result<void> verify_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const f
                 const auto end = want.begin() + static_cast<std::ptrdiff_t>(data);
                 const auto m = std::mismatch(want.begin(), end, got.begin());
                 if (m.first != end) {
-                    r.first_difference = static_cast<s64>(volume + place.offset + at) + (m.first - want.begin());
+                    r.first_difference = static_cast<s64>(place.offset + at) + (m.first - want.begin());
                 }
             }
             done += data;
-            if (progress && iso.file_bytes > 0) {
-                progress(static_cast<f64>(done) / static_cast<f64>(iso.file_bytes));
+            if (progress && total > 0) {
+                progress(static_cast<f64>(done) / static_cast<f64>(total));
             }
         }
     }
@@ -273,11 +400,6 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
                                                      opened.error().message + "). Write it as it is");
     }
     const auto& iso = opened.value();
-    if (!iso.large_files.empty()) {
-        return fail(ErrorCode::invalid_argument, iso.large_files.front() +
-                                                     " is 4 GiB or larger, and FAT32 cannot keep it. Dub will "
-                                                     "write such ISOs to NTFS in a later version");
-    }
     for (const auto& t : targets) {
         if (t.drive == nullptr) {
             return fail(ErrorCode::invalid_argument, "No drive for " + t.device);
@@ -305,7 +427,8 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
                 }
             };
         };
-        auto report = write_uefi_drive(*targets[i].drive, iso, iso.label, step(0.0, write_share), cancel);
+        auto report =
+            write_uefi_drive(*targets[i].drive, iso, iso.label, settings.ntfs, step(0.0, write_share), cancel);
         if (!report.ok()) {
             if (report.error().code == ErrorCode::conflict) {
                 return report.error();
@@ -314,13 +437,13 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
             result.drives.push_back(std::move(r));
             continue;
         }
-        r.written = kPartitionStart + report.value().layout.data_offset() +
-                    u64{report.value().used_clusters} * report.value().layout.cluster_bytes();
+        r.written = report.value().written;
+        result.split = report.value().split;
         if (auto flushed = targets[i].drive->flush(); !flushed.ok()) {
             r.error = flushed.error().message;
         } else if (settings.verify) {
             auto verified =
-                verify_uefi_drive(*targets[i].drive, iso, report.value(), r, result.image_md5, step(0.5, 0.5), cancel);
+                verify_uefi_drive(*targets[i].drive, report.value(), r, result.image_md5, step(0.5, 0.5), cancel);
             if (!verified.ok()) {
                 return verified.error();
             }

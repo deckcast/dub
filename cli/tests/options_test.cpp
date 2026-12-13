@@ -469,6 +469,10 @@ TEST(Options, Usb) {
     o = parse_options({"usb", "live.iso", "--to", "/dev/sdb", "--mode", "uefi"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_EQ(o.value().usb_mode, UsbWriteMode::uefi);
+    EXPECT_FALSE(o.value().usb_ntfs);
+    o = parse_options({"usb", "win.iso", "--to", "/dev/sdb", "--mode", "uefi", "--ntfs"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().usb_ntfs);
     EXPECT_FALSE(parse_options({"usb", "live.iso", "--to", "/dev/sdb", "--mode", "bios"}).ok());
     EXPECT_FALSE(parse_options({"usb", "rescue.img"}).ok());
     EXPECT_FALSE(parse_options({"usb", "--to", "/dev/sdb"}).ok());

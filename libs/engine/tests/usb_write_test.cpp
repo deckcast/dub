@@ -260,6 +260,57 @@ TEST(UsbWrite, MakesUefiDriveFromUdf) {
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(v + 71), 11), "LIVE_2026  ");
 }
 
+/// Makes a drive with a FAT32 boot partition and an NTFS partition from a Windows-like ISO in UDF, and verifies
+/// the files of both partitions.
+TEST(UsbWrite, MakesUefiDriveWithNtfs) {
+    test::TestDir dir;
+    const auto tree = dir.path() / "win";
+    std::filesystem::create_directories(tree / "EFI" / "BOOT");
+    std::filesystem::create_directories(tree / "sources");
+    make_image(tree / "EFI" / "BOOT" / "BOOTX64.EFI", 70000);
+    make_image(tree / "bootmgr.efi", 40000);
+    make_image(tree / "sources" / "boot.wim", 900000);
+    make_image(tree / "sources" / "install.wim", 2500000);
+    make_image(tree / "sources" / "setup.exe", 30000);
+    DataBuildSettings s;
+    s.sources = {tree};
+    s.output = dir.path() / "win.iso";
+    s.label = "CCCOMA_X64FRE";
+    s.systems = FileSystems::udf;
+    ASSERT_TRUE(build_data_image(s).ok());
+
+    fs::MemoryDrive drive(u64{160} << 20, 512, 0xEE);
+    UsbWriteSettings settings;
+    settings.mode = UsbWriteMode::uefi;
+    settings.ntfs = true;
+    auto result = write_usb_image(s.output, {{"drive", &drive}}, settings);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_TRUE(result.value().split);
+    ASSERT_EQ(result.value().drives.size(), 1U);
+    const auto& d = result.value().drives.front();
+    EXPECT_TRUE(d.ok()) << d.error;
+    EXPECT_TRUE(d.verified);
+    EXPECT_EQ(d.drive_md5, result.value().image_md5);
+
+    // The MBR: an active FAT32 boot partition of 64 MiB at 1 MiB, then NTFS to the end.
+    const auto& b = drive.bytes();
+    const auto entry = [&b](usize i, usize field) {
+        const u8* e = &b[446 + 16 * i + field];
+        return u32{e[0]} | (u32{e[1]} << 8U) | (u32{e[2]} << 16U) | (u32{e[3]} << 24U);
+    };
+    EXPECT_EQ(b[446], 0x80);
+    EXPECT_EQ(b[450], 0x0C);
+    EXPECT_EQ(entry(0, 8), 2048U);
+    EXPECT_EQ(entry(0, 12), (64U << 20U) / 512U);
+    EXPECT_EQ(b[462], 0x00);
+    EXPECT_EQ(b[466], 0x07);
+    const u32 ntfs = entry(1, 8);
+    EXPECT_EQ(ntfs, 2048U + (64U << 20U) / 512U);
+    EXPECT_EQ(u64{ntfs} + entry(1, 12), drive.size() / 512);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[u64{ntfs} * 512 + 3]), 8), "NTFS    ");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[(u64{1} << 20U) + 71]), 11), "CCCOMA_X64F");
+}
+
 /// Refuses a drive that is too small for FAT32 and an image that is not ISO 9660.
 TEST(UsbWrite, UefiRefusals) {
     test::TestDir dir;

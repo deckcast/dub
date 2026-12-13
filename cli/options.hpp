@@ -105,6 +105,7 @@ struct Options {
     std::filesystem::path scan_folder;     ///< The scan command: the folder to examine.
     std::vector<std::string> usb_targets;  ///< The usb command: the drives of --to.
     bool usb_verify{true};                 ///< The usb command: verify each drive (off with --no-verify).
+    bool usb_ntfs{false};                  ///< The usb command: --ntfs, an NTFS partition with all the files.
     std::optional<UsbWriteMode>
         usb_mode;  ///< The usb command: the mode of --mode. Empty: the mode that fits the image.
     /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a

@@ -177,7 +177,8 @@ void UsbPage::set_image(const std::filesystem::path& image) {
     });
 }
 
-/// Shows the facts in one line and selects the mode of the image. A file of 4 GiB or more gets a warning.
+/// Shows the facts in one line and selects the mode of the image. A file of 4 GiB or more gets a note about the
+/// NTFS partition.
 void UsbPage::apply_facts(Result<UsbImageFacts> facts) {
     set_state(State::idle);
     if (!facts.ok()) {
@@ -192,8 +193,10 @@ void UsbPage::apply_facts(Result<UsbImageFacts> facts) {
         show_notice(ui::NoticeKind::warning, "This ISO has no UEFI boot file and no partition table",
                     "A drive written as it is may not start a computer. The ISO may boot only from a disc.");
     } else if (!facts_->large_files.empty()) {
-        show_notice(ui::NoticeKind::warning, "A file is 4 GiB or larger",
-                    facts_->large_files.front() + ": FAT32 cannot keep it. A later version of Dub writes NTFS.");
+        show_notice(ui::NoticeKind::info, "A file is 4 GiB or larger",
+                    facts_->large_files.front() +
+                        ": FAT32 cannot keep it. For a bootable copy, Dub makes a FAT32 boot partition and an NTFS "
+                        "partition with all the files.");
     } else {
         show_notice(ui::NoticeKind::info, "", "");
     }
@@ -253,9 +256,16 @@ void UsbPage::confirm_write() {
             text += "\n" + describe_removable_drive(d);
         }
     }
-    text += mode_ == UsbWriteMode::uefi ? "\n\nDub makes a FAT32 partition on each drive and copies the files of " +
-                                              image_field_->text() + " to it."
-                                        : "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
+    const bool split = facts_ && !facts_->large_files.empty();
+    if (mode_ != UsbWriteMode::uefi) {
+        text += "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
+    } else if (split) {
+        text += "\n\nDub makes a FAT32 boot partition and an NTFS partition on each drive and copies the files of " +
+                image_field_->text() + " to them.";
+    } else {
+        text +=
+            "\n\nDub makes a FAT32 partition on each drive and copies the files of " + image_field_->text() + " to it.";
+    }
     auto dialog = std::make_unique<ui::Dialog>(
         chosen_.size() == 1 ? "Write to this drive?" : "Write to " + std::to_string(chosen_.size()) + " drives?",
         560.0F);

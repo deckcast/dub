@@ -232,6 +232,8 @@ std::string usage() {
            "  --to DEV             A USB drive to write, for example /dev/sdb (more than one --to is possible)\n"
            "  --mode M             auto (default), as-is (the image from the first sector) or uefi (a FAT32\n"
            "                       partition with the files of the ISO, for UEFI)\n"
+           "  --ntfs               uefi mode: also make an NTFS partition with all the files (always done\n"
+           "                       when the ISO has a file of 4 GiB or more)\n"
            "  --no-verify          Do not read each drive again after the write\n"
            "  --yes                Do not ask before the write\n"
            "\n"
@@ -865,6 +867,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         } else if (a == "--no-verify" && o.command == Command::usb) {
             o.usb_verify = false;
+        } else if (a == "--ntfs" && o.command == Command::usb) {
+            o.usb_ntfs = true;
         } else if (a == "--yes" &&
                    (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {
             o.yes = true;
