@@ -244,8 +244,11 @@ std::string usage() {
            "Options of convert (with --overwrite and --quiet):\n"
            "  --format F           bin-cue, ccd, mds, nrg, iso, toast, cdr, dmg or dmg-raw (default: from the\n"
            "                       extension of OUTPUT). iso, toast, cdr and dmg keep the first data track only\n"
-           "  --md5, --sha1, --sha256  Also write a checksum file of the output files (OUTPUT.md5 and others)\n"
-           "  --checksums          Write all three checksum files\n"
+           "  --checksum LIST      Also write checksum files of the output files, for example crc32,sha256,blake3:\n"
+           "                       crc16, crc32 (an SFV file), crc64, md5, sha1, sha256, sha512, sha3-256,\n"
+           "                       blake2b, blake3, or all. Each one is OUTPUT and its extension\n"
+           "  --md5, --sha1, --sha256  The same as --checksum md5, sha1 or sha256\n"
+           "  --checksums          Write all ten checksum files\n"
            "\n"
            "Options of drive (with --drive):\n"
            "  --yes                Do not ask before close-disc, format-bd and format-bd-no-spare. set-region\n"
@@ -491,9 +494,21 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.convert_format_given = true;
         } else if ((a == "--md5" || a == "--sha1" || a == "--sha256" || a == "--checksums") &&
                    o.command == Command::convert) {
-            o.convert.checksums.md5 = o.convert.checksums.md5 || a == "--md5" || a == "--checksums";
-            o.convert.checksums.sha1 = o.convert.checksums.sha1 || a == "--sha1" || a == "--checksums";
-            o.convert.checksums.sha256 = o.convert.checksums.sha256 || a == "--sha256" || a == "--checksums";
+            if (a == "--checksums") {
+                o.convert.checksums = ChecksumKinds::all();
+            } else {
+                o.convert.checksums.set(parse_checksum(a.substr(2)).value());
+            }
+        } else if (a == "--checksum" && o.command == Command::convert) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto kinds = parse_checksum_list(v.value());
+            if (!kinds.ok()) {
+                return kinds.error();
+            }
+            o.convert.checksums.mask |= kinds.value().mask;
         } else if (a == "--format" && o.command == Command::sacd) {
             auto v = value(a);
             if (!v.ok()) {

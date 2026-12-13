@@ -17,6 +17,7 @@
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -83,6 +84,8 @@ public:
     [[nodiscard]] ImageOutput output() const noexcept;
     /// Gives the output file.
     [[nodiscard]] std::filesystem::path output_file() const;
+    /// Gives the checksum kinds of the boxes.
+    [[nodiscard]] ChecksumKinds checksums() const noexcept;
     /// Gives the model of the track table.
     [[nodiscard]] const ui::TableModel& track_model() const noexcept { return *model_; }
     /// Gives the text of what the output cannot keep, or an empty text.
@@ -136,9 +139,7 @@ private:
     ui::Label* facts_{nullptr};
     ui::Table* table_{nullptr};
     ui::Dropdown* format_{nullptr};
-    ui::CheckBox* md5_box_{nullptr};
-    ui::CheckBox* sha1_box_{nullptr};
-    ui::CheckBox* sha256_box_{nullptr};
+    std::array<ui::CheckBox*, kChecksumKinds.size()> checksum_boxes_{};  ///< One box for each kind of checksum.
     ui::CheckBox* overwrite_box_{nullptr};
     ui::Label* losses_{nullptr};
     ui::TextField* output_field_{nullptr};

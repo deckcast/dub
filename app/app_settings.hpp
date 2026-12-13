@@ -48,9 +48,8 @@ struct AppSettings {
     bool usb_verify{true};     ///< Read each USB drive again after Burn › USB drive and compare it with the image.
     int burn_when_done{0};     ///< After the last disc of Burn › Disc or floppy: 0 nothing, 1 eject, 2 close Dub.
     int convert_image_format{0};  ///< The output of Convert › Disc image: an index of dc::dub::kImageOutputs.
-    bool convert_md5{false};      ///< Convert › Disc image writes an MD5 checksum file.
-    bool convert_sha1{false};     ///< Convert › Disc image writes a SHA-1 checksum file.
-    bool convert_sha256{true};    ///< Convert › Disc image writes a SHA-256 checksum file.
+    u32 convert_checksums{32};    ///< The checksum files of Convert › Disc image: a dc::dub::ChecksumKinds mask
+                                  ///< (32 is SHA-256).
     bool show_start_page{true};   ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.

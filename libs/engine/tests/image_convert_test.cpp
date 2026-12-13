@@ -178,7 +178,7 @@ TEST(ImageConvert, WritesChecksumFiles) {
     settings.input = make_disc(dir.path());
     settings.output = dir.path() / "copy.ccd";
     settings.format = ImageOutput::clonecd;
-    settings.checksums = {true, true, true};
+    settings.checksums = ChecksumKinds{}.with(ChecksumKind::md5).with(ChecksumKind::sha1).with(ChecksumKind::sha256);
     auto report = convert_image(settings);
     ASSERT_TRUE(report.ok()) << report.error().message;
     ASSERT_EQ(report.value().digests.size(), 3U);
@@ -189,14 +189,15 @@ TEST(ImageConvert, WritesChecksumFiles) {
     md5.update(img);
     const auto& d = report.value().digests[1];
     EXPECT_EQ(d.file.filename(), "copy.img");
-    EXPECT_EQ(d.md5, md5.finish_hex());
-    EXPECT_EQ(d.sha1, to_hex(sha1(bytes)));
-    EXPECT_EQ(d.sha256, to_hex(sha256(bytes)));
+    EXPECT_EQ(d.of(ChecksumKind::md5), md5.finish_hex());
+    EXPECT_EQ(d.of(ChecksumKind::sha1), to_hex(sha1(bytes)));
+    EXPECT_EQ(d.of(ChecksumKind::sha256), to_hex(sha256(bytes)));
+    EXPECT_TRUE(d.of(ChecksumKind::blake3).empty());
     const auto text = read_file(dir.path() / "copy.ccd.sha256");
     const std::string sums(text.begin(), text.end());
-    EXPECT_NE(sums.find(d.sha256 + " *copy.img\n"), std::string::npos);
-    EXPECT_NE(sums.find(" *copy.ccd\n"), std::string::npos);
-    EXPECT_NE(sums.find(" *copy.sub\n"), std::string::npos);
+    EXPECT_NE(sums.find(d.of(ChecksumKind::sha256) + "  copy.img\n"), std::string::npos);
+    EXPECT_NE(sums.find("  copy.ccd\n"), std::string::npos);
+    EXPECT_NE(sums.find("  copy.sub\n"), std::string::npos);
 }
 
 /// Keeps two sessions through a BIN/CUE output.

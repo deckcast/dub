@@ -161,14 +161,19 @@ void ConvertImagePage::build() {
     format_ = &format_row.emplace<ui::Dropdown>(output_names(), selected);
     format_->set_fixed_size({240, 0});
     format_->on_change([this](usize i) { choose_output(kImageOutputs[std::min(i, kImageOutputs.size() - 1)]); });
-    format_row.emplace<ui::Label>("Checksum files", ui::TextRole::caption);
-    md5_box_ = &format_row.emplace<ui::CheckBox>("MD5", settings_.convert_md5);
-    md5_box_->on_change([this](bool on) { settings_.convert_md5 = on; });
-    sha1_box_ = &format_row.emplace<ui::CheckBox>("SHA-1", settings_.convert_sha1);
-    sha1_box_->on_change([this](bool on) { settings_.convert_sha1 = on; });
-    sha256_box_ = &format_row.emplace<ui::CheckBox>("SHA-256", settings_.convert_sha256);
-    sha256_box_->on_change([this](bool on) { settings_.convert_sha256 = on; });
     overwrite_box_ = &format_row.emplace<ui::CheckBox>("Replace files", false);
+
+    auto& sums_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    sums_row.set_align(ui::Align::center);
+    sums_row.emplace<ui::Label>("Checksum files", ui::TextRole::caption);
+    const ChecksumKinds saved{settings_.convert_checksums};
+    for (usize i = 0; i < kChecksumKinds.size(); ++i) {
+        const auto kind = kChecksumKinds[i];
+        auto& box = sums_row.emplace<ui::CheckBox>(checksum_name(kind), saved.has(kind));
+        box.set_tooltip(std::string("Write OUTPUT") + checksum_extension(kind));
+        box.on_change([this](bool) { settings_.convert_checksums = checksums().mask; });
+        checksum_boxes_[i] = &box;
+    }
 
     losses_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
     losses_->set_wrap(true);
@@ -278,13 +283,20 @@ void ConvertImagePage::set_output_file(const std::filesystem::path& file) {
 
 /// Sets the three boxes and the settings.
 void ConvertImagePage::set_checksums(const ChecksumKinds& kinds) {
-    md5_box_->set_checked(kinds.md5);
-    sha1_box_->set_checked(kinds.sha1);
-    sha256_box_->set_checked(kinds.sha256);
-    settings_.convert_md5 = kinds.md5;
-    settings_.convert_sha1 = kinds.sha1;
-    settings_.convert_sha256 = kinds.sha256;
+    for (usize i = 0; i < kChecksumKinds.size(); ++i) {
+        checksum_boxes_[i]->set_checked(kinds.has(kChecksumKinds[i]));
+    }
+    settings_.convert_checksums = kinds.mask;
     relayout();
+}
+
+/// Reads the boxes.
+ChecksumKinds ConvertImagePage::checksums() const noexcept {
+    ChecksumKinds kinds;
+    for (usize i = 0; i < kChecksumKinds.size(); ++i) {
+        kinds.set(kChecksumKinds[i], checksum_boxes_[i]->checked());
+    }
+    return kinds;
 }
 
 /// Sets the box.
@@ -320,7 +332,7 @@ void ConvertImagePage::start_convert() {
     settings.input = image_;
     settings.output = output_file();
     settings.format = output();
-    settings.checksums = ChecksumKinds{md5_box_->checked(), sha1_box_->checked(), sha256_box_->checked()};
+    settings.checksums = checksums();
     settings.overwrite = overwrite_box_->checked();
     if (!image_output_from_path(settings.output).has_value()) {
         settings.output.replace_extension(image_output_extension(settings.format));
@@ -442,9 +454,9 @@ void ConvertImagePage::set_state(State state) {
     browse_button_->set_enabled(idle);
     read_button_->set_enabled(idle);
     format_->set_enabled(idle);
-    md5_box_->set_enabled(idle);
-    sha1_box_->set_enabled(idle);
-    sha256_box_->set_enabled(idle);
+    for (auto* box : checksum_boxes_) {
+        box->set_enabled(idle);
+    }
     overwrite_box_->set_enabled(idle);
     output_field_->set_enabled(idle);
     output_button_->set_enabled(idle);
