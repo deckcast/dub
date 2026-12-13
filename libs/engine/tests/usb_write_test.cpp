@@ -58,6 +58,55 @@ std::vector<u8> make_image(const std::filesystem::path& file, usize bytes) {
     return data;
 }
 
+/// Writes a small WIM image: one metadata resource of 1000 bytes and four file resources of 600000 bytes, with the
+/// lookup table and XML data of 100 bytes after them.
+void make_wim(const std::filesystem::path& file) {
+    std::vector<u8> w(0xD0, 0);
+    const auto put = [&w](usize at, u64 v, usize n) {
+        for (usize i = 0; i < n; ++i) {
+            w[at + i] = static_cast<u8>(v >> (8 * i));
+        }
+    };
+    std::copy_n("MSWIM\0\0\0", 8, w.begin());
+    put(0x08, 0xD0, 4);
+    put(0x0C, 0x10D00, 4);
+    put(0x28, 1, 2);
+    put(0x2A, 1, 2);
+    put(0x2C, 1, 4);
+    const std::vector<u64> sizes{1000, 600000, 600000, 600000, 600000};
+    std::vector<u8> table;
+    for (usize r = 0; r < sizes.size(); ++r) {
+        std::vector<u8> e(50, 0);
+        const u64 at = w.size();
+        for (usize b = 0; b < 7; ++b) {
+            e[b] = static_cast<u8>(sizes[r] >> (8 * b));
+        }
+        e[7] = r == 0 ? 2 : 0;
+        for (usize b = 0; b < 8; ++b) {
+            e[8 + b] = static_cast<u8>(at >> (8 * b));
+            e[16 + b] = static_cast<u8>(sizes[r] >> (8 * b));
+        }
+        e[24] = 1;
+        e[26] = 1;
+        table.insert(table.end(), e.begin(), e.end());
+        for (u64 i = 0; i < sizes[r]; ++i) {
+            w.push_back(static_cast<u8>(i * 13 + r));
+        }
+    }
+    const usize table_at = w.size();
+    w.insert(w.end(), table.begin(), table.end());
+    put(0x30, table.size(), 7);
+    w[0x37] = 2;
+    put(0x38, table_at, 8);
+    put(0x40, table.size(), 8);
+    put(0x48, 100, 7);
+    put(0x50, w.size(), 8);
+    put(0x58, 100, 8);
+    w.resize(w.size() + 100, 'x');
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(w.data()), static_cast<std::streamsize>(w.size()));
+}
+
 /// Writes an image that is not whole sectors to two drives (512 and 4096-byte sectors), verifies both,
 /// and checks the bytes, the zeros after the image and the MD5 values.
 TEST(UsbWrite, WritesAndVerifiesTwoDrives) {
@@ -309,6 +358,54 @@ TEST(UsbWrite, MakesUefiDriveWithNtfs) {
     EXPECT_EQ(u64{ntfs} + entry(1, 12), drive.size() / 512);
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[u64{ntfs} * 512 + 3]), 8), "NTFS    ");
     EXPECT_EQ(std::string(reinterpret_cast<const char*>(&b[(u64{1} << 20U) + 71]), 11), "CCCOMA_X64F");
+}
+
+/// Makes a drive with one FAT32 partition from a Windows-like ISO whose install.wim is split into .swm parts, and
+/// verifies the parts.
+TEST(UsbWrite, MakesUefiDriveWithSplitWim) {
+    test::TestDir dir;
+    const auto tree = dir.path() / "win";
+    std::filesystem::create_directories(tree / "EFI" / "BOOT");
+    std::filesystem::create_directories(tree / "sources");
+    make_image(tree / "EFI" / "BOOT" / "BOOTX64.EFI", 70000);
+    make_image(tree / "sources" / "boot.wim", 900000);
+    make_wim(tree / "sources" / "install.wim");
+    DataBuildSettings s;
+    s.sources = {tree};
+    s.output = dir.path() / "win.iso";
+    s.label = "CCCOMA_X64FRE";
+    s.systems = FileSystems::udf;
+    ASSERT_TRUE(build_data_image(s).ok());
+
+    fs::MemoryDrive drive(u64{96} << 20, 512, 0xEE);
+    UsbWriteSettings settings;
+    settings.mode = UsbWriteMode::uefi;
+    settings.split_wim = true;
+    settings.wim_part_bytes = u64{1} << 20;
+    auto result = write_usb_image(s.output, {{"drive", &drive}}, settings);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_FALSE(result.value().split);
+    EXPECT_EQ(result.value().wim_parts, 4U);
+    ASSERT_EQ(result.value().drives.size(), 1U);
+    const auto& d = result.value().drives.front();
+    EXPECT_TRUE(d.ok()) << d.error;
+    EXPECT_TRUE(d.verified);
+    EXPECT_EQ(d.drive_md5, result.value().image_md5);
+
+    // One FAT32 partition, and the header of each part on the drive, with its part number.
+    const auto& b = drive.bytes();
+    EXPECT_EQ(b[450], 0x0C);
+    EXPECT_EQ(b[466], 0x00);
+    std::vector<u16> parts;
+    for (usize at = 0; at + 0xD0 <= b.size(); at += 512) {
+        if (std::equal(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + 8),
+                       "MSWIM\0\0\0")) {
+            EXPECT_EQ(b[at + 0x10] & 0x08, 0x08);
+            EXPECT_EQ(b[at + 0x2A], 4);
+            parts.push_back(static_cast<u16>(b[at + 0x28]));
+        }
+    }
+    EXPECT_EQ(parts, (std::vector<u16>{1, 2, 3, 4}));
 }
 
 /// Refuses a drive that is too small for FAT32 and an image that is not ISO 9660.
