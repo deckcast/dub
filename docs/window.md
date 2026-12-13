@@ -156,7 +156,7 @@ Dub writes each copy from the image, never from encoded files. See [cli.md](cli.
 1. Click **Convert**, then **Disc image**. The **Convert** menu opens the same page.
 2. Type the image file, or click **Browse...**. Then click **Read image**. The page shows the container, the sessions, the tracks and the length, and a table with the session, the type, the start, the length, the pregap and the ISRC of each track.
 3. Select the output container in **Output**. The text below the row tells what the output does not keep, for example the sub-channel or the tracks after the first data track. An image without a data track cannot go to ISO, Toast, CDR or DMG.
-4. Select the checksum files in the **Checksum files** row: CRC-16, CRC-32 (an SFV file), CRC-64, MD5, SHA-1, SHA-256, SHA-512, SHA3-256, BLAKE2b and BLAKE3. Each one is a file next to the output with a line for each output file. See [cli.md](cli.md#convert-a-disc-image) for the names and the layouts.
+4. Select the checksum files in the three **Checksum files** rows: CRC-16, CRC-32 (an SFV file), CRC-32C, CRC-64, Adler-32, XXH3-64, XXH3-128, MD5, ED2K, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/256, SHA3-256, SHA3-512, BLAKE2s, BLAKE2b and BLAKE3. Each one is a file next to the output with a line for each output file. See [cli.md](cli.md#convert-a-disc-image) for the names and the layouts.
 5. The output file is next to the input, with the extension of the container. Type another file, or click **Browse...**. Turn on **Replace files** to write over files that exist.
 6. Click **Convert**. The bar and the Jobs rail show the progress. **Cancel** stops the conversion.
 

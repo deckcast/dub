@@ -93,7 +93,7 @@ AppSettings load_settings(const std::filesystem::path& file) {
     const auto convert_format = v.get_int("convert_image_format", 0);
     s.convert_image_format = convert_format >= 0 && convert_format <= 8 ? static_cast<int>(convert_format) : 0;
     const auto checksums = v.get_int("convert_checksums", 32);
-    s.convert_checksums = checksums >= 0 && checksums < 1024 ? static_cast<u32>(checksums) : 32U;
+    s.convert_checksums = checksums >= 0 && checksums < (1 << 20) ? static_cast<u32>(checksums) : 32U;
     const auto audio_format = v.get_int("convert_audio_format", 0);
     s.convert_audio_format = audio_format >= 0 && audio_format <= 9 ? static_cast<int>(audio_format) : 0;
     const auto audio_rate = v.get_int("convert_audio_rate", 0);

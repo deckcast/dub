@@ -767,7 +767,7 @@ void BM_ConvertAudio10s(benchmark::State& state) {
 }
 BENCHMARK(BM_ConvertAudio10s)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
-/// Calculates all ten digests of a 16 MiB file in one read: the cost of "--checksums" for each output file.
+/// Calculates all twenty digests of a 16 MiB file in one read: the cost of "--checksums" for each output file.
 void BM_AllChecksums16MiB(benchmark::State& state) {
     const auto file = std::filesystem::temp_directory_path() / "dub_bench_checksums.bin";
     {

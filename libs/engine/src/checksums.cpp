@@ -11,7 +11,8 @@
 #include <cctype>
 #include <cstdio>
 #include <fstream>
-#include <optional>
+#include <memory>
+#include <span>
 
 namespace dc::dub {
 
@@ -28,174 +29,105 @@ std::string hex_of(u64 value, int digits, bool upper = false) {
     return s;
 }
 
-/// The state of each selected digest.
-struct Digests {
-    std::optional<Crc16> crc16;
-    std::optional<cd::Crc32> crc32;
-    std::optional<Crc64> crc64;
-    std::optional<cd::Md5> md5;
-    std::optional<Sha1> sha1;
-    std::optional<Sha256> sha256;
-    std::optional<Sha512> sha512;
-    std::optional<Sha3_256> sha3;
-    std::optional<Blake2b> blake2b;
-    std::optional<Blake3> blake3;
-
-    /// Makes the digests of the set.
-    explicit Digests(const ChecksumKinds& k) {
-        if (k.has(ChecksumKind::crc16)) {
-            crc16.emplace();
-        }
-        if (k.has(ChecksumKind::crc32)) {
-            crc32.emplace();
-        }
-        if (k.has(ChecksumKind::crc64)) {
-            crc64.emplace();
-        }
-        if (k.has(ChecksumKind::md5)) {
-            md5.emplace();
-        }
-        if (k.has(ChecksumKind::sha1)) {
-            sha1.emplace();
-        }
-        if (k.has(ChecksumKind::sha256)) {
-            sha256.emplace();
-        }
-        if (k.has(ChecksumKind::sha512)) {
-            sha512.emplace();
-        }
-        if (k.has(ChecksumKind::sha3_256)) {
-            sha3.emplace();
-        }
-        if (k.has(ChecksumKind::blake2b)) {
-            blake2b.emplace();
-        }
-        if (k.has(ChecksumKind::blake3)) {
-            blake3.emplace();
-        }
-    }
-
-    /// Gives the bytes to each digest.
-    void update(std::span<const u8> part) noexcept {
-        if (crc16) {
-            crc16->update(part);
-        }
-        if (crc32) {
-            crc32->update(part);
-        }
-        if (crc64) {
-            crc64->update(part);
-        }
-        if (md5) {
-            md5->update(part);
-        }
-        if (sha1) {
-            sha1->update(part);
-        }
-        if (sha256) {
-            sha256->update(part);
-        }
-        if (sha512) {
-            sha512->update(part);
-        }
-        if (sha3) {
-            sha3->update(part);
-        }
-        if (blake2b) {
-            blake2b->update(part);
-        }
-        if (blake3) {
-            blake3->update(part);
-        }
-    }
-
-    /// Ends each digest and puts its hexadecimal digits in the result.
-    void finish(FileDigests& d) {
-        auto put = [&d](ChecksumKind k, std::string s) { d.hex[static_cast<usize>(k)] = std::move(s); };
-        if (crc16) {
-            put(ChecksumKind::crc16, hex_of(crc16->value(), 4));
-        }
-        if (crc32) {
-            put(ChecksumKind::crc32, hex_of(crc32->value(), 8));
-        }
-        if (crc64) {
-            put(ChecksumKind::crc64, hex_of(crc64->value(), 16));
-        }
-        if (md5) {
-            put(ChecksumKind::md5, md5->finish_hex());
-        }
-        if (sha1) {
-            put(ChecksumKind::sha1, to_hex(sha1->finish()));
-        }
-        if (sha256) {
-            put(ChecksumKind::sha256, to_hex(sha256->finish()));
-        }
-        if (sha512) {
-            put(ChecksumKind::sha512, to_hex(sha512->finish()));
-        }
-        if (sha3) {
-            put(ChecksumKind::sha3_256, to_hex(sha3->finish()));
-        }
-        if (blake2b) {
-            put(ChecksumKind::blake2b, to_hex(blake2b->finish()));
-        }
-        if (blake3) {
-            put(ChecksumKind::blake3, to_hex(blake3->finish()));
-        }
-    }
+/// One selected digest: its kind, a function that adds bytes and a function that ends it in hexadecimal.
+struct Digest {
+    ChecksumKind kind{ChecksumKind::sha256};          ///< The kind.
+    std::function<void(std::span<const u8>)> update;  ///< Adds bytes.
+    std::function<std::string()> finish;              ///< Ends the digest and gives its hexadecimal digits.
 };
+
+/// Makes a digest from a state type, a function that ends the state and gives its hexadecimal digits.
+template <typename H, typename F>
+Digest make(ChecksumKind kind, F end) {
+    auto state = std::make_shared<H>();
+    return Digest{kind, [state](std::span<const u8> part) { state->update(part); },
+                  [state, end] { return end(*state); }};
+}
+
+/// Makes the digest of a kind.
+Digest make_digest(ChecksumKind kind) {
+    switch (kind) {
+        case ChecksumKind::crc16: return make<Crc16>(kind, [](Crc16& h) { return hex_of(h.value(), 4); });
+        case ChecksumKind::crc32: return make<cd::Crc32>(kind, [](cd::Crc32& h) { return hex_of(h.value(), 8); });
+        case ChecksumKind::crc64: return make<Crc64>(kind, [](Crc64& h) { return hex_of(h.value(), 16); });
+        case ChecksumKind::md5: return make<cd::Md5>(kind, [](cd::Md5& h) { return h.finish_hex(); });
+        case ChecksumKind::sha1: return make<Sha1>(kind, [](Sha1& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha256: return make<Sha256>(kind, [](Sha256& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha512: return make<Sha512>(kind, [](Sha512& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha3_256: return make<Sha3_256>(kind, [](Sha3_256& h) { return to_hex(h.finish()); });
+        case ChecksumKind::blake2b: return make<Blake2b>(kind, [](Blake2b& h) { return to_hex(h.finish()); });
+        case ChecksumKind::blake3: return make<Blake3>(kind, [](Blake3& h) { return to_hex(h.finish()); });
+        case ChecksumKind::adler32: return make<Adler32>(kind, [](Adler32& h) { return hex_of(h.value(), 8); });
+        case ChecksumKind::crc32c: return make<Crc32c>(kind, [](Crc32c& h) { return hex_of(h.value(), 8); });
+        case ChecksumKind::xxh3_64: return make<Xxh3>(kind, [](Xxh3& h) { return hex_of(h.value64(), 16); });
+        case ChecksumKind::xxh3_128: return make<Xxh3>(kind, [](Xxh3& h) { return to_hex(h.value128()); });
+        case ChecksumKind::ed2k: return make<Ed2k>(kind, [](Ed2k& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha224: return make<Sha224>(kind, [](Sha224& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha384: return make<Sha384>(kind, [](Sha384& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha512_256: return make<Sha512_256>(kind, [](Sha512_256& h) { return to_hex(h.finish()); });
+        case ChecksumKind::sha3_512: return make<Sha3_512>(kind, [](Sha3_512& h) { return to_hex(h.finish()); });
+        case ChecksumKind::blake2s: return make<Blake2s>(kind, [](Blake2s& h) { return to_hex(h.finish()); });
+    }
+    return make<Sha256>(ChecksumKind::sha256, [](Sha256& h) { return to_hex(h.finish()); });
+}
+
+/// The kinds, their keys, names and extensions, in the order of kChecksumKinds.
+struct KindText {
+    ChecksumKind kind;      ///< The kind.
+    const char* key;        ///< The name for the command line.
+    const char* name;       ///< The name for the window.
+    const char* extension;  ///< The extension of the checksum file.
+};
+
+/// The texts of each kind.
+constexpr std::array<KindText, kChecksumKinds.size()> kKindTexts{{
+    {ChecksumKind::crc16, "crc16", "CRC-16", ".crc16"},
+    {ChecksumKind::crc32, "crc32", "CRC-32", ".sfv"},
+    {ChecksumKind::crc32c, "crc32c", "CRC-32C", ".crc32c"},
+    {ChecksumKind::crc64, "crc64", "CRC-64", ".crc64"},
+    {ChecksumKind::adler32, "adler32", "Adler-32", ".adler32"},
+    {ChecksumKind::xxh3_64, "xxh3", "XXH3-64", ".xxh3"},
+    {ChecksumKind::xxh3_128, "xxh128", "XXH3-128", ".xxh128"},
+    {ChecksumKind::md5, "md5", "MD5", ".md5"},
+    {ChecksumKind::ed2k, "ed2k", "ED2K", ".ed2k"},
+    {ChecksumKind::sha1, "sha1", "SHA-1", ".sha1"},
+    {ChecksumKind::sha224, "sha224", "SHA-224", ".sha224"},
+    {ChecksumKind::sha256, "sha256", "SHA-256", ".sha256"},
+    {ChecksumKind::sha384, "sha384", "SHA-384", ".sha384"},
+    {ChecksumKind::sha512, "sha512", "SHA-512", ".sha512"},
+    {ChecksumKind::sha512_256, "sha512-256", "SHA-512/256", ".sha512-256"},
+    {ChecksumKind::sha3_256, "sha3-256", "SHA3-256", ".sha3-256"},
+    {ChecksumKind::sha3_512, "sha3-512", "SHA3-512", ".sha3-512"},
+    {ChecksumKind::blake2s, "blake2s", "BLAKE2s", ".b2s"},
+    {ChecksumKind::blake2b, "blake2b", "BLAKE2b", ".b2"},
+    {ChecksumKind::blake3, "blake3", "BLAKE3", ".b3"},
+}};
+
+/// Gives the texts of a kind.
+const KindText& text_of(ChecksumKind kind) noexcept {
+    for (const auto& t : kKindTexts) {
+        if (t.kind == kind) {
+            return t;
+        }
+    }
+    return kKindTexts[11];
+}
 
 }  // namespace
 
 /// Gives the command-line name.
 const char* checksum_key(ChecksumKind kind) noexcept {
-    switch (kind) {
-        case ChecksumKind::crc16: return "crc16";
-        case ChecksumKind::crc32: return "crc32";
-        case ChecksumKind::crc64: return "crc64";
-        case ChecksumKind::md5: return "md5";
-        case ChecksumKind::sha1: return "sha1";
-        case ChecksumKind::sha256: return "sha256";
-        case ChecksumKind::sha512: return "sha512";
-        case ChecksumKind::sha3_256: return "sha3-256";
-        case ChecksumKind::blake2b: return "blake2b";
-        case ChecksumKind::blake3: return "blake3";
-    }
-    return "sha256";
+    return text_of(kind).key;
 }
 
 /// Gives the window name.
 const char* checksum_name(ChecksumKind kind) noexcept {
-    switch (kind) {
-        case ChecksumKind::crc16: return "CRC-16";
-        case ChecksumKind::crc32: return "CRC-32";
-        case ChecksumKind::crc64: return "CRC-64";
-        case ChecksumKind::md5: return "MD5";
-        case ChecksumKind::sha1: return "SHA-1";
-        case ChecksumKind::sha256: return "SHA-256";
-        case ChecksumKind::sha512: return "SHA-512";
-        case ChecksumKind::sha3_256: return "SHA3-256";
-        case ChecksumKind::blake2b: return "BLAKE2b";
-        case ChecksumKind::blake3: return "BLAKE3";
-    }
-    return "SHA-256";
+    return text_of(kind).name;
 }
 
 /// Gives the file extension.
 const char* checksum_extension(ChecksumKind kind) noexcept {
-    switch (kind) {
-        case ChecksumKind::crc16: return ".crc16";
-        case ChecksumKind::crc32: return ".sfv";
-        case ChecksumKind::crc64: return ".crc64";
-        case ChecksumKind::md5: return ".md5";
-        case ChecksumKind::sha1: return ".sha1";
-        case ChecksumKind::sha256: return ".sha256";
-        case ChecksumKind::sha512: return ".sha512";
-        case ChecksumKind::sha3_256: return ".sha3-256";
-        case ChecksumKind::blake2b: return ".b2";
-        case ChecksumKind::blake3: return ".b3";
-    }
-    return ".sha256";
+    return text_of(kind).extension;
 }
 
 /// Compares the key, in lower case, with each name. "sha3" and "b3" style short names are also taken.
@@ -221,9 +153,26 @@ Result<ChecksumKind> parse_checksum(std::string_view key) {
     if (k == "sfv") {
         return ChecksumKind::crc32;
     }
-    return Error{ErrorCode::invalid_argument,
-                 "Unknown checksum: " + std::string(key) +
-                     " (use crc16, crc32, crc64, md5, sha1, sha256, sha512, sha3-256, blake2b, blake3 or all)"};
+    if (k == "xxh3-64" || k == "xxh64") {
+        return ChecksumKind::xxh3_64;
+    }
+    if (k == "xxh3-128") {
+        return ChecksumKind::xxh3_128;
+    }
+    if (k == "adler") {
+        return ChecksumKind::adler32;
+    }
+    if (k == "sha512256" || k == "sha512_256") {
+        return ChecksumKind::sha512_256;
+    }
+    if (k == "sha3_512") {
+        return ChecksumKind::sha3_512;
+    }
+    std::string names;
+    for (const auto& t : kKindTexts) {
+        names += std::string(t.key) + ", ";
+    }
+    return Error{ErrorCode::invalid_argument, "Unknown checksum: " + std::string(key) + " (use " + names + "or all)"};
 }
 
 /// Splits the list at the commas.
@@ -261,7 +210,12 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
     if (!in) {
         return Error{ErrorCode::not_found, "Cannot open " + path_to_utf8(file)};
     }
-    Digests digests(kinds);
+    std::vector<Digest> digests;
+    for (const auto kind : kChecksumKinds) {
+        if (kinds.has(kind)) {
+            digests.push_back(make_digest(kind));
+        }
+    }
     std::vector<u8> buffer(usize{1} << 20U);
     u64 done = 0;
     while (in) {
@@ -273,7 +227,9 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
         if (n == 0) {
             break;
         }
-        digests.update(std::span<const u8>(buffer.data(), n));
+        for (auto& d : digests) {
+            d.update(std::span<const u8>(buffer.data(), n));
+        }
         done += n;
         if (progress) {
             progress(done);
@@ -284,7 +240,9 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
     }
     FileDigests d;
     d.file = file;
-    digests.finish(d);
+    for (auto& g : digests) {
+        d.hex[static_cast<usize>(g.kind)] = g.finish();
+    }
     return d;
 }
 
@@ -302,8 +260,9 @@ std::string checksum_file_text(ChecksumKind kind, const std::vector<FileDigests>
         }
         return text;
     }
+    const char* prefix = kind == ChecksumKind::xxh3_64 ? "XXH3_" : "";
     for (const auto& d : digests) {
-        text += d.of(kind) + "  " + path_to_utf8(d.file.filename()) + "\n";
+        text += prefix + d.of(kind) + "  " + path_to_utf8(d.file.filename()) + "\n";
     }
     return text;
 }

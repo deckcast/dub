@@ -3,8 +3,9 @@
 #pragma once
 
 /// @file
-/// Checksum files of output files: CRC-16, CRC-32, CRC-64, MD5, SHA-1, SHA-256, SHA-512, SHA3-256, BLAKE2b and
-/// BLAKE3, with the algorithms of core. One read of a file gives all the selected digests.
+/// Checksum files of output files: CRC-16, CRC-32, CRC-32C, CRC-64, Adler-32, XXH3-64, XXH3-128, MD5, ED2K, SHA-1,
+/// SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/256, SHA3-256, SHA3-512, BLAKE2s, BLAKE2b and BLAKE3, with the
+/// algorithms of core. One read of a file gives all the selected digests.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -21,25 +22,40 @@ namespace dc::dub {
 
 /// The kinds of checksum.
 enum class ChecksumKind : u8 {
-    crc16,     ///< CRC-16/ARC, 4 hexadecimal digits, in a .crc16 file.
-    crc32,     ///< CRC-32 (as zlib and PKZIP), in an SFV file (.sfv).
-    crc64,     ///< CRC-64/XZ (as XZ and 7-Zip), 16 hexadecimal digits, in a .crc64 file.
-    md5,       ///< MD5, in a .md5 file (md5sum).
-    sha1,      ///< SHA-1, in a .sha1 file (sha1sum).
-    sha256,    ///< SHA-256, in a .sha256 file (sha256sum).
-    sha512,    ///< SHA-512, in a .sha512 file (sha512sum).
-    sha3_256,  ///< SHA3-256, in a .sha3-256 file.
-    blake2b,   ///< BLAKE2b-512, in a .b2 file (b2sum).
-    blake3,    ///< BLAKE3 with 32 bytes, in a .b3 file (b3sum).
+    crc16,       ///< CRC-16/ARC, 4 hexadecimal digits, in a .crc16 file.
+    crc32,       ///< CRC-32 (as zlib and PKZIP), in an SFV file (.sfv).
+    crc64,       ///< CRC-64/XZ (as XZ and 7-Zip), 16 hexadecimal digits, in a .crc64 file.
+    md5,         ///< MD5, in a .md5 file (md5sum).
+    sha1,        ///< SHA-1, in a .sha1 file (sha1sum).
+    sha256,      ///< SHA-256, in a .sha256 file (sha256sum).
+    sha512,      ///< SHA-512, in a .sha512 file (sha512sum).
+    sha3_256,    ///< SHA3-256, in a .sha3-256 file.
+    blake2b,     ///< BLAKE2b-512, in a .b2 file (b2sum).
+    blake3,      ///< BLAKE3 with 32 bytes, in a .b3 file (b3sum).
+    adler32,     ///< Adler-32 (as zlib), 8 hexadecimal digits, in a .adler32 file.
+    crc32c,      ///< CRC-32C (Castagnoli), 8 hexadecimal digits, in a .crc32c file.
+    xxh3_64,     ///< XXH3 with 64 bits, as "XXH3_" and 16 digits, in a .xxh3 file (xxhsum -H3).
+    xxh3_128,    ///< XXH3 with 128 bits, in a .xxh128 file (xxhsum -H2).
+    ed2k,        ///< The ED2K hash (eDonkey and eMule), in a .ed2k file.
+    sha224,      ///< SHA-224, in a .sha224 file (sha224sum).
+    sha384,      ///< SHA-384, in a .sha384 file (sha384sum).
+    sha512_256,  ///< SHA-512/256, in a .sha512-256 file (shasum -a 512256).
+    sha3_512,    ///< SHA3-512, in a .sha3-512 file.
+    blake2s,     ///< BLAKE2s-256, in a .b2s file.
 };
 
-/// The kinds, in the order of the boxes of the window and of the checksum files.
-inline constexpr std::array<ChecksumKind, 10> kChecksumKinds{
-    ChecksumKind::crc16,  ChecksumKind::crc32,  ChecksumKind::crc64,    ChecksumKind::md5,     ChecksumKind::sha1,
-    ChecksumKind::sha256, ChecksumKind::sha512, ChecksumKind::sha3_256, ChecksumKind::blake2b, ChecksumKind::blake3};
+/// The kinds, in the order of the boxes of the window and of the checksum files: the CRCs and fast checksums, then
+/// the digests from the oldest to the newest. The values of the enum stay the same, for the saved settings.
+inline constexpr std::array<ChecksumKind, 20> kChecksumKinds{
+    ChecksumKind::crc16,    ChecksumKind::crc32,   ChecksumKind::crc32c,     ChecksumKind::crc64,
+    ChecksumKind::adler32,  ChecksumKind::xxh3_64, ChecksumKind::xxh3_128,   ChecksumKind::md5,
+    ChecksumKind::ed2k,     ChecksumKind::sha1,    ChecksumKind::sha224,     ChecksumKind::sha256,
+    ChecksumKind::sha384,   ChecksumKind::sha512,  ChecksumKind::sha512_256, ChecksumKind::sha3_256,
+    ChecksumKind::sha3_512, ChecksumKind::blake2s, ChecksumKind::blake2b,    ChecksumKind::blake3};
 
-/// Gives the name of a kind for the command line: "crc16", "crc32", "crc64", "md5", "sha1", "sha256", "sha512",
-/// "sha3-256", "blake2b" or "blake3".
+/// Gives the name of a kind for the command line: "crc16", "crc32", "crc32c", "crc64", "adler32", "xxh3", "xxh128",
+/// "md5", "ed2k", "sha1", "sha224", "sha256", "sha384", "sha512", "sha512-256", "sha3-256", "sha3-512", "blake2s",
+/// "blake2b" or "blake3".
 [[nodiscard]] const char* checksum_key(ChecksumKind kind) noexcept;
 
 /// Gives the name of a kind for the window, for example "SHA3-256".
@@ -92,7 +108,8 @@ struct FileDigests {
                                               const std::atomic<bool>* cancel = nullptr);
 
 /// Gives the text of a checksum file. An SFV file has a comment line, then "name CRC" with 8 upper-case digits for
-/// each file. The other files have "digest  name" for each file, as md5sum, sha256sum, b2sum and b3sum write them.
+/// each file. The other files have "digest  name" for each file, as md5sum, sha256sum, b2sum and b3sum write them;
+/// an XXH3-64 digest starts with "XXH3_", as xxhsum writes it.
 [[nodiscard]] std::string checksum_file_text(ChecksumKind kind, const std::vector<FileDigests>& digests);
 
 /// Writes a checksum file for each selected kind next to a main file: "MAIN.md5", "MAIN.sfv" and so on. Gives the
