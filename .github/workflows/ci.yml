@@ -84,7 +84,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CDI_IMAGE_DIGEST: sha256:4255107109a81ce69f77d819eed84c9a8eb119a4e6ddb94a38d273d35ad25239
-      CDI_SDK_COMMIT: 11dbf4160376eec64bec1ecdfa6f279ea88326e5
+      CDI_SDK_COMMIT: c26b5d196c93c9287db3535141392dac7caed0a7
     steps:
       - uses: actions/checkout@v4
       - name: Restore apt and pip packages

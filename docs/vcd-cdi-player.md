@@ -178,7 +178,7 @@ MAME from the master branch (commit ba304bcb or later) has the MPEG decoders of 
 - The keys select an item and go to the next list.
 - At the end of the last list, the program stops and the player shows its menu again.
 
-The tests found two errors in the cartridge feed. They are repaired in libcdi (cdi-sdk pull request 7):
+The tests found two errors in the cartridge feed. They are repaired in libcdi (cdi-sdk pull request 7, merged):
 
 - The status bit for "the decoder can take data" is bit 13 ($2000) of the word at $E0405E, not bit 5. With bit 5, no pack went to the decoder.
 - The decoder ignored the packs of a still picture (stream $E1) until the stream was selected.
