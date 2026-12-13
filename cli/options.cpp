@@ -93,6 +93,7 @@ std::string usage() {
            "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
            "                 GIF, TGA or PCD) and folders of pictures\n"
            "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
+           "  burn ISO       Write a data image (.iso or .udf) to a CD, DVD or BD\n"
            "  copy           Copy the audio CD: read it to an image in the temporary folder, then write\n"
            "                 the copies with the same drive or with --target\n"
            "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
@@ -162,6 +163,11 @@ std::string usage() {
            "  --verify             Read each disc again after the write and compare it with the image\n"
            "  --verify-offset N    The read offset of the drive for the verification (default: --offset, or\n"
            "                       for a copy with one drive the read offset of the drive, else 0)\n"
+           "\n"
+           "Options of burn for a data image (.iso or .udf, with --drive, --copies, --write-speed, --test,\n"
+           "--eject, --verify and --quiet):\n"
+           "  --keep-open          Close the session but not the disc, so that a later session can follow\n"
+           "  --write-mode M       auto (default), dao or incremental (DVD-R), tao (CD)\n"
            "\n"
            "Options of copy (with --drive, --offset, --min-reads, --max-reads, --no-c2, --quiet and the\n"
            "options of burn except --eject, and --no-cdg):\n"
@@ -543,6 +549,24 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.burn.plan.cd_text = false;
         } else if (a == "--eject" && o.command == Command::burn) {
             o.burn.eject_when_done = true;
+        } else if (a == "--keep-open" && o.command == Command::burn) {
+            o.keep_open = true;
+        } else if (a == "--write-mode" && o.command == Command::burn) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "auto") {
+                o.data_mode = cd::DataWriteMode::automatic;
+            } else if (v.value() == "dao") {
+                o.data_mode = cd::DataWriteMode::at_once;
+            } else if (v.value() == "tao") {
+                o.data_mode = cd::DataWriteMode::track_at_once;
+            } else if (v.value() == "incremental") {
+                o.data_mode = cd::DataWriteMode::incremental;
+            } else {
+                return fail(ErrorCode::invalid_argument, "--write-mode must be auto, dao, tao or incremental");
+            }
         } else if ((a == "--target" || a == "--temp") && o.command == Command::copy) {
             auto v = value(a);
             if (!v.ok()) {

@@ -21,6 +21,7 @@
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
+| `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
 | `copy` | Copies an audio CD: reads it to an image in the temporary folder, then writes the copies. See [Copy an audio CD](#copy-an-audio-cd) |
 | `verify CUE` | Compares the disc in the drive with a CUE sheet, sector by sector, and gives the MD5 of the image and of the disc. See [Verify a disc](#verify-a-disc) |
 | `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
@@ -144,6 +145,28 @@ It uses `--drive` and `--quiet`, and these options:
 For example: `deckcast-dub-cli burn album.cue --copies 2 --write-speed 16`.
 
 A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
+
+### Data discs
+
+`deckcast-dub-cli burn backup.iso` writes a data image to the disc in the drive of `--drive`. The file name must end in `.iso` or `.udf`, and the file must be a whole number of 2048-byte sectors. The program shows the volume label of an ISO 9660 image. The media in the drive gives the steps of the write:
+
+| Media | Write |
+| --- | --- |
+| CD-R, CD-RW | Track at once (TAO), Mode 1. A short image gets zeros to 300 sectors |
+| DVD-R, DVD-RW (sequential), DVD-R DL | Disc at once (DAO), or incremental with `--keep-open` |
+| DVD+R, DVD+R DL, BD-R | One track, then the session is closed and the disc is finalized, or only the session is closed with `--keep-open` |
+| DVD-RAM, DVD+RW, DVD-RW (restricted overwrite), BD-RE | A write from the start of the disc. A new DVD+RW gets a background format first. Format a new BD-RE before the write |
+
+It uses `--drive`, `--copies`, `--write-speed`, `--test` (CD and DVD-R only), `--eject`, `--verify` and `--quiet`, and these options:
+
+| Option | Effect |
+| --- | --- |
+| `--keep-open` | Close the session but not the disc, so that a later session can follow. Not for rewritable DVD and BD media |
+| `--write-mode M` | `auto` (the default), `dao` or `incremental` for DVD-R, `tao` for CD |
+
+For example: `deckcast-dub-cli burn backup.iso --drive /dev/sr0 --keep-open`.
+
+After each disc, the program shows the media, the size, the first sector and the state of the disc (closed, appendable or written). `--write-speed` sets the speed of CDs. Most DVD and BD drives write at their own speed. With `--verify`, the program reads each sector of the image back from the disc (READ (10)) and compares it with the file. It shows the MD5 of the disc, or the number of sectors that are not the same and the first of them. A sector that the drive cannot read counts as not the same. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
 
 ### Copy an audio CD
 
