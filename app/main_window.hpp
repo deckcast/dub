@@ -11,6 +11,7 @@
 #include <deckcast/base/about.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/album.hpp>
+#include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -199,7 +200,7 @@ public:
     [[nodiscard]] bool release_list_open() const noexcept { return release_dialog_ != nullptr; }
 
     /// Gives the report of the last disc image rip, if there is one.
-    [[nodiscard]] const std::optional<ImageReport>& last_image() const noexcept { return image_report_; }
+    [[nodiscard]] const std::optional<CdReadReport>& last_image() const noexcept { return image_report_; }
 
     /// Tells if the next rip makes a disc image: the disc needs one, or the user chose one.
     [[nodiscard]] bool image_mode() const noexcept;
@@ -252,7 +253,7 @@ private:
     /// Starts a disc image rip on the worker thread.
     void start_image_rip(const RipSettings& settings);
     /// Shows the result of a disc image rip.
-    void apply_image_report(Result<ImageReport> report);
+    void apply_image_report(Result<CdReadReport> report);
     /// Gets the cover of the album on the cover thread, and shows it. A newer request replaces an older one.
     void load_cover();
     /// Sets the text of the rip button and the disc image box for the loaded disc.
@@ -309,7 +310,7 @@ private:
     std::map<int, std::string> track_status_;  ///< The status text of each track during and after a rip.
     std::map<int, std::string> track_crc_;     ///< The copy CRC of each ripped track.
     int ripped_tracks_{0};
-    std::optional<ImageReport> image_report_;  ///< The result of the last disc image rip.
+    std::optional<CdReadReport> image_report_;  ///< The result of the last disc image rip.
     int rip_track_count_{0};
 
     std::unique_ptr<Shell> shell_;         ///< The frame. The rip widgets are in its Copy › CD or DVD page.
@@ -353,6 +354,7 @@ private:
     ui::CheckBox* library_box_{nullptr};
     ui::Button* rip_button_{nullptr};
     ui::CheckBox* image_box_{nullptr};
+    ui::Dropdown* image_format_{nullptr};
     ui::CheckBox* hdcd_box_{nullptr};
     ui::ImageView* cover_view_{nullptr};
     ui::Button* cancel_button_{nullptr};

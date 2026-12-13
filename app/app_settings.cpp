@@ -57,6 +57,8 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.online = v.get_bool("online", true);
     s.add_to_library = v.get_bool("add_to_library", true);
     s.disc_image = v.get_bool("disc_image", false);
+    const auto image_format = v.get_int("image_format", 0);
+    s.image_format = image_format >= 0 && image_format <= 8 ? static_cast<int>(image_format) : 0;
     s.hdcd_decode = v.get_bool("hdcd_decode", false);
     const auto sacd_output = v.get_int("sacd_output", 0);
     if (sacd_output >= 0 && sacd_output <= 2) {
@@ -128,6 +130,7 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("online", settings.online);
     v.set("add_to_library", settings.add_to_library);
     v.set("disc_image", settings.disc_image);
+    v.set("image_format", settings.image_format);
     v.set("hdcd_decode", settings.hdcd_decode);
     v.set("sacd_output", settings.sacd_output);
     v.set("sacd_multichannel", settings.sacd_multichannel);

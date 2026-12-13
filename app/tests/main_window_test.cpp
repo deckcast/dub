@@ -201,13 +201,43 @@ TEST(MainWindow, RipsADiscImage) {
     window.wait_for_worker();
     posts.drain();
     ASSERT_TRUE(window.last_image().has_value());
-    const auto& image = *window.last_image();
+    const auto& image = window.last_image()->rip;
     EXPECT_TRUE(image.secure());
     EXPECT_FALSE(window.last_report().has_value());
     EXPECT_EQ(std::filesystem::file_size(image.bin), 12450U * 2352U);
     EXPECT_EQ(std::filesystem::file_size(image.sub), 12450U * 96U);
     EXPECT_NE(image.cue_text.find("TRACK 08 AUDIO"), std::string::npos);
     EXPECT_EQ(image.bin.parent_path().filename(), "Rip. Tag. Mix. Sing. Cast");
+    EXPECT_TRUE(std::filesystem::exists(window.last_image()->log));
+    std::filesystem::remove_all(dir, ec);
+}
+
+/// Checks that a disc image of another container goes through the conversion: a CloneCD image with its log.
+TEST(MainWindow, RipsADiscImageToCloneCd) {
+    const auto dir = std::filesystem::temp_directory_path() / "dub_test_main_window_image_ccd";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    PostQueue posts;
+    AppSettings settings;
+    settings.output_dir = dir;
+    settings.online = false;
+    settings.disc_image = true;
+    settings.image_format = 1;  // CloneCD.
+    MainWindow window(root, posts.poster(), make_demo_source(0), settings, {});
+    root.layout({1280, 800});
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_EQ(window.state(), MainWindow::State::ready);
+    window.start_rip();
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_TRUE(window.last_image().has_value());
+    const auto& files = window.last_image()->files;
+    ASSERT_FALSE(files.empty());
+    EXPECT_EQ(files.front().extension(), ".ccd");
+    auto img = files.front();
+    EXPECT_EQ(std::filesystem::file_size(img.replace_extension(".img")), 12450U * 2352U);
     std::filesystem::remove_all(dir, ec);
 }
 
