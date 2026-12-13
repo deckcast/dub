@@ -17,6 +17,7 @@
 
 #include "deckcast/dub/cue_burn.hpp"
 #include "emulated_burner.hpp"
+#include "reading_burner.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {
@@ -316,6 +317,97 @@ TEST(CueBurn, Copies) {
     ASSERT_TRUE(stopped.ok());
     EXPECT_EQ(stopped.value().copies, 1);
     EXPECT_TRUE(stopped.value().stopped);
+}
+
+/// Gives the R-W data of a sector of the CDG test file: a pattern of the sector number.
+std::vector<u8> test_subcode(s64 sector) {
+    std::vector<u8> out(96);
+    for (usize i = 0; i < out.size(); ++i) {
+        out[i] = static_cast<u8>((static_cast<u64>(sector) * 7U + i) & 0x3FU);
+    }
+    return out;
+}
+
+/// Writes a CDG BIN file of sectors: 2352 bytes of the test audio of a seed and 96 bytes of R-W data.
+void write_cdg_bin(const std::filesystem::path& file, int seed, s64 sectors) {
+    const auto audio = test_bytes(seed, sectors * kFramesPerSector);
+    std::vector<u8> bytes;
+    for (s64 s = 0; s < sectors; ++s) {
+        bytes.insert(bytes.end(), audio.begin() + static_cast<std::ptrdiff_t>(s * 2352),
+                     audio.begin() + static_cast<std::ptrdiff_t>((s + 1) * 2352));
+        append(bytes, test_subcode(s));
+    }
+    write_file(file, bytes);
+}
+
+/// Writes a disc with a WAV track and two CD+G tracks from a 2448-byte BIN file: the audio and the R-W
+/// data of each sector, zero R-W data for the WAV track, and a verify of the audio.
+TEST(CueBurn, CdgBin) {
+    test::TestDir dir;
+    write_wav(dir.path() / "intro.wav", 1, kFive);
+    write_cdg_bin(dir.path() / "karaoke.bin", 2, 900);
+    write_text(dir.path() / "album.cue",
+               "FILE \"intro.wav\" WAVE\r\n"
+               "  TRACK 01 AUDIO\r\n"
+               "    INDEX 01 00:00:00\r\n"
+               "FILE \"karaoke.bin\" BINARY\r\n"
+               "  TRACK 02 CDG\r\n"
+               "    INDEX 00 00:00:00\r\n"
+               "    INDEX 01 00:02:00\r\n"
+               "  TRACK 03 CDG\r\n"
+               "    INDEX 01 00:06:00\r\n");
+    auto plan = read_cue_burn(dir.path() / "album.cue");
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    EXPECT_TRUE(plan.value().layout.rw_subcode);
+    ASSERT_EQ(plan.value().layout.tracks.size(), 3U);
+    EXPECT_EQ(plan.value().layout.tracks[1].pregap, 150);
+    EXPECT_EQ(plan.value().layout.tracks[2].sectors, 450);
+
+    auto state = std::make_shared<BurnerState>();
+    cd::Drive drive(std::make_unique<test::ReadingBurner>(state));
+    BurnSettings settings;
+    settings.verify = true;
+    auto report = burn_cue(drive, dir.path() / "album.cue", settings);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_TRUE(report.value().cdg);
+    EXPECT_TRUE(state->error.empty()) << state->error;
+    ASSERT_EQ(report.value().verified.size(), 1U);
+    EXPECT_TRUE(report.value().verified[0].ok());
+
+    const s64 intro = kFive / kFramesPerSector;  // 375 sectors.
+    const auto intro_audio = test_bytes(1, kFive);
+    const auto cdg_audio = test_bytes(2, 900 * kFramesPerSector);
+    int checked = 0;
+    for (s64 lba = 0; lba < intro + 900; lba += 37) {
+        const auto& sector = state->sectors.at(static_cast<s32>(lba));
+        ASSERT_EQ(sector.size(), 2448U);
+        const bool in_cdg = lba >= intro;
+        const auto& audio = in_cdg ? cdg_audio : intro_audio;
+        const s64 at = (in_cdg ? lba - intro : lba) * 2352;
+        EXPECT_TRUE(std::equal(sector.begin(), sector.begin() + 2352, audio.begin() + static_cast<std::ptrdiff_t>(at)))
+            << lba;
+        const auto sub = in_cdg ? test_subcode(lba - intro) : std::vector<u8>(96, 0);
+        EXPECT_TRUE(std::equal(sector.begin() + 2352, sector.end(), sub.begin())) << lba;
+        ++checked;
+    }
+    EXPECT_GT(checked, 30);
+}
+
+/// Checks the refusals of CDG tracks: in a WAVE file, and with an AUDIO track in the same BINARY file.
+TEST(CueBurn, CdgRefusals) {
+    test::TestDir dir;
+    write_wav(dir.path() / "a.wav", 1, kFive);
+    write_cdg_bin(dir.path() / "b.bin", 2, 900);
+    write_text(dir.path() / "wave.cue", "FILE \"a.wav\" WAVE\r\n  TRACK 01 CDG\r\n    INDEX 01 00:00:00\r\n");
+    auto wave = read_cue_burn(dir.path() / "wave.cue");
+    ASSERT_FALSE(wave.ok());
+    EXPECT_EQ(wave.error().code, ErrorCode::unsupported);
+    write_text(dir.path() / "mixed.cue",
+               "FILE \"b.bin\" BINARY\r\n  TRACK 01 CDG\r\n    INDEX 01 00:00:00\r\n"
+               "  TRACK 02 AUDIO\r\n    INDEX 01 00:06:00\r\n");
+    auto mixed = read_cue_burn(dir.path() / "mixed.cue");
+    ASSERT_FALSE(mixed.ok());
+    EXPECT_EQ(mixed.error().code, ErrorCode::invalid_argument);
 }
 
 }  // namespace

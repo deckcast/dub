@@ -112,13 +112,14 @@ For example: `deckcast-dub-cli master 01.flac 02.flac --hdcd --out master --ddp 
 
 ### Audio CDs from a CUE sheet
 
-`deckcast-dub-cli burn album.cue` writes an audio CD at once (DAO) in the drive of `--drive`. The CUE sheet can have one file for the disc or one file for each track. A file can be WAV, FLAC or another audio format that FFmpeg reads (FILE type `WAVE`), or raw 16-bit samples (`BINARY` little-endian, `MOTOROLA` big-endian).
+`deckcast-dub-cli burn album.cue` writes an audio CD at once (DAO) in the drive of `--drive`. The CUE sheet can have one file for the disc or one file for each track. A file can be WAV, FLAC or another audio format that FFmpeg reads (FILE type `WAVE`), or raw 16-bit samples (`BINARY` little-endian, `MOTOROLA` big-endian). A CD+G disc comes from a `BINARY` file with `TRACK nn CDG`: each sector has 2448 bytes, 2352 bytes of audio and 96 bytes of R-W sub-channel data (four packs, as in a `.cdg` file). All tracks of that file must be `CDG` tracks. The other tracks of the disc get no R-W data.
 
 Before the write, the program decodes each file one time. This finds the exact length of each file, and it finds a bad file before the disc is used. The disc gets:
 
 - The tracks, the pregaps (`INDEX 00` and `PREGAP`), `POSTGAP` and the index marks (`INDEX 02` and up).
 - The ISRCs, the catalogue number (`CATALOG`), and the flags `PRE` (pre-emphasis) and `DCP` (copy permitted).
 - CD-TEXT from the `TITLE`, `PERFORMER` and `SONGWRITER` lines.
+- The CD+G graphics of `CDG` tracks in the R-W sub-channel. The drive must write raw sub-channel data in disc-at-once mode.
 
 The program tells you when it changes the sheet. For example, it uses `album.flac` when the sheet gives `album.wav` and only the FLAC file is there. It also adds silence to a file that does not end on a whole sector, and converts a file that is not 44.1 kHz stereo. It does not write data tracks, a hidden track before index 1 of track 1, or a track shorter than 4 s.
 

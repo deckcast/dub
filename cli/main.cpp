@@ -803,9 +803,9 @@ int run_burn(const dub::cli::Options& o) {
         note(line);
     }
     std::array<char, 160> line{};
-    std::snprintf(line.data(), line.size(), "%s %d of %d disc(s): %d tracks, %s%s",
+    std::snprintf(line.data(), line.size(), "%s %d of %d disc(s): %d tracks, %s%s%s",
                   o.burn.test_write ? "Simulated" : "Wrote", r.copies, o.burn.copies, r.tracks,
-                  dub::format_sector_time(r.sectors).c_str(), r.cd_text ? ", CD-TEXT" : "");
+                  dub::format_sector_time(r.sectors).c_str(), r.cd_text ? ", CD-TEXT" : "", r.cdg ? ", CD+G" : "");
     note(line.data());
     const bool verified = print_verifies(r.verified);
     return r.stopped || !verified ? 2 : 0;

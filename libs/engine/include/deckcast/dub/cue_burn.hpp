@@ -33,6 +33,10 @@ enum class BurnFileKind {
     decoded,            ///< A file that FFmpeg decodes (FILE type WAVE, AIFF or MP3, also FLAC and others).
     raw_little_endian,  ///< FILE type BINARY: 16-bit little-endian stereo samples with no header.
     raw_big_endian,     ///< FILE type MOTOROLA: 16-bit big-endian stereo samples with no header.
+    /// FILE type BINARY with TRACK type CDG: sectors of 2448 bytes, each 2352 bytes of 16-bit
+    /// little-endian stereo samples, then 96 bytes of R-W sub-channel data (four packs of 24 bytes, as
+    /// in a .cdg file).
+    raw_cdg,
 };
 
 /// One part of the audio stream of a disc: audio from a file, or silence.
@@ -45,7 +49,8 @@ struct BurnSegment {
 
 /// A CUE sheet that is ready to write.
 struct CueBurnPlan {
-    cd::DiscLayout layout;              ///< The tracks, the catalogue number and the CD-TEXT.
+    /// The tracks, the catalogue number and the CD-TEXT. rw_subcode is true when a file has CD+G data.
+    cd::DiscLayout layout;
     std::vector<BurnSegment> segments;  ///< The audio stream from LBA 0 (index 1 of track 1) to the lead-out.
     std::vector<std::string> notes;     ///< What Dub changed or did not use in the sheet, one sentence each.
 };
@@ -55,7 +60,9 @@ struct CueBurnPlanOptions {
     bool cd_text{true};  ///< Write the TITLE, PERFORMER and SONGWRITER lines as CD-TEXT.
 };
 
-/// Makes the plan of a parsed CUE sheet. The file names are relative to folder. A file that is not
+/// Makes the plan of a parsed CUE sheet. The file names are relative to folder. A TRACK of type CDG
+/// must be in a BINARY file with sectors of 2448 bytes (see BurnFileKind::raw_cdg); all tracks of
+/// that file must be CDG tracks. A file that is not
 /// there can have another audio extension (for example .flac for .wav); the notes then name the file
 /// that Dub uses. Each file is decoded once for its exact length. A file that does not end on a whole
 /// sector gets silence to the end of the sector. A file that is not 44.1 kHz stereo is converted.
@@ -82,6 +89,11 @@ struct CueBurnPlanOptions {
 /// is shorter than it was when the plan was made, and with conflict when cancel becomes true.
 [[nodiscard]] cd::BurnSource burn_stream(const CueBurnPlan& plan, const std::atomic<bool>* cancel = nullptr);
 
+/// Gives the R-W sub-channel of a plan as a source for the writer: 96 bytes for each sector from LBA 0,
+/// in the order of the audio stream. Sectors from a CDG file give their R-W data; other sectors give
+/// zeros. Use it when plan.layout.rw_subcode is true. It fails like burn_stream().
+[[nodiscard]] cd::BurnSource burn_subcode(const CueBurnPlan& plan, const std::atomic<bool>* cancel = nullptr);
+
 /// The settings of a write.
 struct BurnSettings {
     u16 write_kbps{0xFFFF};       ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
@@ -101,6 +113,7 @@ struct BurnReport {
     int tracks{0};                     ///< The number of tracks on each disc.
     s32 sectors{0};                    ///< The sectors from LBA 0 to the lead-out.
     bool cd_text{false};               ///< True when the discs have CD-TEXT.
+    bool cdg{false};                   ///< True when the discs have R-W sub-channel data (CD+G graphics).
     std::vector<std::string> notes;    ///< The notes of the plan.
     std::vector<DiscVerify> verified;  ///< With BurnSettings::verify, the verification of each disc, in order.
 };
