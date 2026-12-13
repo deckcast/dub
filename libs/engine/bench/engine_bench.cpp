@@ -25,6 +25,7 @@
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
@@ -41,6 +42,7 @@
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
+#include "deckcast/dub/usb_write.hpp"
 #include "deckcast/dub/vcd_cdi.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 #include "emulated_burner.hpp"
@@ -612,5 +614,32 @@ void BM_BurnDataImage16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
 }
 BENCHMARK(BM_BurnDataImage16MiB)->Unit(benchmark::kMillisecond);
+
+/// Writes a 16 MiB image file to two drives in memory and verifies them: the file read, the writes, the
+/// read back and the MD5 of each drive.
+void BM_UsbWrite16MiBTwoDrives(benchmark::State& state) {
+    const auto file = std::filesystem::temp_directory_path() / "dub_bench_usb.img";
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        const std::vector<char> block(1 << 20, 'u');
+        for (int i = 0; i < 16; ++i) {
+            out.write(block.data(), static_cast<std::streamsize>(block.size()));
+        }
+    }
+    dc::fs::MemoryDrive first(std::uint64_t{32} << 20);
+    dc::fs::MemoryDrive second(std::uint64_t{32} << 20);
+    const std::vector<dub::UsbTarget> targets{{"first", &first}, {"second", &second}};
+    for (auto _ : state) {
+        auto result = dub::write_usb_image(file, targets);
+        if (!result.ok() || !result.value().ok()) {
+            state.SkipWithError("write_usb_image failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
+}
+BENCHMARK(BM_UsbWrite16MiBTwoDrives)->Unit(benchmark::kMillisecond);
 
 }  // namespace

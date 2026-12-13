@@ -137,6 +137,7 @@ std::string usage() {
            "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
+           "  usb [IMAGE]    List the USB drives, or write an image to the USB drives of --to\n"
            "  drive [TOOL [VALUE]]  Run a drive tool (default: info). TOOL is info, lock, unlock, rezero,\n"
            "                 sync, speed KBPS (0 for the maximum), close-track N, close-session,\n"
            "                 close-disc, region, set-region N, format-bd, format-bd-no-spare, sector LBA\n"
@@ -224,6 +225,11 @@ std::string usage() {
            "Options of erase (with --drive):\n"
            "  --full               Erase the whole disc (as long as a write), not only the table of contents\n"
            "  --yes                Do not ask before the erasure\n"
+           "\n"
+           "Options of usb IMAGE:\n"
+           "  --to DEV             A USB drive to write, for example /dev/sdb (more than one --to is possible)\n"
+           "  --no-verify          Do not read each drive again after the write\n"
+           "  --yes                Do not ask before the write\n"
            "\n"
            "Options of drive (with --drive):\n"
            "  --yes                Do not ask before close-disc, format-bd and format-bd-no-spare. set-region\n"
@@ -331,6 +337,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, c + " needs the CUE sheet");
             }
             o.burn_cue = args[1];
+        } else if (c == "usb") {
+            o.command = Command::usb;
+            if (args.size() >= 2 && !args[1].starts_with("-")) {
+                o.usb_image = args[1];
+            }
         } else if (c == "drive") {
             o.command = Command::drive;
             if (args.size() >= 2 && !args[1].starts_with("-")) {
@@ -362,6 +373,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                     o.command == Command::verify
                 ? 2
                 : 1;
+        if (o.command == Command::usb && !o.usb_image.empty()) {
+            i = 2;
+        }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
             i = drive_tool_has_value(o.drive_tool.tool) ? 3 : 2;
         }
@@ -819,7 +833,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.copy.keep_image = true;
         } else if (a == "--full" && o.command == Command::erase) {
             o.erase_full = true;
-        } else if (a == "--yes" && (o.command == Command::erase || o.command == Command::drive)) {
+        } else if (a == "--to" && o.command == Command::usb) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.usb_targets.push_back(v.value());
+        } else if (a == "--no-verify" && o.command == Command::usb) {
+            o.usb_verify = false;
+        } else if (a == "--yes" &&
+                   (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {
             o.yes = true;
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);
@@ -916,6 +939,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         o.photo_cd_make.color = o.photo_cd.color;
         o.photo_cd_make.output = o.settings.output_dir / o.photo_cd_name;
         o.photo_cd_make.overwrite = o.settings.overwrite;
+    }
+    if (o.command == Command::usb && o.usb_image.empty() != o.usb_targets.empty()) {
+        return fail(ErrorCode::invalid_argument, o.usb_image.empty() ? "usb --to needs the image to write"
+                                                                     : "usb IMAGE needs one or more --to drives");
     }
     if (o.command == Command::build) {
         if (!o.data_append && (o.keep_open || o.burn.test_write || o.burn.verify || o.burn.write_kbps != 0xFFFF ||

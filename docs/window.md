@@ -108,6 +108,16 @@ For a data image (`.iso` or `.udf`) on a DVD-R DL or DVD+R DL, select **Layer br
 
 **Verify disc** compares the disc in the drive with the open sheet. Dub uses the read offset of the **Copy › CD or DVD** page. The notice tells the result, and the log below the tracks gives the shift, the MD5 of the image and of the disc, and the sectors that are not the same. See [cli.md](cli.md#verify-a-disc).
 
+## Write an image to a USB drive
+
+1. Click **Burn**, then **USB drive**. The table shows the USB drives and memory cards: the device, the model, the bus, the size and the mounted volumes. The drive of the system is never in the table. Click **Refresh** after you connect a drive.
+2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image).
+3. Select the drives to write. Ctrl+click (Command+click on macOS) selects more than one drive.
+4. Turn off **Verify each drive after the write** only if you do not need the check. With it, Dub reads each drive again and compares it with the image.
+5. Click **Write**. Dub shows each drive and its volumes and asks you again, because the write removes all data on the drives. Click **Write to the drive**.
+
+Dub writes the image as it is, from the first sector, to all selected drives at the same time. The **Status** column shows the result of each drive, and the notice gives the size and the MD5 of the image. **Cancel** gives a drive that you cannot use until you write it again. See [cli.md](cli.md#usb-drives).
+
 ## Copy an audio CD
 
 1. Click **Copy a disc** at the top of **Burn › Disc or floppy**. Or click **Copy to a disc...** on **Copy › CD or DVD**: this opens the page with the drive of the rip.

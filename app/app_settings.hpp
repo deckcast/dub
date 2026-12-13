@@ -45,6 +45,7 @@ struct AppSettings {
     int burn_write_offset{0};    ///< The write offset of the drive, in samples.
     bool burn_cd_text{true};     ///< Write the text of the CUE sheet as CD-TEXT.
     bool burn_verify{false};     ///< Read each written disc again and compare it with the image.
+    bool usb_verify{true};       ///< Read each USB drive again after Burn › USB drive and compare it with the image.
     int burn_when_done{0};       ///< After the last disc of Burn › Disc or floppy: 0 nothing, 1 eject, 2 close Dub.
     bool show_start_page{true};  ///< Show the start page when Dub starts.
     std::string last_page{
