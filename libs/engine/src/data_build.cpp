@@ -10,6 +10,8 @@
 #include <array>
 #include <chrono>
 #include <ctime>
+#include <fstream>
+#include <ios>
 #include <memory>
 #include <utility>
 
@@ -270,6 +272,23 @@ Result<DataBuildReport> build_data_image(const DataBuildSettings& settings, cons
         }
         e.read = fs::file_reader(image.file);
         options.boot.push_back(std::move(e));
+    }
+    options.hybrid = settings.hybrid || !settings.hybrid_code.empty();
+    if (!settings.hybrid_code.empty()) {
+        const u64 size = std::filesystem::file_size(settings.hybrid_code, ec);
+        if (ec) {
+            return Error{ErrorCode::not_found,
+                         "The hybrid boot code " + settings.hybrid_code.string() + " does not exist."};
+        }
+        if (size < 432 || size > 512) {
+            return Error{ErrorCode::invalid_argument, "The hybrid boot code must have 432 to 512 bytes."};
+        }
+        options.hybrid_code.resize(static_cast<usize>(size));
+        std::ifstream in(settings.hybrid_code, std::ios::binary);
+        if (!in.read(reinterpret_cast<char*>(options.hybrid_code.data()),
+                     static_cast<std::streamsize>(options.hybrid_code.size()))) {
+            return Error{ErrorCode::io, "The hybrid boot code " + settings.hybrid_code.string() + " does not read."};
+        }
     }
     if (auto plan = builder.plan(options); !plan.ok()) {
         return plan.error();

@@ -161,8 +161,10 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | `--boot-sectors N` | The 512-byte sectors that the BIOS loads, with no emulation. The default is 4 |
 | `--boot-id TEXT` | The developer ID in the boot catalog, up to 24 characters |
 | `--boot-info-table` | Write the boot information table into the BIOS image, as ISOLINUX needs |
+| `--hybrid` | Also make the image bootable from a USB drive: write a partition table into the first 512 bytes. The UEFI image becomes the EFI system partition. Needs `--boot-efi` or `--hybrid-code` |
+| `--hybrid-code FILE` | The BIOS boot code of a USB drive, such as `isohdpfx.bin` of SYSLINUX (432 to 512 bytes). Sets `--hybrid`. Needs `--boot` |
 
-For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`, or for a bootable disc `deckcast-dub-cli build ~/rescue --boot ~/rescue-boot/isolinux.bin --boot-info-table --boot-efi ~/rescue-boot/efi.img`. The program writes the path of the image. Write the image to a disc with `burn`.
+For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`, or for a bootable disc `deckcast-dub-cli build ~/rescue --boot ~/rescue-boot/isolinux.bin --boot-info-table --boot-efi ~/rescue-boot/efi.img --hybrid-code ~/rescue-boot/isohdpfx.bin`. The program writes the path of the image. Write the image to a disc with `burn`.
 
 ### Data discs
 

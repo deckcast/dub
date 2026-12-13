@@ -156,6 +156,45 @@ TEST(DataBuild, Bootable) {
     EXPECT_FALSE(parse_boot_emulation("zip").ok());
 }
 
+/// Writes the hybrid partition table: the BIOS code, the active partition over the image and the EFI system
+/// partition. Refuses code of the wrong size and code that does not exist.
+TEST(DataBuild, Hybrid) {
+    test::TestDir dir;
+    write_file(dir.path() / "boot" / "loader.bin", 2048, 9);
+    write_file(dir.path() / "boot" / "efi.img", 4096, 3);
+    write_file(dir.path() / "boot" / "isohdpfx.bin", 432, 5);
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir)};
+    s.output = dir.path() / "hybrid.iso";
+    BootImage bios;
+    bios.file = dir.path() / "boot" / "loader.bin";
+    BootImage efi;
+    efi.file = dir.path() / "boot" / "efi.img";
+    efi.platform = fs::BootPlatform::efi;
+    s.boot = {bios, efi};
+    s.hybrid_code = dir.path() / "boot" / "isohdpfx.bin";
+    auto report = build_data_image(s);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const std::vector<u8> bytes = read_file(s.output);
+    const std::vector<u8> code = read_file(s.hybrid_code);
+    EXPECT_EQ(std::vector<u8>(bytes.data(), bytes.data() + 432), code);
+    EXPECT_EQ(bytes[446], 0x80);
+    EXPECT_EQ(bytes[450], 0x17);
+    EXPECT_EQ(bytes[466], 0xEF);
+    EXPECT_EQ(bytes[510], 0x55);
+    EXPECT_EQ(bytes[511], 0xAA);
+
+    s.overwrite = true;
+    write_file(s.hybrid_code, 100, 5);
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::invalid_argument);
+    s.hybrid_code = dir.path() / "boot" / "missing.bin";
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::not_found);
+    s.hybrid_code.clear();
+    s.hybrid = true;
+    s.boot = {bios};
+    EXPECT_EQ(build_data_image(s).error().code, ErrorCode::invalid_argument);
+}
+
 /// Refuses an image that exists, a source that does not exist and a bad level, and removes the image after a
 /// cancel.
 TEST(DataBuild, ErrorsAndCancel) {

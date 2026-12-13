@@ -377,6 +377,12 @@ TEST(Options, Build) {
     EXPECT_EQ(o.value().data_build.boot[1].platform, fs::BootPlatform::efi);
     EXPECT_FALSE(parse_options({"build", "x", "--boot-segment", "G0"}).ok());
     EXPECT_FALSE(parse_options({"build", "x", "--boot-emulation", "zip"}).ok());
+
+    o = parse_options({"build", "x", "--boot-efi", "efi.img", "--hybrid", "--hybrid-code", "isohdpfx.bin"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().data_build.hybrid);
+    EXPECT_EQ(o.value().data_build.hybrid_code, std::filesystem::path("isohdpfx.bin"));
+    EXPECT_FALSE(parse_options({"build", "x", "--hybrid-code"}).ok());
 }
 
 }  // namespace
