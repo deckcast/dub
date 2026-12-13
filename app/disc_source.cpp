@@ -324,6 +324,7 @@ public:
         CopySource from;
         from.toc = info.toc;
         from.reader = &reader;
+        from.raw = &reader;
         if (settings.cd_text) {
             from.cd_text = info.cd_text;
         }

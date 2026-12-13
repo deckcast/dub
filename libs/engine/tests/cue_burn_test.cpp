@@ -393,6 +393,48 @@ TEST(CueBurn, CdgBin) {
     EXPECT_GT(checked, 30);
 }
 
+/// Writes a sheet of a rip with a .cdg file next to the WAV file of track 2: the graphics go in the R-W
+/// data of the sectors of that file, and sectors after the end of the .cdg file get zero R-W data.
+TEST(CueBurn, CdgFileOfRip) {
+    test::TestDir dir;
+    write_wav(dir.path() / "01 One.wav", 1, kFive);
+    write_wav(dir.path() / "02 Two.wav", 2, kFive);
+    std::vector<u8> cdg;
+    for (s64 sector = 0; sector < 300; ++sector) {
+        append(cdg, test_subcode(sector));
+    }
+    write_file(dir.path() / "02 Two.cdg", cdg);
+    write_text(dir.path() / "album.cue",
+               "FILE \"01 One.wav\" WAVE\r\n  TRACK 01 AUDIO\r\n    INDEX 01 00:00:00\r\n"
+               "FILE \"02 Two.wav\" WAVE\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:00:00\r\n");
+    auto plan = read_cue_burn(dir.path() / "album.cue");
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    EXPECT_TRUE(plan.value().layout.rw_subcode);
+    ASSERT_EQ(plan.value().notes.size(), 2U);
+    EXPECT_NE(plan.value().notes[0].find("02 Two.cdg"), std::string::npos);
+
+    auto state = std::make_shared<BurnerState>();
+    auto drive = make_drive(state);
+    auto report = burn_cue(drive, dir.path() / "album.cue", BurnSettings{});
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_TRUE(report.value().cdg);
+    const s64 first = kFive / kFramesPerSector;  // Track 2 starts at sector 375.
+    const std::vector<u8> zero(96, 0);
+    for (const s64 lba : {s64{0}, s64{374}, first, first + 1, first + 299, first + 300, first + 374}) {
+        const auto& sector = state->sectors.at(static_cast<s32>(lba));
+        ASSERT_EQ(sector.size(), 2448U);
+        const bool graphics = lba >= first && lba < first + 300;
+        const auto expected = graphics ? test_subcode(lba - first) : zero;
+        EXPECT_TRUE(std::equal(sector.begin() + 2352, sector.end(), expected.begin())) << lba;
+    }
+
+    CueBurnPlanOptions no_cdg;
+    no_cdg.cdg_files = false;
+    auto plain = read_cue_burn(dir.path() / "album.cue", no_cdg);
+    ASSERT_TRUE(plain.ok());
+    EXPECT_FALSE(plain.value().layout.rw_subcode);
+}
+
 /// Checks the refusals of CDG tracks: in a WAVE file, and with an AUDIO track in the same BINARY file.
 TEST(CueBurn, CdgRefusals) {
     test::TestDir dir;

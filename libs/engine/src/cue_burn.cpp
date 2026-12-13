@@ -178,9 +178,10 @@ bool has_flag(const formats::CueTrack& track, const char* flag) {
 struct PlanFile {
     std::filesystem::path path;  ///< The file that Dub reads.
     BurnFileKind kind{BurnFileKind::decoded};
-    s64 frames{0};   ///< The sample frames of the file.
-    s64 sectors{0};  ///< The sectors of the file, with the last part sector.
-    s64 start{0};    ///< The first sector of the file in the joined files.
+    s64 frames{0};              ///< The sample frames of the file.
+    s64 sectors{0};             ///< The sectors of the file, with the last part sector.
+    s64 start{0};               ///< The first sector of the file in the joined files.
+    std::filesystem::path cdg;  ///< The .cdg file next to the audio file, or empty.
 };
 
 /// One track of the sheet, with its positions in sectors of the joined files.
@@ -207,12 +208,12 @@ void add_audio(std::vector<BurnSegment>& segments, const std::vector<PlanFile>& 
                 segments.back().first + segments.back().frames == first) {
                 segments.back().frames += last - first;
             } else {
-                segments.push_back(BurnSegment{file.path, file.kind, first, last - first});
+                segments.push_back(BurnSegment{file.path, file.kind, first, last - first, file.cdg});
             }
         }
         const s64 silence = (end - begin) * kFramesPerSector - std::max<s64>(last - first, 0);
         if (silence > 0) {
-            segments.push_back(BurnSegment{{}, BurnFileKind::decoded, 0, silence});
+            segments.push_back(BurnSegment{{}, BurnFileKind::decoded, 0, silence, {}});
         }
     }
 }
@@ -225,7 +226,7 @@ void add_silence(std::vector<BurnSegment>& segments, s64 sectors) {
     if (!segments.empty() && segments.back().file.empty()) {
         segments.back().frames += sectors * kFramesPerSector;
     } else {
-        segments.push_back(BurnSegment{{}, BurnFileKind::decoded, 0, sectors * kFramesPerSector});
+        segments.push_back(BurnSegment{{}, BurnFileKind::decoded, 0, sectors * kFramesPerSector, {}});
     }
 }
 
@@ -406,6 +407,8 @@ public:
                 if (auto read = read_sector(segments_[segment_], part); !read.ok()) {
                     return read;
                 }
+            } else if (segment_ < segments_.size() && !segments_[segment_].cdg.empty()) {
+                read_cdg_file(segments_[segment_], part);
             }
             position_ += kFramesPerSector;
         }
@@ -431,6 +434,30 @@ private:
             return fail(ErrorCode::io, segment.file.filename().string() + " is shorter than when Dub checked it");
         }
         return {};
+    }
+
+    /// Reads the R-W data of the sector at the position from the .cdg file of an audio file. A
+    /// sector after the end of the .cdg file keeps zero R-W data.
+    void read_cdg_file(const BurnSegment& segment, std::span<u8> out) {
+        if (!file_.is_open() || open_file_ != segment.cdg) {
+            file_.close();
+            file_.clear();
+            file_.open(segment.cdg, std::ios::binary);
+            open_file_ = segment.cdg;
+        }
+        if (!file_) {
+            file_.clear();
+            if (!file_.is_open()) {
+                return;
+            }
+        }
+        const s64 sector = (segment.first + position_) / kFramesPerSector;
+        file_.seekg(static_cast<std::streamoff>(sector * static_cast<s64>(kSubcodeBytes)));
+        file_.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        if (file_.gcount() != static_cast<std::streamsize>(out.size())) {
+            std::fill(out.begin(), out.end(), u8{0});
+            file_.clear();
+        }
     }
 
     std::vector<BurnSegment> segments_;
@@ -519,6 +546,24 @@ Result<CueBurnPlan> plan_cue_burn(const formats::CueSheet& sheet, const std::fil
         if (file.frames % kFramesPerSector != 0) {
             notes.push_back(file.path.filename().string() + " does not end on a whole sector; Dub adds " +
                             std::to_string(file.sectors * kFramesPerSector - file.frames) + " samples of silence.");
+        }
+        if (options.cdg_files && file.kind != BurnFileKind::raw_cdg) {
+            auto cdg = file.path;
+            cdg.replace_extension(".cdg");
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(cdg, ec)) {
+                const auto bytes = std::filesystem::file_size(cdg, ec);
+                const auto need = static_cast<std::uintmax_t>(file.sectors) * kSubcodeBytes;
+                if (!ec && bytes > 0) {
+                    file.cdg = cdg;
+                    plan.layout.rw_subcode = true;
+                    notes.push_back("Dub writes the CD+G graphics of " + cdg.filename().string() + ".");
+                    if (bytes < need) {
+                        notes.push_back(cdg.filename().string() + " is shorter than " + file.path.filename().string() +
+                                        "; the sectors after its end get no graphics.");
+                    }
+                }
+            }
         }
         file.start = joined;
         joined += file.sectors;

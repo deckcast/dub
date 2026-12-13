@@ -22,6 +22,7 @@
 
 #include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/disc_verify.hpp"
+#include "deckcast/dub/raw_reader.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -32,11 +33,13 @@
 
 namespace dc::dub {
 
-/// The disc to copy: its TOC, its Q sub-channel, a reader of its audio, and its CD-TEXT.
+/// The disc to copy: its TOC, its Q sub-channel, a reader of its audio, a reader of its R-W
+/// sub-channel, and its CD-TEXT.
 struct CopySource {
     cd::Toc toc;                        ///< The TOC of the disc.
     cd::QSource q;                      ///< Reads the Q sub-channel of a sector.
     cd::SectorReader* reader{nullptr};  ///< Reads the audio. It must live until the read ends.
+    RawSectorReader* raw{nullptr};      ///< Reads the R-W data (CD+G). nullptr: the copy has no R-W data.
     std::optional<cd::CdText> cd_text;  ///< The CD-TEXT of the disc, if it has one.
 };
 
@@ -51,6 +54,7 @@ struct CopySettings {
         return options;
     }()};
     bool cd_text{true};          ///< Copy the CD-TEXT of the disc.
+    bool cdg{true};              ///< Copy the R-W data of a CD+G, CD+EG or CD+MIDI disc.
     int copies{1};               ///< The number of discs to write, 1 to 99.
     u16 write_kbps{0xFFFF};      ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
     bool test_write{false};      ///< Simulate the writes.
@@ -66,6 +70,7 @@ struct CopyImage {
     cd::DiscRip rip;              ///< The result of the secure read of each track.
     std::filesystem::path bin;    ///< The raw audio from LBA 0: 16-bit little-endian stereo.
     std::filesystem::path cue;    ///< A CUE sheet of the BIN file, which the burn command can also write.
+    std::filesystem::path cdg;    ///< The R-W data from LBA 0 (96 bytes for each sector), or empty.
     formats::CueSheet cue_sheet;  ///< The parsed CUE sheet.
 };
 
@@ -88,24 +93,26 @@ struct CopyReport {
 
 /// Reads a disc to an image: the layout scan, the CD-TEXT, a check of the free space, and the secure
 /// read of the whole audio stream into "copy.bin" with "copy.cue" in the temporary folder. A file
-/// that exists is replaced. The progress gives 0 to 1. It fails with the error of a step, with
-/// conflict when the folder is too small or cancel becomes true, and with io for a file error. A read
-/// with suspicious sectors does not fail: see CopyImage::rip.
+/// that exists is replaced. When the source has a raw reader, CopySettings::cdg is set, and the disc
+/// has CD+G or CD+EG graphics, the R-W data of the whole disc goes into "copy.cdg" and the layout
+/// gets rw_subcode. The burn command also writes "copy.cdg" with "copy.cue". The progress gives 0 to 1. It fails with
+/// the error of a step, with conflict when the folder is too small or cancel becomes true, and with io for a file
+/// error. A read with suspicious sectors does not fail: see CopyImage::rip.
 [[nodiscard]] Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& settings,
                                                 const std::function<void(f64)>& progress = {},
                                                 const std::atomic<bool>* cancel = nullptr);
 
 /// Reads the audio CD in a drive to an image: the TOC, the Q sub-channel, the CD-TEXT (with
-/// CopySettings::cd_text) and the audio. See read_copy_image().
+/// CopySettings::cd_text), the audio and the R-W data (with CopySettings::cdg). See read_copy_image().
 [[nodiscard]] Result<CopyImage> read_drive_image(cd::Drive& drive, const CopySettings& settings,
                                                  const std::function<void(f64)>& progress = {},
                                                  const std::atomic<bool>* cancel = nullptr);
 
-/// Removes the BIN file and the CUE sheet of an image. A file that is not there is not an error.
+/// Removes the BIN file, the CUE sheet and the R-W data of an image. A file that is not there is not an error.
 void remove_copy_image(const CopyImage& image) noexcept;
 
-/// Writes the image once for each copy, at once (DAO). With ask_first, it asks next_disc() for the
-/// first disc too (one drive: the original is in it). Before each next disc it opens the tray. With
+/// Writes the image once for each copy, at once (DAO), with the R-W data when the image has it. With ask_first, it asks
+/// next_disc() for the first disc too (one drive: the original is in it). Before each next disc it opens the tray. With
 /// CopySettings::verify, it verifies each copy after its write (not after a test write). The
 /// progress gives 0 to 1. It fails like dc::cd::write_disc() and with conflict when cancel becomes true.
 [[nodiscard]] Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySettings& settings,

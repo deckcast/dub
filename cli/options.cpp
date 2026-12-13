@@ -157,16 +157,17 @@ std::string usage() {
            "  --test               Simulate the write: the laser stays at read power\n"
            "  --write-offset N     The write offset of the drive in samples, -5880 to 5880 (default: 0)\n"
            "  --no-cd-text         Do not write the text of the sheet as CD-TEXT\n"
+           "  --no-cdg             Do not write the graphics of the .cdg file next to an audio file\n"
            "  --eject              Open the tray after the last disc\n"
            "  --verify             Read each disc again after the write and compare it with the image\n"
            "  --verify-offset N    The read offset of the drive for the verification (default: --offset, or\n"
            "                       for a copy with one drive the read offset of the drive, else 0)\n"
            "\n"
            "Options of copy (with --drive, --offset, --min-reads, --max-reads, --no-c2, --quiet and the\n"
-           "options of burn except --eject):\n"
+           "options of burn except --eject, and --no-cdg):\n"
            "  --target DEV         The drive that writes the copies (default: the drive that reads)\n"
            "  --temp DIR           The folder of the image (default: the temporary folder of the system)\n"
-           "  --keep-image         Keep copy.bin and copy.cue in the folder after the last copy\n"
+           "  --keep-image         Keep copy.bin, copy.cue and copy.cdg in the folder after the last copy\n"
            "\n"
            "Options of verify: --drive, --offset or --verify-offset, and --quiet\n"
            "\n"
@@ -630,6 +631,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.copy.test_write = o.burn.test_write;
     o.copy.write_offset = o.burn.write_offset;
     o.copy.cd_text = o.burn.plan.cd_text;
+    o.burn.plan.cdg_files = o.settings.write_cdg;
+    o.copy.cdg = o.settings.write_cdg;
     if (!o.verify_offset_given && o.offset_given) {
         o.burn.verify_with.read_offset = o.settings.rip.read_offset;
     }

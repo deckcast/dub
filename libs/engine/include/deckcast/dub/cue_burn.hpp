@@ -45,6 +45,8 @@ struct BurnSegment {
     BurnFileKind kind{BurnFileKind::decoded};  ///< How to read the file.
     s64 first{0};                              ///< The first sample frame in the file.
     s64 frames{0};                             ///< The number of sample frames.
+    /// The .cdg file of the audio file (96 bytes of R-W data for each sector of the file), or empty.
+    std::filesystem::path cdg;
 };
 
 /// A CUE sheet that is ready to write.
@@ -58,11 +60,16 @@ struct CueBurnPlan {
 /// The settings of a plan.
 struct CueBurnPlanOptions {
     bool cd_text{true};  ///< Write the TITLE, PERFORMER and SONGWRITER lines as CD-TEXT.
+    /// Write the CD+G graphics of a .cdg file next to an audio file (the same name with the extension
+    /// .cdg, as a rip writes it) in the R-W sub-channel of the sectors of that file.
+    bool cdg_files{true};
 };
 
 /// Makes the plan of a parsed CUE sheet. The file names are relative to folder. A TRACK of type CDG
 /// must be in a BINARY file with sectors of 2448 bytes (see BurnFileKind::raw_cdg); all tracks of
-/// that file must be CDG tracks. A file that is not
+/// that file must be CDG tracks. With CueBurnPlanOptions::cdg_files, an audio file with a .cdg file
+/// next to it gets the R-W data of that file: the first 96 bytes for the first sector of the audio
+/// file, and so on. Sectors after the end of the .cdg file get zero R-W data. A file that is not
 /// there can have another audio extension (for example .flac for .wav); the notes then name the file
 /// that Dub uses. Each file is decoded once for its exact length. A file that does not end on a whole
 /// sector gets silence to the end of the sector. A file that is not 44.1 kHz stereo is converted.

@@ -3,6 +3,7 @@
 
 #include "deckcast/dub/cd_copy.hpp"
 
+#include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/time_format.hpp"
 
 #include <algorithm>
@@ -19,6 +20,9 @@ constexpr const char* kBinName = "copy.bin";
 
 /// The name of the CUE sheet of the image.
 constexpr const char* kCueName = "copy.cue";
+
+/// The name of the R-W data of the image.
+constexpr const char* kCdgName = "copy.cdg";
 
 /// The space that the image keeps free in the folder, for the CUE sheet and the file system.
 constexpr u64 kSpareBytes = 16U * 1024U * 1024U;
@@ -45,6 +49,21 @@ void remove_image(const CopyImage& image) {
     std::error_code ec;
     std::filesystem::remove(image.bin, ec);
     std::filesystem::remove(image.cue, ec);
+    if (!image.cdg.empty()) {
+        std::filesystem::remove(image.cdg, ec);
+        std::filesystem::remove(midi_file_for(image.cdg), ec);
+    }
+}
+
+/// Gives the R-W data of an open image file as a subcode source for the writer.
+cd::BurnSource image_subcode(std::ifstream& in) {
+    return [&in](std::span<u8> out) -> Result<void> {
+        in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        if (in.gcount() != static_cast<std::streamsize>(out.size())) {
+            return fail(ErrorCode::io, "The R-W data of the image is shorter than the disc");
+        }
+        return {};
+    };
 }
 
 /// Gives the audio of an open image file as a source for the writer or the verification.
@@ -152,7 +171,15 @@ Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& 
     if (auto valid = cd::validate_layout(image.layout); !valid.ok()) {
         return valid.error();
     }
-    const u64 bytes = static_cast<u64>(cd::layout_sectors(image.layout)) * cd::sector_bytes;
+    std::optional<CdgFormat> cdg;
+    if (settings.cdg && source.raw != nullptr) {
+        cdg = detect_cdg(*source.raw, source.toc);
+        if (cdg && !cdg->graphics()) {
+            cdg.reset();
+        }
+    }
+    const s32 sectors = cd::layout_sectors(image.layout);
+    const u64 bytes = static_cast<u64>(sectors) * (cd::sector_bytes + (cdg ? cd::subcode_bytes : 0));
     if (auto space = check_temp_space(settings.temp_dir, bytes); !space.ok()) {
         return space.error();
     }
@@ -170,7 +197,7 @@ Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& 
                 out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
                 return out ? Result<void>{} : fail(ErrorCode::io, "Cannot write the image file");
             },
-            part(0.1, 1.0));
+            part(0.1, cdg ? 0.8 : 1.0));
         if (!rip.ok()) {
             out.close();
             remove_image(image);
@@ -184,6 +211,29 @@ Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& 
             remove_image(image);
             return fail(ErrorCode::io, "Cannot write the image file " + image.bin.string());
         }
+    }
+    if (cdg) {
+        // One track file for the whole disc, from LBA 0, in the order of the audio stream.
+        image.cdg = settings.temp_dir / kCdgName;
+        const TrackFile whole{0, 1, 0, sectors, 0, 0};
+        const std::filesystem::path outputs[] = {image.cdg};
+        CdgSettings with;
+        with.overwrite = true;
+        auto ripped = rip_cdg(
+            *source.raw, source.toc, *cdg, std::span<const TrackFile>(&whole, 1), outputs, with,
+            [&progress](usize, f64 p) {
+                if (progress) {
+                    progress(0.8 + 0.2 * p);
+                }
+            },
+            cancel);
+        if (!ripped.ok()) {
+            remove_image(image);
+            return ripped.error().code == ErrorCode::conflict && cancelled(cancel)
+                       ? fail(ErrorCode::conflict, "The copy was cancelled")
+                       : Result<CopyImage>(ripped.error());
+        }
+        image.layout.rw_subcode = true;
     }
     image.cue_sheet = copy_cue_sheet(image.layout, kBinName);
     if (auto written = formats::write_cue(image.cue, image.cue_sheet); !written.ok()) {
@@ -227,12 +277,22 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
             return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
         }
         const f64 base = share * static_cast<f64>(copy - 1);
-        auto written = cd::write_disc(target, image.layout, image_stream(in), options, [&](f64 p) {
+        const cd::BurnProgress on_write = [&](f64 p) {
             if (progress) {
                 progress(base + write_share * p);
             }
             return !cancelled(cancel);
-        });
+        };
+        Result<void> written;
+        if (!image.cdg.empty()) {
+            std::ifstream rw(image.cdg, std::ios::binary);
+            if (!rw) {
+                return fail(ErrorCode::io, "Cannot read the image file " + image.cdg.string());
+            }
+            written = cd::write_disc(target, image.layout, image_stream(in), image_subcode(rw), options, on_write);
+        } else {
+            written = cd::write_disc(target, image.layout, image_stream(in), options, on_write);
+        }
         if (!written.ok()) {
             return written.error();
         }
@@ -279,6 +339,8 @@ Result<CopyImage> read_drive_image(cd::Drive& drive, const CopySettings& setting
     from.q = cd::drive_q_source(drive);
     cd::DriveSectorReader reader(drive, settings.rip.use_c2);
     from.reader = &reader;
+    DriveRawReader raw(drive);
+    from.raw = &raw;
     if (settings.cd_text) {
         if (auto text = drive.read_cd_text(); text.ok()) {
             from.cd_text = std::move(text.value());
