@@ -165,7 +165,7 @@ std::string usage() {
            "                       for a copy with one drive the read offset of the drive, else 0)\n"
            "\n"
            "Options of burn for a data image (.iso or .udf, with --drive, --copies, --write-speed, --test,\n"
-           "--eject and --quiet):\n"
+           "--eject, --verify and --quiet):\n"
            "  --keep-open          Close the session but not the disc, so that a later session can follow\n"
            "  --write-mode M       auto (default), dao or incremental (DVD-R), tao (CD)\n"
            "\n"

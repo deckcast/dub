@@ -781,6 +781,7 @@ int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
     settings.keep_appendable = o.keep_open;
     settings.copies = o.burn.copies;
     settings.eject_when_done = o.burn.eject_when_done;
+    settings.verify = o.burn.verify;
     std::function<void(f64)> progress;
     if (!o.quiet) {
         const char* verb = o.burn.test_write ? "Simulating" : "Writing";
@@ -802,9 +803,14 @@ int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
     for (const auto& disc : r.discs) {
         note(dub::describe_data_disc(disc, o.burn.test_write));
     }
+    bool same = true;
+    for (const auto& checked : r.verified) {
+        note(dub::describe_data_verify(checked));
+        same = same && checked.ok();
+    }
     note(std::string(o.burn.test_write ? "Simulated " : "Wrote ") + std::to_string(r.copies) + " of " +
          std::to_string(o.burn.copies) + " disc(s)");
-    return r.stopped ? 2 : 0;
+    return r.stopped || !same ? 2 : 0;
 }
 
 /// Writes an audio CD from a CUE sheet, one or more times, or a data image (.iso or .udf).

@@ -173,5 +173,48 @@ TEST(DataBurn, RefusalsAndCancel) {
     EXPECT_EQ(result.error().message, "The burn was cancelled");
 }
 
+/// Verifies each disc after the write: the same disc, a sector that cannot be read, and a sector that
+/// reads different data.
+TEST(DataBurn, VerifiesDisc) {
+    test::TestDir dir;
+    const auto iso = dir.path() / "disc.iso";
+    const auto bytes = make_iso(iso);
+    const auto sectors = static_cast<s64>(bytes.size() / 2048);
+    auto state = std::make_shared<BurnerState>();
+    state->profile = cd::profile::dvd_plus_r;
+    state->last_lead_out = 2295104;
+    auto drive = make_drive(state);
+    DataBurnSettings settings;
+    settings.verify = true;
+    auto result = burn_data_image(drive, iso, settings);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    ASSERT_EQ(result.value().verified.size(), 1U);
+    const auto& same = result.value().verified[0];
+    EXPECT_TRUE(same.ok());
+    EXPECT_EQ(same.sectors, sectors);
+    EXPECT_EQ(same.image_md5, same.disc_md5);
+    EXPECT_EQ(same.image_md5.size(), 32U);
+    EXPECT_EQ(describe_data_verify(same), "Verify: the disc is the same as the image (MD5 " + same.disc_md5 + ")");
+
+    state->bad_reads.insert(3);
+    state->sectors.at(20)[100] ^= 0xFF;
+    auto checked = verify_data_disc(drive, iso, 0, sectors);
+    ASSERT_TRUE(checked.ok()) << checked.error().message;
+    EXPECT_FALSE(checked.value().ok());
+    EXPECT_EQ(checked.value().different, (std::vector<s32>{3, 20}));
+    EXPECT_EQ(checked.value().different_count, 2);
+    EXPECT_EQ(checked.value().unreadable, 1);
+    EXPECT_NE(checked.value().image_md5, checked.value().disc_md5);
+    EXPECT_EQ(
+        describe_data_verify(checked.value()),
+        "Verify: 2 of " + std::to_string(sectors) + " sectors are not the same, 1 could not be read, first at LBA 3");
+
+    settings.test_write = true;
+    *state = BurnerState{};
+    auto simulated = burn_data_image(drive, iso, settings);
+    ASSERT_TRUE(simulated.ok()) << simulated.error().message;
+    EXPECT_TRUE(simulated.value().verified.empty());
+}
+
 }  // namespace
 }  // namespace dc::dub

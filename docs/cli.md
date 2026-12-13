@@ -157,7 +157,7 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | DVD+R, DVD+R DL, BD-R | One track, then the session is closed and the disc is finalized, or only the session is closed with `--keep-open` |
 | DVD-RAM, DVD+RW, DVD-RW (restricted overwrite), BD-RE | A write from the start of the disc. A new DVD+RW gets a background format first. Format a new BD-RE before the write |
 
-It uses `--drive`, `--copies`, `--write-speed`, `--test` (CD and DVD-R only), `--eject` and `--quiet`, and these options:
+It uses `--drive`, `--copies`, `--write-speed`, `--test` (CD and DVD-R only), `--eject`, `--verify` and `--quiet`, and these options:
 
 | Option | Effect |
 | --- | --- |
@@ -166,7 +166,7 @@ It uses `--drive`, `--copies`, `--write-speed`, `--test` (CD and DVD-R only), `-
 
 For example: `deckcast-dub-cli burn backup.iso --drive /dev/sr0 --keep-open`.
 
-After each disc, the program shows the media, the size, the first sector and the state of the disc (closed, appendable or written). `--write-speed` sets the speed of CDs. Most DVD and BD drives write at their own speed. Dub cannot verify a data disc yet. The exit status is 2 when you stop the copies before the last disc.
+After each disc, the program shows the media, the size, the first sector and the state of the disc (closed, appendable or written). `--write-speed` sets the speed of CDs. Most DVD and BD drives write at their own speed. With `--verify`, the program reads each sector of the image back from the disc (READ (10)) and compares it with the file. It shows the MD5 of the disc, or the number of sectors that are not the same and the first of them. A sector that the drive cannot read counts as not the same. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
 
 ### Copy an audio CD
 
