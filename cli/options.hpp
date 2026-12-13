@@ -10,6 +10,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -40,6 +41,7 @@ enum class Command {
     erase,         ///< Erase a CD-RW.
     copy,          ///< Copy an audio CD: read it to an image, then write the copies.
     verify,        ///< Compare the disc in the drive with a CUE sheet, sector by sector.
+    build,         ///< Make a data image (.iso or .udf) from files and folders.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -100,6 +102,11 @@ struct Options {
     bool keep_open{false};
     /// The burn command of a data image: the write type of --write-mode.
     cd::DataWriteMode data_mode{cd::DataWriteMode::automatic};
+    /// The settings of the build command. The files and folders come from the arguments, the image from --out
+    /// and --name, and overwrite from --overwrite.
+    DataBuildSettings data_build;
+    /// The name of the image file of the build command. Empty: the label and ".iso" (".udf" for UDF alone).
+    std::string data_build_name;
 };
 
 /// Gives the usage text.

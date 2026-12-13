@@ -92,6 +92,8 @@ std::string usage() {
            "                 file (IMGnnnn.PCD), to PNG or TIFF files\n"
            "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
            "                 GIF, TGA or PCD) and folders of pictures\n"
+           "  build PATH...  Make a data image (.iso or .udf) from files and folders: ISO 9660, Joliet\n"
+           "                 and UDF\n"
            "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
            "  burn ISO       Write a data image (.iso or .udf) to a CD, DVD or BD\n"
            "  copy           Copy the audio CD: read it to an image in the temporary folder, then write\n"
@@ -197,6 +199,16 @@ std::string usage() {
            "                       for a click (default: 8)\n"
            "  --no-cdi             Leave out the CD-i viewer, so that a CD-i player cannot show the disc\n"
            "\n"
+           "Options of build (with --out, --overwrite and --quiet). One folder alone gives its contents to\n"
+           "the root of the image; else each file and folder goes into the root with its name:\n"
+           "  --label L            The volume label (default: the name of the one folder, else DATA)\n"
+           "  --name FILE          The name of the image file (default: the label and .iso, or .udf for\n"
+           "                       UDF alone)\n"
+           "  --fs F               iso, iso+joliet, iso+joliet+udf, iso+udf (default) or udf\n"
+           "  --udf R              The UDF revision: 1.02 (default), 1.50, 2.00, 2.01, 2.50 or 2.60\n"
+           "  --iso-level N        The ISO 9660 level: 1 (8.3 names, default), 2 (31 characters) or 3\n"
+           "                       (also files of 4 GiB and more)\n"
+           "\n"
            "Exit status: 0 when all tracks are secure and accurate (or the disc is not in AccurateRip),\n"
            "2 when the rip ended with problems or the library step failed, and 1 for an error.\n"
            "\n"
@@ -254,6 +266,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, c + " needs the CUE sheet");
             }
             o.burn_cue = args[1];
+        } else if (c == "build") {
+            o.command = Command::build;
         } else if (c == "photocd-make") {
             o.command = Command::photocd_make;
             o.photo_cd.level = fs::PcdLevel::sixteen_base;
@@ -264,6 +278,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                     o.command == Command::verify
                 ? 2
                 : 1;
+        if (o.command == Command::build) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.data_build.sources.emplace_back(args[i]);
+            }
+            if (o.data_build.sources.empty()) {
+                return fail(ErrorCode::invalid_argument, "build needs files or folders");
+            }
+        }
         if (o.command == Command::photocd_make) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.photo_cd_sources.emplace_back(args[i]);
@@ -380,7 +402,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 return fail(ErrorCode::invalid_argument, "Unknown Photo CD colour: " + v.value());
             }
-        } else if (a == "--name" && o.command == Command::photocd_make) {
+        } else if (a == "--name" && (o.command == Command::photocd_make || o.command == Command::build)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -388,7 +410,43 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             if (v.value().empty() || v.value().find_first_of("/\\") != std::string::npos) {
                 return fail(ErrorCode::invalid_argument, "--name needs a file name without a folder");
             }
-            o.photo_cd_name = v.value();
+            (o.command == Command::build ? o.data_build_name : o.photo_cd_name) = v.value();
+        } else if (a == "--label" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.data_build.label = v.value();
+        } else if (a == "--fs" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto systems = parse_file_systems(v.value());
+            if (!systems.ok()) {
+                return fail(ErrorCode::invalid_argument, "--fs: " + systems.error().message);
+            }
+            o.data_build.systems = systems.value();
+        } else if (a == "--udf" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto revision = parse_udf_revision(v.value());
+            if (!revision.ok()) {
+                return fail(ErrorCode::invalid_argument, "--udf: " + revision.error().message);
+            }
+            o.data_build.udf = revision.value();
+        } else if (a == "--iso-level" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 1, 3);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--iso-level needs 1, 2 or 3");
+            }
+            o.data_build.iso_level = *n;
         } else if (a == "--serial" && o.command == Command::photocd_make) {
             auto v = value(a);
             if (!v.ok()) {
@@ -678,6 +736,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         o.photo_cd_make.color = o.photo_cd.color;
         o.photo_cd_make.output = o.settings.output_dir / o.photo_cd_name;
         o.photo_cd_make.overwrite = o.settings.overwrite;
+    }
+    if (o.command == Command::build) {
+        o.data_build.overwrite = o.settings.overwrite;
+        o.data_build.output =
+            o.data_build_name.empty() ? o.settings.output_dir : o.settings.output_dir / o.data_build_name;
     }
     return o;
 }
