@@ -115,6 +115,45 @@ const KindText& text_of(ChecksumKind kind) noexcept {
 
 }  // namespace
 
+/// The digests of a ChecksumSet.
+struct ChecksumSet::State {
+    std::vector<Digest> digests;  ///< One for each kind of the set.
+};
+
+/// Makes a digest for each kind of the set.
+ChecksumSet::ChecksumSet(const ChecksumKinds& kinds) : state_(std::make_unique<State>()) {
+    for (const auto kind : kChecksumKinds) {
+        if (kinds.has(kind)) {
+            state_->digests.push_back(make_digest(kind));
+        }
+    }
+}
+
+/// Ends the digests.
+ChecksumSet::~ChecksumSet() = default;
+
+/// Takes the digests of another set.
+ChecksumSet::ChecksumSet(ChecksumSet&&) noexcept = default;
+
+/// Takes the digests of another set.
+ChecksumSet& ChecksumSet::operator=(ChecksumSet&&) noexcept = default;
+
+/// Gives the bytes to each digest.
+void ChecksumSet::update(std::span<const u8> part) {
+    for (auto& d : state_->digests) {
+        d.update(part);
+    }
+}
+
+/// Ends each digest.
+std::array<std::string, kChecksumKinds.size()> ChecksumSet::finish() {
+    std::array<std::string, kChecksumKinds.size()> hex;
+    for (auto& d : state_->digests) {
+        hex[static_cast<usize>(d.kind)] = d.finish();
+    }
+    return hex;
+}
+
 /// Gives the command-line name.
 const char* checksum_key(ChecksumKind kind) noexcept {
     return text_of(kind).key;
@@ -210,12 +249,7 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
     if (!in) {
         return Error{ErrorCode::not_found, "Cannot open " + path_to_utf8(file)};
     }
-    std::vector<Digest> digests;
-    for (const auto kind : kChecksumKinds) {
-        if (kinds.has(kind)) {
-            digests.push_back(make_digest(kind));
-        }
-    }
+    ChecksumSet digests(kinds);
     std::vector<u8> buffer(usize{1} << 20U);
     u64 done = 0;
     while (in) {
@@ -227,9 +261,7 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
         if (n == 0) {
             break;
         }
-        for (auto& d : digests) {
-            d.update(std::span<const u8>(buffer.data(), n));
-        }
+        digests.update(std::span<const u8>(buffer.data(), n));
         done += n;
         if (progress) {
             progress(done);
@@ -240,9 +272,7 @@ Result<FileDigests> digest_file(const std::filesystem::path& file, const Checksu
     }
     FileDigests d;
     d.file = file;
-    for (auto& g : digests) {
-        d.hex[static_cast<usize>(g.kind)] = g.finish();
-    }
+    d.hex = digests.finish();
     return d;
 }
 

@@ -27,6 +27,7 @@
 | `usb` | Lists the USB drives and memory cards, or writes an image to one or more of them and verifies each drive. See [USB drives](#usb-drives) |
 | `convert IMAGE OUTPUT` | Converts a disc image to another container, with checksum files if asked. See [Convert a disc image](#convert-a-disc-image) |
 | `convert-audio FILE...` | Converts audio files to another format. See [Convert audio files](#convert-audio-files) |
+| `check-image IMAGE` | Gives the checksums of each track of a disc image, and checks them against DAT files of Redump, TOSEC or No-Intro. See [Check a disc image](#check-a-disc-image) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
 
@@ -186,6 +187,25 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 | `--checksums` | Write all twenty checksum files |
 
 BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
+
+### Check a disc image
+
+`deckcast-dub-cli check-image IMAGE` gives the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image. A track is hashed as one file of a split BIN/CUE dump holds it: its raw 2352-byte sectors from its index 0 to its end. A pregap that the image does not store (a CUE `PREGAP` command) is hashed as silence, as a dump has it. An ISO, Toast or CDR image is hashed as the file itself. The program reads each container that `convert` reads.
+
+| Option | Effect |
+| --- | --- |
+| `--dat PATH` | A DAT file, or a folder with DAT files (`.dat` and `.xml`, also in subfolders). Give it more than once for more DATs. The program reads the Logiqx XML form (Redump, No-Intro and most TOSEC DATs) and the older clrmamepro text form |
+| `--checksum LIST` | Also give these checksums of each track. LIST has the names of `convert --checksum` |
+
+With DAT files, the program finds each track by its SHA-1, or by its size and CRC-32 when the DAT has no SHA-1. Each checksum that the DAT and the track both have must agree. Then it takes the game with the most matching tracks, and writes one of these results:
+
+| Result | Meaning |
+| --- | --- |
+| Verified | Each track matches a file of the game, and the game has no other data file (the CUE sheet does not count). The dump is a good dump |
+| Partial match | Some tracks match, but not all, or the game has more data files. A track differs from the DAT, or the dump is not complete |
+| Not in the DAT files | No track matches. The dump can be good if the DATs do not have this disc |
+
+For example: `deckcast-dub-cli check-image "Game (Europe).cue" --dat ~/dats/redump`. The exit status is 0 when the disc is verified or no DAT is given, 2 when DATs are given and the disc is not verified, and 1 on an error.
 
 ### Convert audio files
 

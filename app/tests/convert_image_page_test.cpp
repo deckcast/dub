@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 
@@ -169,6 +170,55 @@ TEST(ConvertImagePage, ReadsAndConvertsAnImage) {
     page.set_overwrite(true);
     f.convert(page);
     EXPECT_TRUE(page.last_report().has_value()) << page.notice_text();
+}
+
+/// Checks that "Check tracks" fills the CRC-32, SHA-1 and DAT columns, and verifies the disc against a DAT file.
+TEST(ConvertImagePage, ChecksTheTracksAgainstADat) {
+    Fixture f;
+    ConvertImagePage page(f.root, f.shell, f.posts.poster(), f.settings);
+    const auto cue = make_disc(f.dir.path(), true);
+    f.open(page, cue);
+    ASSERT_EQ(page.state(), ConvertImagePage::State::ready) << page.notice_text();
+
+    // Without DAT files: the checksums only.
+    page.start_check();
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_check().has_value()) << page.notice_text();
+    const auto& items = page.last_check()->items;
+    ASSERT_EQ(items.size(), 2U);
+    const auto& model = page.track_model();
+    EXPECT_EQ(model.cell(0, 7), items[0].of(ChecksumKind::crc32));
+    EXPECT_EQ(model.cell(1, 8), items[1].of(ChecksumKind::sha1));
+    EXPECT_NE(page.notice_text().find("checksums of the tracks are ready"), std::string::npos) << page.notice_text();
+
+    // A DAT with both tracks verifies the disc.
+    std::string dat = "<?xml version=\"1.0\"?>\n<datafile><header><name>Test</name></header>\n<game name=\"Mixed\">\n";
+    for (usize i = 0; i < items.size(); ++i) {
+        dat += "<rom name=\"Mixed (Track " + std::to_string(i + 1) + ").bin\" size=\"" +
+               std::to_string(items[i].bytes) + "\" crc=\"" + items[i].of(ChecksumKind::crc32) + "\" sha1=\"" +
+               items[i].of(ChecksumKind::sha1) + "\"/>\n";
+    }
+    dat += "</game>\n</datafile>\n";
+    write_text(f.dir.path() / "test.dat", dat);
+    page.set_dat_paths(" " + path_to_utf8(f.dir.path() / "test.dat") + " ; ");
+    EXPECT_EQ(f.settings.convert_dat_paths, " " + path_to_utf8(f.dir.path() / "test.dat") + " ; ");
+    page.start_check();
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_check().has_value()) << page.notice_text();
+    EXPECT_EQ(page.last_check()->verdict.status, DatVerdict::Status::verified);
+    EXPECT_EQ(model.cell(1, 9), "Mixed (Track 2).bin");
+    EXPECT_NE(page.notice_text().find("Verified good dump"), std::string::npos) << page.notice_text();
+
+    // A DAT file that is missing gives an error notice.
+    page.set_dat_paths(path_to_utf8(f.dir.path() / "missing.dat"));
+    page.start_check();
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_FALSE(page.last_check().has_value());
+    EXPECT_NE(page.notice_text().find("The check failed"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.state(), ConvertImagePage::State::ready);
 }
 
 /// Checks that an image without a data track cannot go to an ISO file, and that a file that is not an image gives a

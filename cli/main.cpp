@@ -12,6 +12,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc.hpp>
@@ -1209,6 +1210,65 @@ int run_convert(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Gives the checksums of each track of a disc image (or of an ISO file) and checks them against the DAT files.
+/// The exit status is 0 when the disc is verified or no DAT is given, 2 when DAT files are given and the disc is not
+/// verified, and 1 on an error.
+int run_check_image(const dub::cli::Options& o) {
+    auto dats = dub::read_dats(o.dats);
+    if (!dats.ok()) {
+        note("deckcast-dub-cli: " + dats.error().message);
+        return 1;
+    }
+    const dub::DatIndex index(std::move(dats.value()));
+    if (!o.quiet && !o.dats.empty()) {
+        note("DAT files: " + std::to_string(index.dats().size()) + ", games: " + std::to_string(index.games()));
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 f) { std::fprintf(stderr, "\rChecksums %3.0f%%", f * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto check = dub::check_disc_image(o.check_image, o.check_kinds, index, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!check.ok()) {
+        note("deckcast-dub-cli: " + check.error().message);
+        return 1;
+    }
+    const auto& c = check.value();
+    auto kinds = o.check_kinds;
+    kinds.mask |= dub::dat_checksums().mask;
+    for (usize i = 0; i < c.items.size(); ++i) {
+        const auto& item = c.items[i];
+        std::string head = item.label;
+        if (item.track != 0) {
+            head += std::string("  ") + dc::fs::to_string(item.mode);
+        }
+        std::printf("%s  %llu bytes\n", head.c_str(), static_cast<unsigned long long>(item.bytes));
+        for (const auto kind : dub::kChecksumKinds) {
+            if (kinds.has(kind)) {
+                std::printf("  %-12s %s\n", dub::checksum_name(kind), item.of(kind).c_str());
+            }
+        }
+        if (!o.dats.empty()) {
+            const auto& rom = c.verdict.item_roms[i];
+            std::printf("  %-12s %s\n", "DAT", rom.empty() ? "(no match)" : rom.c_str());
+        }
+    }
+    if (o.dats.empty()) {
+        return 0;
+    }
+    const auto& v = c.verdict;
+    if (v.status == dub::DatVerdict::Status::unknown) {
+        std::printf("%s\n", dub::to_string(v.status));
+        return 2;
+    }
+    std::printf("%s: %s (%s), %zu of %zu files\n", dub::to_string(v.status), v.game.c_str(), v.dat.c_str(), v.matched,
+                v.expected);
+    return v.status == dub::DatVerdict::Status::verified ? 0 : 2;
+}
+
 /// Converts the audio files one after the other, and writes the path of each output file. A file that fails gets a
 /// message, and the exit status is 1 when a file failed.
 int run_convert_audio(const dub::cli::Options& o) {
@@ -1303,6 +1363,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::usb: return run_usb(options.value());
         case dub::cli::Command::scan: return run_scan(options.value());
         case dub::cli::Command::convert: return run_convert(options.value());
+        case dub::cli::Command::check_image: return run_check_image(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());

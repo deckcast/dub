@@ -11,6 +11,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/drive_tools.hpp>
@@ -51,6 +52,7 @@ enum class Command {
     scan,           ///< Examine a folder and tell the tasks that agree with it.
     convert,        ///< Convert a disc image to another container (Convert › Disc image).
     convert_audio,  ///< Convert audio files to another format (Convert › Audio files).
+    check_image,    ///< Give the checksums of each track of a disc image, and check them against DAT files.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -137,7 +139,10 @@ struct Options {
     /// --format or the extension of the output, the checksum files from --md5, --sha1, --sha256 and --checksums,
     /// and overwrite from --overwrite.
     ImageConvertSettings convert;
-    bool convert_format_given{false};  ///< True when --format sets the container of the convert command.
+    std::filesystem::path check_image;        ///< The disc image of the check-image command.
+    std::vector<std::filesystem::path> dats;  ///< The DAT files and folders of --dat.
+    ChecksumKinds check_kinds;                ///< The extra checksums of check-image (--checksum).
+    bool convert_format_given{false};         ///< True when --format sets the container of the convert command.
     /// The settings of the convert-audio command: the inputs come from the arguments, the folder from --out, and the
     /// rest from --format, --rate, --bits, --dither, --bitrate, --dsd-rate, --no-tags and --overwrite.
     AudioConvertSettings audio_convert;

@@ -14,7 +14,7 @@ namespace dc::dub::app {
 namespace {
 
 /// The columns of the track table.
-enum Col : usize { kNumber, kSession, kMode, kStart, kLength, kPregap, kIsrc, kColumnCount };
+enum Col : usize { kNumber, kSession, kMode, kStart, kLength, kPregap, kIsrc, kCrc32, kSha1, kDat, kColumnCount };
 
 /// Gives the table columns.
 std::vector<ui::Column> track_columns() {
@@ -27,9 +27,10 @@ std::vector<ui::Column> track_columns() {
         c.sortable = false;
         return c;
     };
-    return {col("#", 44, 0, true),     col("Session", 70, 0, true), col("Type", 90, 1, false),
-            col("Start", 90, 0, true), col("Length", 90, 0, true),  col("Pregap", 80, 0, true),
-            col("ISRC", 136, 0, false)};
+    return {col("#", 44, 0, true),      col("Session", 72, 0, true), col("Type", 80, 0, false),
+            col("Start", 76, 0, true),  col("Length", 76, 0, true),  col("Pregap", 82, 0, true),
+            col("ISRC", 116, 0, false), col("CRC-32", 82, 0, false), col("SHA-1", 270, 0, false),
+            col("DAT", 80, 1, false)};
 }
 
 /// Gives the names of the output containers, in the order of kImageOutputs.
@@ -140,6 +141,20 @@ void ConvertImagePage::build() {
         }
     });
 
+    auto& dat_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    dat_row.set_align(ui::Align::center);
+    auto& dat_caption = dat_row.emplace<ui::Label>("DAT files", ui::TextRole::caption);
+    dat_caption.set_fixed_size({96, 0});
+    dat_field_ = &dat_row.emplace<ui::TextField>(settings_.convert_dat_paths,
+                                                 "Redump, TOSEC or No-Intro DAT files or folders, separated by ;");
+    dat_field_->set_flex(1);
+    dat_field_->on_change([this](const std::string& text) { settings_.convert_dat_paths = text; });
+    dat_button_ = &dat_row.emplace<ui::Button>("Add DAT...");
+    dat_button_->on_click([this] { choose_dat(); });
+    check_button_ = &dat_row.emplace<ui::Button>("Check tracks");
+    check_button_->set_tooltip("Give the CRC-32 and the SHA-1 of each track, and check them against the DAT files");
+    check_button_->on_click([this] { start_check(); });
+
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
         auto& n = page.emplace<ui::Notice>(kind, "");
@@ -236,6 +251,7 @@ void ConvertImagePage::open_image(const std::filesystem::path& image) {
 /// Keeps the image, fills the table, suggests an output file next to the input, and shows the losses.
 void ConvertImagePage::apply_plan(std::filesystem::path image, Result<ImageConvertPlan> plan) {
     report_.reset();
+    check_.reset();
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
     if (!plan.ok()) {
@@ -369,8 +385,145 @@ void ConvertImagePage::start_convert() {
     });
 }
 
+namespace {
+
+/// Splits the DAT field at ";" and gives the paths that are not empty.
+std::vector<std::filesystem::path> split_paths(const std::string& text) {
+    std::vector<std::filesystem::path> paths;
+    usize at = 0;
+    while (at <= text.size()) {
+        const auto semi = text.find(';', at);
+        auto item = text.substr(at, semi == std::string::npos ? std::string::npos : semi - at);
+        while (!item.empty() && item.front() == ' ') {
+            item.erase(item.begin());
+        }
+        while (!item.empty() && item.back() == ' ') {
+            item.pop_back();
+        }
+        if (!item.empty()) {
+            paths.push_back(path_from_utf8(item));
+        }
+        if (semi == std::string::npos) {
+            break;
+        }
+        at = semi + 1;
+    }
+    return paths;
+}
+
+}  // namespace
+
+/// Reads the DAT files and checks the tracks on the worker thread, with the progress in the bar.
+void ConvertImagePage::start_check() {
+    if (state_ != State::ready || !plan_) {
+        return;
+    }
+    check_.reset();
+    update_rows();
+    set_state(State::checking);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Checksums");
+    const std::string job = "Check · " + path_to_utf8(image_.filename());
+    shell_.set_job(job, "Starting", 0.0f);
+    auto progress = [this, job](f64 fraction) {
+        post_([this, job, fraction] {
+            if (state_ != State::checking) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(fraction));
+            progress_text_->set_text("Checksums " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+            shell_.set_job(job, "Checksums", static_cast<f32>(fraction));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, image = image_, dats = split_paths(dat_field_->text()), progress] {
+        auto check = [&]() -> Result<DiscCheck> {
+            auto read = read_dats(dats);
+            if (!read.ok()) {
+                return read.error();
+            }
+            const DatIndex index(std::move(read.value()));
+            return check_disc_image(image, {}, index, progress, &cancel_);
+        }();
+        post_([this, check = std::move(check), had_dats = !dats.empty()]() mutable {
+            apply_check(std::move(check));
+            if (check_ && !had_dats) {
+                show_notice(ui::NoticeKind::info, "The checksums of the tracks are ready",
+                            "Add DAT files of Redump, TOSEC or No-Intro to check the tracks against them.");
+            }
+        });
+    });
+}
+
+/// Fills the checksum columns and shows the result of the check.
+void ConvertImagePage::apply_check(Result<DiscCheck> check) {
+    shell_.set_job("", "", 0.0f);
+    set_state(State::ready);
+    if (!check.ok()) {
+        progress_->set_progress(0.0f);
+        progress_text_->set_text("");
+        const bool cancelled = cancel_ && check.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The check was cancelled" : "The check failed", check.error().message);
+        return;
+    }
+    check_ = std::move(check).value();
+    progress_->set_progress(1.0f);
+    progress_text_->set_text("Done");
+    update_rows();
+    const auto& v = check_->verdict;
+    const std::string files = std::to_string(v.matched) + " of " + std::to_string(v.expected) + " files of " + v.game +
+                              (v.dat.empty() ? "" : " (" + v.dat + ")");
+    switch (v.status) {
+        case DatVerdict::Status::verified: show_notice(ui::NoticeKind::success, "Verified good dump", files); break;
+        case DatVerdict::Status::partial:
+            show_notice(ui::NoticeKind::warning, "Partial match",
+                        files + ". The other tracks differ from the DAT, or the dump is not complete.");
+            break;
+        case DatVerdict::Status::unknown:
+            show_notice(ui::NoticeKind::info, "Not in the DAT files",
+                        "No track matches a file of the DAT files. The dump can be good if the DAT does not have "
+                        "this disc.");
+            break;
+    }
+}
+
+/// Puts the paths in the field and the settings.
+void ConvertImagePage::set_dat_paths(const std::string& paths) {
+    dat_field_->set_text(paths);
+    settings_.convert_dat_paths = paths;
+    relayout();
+}
+
+/// Shows the file dialog for DAT files, then adds the chosen files to the field.
+void ConvertImagePage::choose_dat() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::open;
+    options.title = "Add a DAT file";
+    options.filters = {{"DAT files", {"*.dat", "*.xml"}}, {"All files", {"*"}}};
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        std::string text = dat_field_->text();
+        for (const auto& p : result.paths) {
+            text += (text.empty() ? "" : ";") + path_to_utf8(p);
+        }
+        set_dat_paths(text);
+    });
+}
+
 /// Asks the worker to stop after the next part.
 void ConvertImagePage::cancel() {
+    if (state_ == State::checking) {
+        cancel_ = true;
+        progress_text_->set_text("Cancelling...");
+        return;
+    }
     if (state_ == State::converting) {
         cancel_ = true;
         progress_text_->set_text("Cancelling...");
@@ -442,6 +595,16 @@ void ConvertImagePage::update_rows() {
             row[kLength] = format_msf(t.end - t.start);
             row[kPregap] = t.start > t.pregap ? format_msf(t.start - t.pregap) : "";
             row[kIsrc] = t.isrc;
+            if (check_) {
+                const auto& items = check_->items;
+                for (usize i = 0; i < items.size(); ++i) {
+                    if (items[i].track == t.number || (items[i].track == 0 && items.size() == 1)) {
+                        row[kCrc32] = items[i].of(ChecksumKind::crc32);
+                        row[kSha1] = items[i].of(ChecksumKind::sha1);
+                        row[kDat] = check_->verdict.item_roms[i];
+                    }
+                }
+            }
             rows.push_back(std::move(row));
         }
     }
@@ -459,6 +622,9 @@ void ConvertImagePage::set_state(State state) {
     image_field_->set_enabled(idle);
     browse_button_->set_enabled(idle);
     read_button_->set_enabled(idle);
+    dat_field_->set_enabled(idle);
+    dat_button_->set_enabled(idle);
+    check_button_->set_enabled(state == State::ready);
     format_->set_enabled(idle);
     for (auto* box : checksum_boxes_) {
         box->set_enabled(idle);
@@ -466,7 +632,7 @@ void ConvertImagePage::set_state(State state) {
     overwrite_box_->set_enabled(idle);
     output_field_->set_enabled(idle);
     output_button_->set_enabled(idle);
-    cancel_button_->set_enabled(state == State::converting);
+    cancel_button_->set_enabled(state == State::converting || state == State::checking);
     convert_button_->set_enabled(can_convert());
     relayout();
 }

@@ -14,6 +14,8 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +101,30 @@ struct FileDigests {
 
     /// Gives the digest of a kind, or an empty text.
     [[nodiscard]] const std::string& of(ChecksumKind kind) const noexcept { return hex[static_cast<usize>(kind)]; }
+};
+
+/// Calculates the selected digests of bytes that come in parts, for example the sectors of a track.
+class ChecksumSet {
+public:
+    /// Starts the digests of a set of kinds.
+    explicit ChecksumSet(const ChecksumKinds& kinds);
+    /// Ends the digests.
+    ~ChecksumSet();
+    /// Takes the digests of another set.
+    ChecksumSet(ChecksumSet&&) noexcept;
+    /// Takes the digests of another set.
+    ChecksumSet& operator=(ChecksumSet&&) noexcept;
+
+    /// Adds bytes to each digest.
+    void update(std::span<const u8> part);
+
+    /// Ends each digest and gives its hexadecimal digits at the index of its kind; the other kinds are empty. Call
+    /// it one time, after the last update().
+    [[nodiscard]] std::array<std::string, kChecksumKinds.size()> finish();
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
 };
 
 /// Calculates the selected digests of a file in one read, in parts. The progress gives the bytes that are done. It

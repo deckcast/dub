@@ -30,6 +30,7 @@
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
+#include "deckcast/dub/dat_verify.hpp"
 #include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
@@ -790,5 +791,44 @@ void BM_AllChecksums16MiB(benchmark::State& state) {
     std::filesystem::remove(file, ignored);
 }
 BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
+
+/// Checks a BIN/CUE image of two audio tracks (about 16 MiB) against a DAT of 10,000 games: the CRC-32, MD5, SHA-1
+/// and SHA-256 of each track, and the look-up of the tracks.
+void BM_CheckImage16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_check";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kSectors = 7134;
+    {
+        std::vector<char> bin(kSectors * 2352);
+        for (std::size_t i = 0; i < bin.size(); ++i) {
+            bin[i] = static_cast<char>(i * 131 + (i >> 9));
+        }
+        std::ofstream(folder / "disc.bin", std::ios::binary)
+            .write(bin.data(), static_cast<std::streamsize>(bin.size()));
+        std::ofstream(folder / "disc.cue") << "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+                                              "  TRACK 02 AUDIO\n    INDEX 01 00:40:00\n";
+    }
+    dub::Dat dat;
+    dat.name = "Bench";
+    for (int g = 0; g < 10'000; ++g) {
+        dub::DatGame game;
+        game.name = "Game " + std::to_string(g);
+        game.roms.push_back({"Track 1.bin", 1000, "00000000", "", std::to_string(g), ""});
+        dat.games.push_back(std::move(game));
+    }
+    const dub::DatIndex index({std::move(dat)});
+    for (auto _ : state) {
+        auto check = dub::check_disc_image(folder / "disc.cue", {}, index);
+        if (!check.ok()) {
+            state.SkipWithError("The check failed");
+            break;
+        }
+        benchmark::DoNotOptimize(check.value().items.size());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(kSectors * 2352));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_CheckImage16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace
