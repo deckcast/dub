@@ -7,6 +7,7 @@
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <string>
