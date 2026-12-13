@@ -146,7 +146,7 @@ class Fake:
         self.seeks = []
         self.w32(0x28, OLD_LINEA)  # the line-A vector of the system
         if cartridge:
-            self.w16(CART + 0x105E, 0x20)  # FMV_STS: ready for a sector
+            self.w16(CART + 0x105E, 0x2000)  # FMV_STS bit 13: ready for a sector
 
     # ---- Registers and memory ----
 
@@ -422,6 +422,8 @@ class Fake:
             if ctrl & 1:
                 self.overruns += 1
                 continue
+            if kind == 1:  # CD-RTOS gives 2304 bytes of an audio sector (seen in MAME)
+                data = data[:2304]
             self.uc.mem_write(self.r32(cell + 10), data)
             self.w32(cell + 24, len(data))
             self.uc.mem_write(cell, bytes([ctrl | 1]))

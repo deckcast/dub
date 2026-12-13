@@ -80,6 +80,7 @@
 #define FMV_PICS 0xE040A4UL
 #define FMV_SYSCMD 0xE040C0UL
 #define FMV_VIDCMD 0xE040C2UL
+#define FMV_STRM 0xE040C4UL
 #define FMA_CMD 0xE03000UL
 #define FMA_STRM 0xE03008UL
 #define FMA_IER 0xE0301CUL
@@ -168,6 +169,7 @@ typedef struct Player {
     u32 scrpos;
     u32 fed;
     u32 fed_video;
+    u8 vstream; /* the video stream that the decoder takes (0xE0 to 0xEF) */
     u32 waits;
     u32 old_linea;
     u32 started_ms;
@@ -381,6 +383,8 @@ static void mpeg_reset(Player* p) {
     REG32(FMV_DECWIN) = p->decwin;
     REG32(FMV_SCRPOS) = p->scrpos;
     REG16(FMV_VIDCMD) = 0x0008;
+    REG16(FMV_STRM) = 0;
+    p->vstream = 0xE0;
     p->playing = 0;
 }
 
@@ -409,6 +413,11 @@ static void send_pack(Player* p, const u8* pack, u8 id) {
     if ((id & 0xE0) == 0xC0) {
         REG16(FMA_CMD) = 0x8000;
     } else {
+        if ((id & 0xF0) == 0xE0 && id != p->vstream) {
+            /* A still is on stream 1 or 2: the decoder takes only the stream it is set to. */
+            p->vstream = id;
+            REG16(FMV_STRM) = id & 0x0F;
+        }
         REG16(FMV_SYSCMD) = 0x8000;
         ++p->fed_video;
     }
@@ -416,6 +425,13 @@ static void send_pack(Player* p, const u8* pack, u8 id) {
     }
     if (!t) ++p->waits;
     ++p->fed;
+}
+
+/// Clears the bytes of a pack after the bytes that the drive wrote. The drive gives 2304
+/// bytes of an audio sector (as for ADPCM). The last 20 bytes of an MPEG audio pack on a
+/// Video CD are zero, so the pack stays correct.
+static void clear_tail(u8* pack, u32 count) {
+    while (count < PACK_BYTES) pack[count++] = 0;
 }
 
 /// Gives the next filled cell of a ring, or NULL.
@@ -453,10 +469,11 @@ static void feed(Player* p) {
             ++idle;
             continue;
         }
-        if (!(REG16(FMV_STS) & 0x20)) break; /* the decoder is full */
+        if (!(REG16(FMV_STS) & 0x2000)) break; /* the decoder is full */
         idle = 0;
         --left;
         pack = (const u8*)be32(c + PCL_BUF);
+        clear_tail((u8*)pack, be32(c + PCL_CNT));
         id = pack_stream(pack);
         if (id) send_pack(p, pack, id);
         release_cell(g, c);

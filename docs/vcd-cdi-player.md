@@ -90,7 +90,7 @@ After the lists, each reference is a 16-bit number. A play list refers to items,
 
 1. The player opens the file of the item and goes to its first sector (`I$Seek` to sector × 2048).
 2. It starts the play with `I$SetStt` `SS_Play`. The play control block (PCB) asks for the video channel and the audio channel of the item. Video sectors go to the video list, audio sectors to the audio list and other sectors to the data list. Each list is a ring of play control list (PCL) cells, one sector each: 32 for video, 16 for audio and 16 for data. `PCB_AChan` is 0, thus no sector goes to the ADPCM decoder.
-3. In each clock tick, the player gives the filled cells to the cartridge by DMA channel 1 of the 68070, in supervisor mode (the line-A handler). A pack of an audio stream ($C0 to $DF) goes to the audio decoder. All other packs go to the video decoder. Sectors that are not MPEG packs (empty sectors) are dropped. The rings are taken in turn.
+3. In each clock tick, the player gives the filled cells to the cartridge by DMA channel 1 of the 68070, in supervisor mode (the line-A handler). Before each pack, the player reads the video decoder status at $E0405E. Bit 13 ($2000) set means that the decoder can take more data. A pack of an audio stream ($C0 to $DF) goes to the audio decoder. All other packs go to the video decoder. The video decoder takes only one video stream. When a pack of another video stream comes (a still picture is on stream $E1 or $E2), the player writes the stream number to $E040C4 first. Sectors that are not MPEG packs (empty sectors) are dropped. The rings are taken in turn.
 4. When the video decoder has 5 pictures, the player starts the picture. For a still picture, the player starts the picture at the end of the item.
 5. The item ends when the time of its sectors (75 sectors a second) has passed since the first sector came, or when no sector came for 1 second.
 
@@ -168,18 +168,41 @@ The test does not show that a real player shows the video.
 
 ## Test on a CD-i player
 
-The program was not tested on a CD-i player or with player firmware yet. These items are not sure, and a test in MAME or on a player must show them:
+The program was not tested on a CD-i player yet. It was tested in MAME with player firmware on 13 December 2026.
 
-- The play of `SS_Play` with Video CD sectors (submode video or audio, coding $0F and $7F): which list (video, audio or data) gets the sectors.
-- The pointer position call `PT_Pos` (function 3, as in libcdi).
+### Results in MAME
+
+MAME 0.264 has no MPEG decoder. The tests in it showed these items:
+
+- The player starts from the application identifier `CDI/CDI_DCVC.APP`.
+- `SS_Play` puts Video CD video sectors in the video list (2324 bytes) and audio sectors in the audio list (2304 bytes).
+- `PT_Pos` (function 3) sets the pointer.
+- The text, the keys and the sequence of the lists are correct.
+
+MAME from the master branch (commit ba304bcb or later) has the MPEG decoders of the Digital Video Cartridge (`-dvc vmpeg`). The tests in it showed these items:
+
+- The motion picture and the MPEG audio play, and they start at the same time (less than 0.5 seconds between them).
+- The player goes from one item to the next item.
+- The background still picture of a selection list shows, with the text over it.
+- The keys select an item and go to the next list.
+- At the end of the last list, the program stops and the player shows its menu again.
+
+The tests found two errors, which are now repaired:
+
+- The status bit for "the decoder can take data" is bit 13 ($2000) of the word at $E0405E, not bit 5. With bit 5, the player did not give packs to the decoder. libcdi of cdi-sdk has the same error.
+- The decoder ignored the packs of a still picture (stream $E1) until the player selected the stream.
+
+These items are not sure yet, and only a test on a CD-i player can show them:
+
+- The status bit and the stream selection on the real cartridge.
 - `I$Seek` to sector × 2048 in a real-time file, for items that start at an entry point.
-- The image coding instruction `$C0040001` (external video as backdrop, CLUT7 in plane A), from libcdi.
 
-MAME 0.264 has the cartridge but does not show the MPEG picture under plane A (see the cdi-sdk page "CD-i hardware"). The keys, the text and the sequence of the items can be tested in it.
+### How to do the test
 
-1. Make a Video CD with Dub (when the authoring is available), or put the `CDI` folder from `vcd_cdi_folder` on a test disc.
-2. Make a CHD file from the CUE sheet with `chdman createcd`.
-3. Start MAME with the `cdimono1` machine, the Digital Video Cartridge, your own player firmware and the CHD file.
-4. Select the disc on the player menu.
+1. Make the test discs: `python3 player/vcd/make_test_vcd.py vcd --module FILE` and `python3 player/vcd/make_test_vcd.py menu --menu --module FILE`. FILE is the program module from `vcd_player_module`. The script needs FFmpeg.
+2. Make a CHD file from each CUE sheet with `chdman createcd`.
+3. Put your own `cdimono1` firmware and the Digital Video Cartridge firmware in a ROM folder.
+4. Start MAME: `mame cdimono1 -dvc vmpeg -rompath ROMS -cdrom vcd.chd`.
+5. Select the disc on the player menu.
 
 Do not commit firmware or disc images with firmware.
