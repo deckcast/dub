@@ -21,6 +21,8 @@
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
+#include <deckcast/dub/usb_write.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/net/metadata.hpp>
 
 #include <atomic>
@@ -109,6 +111,14 @@ public:
     /// Runs one drive tool on a drive and gives the lines of its result. See run_drive_tool().
     [[nodiscard]] virtual Result<std::vector<std::string>> drive_tool(const std::string& drive,
                                                                       const DriveToolRequest& request) = 0;
+    /// Lists the removable drives that Burn › USB drive can write. See dc::fs::list_removable_drives().
+    [[nodiscard]] virtual std::vector<fs::RemovableDrive> usb_drives() = 0;
+    /// Writes an image to removable drives from the first sector, and verifies them. See write_usb_devices().
+    [[nodiscard]] virtual Result<UsbWriteResult> write_usb(const std::filesystem::path& image,
+                                                           const std::vector<std::string>& devices,
+                                                           const UsbWriteSettings& settings,
+                                                           const std::function<void(f64)>& progress,
+                                                           const std::atomic<bool>* cancel) = 0;
 };
 
 /// Makes the cover of the demo album: a PNG image of 320 by 320 pixels.

@@ -24,6 +24,7 @@
 | `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `drive` | Runs a drive tool: shows the drive, locks the tray, closes a track, a session or the disc, sets the read speed or the DVD region, formats a BD-RE, or shows a sector. See [Drive tools](#drive-tools) |
+| `usb` | Lists the USB drives and memory cards, or writes an image to one or more of them and verifies each drive. See [USB drives](#usb-drives) |
 | `help` | Shows the options |
 
 ## Options
@@ -284,6 +285,20 @@ Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
 | `raw-sector LBA` | Shows a CD sector as on the disc (2352 bytes and 96 bytes of sub-channel) |
 
 `--yes` skips the question of `close-disc` and the formats, for scripts. `set-region` always asks. For example: `deckcast-dub-cli drive sector 16 --drive /dev/sr0` shows the volume descriptor of an ISO 9660 disc.
+
+### USB drives
+
+`deckcast-dub-cli usb` lists the removable drives: USB drives and memory cards. The drive of the system is never in the list. Each line gives the device name, the model, the bus, the size and the mounted volumes.
+
+`deckcast-dub-cli usb IMAGE --to DEV` writes the image file to the drive as it is, from the first sector. Use more than one `--to` to write more than one drive at the same time: Dub reads the image one time and writes each part to each drive. Dub unmounts the volumes of each drive before the write. After the write, Dub reads each drive again and compares it with the image (MD5 and the first different byte).
+
+| Option | Effect |
+| --- | --- |
+| `--to DEV` | A drive to write: `/dev/sdb` on Linux, `\\.\PhysicalDrive2` on Windows, `disk4` on macOS. Only a drive of the list is accepted |
+| `--no-verify` | Do not read each drive again after the write |
+| `--yes` | Do not ask before the write. Without it, the program shows each drive and asks you to type `yes` |
+
+The write removes all data on each drive. A cancelled write gives a drive that you cannot use until you write it again. On Linux and macOS, the program needs write access to the device (for example the `disk` group, or `sudo`). On Windows, run it as an administrator. The exit status is 2 when a drive failed or the verify found a difference. For example: `deckcast-dub-cli usb debian.iso --to /dev/sdb --to /dev/sdc`.
 
 ## Exit status
 

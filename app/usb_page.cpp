@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "usb_page.hpp"
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/dub/time_format.hpp>
+
+#include <algorithm>
+#include <utility>
+
+namespace dc::dub::app {
+
+namespace {
+
+/// The columns of the drive table.
+enum Col : usize { kDevice, kModel, kBus, kSize, kMounted, kStatus, kColumnCount };
+
+/// Gives the table columns.
+std::vector<ui::Column> drive_columns() {
+    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
+        ui::Column c;
+        c.title = std::move(title);
+        c.width = width;
+        c.flex = flex;
+        c.numeric = numeric;
+        c.sortable = false;
+        return c;
+    };
+    return {col("Device", 150, 0, false), col("Model", 180, 2, false), col("Bus", 70, 0, false),
+            col("Size", 90, 0, true),     col("Mounted at", 140, 1, false), col("Status", 240, 1, false)};
+}
+
+/// Joins texts with a comma and a space.
+std::string join(const std::vector<std::string>& texts) {
+    std::string out;
+    for (const auto& t : texts) {
+        out += (out.empty() ? "" : ", ") + t;
+    }
+    return out;
+}
+
+}  // namespace
+
+/// Keeps the references, makes the widgets and lists the drives.
+UsbPage::UsbPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
+    : root_(root),
+      shell_(shell),
+      post_(std::move(post)),
+      source_(source),
+      settings_(settings),
+      model_(std::make_shared<ui::StringTableModel>()) {
+    build();
+    refresh_drives();
+    set_state(State::idle);
+}
+
+/// Stops a write and waits for the worker.
+UsbPage::~UsbPage() {
+    cancel_ = true;
+    wait_for_worker();
+}
+
+/// Lays out the page from the top: header, notices, drive list, write row, progress.
+void UsbPage::build() {
+    auto& page = shell_.page(Page::burn_usb);
+    page.set_gap(12.0f);
+
+    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    header.set_align(ui::Align::center);
+    header.emplace<ui::Label>("Write an image to a USB drive", ui::TextRole::heading);
+    image_field_ = &header.emplace<ui::TextField>("", "Image file (.iso, .img)");
+    image_field_->set_flex(1);
+    image_field_->on_change([this](const std::string& /*text*/) { set_state(state_); });
+    browse_button_ = &header.emplace<ui::Button>("Browse...");
+    browse_button_->on_click([this] { choose_image(); });
+
+    for (const auto kind :
+         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
+        auto& n = page.emplace<ui::Notice>(kind, "");
+        n.set_visible(false);
+        notices_.push_back(&n);
+    }
+
+    auto& list_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    list_row.set_align(ui::Align::center);
+    hint_ = &list_row.emplace<ui::Label>(
+        "Choose the drives to write. Ctrl+click (Command+click on macOS) chooses more than one.",
+        ui::TextRole::caption);
+    hint_->set_flex(1);
+    refresh_button_ = &list_row.emplace<ui::Button>("Refresh");
+    refresh_button_->on_click([this] { refresh_drives(); });
+
+    table_ = &page.emplace<ui::Table>(drive_columns(), model_, ui::SelectionMode::multiple);
+    table_->set_flex(1);
+    table_->set_grid_lines(ui::GridLines::both);
+    table_->on_selection_change([this] { read_selection(); });
+
+    auto& write_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    write_row.set_align(ui::Align::center);
+    verify_box_ = &write_row.emplace<ui::CheckBox>("Verify each drive after the write", settings_.usb_verify);
+    verify_box_->on_change([this](bool on) { settings_.usb_verify = on; });
+    verify_box_->set_flex(1);
+    cancel_button_ = &write_row.emplace<ui::Button>("Cancel");
+    cancel_button_->on_click([this] { cancel(); });
+    write_button_ = &write_row.emplace<ui::Button>("Write", ui::ButtonKind::primary);
+    write_button_->on_click([this] { confirm_write(); });
+
+    auto& progress_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
+    progress_row.set_align(ui::Align::center);
+    progress_ = &progress_row.emplace<ui::ProgressBar>(0.0f);
+    progress_->set_flex(1);
+    progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
+    progress_text_->set_fixed_size({220, 0});
+}
+
+/// Starts a job on a new worker thread, after the previous one ended.
+void UsbPage::run_worker(std::function<void()> job) {
+    wait_for_worker();
+    cancel_ = false;
+    worker_ = std::thread(std::move(job));
+}
+
+/// Joins the worker thread.
+void UsbPage::wait_for_worker() {
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+/// Asks the source for the drives, keeps the chosen drives that are still there, and preselects the only drive.
+void UsbPage::refresh_drives() {
+    if (state_ == State::writing) {
+        return;
+    }
+    drives_ = source_.usb_drives();
+    status_.assign(drives_.size(), "");
+    std::erase_if(chosen_, [this](const std::string& device) {
+        return std::none_of(drives_.begin(), drives_.end(),
+                            [&device](const fs::RemovableDrive& d) { return d.device == device; });
+    });
+    update_rows();
+    if (drives_.size() == 1 && chosen_.empty()) {
+        chosen_.push_back(drives_.front().device);
+        table_->preselect(0);
+    }
+    if (drives_.empty()) {
+        show_notice(ui::NoticeKind::info, "No USB drive or memory card",
+                    "Connect a USB drive or put a card in the reader, then click Refresh.");
+    } else {
+        show_notice(ui::NoticeKind::info, "", "");
+    }
+    set_state(state_);
+}
+
+/// Puts the image in the field.
+void UsbPage::set_image(const std::filesystem::path& image) {
+    image_field_->set_text(path_to_utf8(image));
+    set_state(state_);
+}
+
+/// Keeps the names that are listed, in the order of the list.
+void UsbPage::choose_drives(const std::vector<std::string>& devices) {
+    chosen_.clear();
+    for (const auto& d : drives_) {
+        if (std::find(devices.begin(), devices.end(), d.device) != devices.end()) {
+            chosen_.push_back(d.device);
+        }
+    }
+    set_state(state_);
+}
+
+/// Keeps the device names of the selected rows.
+void UsbPage::read_selection() {
+    std::vector<std::string> devices;
+    for (const usize row : table_->selected_rows()) {
+        if (row < drives_.size()) {
+            devices.push_back(drives_[row].device);
+        }
+    }
+    chosen_ = std::move(devices);
+    set_state(state_);
+}
+
+/// Sets the box and the setting.
+void UsbPage::set_verify(bool verify) {
+    verify_box_->set_checked(verify);
+    settings_.usb_verify = verify;
+}
+
+/// Tells if an image and a drive are chosen and the page is idle.
+bool UsbPage::can_write() const noexcept {
+    return state_ == State::idle && !chosen_.empty() && !image_field_->text().empty();
+}
+
+/// Shows a dialog that names each drive and its volumes, because the write removes all their data.
+void UsbPage::confirm_write() {
+    if (!can_write()) {
+        return;
+    }
+    std::string text = "All data on these drives will be removed:";
+    for (const auto& d : drives_) {
+        if (std::find(chosen_.begin(), chosen_.end(), d.device) != chosen_.end()) {
+            text += "\n" + describe_removable_drive(d);
+        }
+    }
+    text += "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
+    auto dialog = std::make_unique<ui::Dialog>(
+        chosen_.size() == 1 ? "Write to this drive?" : "Write to " + std::to_string(chosen_.size()) + " drives?",
+        560.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(chosen_.size() == 1 ? "Write to the drive" : "Write to the drives",
+                       [this] { post_([this] { start_write(); }); }, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Writes on the worker thread, with the progress in the bar and in the job of the shell.
+void UsbPage::start_write() {
+    if (!can_write()) {
+        return;
+    }
+    const auto image = path_from_utf8(image_field_->text());
+    UsbWriteSettings settings;
+    settings.verify = verify_box_->checked();
+    result_.reset();
+    for (usize i = 0; i < drives_.size(); ++i) {
+        const bool chosen = std::find(chosen_.begin(), chosen_.end(), drives_[i].device) != chosen_.end();
+        status_[i] = chosen ? "Writing" : "";
+    }
+    update_rows();
+    set_state(State::writing);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Writing");
+    const bool verify = settings.verify;
+    auto progress = [this, verify](f64 fraction) {
+        post_([this, verify, fraction] {
+            if (state_ != State::writing) {
+                return;
+            }
+            const bool verifying = verify && fraction >= 0.5;
+            const int percent = static_cast<int>(fraction * 100.0);
+            const std::string step = verifying ? "Verifying" : "Writing";
+            for (usize i = 0; i < status_.size(); ++i) {
+                if (!status_[i].empty()) {
+                    status_[i] = step;
+                }
+            }
+            update_rows();
+            progress_->set_progress(static_cast<f32>(fraction));
+            progress_text_->set_text(step + " " + std::to_string(percent) + "%");
+            shell_.set_job("USB drive", step, static_cast<f32>(fraction));
+            root_.context().invalidate();
+        });
+    };
+    shell_.set_job("USB drive", "Starting", 0.0f);
+    run_worker([this, image, devices = chosen_, settings, progress] {
+        auto result = source_.write_usb(image, devices, settings, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { apply_result(std::move(result)); });
+    });
+}
+
+/// Asks the worker to stop after the next part.
+void UsbPage::cancel() {
+    if (state_ == State::writing) {
+        cancel_ = true;
+        progress_text_->set_text("Cancelling...");
+    }
+}
+
+/// Shows the status of each drive and a notice with the result.
+void UsbPage::apply_result(Result<UsbWriteResult> result) {
+    shell_.set_job("", "", 0.0f);
+    set_state(State::idle);
+    if (!result.ok()) {
+        for (auto& s : status_) {
+            if (!s.empty()) {
+                s = "Not written";
+            }
+        }
+        update_rows();
+        progress_text_->set_text("");
+        const bool cancelled = cancel_ && result.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The write was cancelled. The drives are not usable until you write them again."
+                              : "The write failed",
+                    result.error().message);
+        return;
+    }
+    result_ = std::move(result).value();
+    const bool verify = verify_box_->checked();
+    usize good = 0;
+    for (const auto& r : result_->drives) {
+        good += r.ok() ? usize{1} : usize{0};
+        for (usize i = 0; i < drives_.size(); ++i) {
+            if (drives_[i].device != r.device) {
+                continue;
+            }
+            if (!r.error.empty()) {
+                status_[i] = "Failed: " + r.error;
+            } else if (r.first_difference >= 0) {
+                status_[i] = "Different at byte " + std::to_string(r.first_difference);
+            } else {
+                status_[i] = verify ? "Written and verified" : "Written";
+            }
+        }
+    }
+    update_rows();
+    progress_->set_progress(1.0f);
+    progress_text_->set_text("Done");
+    const std::string detail = result_->image.filename().string() + ", " + format_size(result_->image_bytes) +
+                               ", MD5 " + result_->image_md5;
+    if (result_->ok()) {
+        const usize n = result_->drives.size();
+        show_notice(ui::NoticeKind::success,
+                    std::string(verify ? "Written and verified: " : "Written: ") + std::to_string(n) +
+                        (n == 1 ? " drive" : " drives"),
+                    detail);
+    } else {
+        std::vector<std::string> bad;
+        for (const auto& r : result_->drives) {
+            if (!r.ok()) {
+                bad.push_back(describe_usb_drive(r, verify));
+            }
+        }
+        show_notice(good == 0 ? ui::NoticeKind::error : ui::NoticeKind::warning,
+                    std::to_string(bad.size()) + (bad.size() == 1 ? " drive is not good" : " drives are not good"),
+                    join(bad));
+    }
+}
+
+/// Makes one row for each drive, with the status of the last write.
+void UsbPage::update_rows() {
+    const usize old_count = model_->row_count();
+    std::vector<std::vector<std::string>> rows;
+    for (usize i = 0; i < drives_.size(); ++i) {
+        const auto& d = drives_[i];
+        std::vector<std::string> row(kColumnCount);
+        row[kDevice] = d.device;
+        row[kModel] = d.model.empty() ? "Removable drive" : d.model;
+        row[kBus] = fs::drive_bus_name(d.bus);
+        row[kSize] = format_size(d.size);
+        row[kMounted] = join(d.volumes);
+        row[kStatus] = i < status_.size() ? status_[i] : "";
+        rows.push_back(std::move(row));
+    }
+    model_->set_rows(std::move(rows));
+    if (model_->row_count() != old_count) {
+        table_->rows_changed(root_.context());
+    }
+    root_.context().invalidate();
+}
+
+/// Keeps the state and enables the controls that fit it.
+void UsbPage::set_state(State state) {
+    state_ = state;
+    const bool idle = state == State::idle;
+    image_field_->set_enabled(idle);
+    browse_button_->set_enabled(idle);
+    refresh_button_->set_enabled(idle);
+    table_->set_enabled(idle);
+    verify_box_->set_enabled(idle);
+    cancel_button_->set_enabled(!idle);
+    write_button_->set_enabled(can_write());
+    write_button_->set_text(chosen_.size() > 1 ? "Write to " + std::to_string(chosen_.size()) + " drives" : "Write");
+    relayout();
+}
+
+/// Shows the notice of the kind with the text, and hides the others.
+void UsbPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+    for (auto* n : notices_) {
+        const bool show = !title.empty() && n->kind() == kind;
+        n->set_visible(show);
+        if (show) {
+            n->set_text(title, detail);
+        }
+    }
+    relayout();
+}
+
+/// Gives the accessible name of the visible notice: its title and detail.
+std::string UsbPage::notice_text() const {
+    for (const auto* n : notices_) {
+        if (n->visible()) {
+            return n->accessible_name();
+        }
+    }
+    return {};
+}
+
+/// Shows the file dialog for disc and drive images, then puts the chosen file in the field.
+void UsbPage::choose_image() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::open;
+    options.title = "Choose the image to write";
+    options.filters = {{"Images", {"*.iso", "*.img", "*.bin", "*.raw"}}, {"All files", {"*"}}};
+    if (!image_field_->text().empty()) {
+        options.folder = path_from_utf8(image_field_->text()).parent_path();
+    }
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        set_image(result.paths.front());
+    });
+}
+
+/// Asks for a layout and a repaint.
+void UsbPage::relayout() {
+    root_.context().invalidate_layout();
+    root_.context().invalidate();
+}
+
+}  // namespace dc::dub::app

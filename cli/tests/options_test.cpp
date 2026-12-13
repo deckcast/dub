@@ -452,4 +452,22 @@ TEST(Options, Drive) {
     EXPECT_FALSE(parse_options({"rip", "--yes"}).ok());
 }
 
+/// Reads the usb command: the list, an image with two drives and --no-verify, and refuses an image without
+/// drives and drives without an image.
+TEST(Options, Usb) {
+    auto o = parse_options({"usb"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::usb);
+    EXPECT_TRUE(o.value().usb_image.empty());
+    o = parse_options({"usb", "rescue.img", "--to", "/dev/sdb", "--to", "/dev/sdc", "--no-verify", "--yes"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().usb_image, "rescue.img");
+    EXPECT_EQ(o.value().usb_targets, (std::vector<std::string>{"/dev/sdb", "/dev/sdc"}));
+    EXPECT_FALSE(o.value().usb_verify);
+    EXPECT_TRUE(o.value().yes);
+    EXPECT_FALSE(parse_options({"usb", "rescue.img"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "--to", "/dev/sdb"}).ok());
+    EXPECT_FALSE(parse_options({"burn", "a.iso", "--to", "/dev/sdb"}).ok());
+}
+
 }  // namespace dc::dub::cli

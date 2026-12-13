@@ -222,6 +222,16 @@ public:
         }
         return run_drive_tool(opened.value(), request);
     }
+
+    /// Lists the removable drives of the system.
+    std::vector<fs::RemovableDrive> usb_drives() override { return fs::list_removable_drives(); }
+
+    /// Opens the drives and writes the image.
+    Result<UsbWriteResult> write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
+                                     const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
+                                     const std::atomic<bool>* cancel) override {
+        return write_usb_devices(image, devices, settings, progress, cancel);
+    }
 };
 
 /// Reads the sectors of the audio in memory: the demo "disc" after a demo write. Sectors after the
@@ -586,7 +596,34 @@ public:
         return fail(ErrorCode::invalid_argument, "Unknown drive tool");
     }
 
+    /// Gives the two demo USB drives: a 32 MiB USB stick and an 8 MiB memory card.
+    std::vector<fs::RemovableDrive> usb_drives() override {
+        return {{"demo-usb-1", "DeckCast Demo Stick", fs::DriveBus::usb, kDemoUsbSizes[0], 512, {"/media/demo"}},
+                {"demo-usb-2", "DeckCast Demo Card", fs::DriveBus::sd, kDemoUsbSizes[1], 512, {}}};
+    }
+
+    /// Writes the image to the demo drives in memory. The drives are made at the first write and keep their data.
+    Result<UsbWriteResult> write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
+                                     const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
+                                     const std::atomic<bool>* cancel) override {
+        std::vector<UsbTarget> targets;
+        for (const auto& device : devices) {
+            const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
+            if (index == kDemoUsbSizes.size()) {
+                return fail(ErrorCode::not_found, "There is no demo drive " + device);
+            }
+            if (!usb_[index]) {
+                usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
+            }
+            targets.push_back({device, usb_[index].get()});
+        }
+        return write_usb_image(image, targets, settings, progress, cancel);
+    }
+
 private:
+    /// The sizes of the demo USB drives.
+    static constexpr std::array<u64, 2> kDemoUsbSizes{u64{32} << 20, u64{8} << 20};
+
     /// Gives a blank 80-minute CD-RW.
     static MediaState blank_demo_media() {
         MediaState media;
@@ -652,6 +689,7 @@ private:
     std::filesystem::path last_session_;     ///< The image of the last session that the demo wrote.
     s32 last_start_{0};                      ///< The first sector of that session on the demo disc.
     bool tray_locked_{false};                ///< The demo tray is locked.
+    std::array<std::unique_ptr<fs::MemoryDrive>, 2> usb_;  ///< The demo USB drives, made at the first write.
     cd::RegionState region_{demo_region()};  ///< The DVD region of the demo writer.
     std::vector<u8> written_;                ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;

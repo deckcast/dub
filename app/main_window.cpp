@@ -210,6 +210,7 @@ void MainWindow::build() {
     photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *shell_, post_, settings_);
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);
     burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
+    usb_page_ = std::make_unique<UsbPage>(root_, *shell_, post_, *source_, settings_);
     data_disc_page_->set_burn_action([this](const std::filesystem::path& image) {
         shell_->show(Page::burn_disc);
         burn_page_->open_cue(image);

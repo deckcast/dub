@@ -44,6 +44,7 @@ enum class Command {
     verify,        ///< Compare the disc in the drive with a CUE sheet, sector by sector.
     build,         ///< Make a data image (.iso or .udf) from files and folders.
     drive,         ///< Run a drive tool: show the drive, lock the tray, close the disc, set the region and others.
+    usb,           ///< List the USB drives, or write an image to one or more USB drives.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -98,6 +99,9 @@ struct Options {
     bool erase_full{false};       ///< Erase the whole disc, not only the table of contents.
     bool yes{false};              ///< Erase, or run a drive tool that cannot be undone, without the question.
     DriveToolRequest drive_tool;  ///< The drive command: the tool and its value.
+    std::filesystem::path usb_image;       ///< The usb command: the image to write. Empty lists the drives.
+    std::vector<std::string> usb_targets;  ///< The usb command: the drives of --to.
+    bool usb_verify{true};                 ///< The usb command: verify each drive (off with --no-verify).
     /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a
     /// copy with one drive the read offset of the drive.
     bool verify_offset_given{false};

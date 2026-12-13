@@ -43,9 +43,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "Copy a floppy to an image, to a flux file (SCP or KryoFlux stream) or to another disk, through a floppy "
      "drive, a Greaseweazle or a KryoFlux. Milestone 5 of the roadmap adds this page."},
     {Page::burn_disc, Tab::burn, "burn-disc", "Disc or floppy", ""},
-    {Page::burn_usb, Tab::burn, "burn-usb", "USB drive",
-     "Write an image to one or more USB drives as it is, or make a bootable drive from an ISO, and verify each "
-     "drive. Milestone 3 of the roadmap adds this page."},
+    {Page::burn_usb, Tab::burn, "burn-usb", "USB drive", ""},
     {Page::explore_files, Tab::explore, "explore-files", "Files",
      "Open a disc, a drive or an image, and read or change it: live files, deleted files, and files that only an "
      "earlier session has. Add, replace, rename and delete files, and keep their dates. Milestone 4 of the roadmap "

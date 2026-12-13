@@ -18,6 +18,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -1050,6 +1051,62 @@ int run_drive(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Lists the USB drives, or writes the image to the drives of --to after a question, and verifies them.
+int run_usb(const dub::cli::Options& o) {
+    const auto drives = dc::fs::list_removable_drives();
+    if (o.usb_image.empty()) {
+        if (drives.empty()) {
+            note("No USB drive or memory card");
+        }
+        for (const auto& d : drives) {
+            std::printf("%s\n", dub::describe_removable_drive(d).c_str());
+        }
+        return 0;
+    }
+    for (const auto& target : o.usb_targets) {
+        const bool listed = std::any_of(drives.begin(), drives.end(), [&](const auto& d) {
+            return d.device == target || "/dev/" + d.device == target;
+        });
+        if (!listed) {
+            note("deckcast-dub-cli: " + target + " is not a USB drive or memory card. Run 'deckcast-dub-cli usb'");
+            return 1;
+        }
+    }
+    if (!o.yes) {
+        std::fprintf(stderr, "All data on these drives is lost:\n");
+        for (const auto& d : drives) {
+            if (std::find(o.usb_targets.begin(), o.usb_targets.end(), d.device) != o.usb_targets.end()) {
+                std::fprintf(stderr, "  %s\n", dub::describe_removable_drive(d).c_str());
+            }
+        }
+        std::fprintf(stderr, "Write %s to them? Type yes: ", dc::path_to_utf8(o.usb_image).c_str());
+        if (read_answer() != "yes") {
+            note("Nothing was written");
+            return 1;
+        }
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rWriting: %3.0f%%", p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    dub::UsbWriteSettings settings;
+    settings.verify = o.usb_verify;
+    auto result = dub::write_usb_devices(o.usb_image, o.usb_targets, settings, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    std::printf("Image: %s, MD5 %s\n", dc::path_to_utf8(o.usb_image).c_str(), result.value().image_md5.c_str());
+    for (const auto& d : result.value().drives) {
+        std::printf("%s\n", dub::describe_usb_drive(d, o.usb_verify).c_str());
+    }
+    return result.value().ok() ? 0 : 2;
+}
+
 /// Builds a data image from the files and folders, and writes the path of the image.
 int run_build(const dub::cli::Options& o) {
     dub::DataBuildSettings settings = o.data_build;
@@ -1110,6 +1167,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::burn: return run_burn(options.value());
         case dub::cli::Command::verify: return run_verify(options.value());
         case dub::cli::Command::drive: return run_drive(options.value());
+        case dub::cli::Command::usb: return run_usb(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());
     }
