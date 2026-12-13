@@ -216,6 +216,13 @@ std::vector<const fs::FatNode*> boot_nodes(const IsoFiles& iso) {
     return out;
 }
 
+/// Tells if the files have bootmgr (the Windows boot manager) in the root folder. The BIOS boot code of core starts
+/// it, so a drive with these files boots with BIOS too.
+bool has_bios_loader(const std::vector<fs::FatNode>& nodes) {
+    return std::any_of(nodes.begin(), nodes.end(),
+                       [](const fs::FatNode& n) { return !n.folder && n.size > 0 && same_path(n.path, "bootmgr"); });
+}
+
 /// Gives the size of the FAT32 boot partition for its files: the files, a tenth more and 16 MiB, in whole MiB,
 /// and at least 64 MiB.
 u64 boot_partition_bytes(const std::vector<fs::FatNode>& nodes) {
@@ -334,6 +341,7 @@ Result<UefiDrive> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, con
     options.label = fat_label(label);
     options.volume_id = id;
     options.hidden_sectors = static_cast<u32>(first);
+    options.bios_boot = has_bios_loader(fat_files);
     auto fat = fs::write_fat32(
         drive, first * ss, fat_sectors * ss, fat_files, options,
         [&progress, fat_share](f64 f) {
@@ -392,7 +400,7 @@ Result<UefiDrive> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, con
         partitions.push_back(
             fs::MbrPartition{0x07, false, static_cast<u32>(ntfs_first), static_cast<u32>(ntfs_sectors)});
     }
-    auto mbr = fs::make_mbr(partitions, fs::no_bios_boot_code(), id);
+    auto mbr = fs::make_mbr(partitions, options.bios_boot ? fs::bios_mbr_code() : fs::no_bios_boot_code(), id);
     if (!mbr.ok()) {
         return mbr.error();
     }
@@ -484,6 +492,7 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
     result.image = image;
     result.split = plan.ntfs;
     result.wim_parts = plan.wim_parts;
+    result.bios_boot = has_bios_loader(iso.nodes);
     result.image_bytes = size;
     result.mode = UsbWriteMode::uefi;
     const f64 share = 1.0 / static_cast<f64>(targets.size());
@@ -572,6 +581,7 @@ Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
     facts.from_udf = iso.value().udf != nullptr;
     facts.file_bytes = iso.value().file_bytes;
     facts.large_files = iso.value().large_files;
+    facts.bios_loader = has_bios_loader(iso.value().nodes);
     if (!facts.large_files.empty()) {
         facts.wim_parts = plan_uefi(iso.value(), {}).wim_parts;
     }
@@ -612,6 +622,9 @@ std::string describe_usb_image(const UsbImageFacts& facts) {
     }
     if (!facts.efi_loader.empty()) {
         line += ", UEFI boot file " + facts.efi_loader;
+    }
+    if (facts.bios_loader) {
+        line += ", BIOS boot file bootmgr";
     }
     if (!facts.large_files.empty()) {
         line += ", " + std::to_string(facts.large_files.size()) + (facts.large_files.size() == 1 ? " file" : " files") +

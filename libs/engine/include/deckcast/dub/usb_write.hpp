@@ -54,6 +54,7 @@ struct UsbImageFacts {
     usize files{0};                        ///< The files of the volume.
     u64 file_bytes{0};                     ///< The bytes of the files.
     std::string efi_loader;                ///< The UEFI boot file, for example "EFI/BOOT/BOOTX64.EFI", or empty.
+    bool bios_loader{false};               ///< The root folder has bootmgr, so a uefi drive also boots with BIOS.
     std::vector<std::string> large_files;  ///< The files of 4 GiB or more.
     usize wim_parts{0};  ///< The .swm parts of sources/install.wim in uefi mode, or 0 when the large files go to NTFS.
 
@@ -96,6 +97,7 @@ struct UsbWriteResult {
                                              ///< partition, because the ISO has a file of 4 GiB or more.
     usize wim_parts{0};                      ///< uefi mode: sources/install.wim went to the drives as this many
                                              ///< .swm parts, or 0.
+    bool bios_boot{false};                   ///< uefi mode: the drives also boot with BIOS (the ISO has bootmgr).
     u64 image_bytes{0};                      ///< The size of the image.
     std::string image_md5;                   ///< The MD5 of the image.
     std::vector<UsbDriveResult> drives;      ///< The result of each drive, in the order of the targets.
@@ -112,7 +114,10 @@ struct UsbWriteResult {
 /// 4 GiB or more, an install.wim that cannot be split (solid resources), or with ntfs, the drive gets two partitions
 /// instead: an active FAT32 boot partition with the files that boot (for a
 /// Windows ISO, all except sources, and sources/boot.wim), then an NTFS partition (type 07h) to the end with all
-/// the files. UEFI starts from the FAT32 partition, and Windows Setup finds install.wim on the NTFS partition. The
+/// the files. UEFI starts from the FAT32 partition, and Windows Setup finds install.wim on the NTFS partition. When
+/// the root folder of the ISO has bootmgr (a Windows ISO), the MBR and the FAT32 partition also get the BIOS boot
+/// code of core (dc::fs::bios_mbr_code() and Fat32Options::bios_boot), which starts bootmgr on a computer without
+/// UEFI. The
 /// verify then reads each file from each partition and compares it with the ISO; the MD5 values are of the files
 /// in the order of the writes. uefi mode fails with invalid_argument for an image without an ISO 9660 or UDF
 /// volume and for a drive that is too small for FAT32 or for the files.
