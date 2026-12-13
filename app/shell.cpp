@@ -236,6 +236,7 @@ void Shell::build_menu(ui::Stack& frame) {
     menus.emplace_back("Convert", std::move(convert));
     menus.emplace_back("Tools", std::vector<ui::MenuItem>{
                                     command("Checksums...", [this] { go(Page::explore_checksums); }),
+                                    command("File manager menus...", actions_.menus),
                                     command("Database...", actions_.database),
                                 });
     menus.emplace_back("Help", std::vector<ui::MenuItem>{command("About DeckCast Dub", actions_.about)});

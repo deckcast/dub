@@ -152,6 +152,8 @@ std::string usage() {
            "                 an ISO file), and check them against Redump, TOSEC or No-Intro DAT files\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
+           "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
+           "                 \"Checksums with DeckCast Dub\" of the file manager menus of this user\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -270,6 +272,10 @@ std::string usage() {
            "  --output PATH        Write PATH.sha256 and so on. Default: FILE.sha256 for one file,\n"
            "                       FOLDER/FOLDER.sha256 for one folder, and checksums.sha256 in the common\n"
            "                       folder of more than one item\n"
+           "\n"
+           "Options of menus:\n"
+           "  --program PATH       The window program that the item starts (default: deckcast-dub next to\n"
+           "                       this program)\n"
            "\n"
            "Options of convert-audio (with --out, --overwrite and --quiet):\n"
            "  --format F           flac (default), alac, wav, aiff, mp3, aac, opus, vorbis, dsf or dsdiff\n"
@@ -433,6 +439,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.check_image = args[1];
         } else if (c == "checksum") {
             o.command = Command::checksum;
+        } else if (c == "menus") {
+            o.command = Command::menus;
+            if (args.size() >= 2 && !args[1].starts_with("-")) {
+                if (args[1] != "status" && args[1] != "install" && args[1] != "remove") {
+                    return fail(ErrorCode::invalid_argument, "menus takes status, install or remove");
+                }
+                o.menus_action = args[1];
+            }
         } else if (c == "convert-audio") {
             o.command = Command::convert_audio;
         } else if (c == "build") {
@@ -454,6 +468,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             i = 3;
         }
         if (o.command == Command::check_image) {
+            i = 2;
+        }
+        if (o.command == Command::menus && args.size() >= 2 && !args[1].starts_with("-")) {
             i = 2;
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
@@ -572,6 +589,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                            : o.command == Command::check_image ? o.check_kinds
                                                                : o.checksum_kinds;
             target.mask |= kinds.value().mask;
+        } else if (a == "--program" && o.command == Command::menus) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.menus_program = v.value();
         } else if (a == "--check" && o.command == Command::checksum) {
             o.checksum_check = true;
         } else if (a == "--output" && o.command == Command::checksum) {

@@ -132,6 +132,9 @@ public:
     /// database, and Disconnect when a database is connected.
     void show_database_dialog();
 
+    /// Shows the dialog "File manager menus": the items that are installed, and Add menus and Remove menus.
+    void show_menus_dialog();
+
     /// Opens a database on the database thread. The old database stays until the new one is open.
     void connect_database(CatalogOpener open);
 
