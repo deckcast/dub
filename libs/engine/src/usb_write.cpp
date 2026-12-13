@@ -9,8 +9,8 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/ntfs.hpp>
-#include <deckcast/fs/wim_split.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/wim_split.hpp>
 
 #include <algorithm>
 #include <array>
@@ -235,7 +235,9 @@ struct UefiPlan {
 };
 
 /// Tells if a path is sources/install.wim, the Windows image of a Windows ISO.
-bool is_install_wim(std::string_view path) { return same_path(path, "sources/install.wim"); }
+bool is_install_wim(std::string_view path) {
+    return same_path(path, "sources/install.wim");
+}
 
 /// Splits sources/install.wim into sources/install.swm, install2.swm, ... and gives the other files with the parts
 /// in its place. It fails with the error of split_wim().
@@ -274,9 +276,9 @@ UefiPlan plan_uefi(const IsoFiles& iso, const UsbWriteSettings& settings) {
     UefiPlan plan;
     const bool has_wim = std::any_of(iso.nodes.begin(), iso.nodes.end(),
                                      [](const fs::FatNode& n) { return !n.folder && is_install_wim(n.path); });
-    const bool only_wim = !iso.large_files.empty() &&
-                          std::all_of(iso.large_files.begin(), iso.large_files.end(),
-                                      [](const std::string& p) { return is_install_wim(p); });
+    const bool only_wim =
+        !iso.large_files.empty() && std::all_of(iso.large_files.begin(), iso.large_files.end(),
+                                                [](const std::string& p) { return is_install_wim(p); });
     if (!settings.ntfs && has_wim && (only_wim || settings.split_wim)) {
         auto split = nodes_with_split_wim(iso, settings.wim_part_bytes, plan.wim_parts);
         if (split.ok()) {
@@ -612,8 +614,8 @@ std::string describe_usb_image(const UsbImageFacts& facts) {
         line += ", UEFI boot file " + facts.efi_loader;
     }
     if (!facts.large_files.empty()) {
-        line += ", " + std::to_string(facts.large_files.size()) +
-                (facts.large_files.size() == 1 ? " file" : " files") + " of 4 GiB or more";
+        line += ", " + std::to_string(facts.large_files.size()) + (facts.large_files.size() == 1 ? " file" : " files") +
+                " of 4 GiB or more";
     }
     return line;
 }
