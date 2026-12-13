@@ -163,13 +163,19 @@ void ConvertImagePage::build() {
     format_->on_change([this](usize i) { choose_output(kImageOutputs[std::min(i, kImageOutputs.size() - 1)]); });
     overwrite_box_ = &format_row.emplace<ui::CheckBox>("Replace files", false);
 
-    auto& sums_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
-    sums_row.set_align(ui::Align::center);
-    sums_row.emplace<ui::Label>("Checksum files", ui::TextRole::caption);
+    // Three rows of boxes: the CRCs and fast checksums, then MD5 to SHA-512, then SHA-512/256 to BLAKE3.
     const ChecksumKinds saved{settings_.convert_checksums};
+    constexpr usize kPerRow = 7;
+    ui::Stack* sums_row = nullptr;
     for (usize i = 0; i < kChecksumKinds.size(); ++i) {
+        if (i % kPerRow == 0) {
+            sums_row = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+            sums_row->set_align(ui::Align::center);
+            auto& caption = sums_row->emplace<ui::Label>(i == 0 ? "Checksum files" : "", ui::TextRole::caption);
+            caption.set_fixed_size({96, 0});
+        }
         const auto kind = kChecksumKinds[i];
-        auto& box = sums_row.emplace<ui::CheckBox>(checksum_name(kind), saved.has(kind));
+        auto& box = sums_row->emplace<ui::CheckBox>(checksum_name(kind), saved.has(kind));
         box.set_tooltip(std::string("Write OUTPUT") + checksum_extension(kind));
         box.on_change([this](bool) { settings_.convert_checksums = checksums().mask; });
         checksum_boxes_[i] = &box;

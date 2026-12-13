@@ -181,9 +181,9 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 | Option | Effect |
 | --- | --- |
 | `--format F` | The output container, when the extension does not tell it: `bin-cue`, `ccd`, `mds`, `nrg`, `iso`, `toast`, `cdr`, `dmg` (zlib chunks) or `dmg-raw` (no compression) |
-| `--checksum LIST` | Also write checksum files of the output files. LIST has names with commas, or `all`: `crc16` (CRC-16/ARC), `crc32` (an SFV file), `crc64` (CRC-64/XZ), `md5`, `sha1`, `sha256`, `sha512`, `sha3-256`, `blake2b` (as b2sum) and `blake3` (as b3sum). Each file is OUTPUT with the extension `.crc16`, `.sfv`, `.crc64`, `.md5`, `.sha1`, `.sha256`, `.sha512`, `.sha3-256`, `.b2` or `.b3`. Each line is `digest  name`, so `md5sum -c`, `sha256sum -c`, `b2sum -c` and `b3sum -c` can check the files. The SFV file has `name CRC` lines |
+| `--checksum LIST` | Also write checksum files of the output files. LIST has names with commas, or `all`: `crc16` (CRC-16/ARC), `crc32` (an SFV file), `crc32c` (CRC-32C), `crc64` (CRC-64/XZ), `adler32`, `xxh3` (XXH3-64, as `xxhsum -H3`), `xxh128` (XXH3-128, as `xxhsum -H2`), `md5`, `ed2k` (eDonkey and eMule), `sha1`, `sha224`, `sha256`, `sha384`, `sha512`, `sha512-256`, `sha3-256`, `sha3-512`, `blake2s`, `blake2b` (as `b2sum`) and `blake3` (as `b3sum`). Each file is OUTPUT with the extension of its kind: `.crc16`, `.sfv`, `.crc32c`, `.crc64`, `.adler32`, `.xxh3`, `.xxh128`, `.md5`, `.ed2k`, `.sha1`, `.sha224`, `.sha256`, `.sha384`, `.sha512`, `.sha512-256`, `.sha3-256`, `.sha3-512`, `.b2s`, `.b2` and `.b3` |
 | `--md5`, `--sha1`, `--sha256` | The same as `--checksum md5`, `sha1` or `sha256` |
-| `--checksums` | Write all ten checksum files |
+| `--checksums` | Write all twenty checksum files |
 
 BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
 
