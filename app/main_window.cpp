@@ -411,7 +411,7 @@ void MainWindow::build() {
     }
     image_format_ = &track_row.emplace<ui::Dropdown>(std::move(image_formats), settings_.image_format);
     image_format_->set_fixed_size({220, 0});
-    image_format_->on_change([this](int i) { settings_.image_format = i; });
+    image_format_->on_change([this](u64 i) { settings_.image_format = static_cast<int>(i); });
     hdcd_box_ = &track_row.emplace<ui::CheckBox>("Decode HDCD", settings_.hdcd_decode);
     hdcd_box_->on_change([this](bool on) { settings_.hdcd_decode = on; });
     library_box_ = &track_row.emplace<ui::CheckBox>("Add to library", settings_.add_to_library);
