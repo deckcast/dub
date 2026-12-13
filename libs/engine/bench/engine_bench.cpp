@@ -645,7 +645,8 @@ BENCHMARK(BM_UsbWrite16MiBTwoDrives)->Unit(benchmark::kMillisecond);
 
 /// Makes a drive in memory bootable with UEFI from a 16 MiB ISO of 200 files and verifies it: the ISO walk and
 /// reads, the FAT32 volume, and the read back of each file. Argument 0 reads the files from ISO 9660 and Joliet;
-/// argument 1 reads them from UDF, as for a Windows ISO.
+/// argument 1 reads them from UDF, as for a Windows ISO; argument 2 also makes the NTFS partition with all the
+/// files (the layout of an ISO with a file of 4 GiB or more).
 void BM_UsbUefi16MiB(benchmark::State& state) {
     const auto root = std::filesystem::temp_directory_path() / "dub_bench_uefi";
     std::filesystem::create_directories(root / "tree" / "EFI" / "BOOT");
@@ -663,9 +664,10 @@ void BM_UsbUefi16MiB(benchmark::State& state) {
         state.SkipWithError("build_data_image failed");
         return;
     }
-    dc::fs::MemoryDrive drive(std::uint64_t{64} << 20);
+    dc::fs::MemoryDrive drive(std::uint64_t{128} << 20);
     dub::UsbWriteSettings settings;
     settings.mode = dub::UsbWriteMode::uefi;
+    settings.ntfs = state.range(0) == 2;
     for (auto _ : state) {
         auto result = dub::write_usb_image(build.output, {{"drive", &drive}}, settings);
         if (!result.ok() || !result.value().ok()) {
@@ -677,6 +679,6 @@ void BM_UsbUefi16MiB(benchmark::State& state) {
     std::filesystem::remove_all(root, ec);
     state.SetBytesProcessed(state.iterations() * std::int64_t{200} * (80 << 10));
 }
-BENCHMARK(BM_UsbUefi16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_UsbUefi16MiB)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
 }  // namespace

@@ -1093,6 +1093,7 @@ int run_usb(const dub::cli::Options& o) {
     }
     dub::UsbWriteSettings settings;
     settings.verify = o.usb_verify;
+    settings.ntfs = o.usb_ntfs;
     settings.mode = o.usb_mode.value_or(facts.value().suggested_mode());
     if (!o.quiet) {
         std::fprintf(stderr, "%s\nMode: %s\n", dub::describe_usb_image(facts.value()).c_str(),

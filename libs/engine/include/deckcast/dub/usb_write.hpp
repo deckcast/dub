@@ -24,7 +24,8 @@ namespace dc::dub {
 enum class UsbWriteMode {
     as_is,  ///< Write the image as it is, from the first sector. For hybrid ISOs and drive images.
     uefi,   ///< Make an MBR with one FAT32 partition and copy the files of the ISO to it. UEFI boots from
-            ///< \EFI\BOOT. For ISOs that are not hybrid.
+            ///< \EFI\BOOT. For ISOs that are not hybrid. An ISO with a file of 4 GiB or more also gets an NTFS
+            ///< partition with all the files.
 };
 
 /// Gives the name of a mode for the command line: "as-is" or "uefi".
@@ -37,6 +38,7 @@ enum class UsbWriteMode {
 struct UsbWriteSettings {
     bool verify{true};                       ///< Read each drive again after the write and compare it with the image.
     UsbWriteMode mode{UsbWriteMode::as_is};  ///< How the image goes on the drives.
+    bool ntfs{false};  ///< uefi mode: also make the NTFS partition with all the files when no file is 4 GiB or more.
 };
 
 /// The facts of an image for a USB drive.
@@ -50,7 +52,7 @@ struct UsbImageFacts {
     usize files{0};                        ///< The files of the volume.
     u64 file_bytes{0};                     ///< The bytes of the files.
     std::string efi_loader;                ///< The UEFI boot file, for example "EFI/BOOT/BOOTX64.EFI", or empty.
-    std::vector<std::string> large_files;  ///< The files of 4 GiB or more, which FAT32 cannot keep.
+    std::vector<std::string> large_files;  ///< The files of 4 GiB or more, which go to an NTFS partition.
 
     /// Gives the mode that fits the image: as_is for a hybrid image or an image without a volume of files, and uefi
     /// for an ISO with a UEFI boot file and no partition table.
@@ -87,6 +89,8 @@ struct UsbDriveResult {
 struct UsbWriteResult {
     std::filesystem::path image;             ///< The image file.
     UsbWriteMode mode{UsbWriteMode::as_is};  ///< The mode of the write.
+    bool split{false};                       ///< uefi mode: the drives have a FAT32 boot partition and an NTFS
+                                             ///< partition, because the ISO has a file of 4 GiB or more.
     u64 image_bytes{0};                      ///< The size of the image.
     std::string image_md5;                   ///< The MD5 of the image.
     std::vector<UsbDriveResult> drives;      ///< The result of each drive, in the order of the targets.
@@ -97,10 +101,13 @@ struct UsbWriteResult {
 
 /// Writes the image to each drive with the mode of the settings. In uefi mode, each drive in turn gets a new MBR
 /// with one active FAT32 partition (type 0Ch) from 1 MiB to the end, with the files and folders of the UDF volume
-/// (when the image has one) or of the ISO 9660 volume, and the volume label. The verify then reads each file from
-/// the drive and compares it with the ISO; the MD5 values are of the files in the order of the volume. uefi mode
-/// fails with invalid_argument for an image without an ISO 9660 or UDF volume, for a file of 4 GiB or more, and
-/// for a drive that is too small for FAT32 or for the files.
+/// (when the image has one) or of the ISO 9660 volume, and the volume label. When the ISO has a file of 4 GiB or
+/// more, the drive gets two partitions instead: an active FAT32 boot partition with the files that boot (for a
+/// Windows ISO, all except sources, and sources/boot.wim), then an NTFS partition (type 07h) to the end with all
+/// the files. UEFI starts from the FAT32 partition, and Windows Setup finds install.wim on the NTFS partition. The
+/// verify then reads each file from each partition and compares it with the ISO; the MD5 values are of the files
+/// in the order of the writes. uefi mode fails with invalid_argument for an image without an ISO 9660 or UDF
+/// volume and for a drive that is too small for FAT32 or for the files.
 ///
 /// In as_is mode, it writes the image to each drive from byte 0, in parts of 4 MiB: each part goes to each drive in
 /// turn, so the image is read one time. The last part gets zeros to a whole sector. A drive that fails is noted in its
