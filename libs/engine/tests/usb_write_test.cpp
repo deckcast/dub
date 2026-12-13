@@ -147,7 +147,7 @@ TEST(UsbWrite, DescribesDrives) {
 }
 
 /// Builds an ISO with a UEFI boot file, a file with a long name and a folder, and gives its path.
-std::filesystem::path make_boot_iso(const test::TestDir& dir) {
+std::filesystem::path make_boot_iso(const test::TestDir& dir, FileSystems systems = FileSystems::iso9660_joliet) {
     const auto tree = dir.path() / "tree";
     std::filesystem::create_directories(tree / "EFI" / "BOOT");
     std::filesystem::create_directories(tree / "live");
@@ -158,7 +158,7 @@ std::filesystem::path make_boot_iso(const test::TestDir& dir) {
     s.sources = {tree};
     s.output = dir.path() / "boot.iso";
     s.label = "LIVE_2026";
-    s.systems = FileSystems::iso9660_joliet;
+    s.systems = systems;
     if (auto built = build_data_image(s); !built.ok()) {
         ADD_FAILURE() << built.error().message;
     }
@@ -171,7 +171,7 @@ TEST(UsbWrite, InspectsImages) {
     const auto iso = make_boot_iso(dir);
     auto facts = inspect_usb_image(iso);
     ASSERT_TRUE(facts.ok()) << facts.error().message;
-    EXPECT_TRUE(facts.value().iso9660);
+    EXPECT_TRUE(facts.value().volume);
     EXPECT_FALSE(facts.value().hybrid);
     EXPECT_EQ(facts.value().label, "LIVE_2026");
     EXPECT_EQ(facts.value().files, 3U);
@@ -182,7 +182,7 @@ TEST(UsbWrite, InspectsImages) {
     make_image(dir.path() / "raw.img", 100000);
     auto raw = inspect_usb_image(dir.path() / "raw.img");
     ASSERT_TRUE(raw.ok());
-    EXPECT_FALSE(raw.value().iso9660);
+    EXPECT_FALSE(raw.value().volume);
     EXPECT_EQ(raw.value().suggested_mode(), UsbWriteMode::as_is);
     EXPECT_FALSE(inspect_usb_image(dir.path() / "missing.iso").ok());
 
@@ -230,6 +230,34 @@ TEST(UsbWrite, MakesUefiDrives) {
     ASSERT_FALSE(steps.empty());
     EXPECT_DOUBLE_EQ(steps.back(), 1.0);
     EXPECT_TRUE(std::is_sorted(steps.begin(), steps.end()));
+}
+
+/// Makes a UEFI drive from an image that has its files only in UDF, as a Windows ISO does, and verifies it.
+TEST(UsbWrite, MakesUefiDriveFromUdf) {
+    test::TestDir dir;
+    const auto iso = make_boot_iso(dir, FileSystems::udf);
+    auto facts = inspect_usb_image(iso);
+    ASSERT_TRUE(facts.ok()) << facts.error().message;
+    EXPECT_TRUE(facts.value().volume);
+    EXPECT_TRUE(facts.value().udf);
+    EXPECT_TRUE(facts.value().from_udf);
+    EXPECT_EQ(facts.value().label, "LIVE_2026");
+    EXPECT_EQ(facts.value().files, 3U);
+    EXPECT_EQ(facts.value().efi_loader, "EFI/BOOT/BOOTX64.EFI");
+    EXPECT_EQ(facts.value().suggested_mode(), UsbWriteMode::uefi);
+    EXPECT_EQ(describe_usb_image(facts.value()).rfind("UDF \"LIVE_2026\", 3 files", 0), 0U)
+        << describe_usb_image(facts.value());
+
+    fs::MemoryDrive drive(u64{48} << 20, 512, 0xEE);
+    UsbWriteSettings settings;
+    settings.mode = UsbWriteMode::uefi;
+    auto result = write_usb_image(iso, {{"drive", &drive}}, settings);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    ASSERT_EQ(result.value().drives.size(), 1U);
+    EXPECT_TRUE(result.value().drives.front().verified);
+    EXPECT_EQ(result.value().drives.front().drive_md5, result.value().image_md5);
+    const u8* v = drive.bytes().data() + (u64{1} << 20U);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(v + 71), 11), "LIVE_2026  ");
 }
 
 /// Refuses a drive that is too small for FAT32 and an image that is not ISO 9660.

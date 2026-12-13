@@ -188,7 +188,7 @@ void UsbPage::apply_facts(Result<UsbImageFacts> facts) {
     facts_ = std::move(facts).value();
     facts_label_->set_text(describe_usb_image(*facts_));
     set_mode(facts_->suggested_mode());
-    if (facts_->iso9660 && !facts_->hybrid && facts_->efi_loader.empty()) {
+    if (facts_->volume && !facts_->hybrid && facts_->efi_loader.empty()) {
         show_notice(ui::NoticeKind::warning, "This ISO has no UEFI boot file and no partition table",
                     "A drive written as it is may not start a computer. The ISO may boot only from a disc.");
     } else if (!facts_->large_files.empty()) {
