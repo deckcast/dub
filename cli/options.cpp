@@ -148,6 +148,8 @@ std::string usage() {
            "                 DMG) to another format. The extension of OUTPUT selects the format\n"
            "  convert-audio FILE...  Convert audio files (also DSF and DSDIFF) to FLAC, ALAC, WAV, AIFF, MP3,\n"
            "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
+           "  check-image IMAGE  Give the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image (or of\n"
+           "                 an ISO file), and check them against Redump, TOSEC or No-Intro DAT files\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -253,6 +255,11 @@ std::string usage() {
            "                       extension\n"
            "  --md5, --sha1, --sha256  The same as --checksum md5, sha1 or sha256\n"
            "  --checksums          Write all twenty checksum files\n"
+           "\n"
+           "Options of check-image:\n"
+           "  --dat PATH           A DAT file (Logiqx XML or clrmamepro), or a folder of DAT files. Give it\n"
+           "                       more than once for more DATs\n"
+           "  --checksum LIST      Also give these checksums of each track (the names of convert --checksum)\n"
            "\n"
            "Options of convert-audio (with --out, --overwrite and --quiet):\n"
            "  --format F           flac (default), alac, wav, aiff, mp3, aac, opus, vorbis, dsf or dsdiff\n"
@@ -408,6 +415,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             o.convert.input = args[1];
             o.convert.output = args[2];
+        } else if (c == "check-image") {
+            o.command = Command::check_image;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "check-image needs the disc image");
+            }
+            o.check_image = args[1];
         } else if (c == "convert-audio") {
             o.command = Command::convert_audio;
         } else if (c == "build") {
@@ -427,6 +440,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         if (o.command == Command::convert) {
             i = 3;
+        }
+        if (o.command == Command::check_image) {
+            i = 2;
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
             i = drive_tool_has_value(o.drive_tool.tool) ? 3 : 2;
@@ -525,7 +541,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 o.convert.checksums.set(parse_checksum(a.substr(2)).value());
             }
-        } else if (a == "--checksum" && o.command == Command::convert) {
+        } else if (a == "--checksum" && (o.command == Command::convert || o.command == Command::check_image)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -534,7 +550,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             if (!kinds.ok()) {
                 return kinds.error();
             }
-            o.convert.checksums.mask |= kinds.value().mask;
+            (o.command == Command::convert ? o.convert.checksums : o.check_kinds).mask |= kinds.value().mask;
+        } else if (a == "--dat" && o.command == Command::check_image) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.dats.emplace_back(v.value());
         } else if (a == "--format" && o.command == Command::convert_audio) {
             auto v = value(a);
             if (!v.ok()) {

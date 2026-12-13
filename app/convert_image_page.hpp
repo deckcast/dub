@@ -5,11 +5,14 @@
 
 /// @file
 /// The Convert › Disc image page: open a disc image, see its sessions and tracks, select an output container and
-/// checksum files, see what the output cannot keep, and convert with dc::dub::convert_image(). The read and the
-/// conversion run on a worker thread; their results come back to the UI thread through the post function.
+/// checksum files, see what the output cannot keep, and convert with dc::dub::convert_image(). "Check tracks" gives
+/// the CRC-32 and the SHA-1 of each track and checks the tracks against DAT files of Redump, TOSEC or No-Intro with
+/// dc::dub::check_disc_image(). The read, the check and the conversion run on a worker thread; their results come
+/// back to the UI thread through the post function.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -46,6 +49,7 @@ public:
         reading,     ///< The worker reads the image.
         ready,       ///< An image is open.
         converting,  ///< The worker converts the image.
+        checking,    ///< The worker calculates the checksums of the tracks and checks them against the DAT files.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
@@ -60,7 +64,11 @@ public:
     void open_image(const std::filesystem::path& image);
     /// Converts the open image on the worker thread.
     void start_convert();
-    /// Asks the conversion to stop.
+    /// Calculates the checksums of each track on the worker thread, and checks them against the DAT files.
+    void start_check();
+    /// Sets the DAT files and folders, separated by ";", and keeps them in the settings.
+    void set_dat_paths(const std::string& paths);
+    /// Asks the conversion or the check to stop.
     void cancel();
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
@@ -80,6 +88,8 @@ public:
     [[nodiscard]] const std::optional<ImageConvertPlan>& plan() const noexcept { return plan_; }
     /// Gives the report of the last conversion, if there is one.
     [[nodiscard]] const std::optional<ImageConvertReport>& last_report() const noexcept { return report_; }
+    /// Gives the result of the last check of the tracks, if there is one.
+    [[nodiscard]] const std::optional<DiscCheck>& last_check() const noexcept { return check_; }
     /// Gives the selected output container.
     [[nodiscard]] ImageOutput output() const noexcept;
     /// Gives the output file.
@@ -102,6 +112,10 @@ private:
     void run_worker(std::function<void()> job);
     /// Shows the image that the worker read, or the error.
     void apply_plan(std::filesystem::path image, Result<ImageConvertPlan> plan);
+    /// Shows the checksums of the tracks and the result of the check, or the error.
+    void apply_check(Result<DiscCheck> check);
+    /// Asks for a DAT file with the file dialog, and adds it to the DAT files.
+    void choose_dat();
     /// Shows the result of a conversion.
     void apply_report(Result<ImageConvertReport> report);
     /// Shows what the selected output cannot keep.
@@ -127,6 +141,7 @@ private:
     std::filesystem::path image_;
     std::optional<ImageConvertPlan> plan_;
     std::optional<ImageConvertReport> report_;
+    std::optional<DiscCheck> check_;
     std::shared_ptr<ui::StringTableModel> model_;
 
     std::thread worker_;
@@ -135,6 +150,9 @@ private:
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::Button* read_button_{nullptr};
+    ui::TextField* dat_field_{nullptr};
+    ui::Button* dat_button_{nullptr};
+    ui::Button* check_button_{nullptr};
     std::vector<ui::Notice*> notices_;
     ui::Label* facts_{nullptr};
     ui::Table* table_{nullptr};

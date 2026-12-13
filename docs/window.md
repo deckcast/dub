@@ -157,8 +157,9 @@ Dub writes each copy from the image, never from encoded files. See [cli.md](cli.
 2. Type the image file, or click **Browse...**. Then click **Read image**. The page shows the container, the sessions, the tracks and the length, and a table with the session, the type, the start, the length, the pregap and the ISRC of each track.
 3. Select the output container in **Output**. The text below the row tells what the output does not keep, for example the sub-channel or the tracks after the first data track. An image without a data track cannot go to ISO, Toast, CDR or DMG.
 4. Select the checksum files in the three **Checksum files** rows: CRC-16, CRC-32 (an SFV file), CRC-32C, CRC-64, Adler-32, XXH3-64, XXH3-128, MD5, ED2K, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/256, SHA3-256, SHA3-512, BLAKE2s, BLAKE2b and BLAKE3. Each one is a file next to the output with a line for each output file. See [cli.md](cli.md#convert-a-disc-image) for the names and the layouts.
-5. The output file is next to the input, with the extension of the container. Type another file, or click **Browse...**. Turn on **Replace files** to write over files that exist.
-6. Click **Convert**. The bar and the Jobs rail show the progress. **Cancel** stops the conversion.
+5. To check the dump, type DAT files or folders of Redump, TOSEC or No-Intro in **DAT files** (separated by `;`), or click **Add DAT...**. Then click **Check tracks**. The table shows the CRC-32 and the SHA-1 of each track, and the file of the DAT that the track matches. The notice tells **Verified good dump**, **Partial match** or **Not in the DAT files**. Without DAT files, **Check tracks** gives the checksums only. See [cli.md](cli.md#check-a-disc-image) for the rules.
+6. The output file is next to the input, with the extension of the container. Type another file, or click **Browse...**. Turn on **Replace files** to write over files that exist.
+7. Click **Convert**. The bar and the Jobs rail show the progress. **Cancel** stops the conversion or the check.
 
 The conversion does not change the input files. The command-line program does the same with `convert`. See [cli.md](cli.md#convert-a-disc-image).
 
@@ -192,7 +193,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output and the checksum files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output, the checksum files and the DAT files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |
