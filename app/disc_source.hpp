@@ -14,6 +14,7 @@
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/net/metadata.hpp>
@@ -72,6 +73,11 @@ public:
                                                   const BurnSettings& settings,
                                                   const std::function<void(f64)>& progress,
                                                   const std::atomic<bool>* cancel) = 0;
+    /// Compares the disc in a drive with a CUE sheet. See verify_cue().
+    [[nodiscard]] virtual Result<DiscVerify> verify(const std::string& drive, const std::filesystem::path& cue,
+                                                    const VerifySettings& settings,
+                                                    const std::function<void(f64)>& progress,
+                                                    const std::atomic<bool>* cancel) = 0;
     /// Reads the state of the writable disc in a drive. See read_media_state().
     [[nodiscard]] virtual Result<MediaState> media_state(const std::string& drive) = 0;
     /// Erases the CD-RW in a drive: the table of contents, or with full the whole disc. See erase_media().

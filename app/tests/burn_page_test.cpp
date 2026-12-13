@@ -178,5 +178,33 @@ TEST(BurnPage, BadSheet) {
     EXPECT_NE(page.notice_text().find("cannot write"), std::string::npos) << page.notice_text();
 }
 
+/// Writes a disc with Verify on, then verifies it again with the Verify disc button.
+TEST(BurnPage, VerifiesDisc) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_cue(f.album());
+    f.settle(page);
+    ASSERT_TRUE(page.plan().has_value()) << page.notice_text();
+
+    // The demo disc has no audio before a write with verify.
+    page.verify_disc();
+    EXPECT_EQ(page.state(), BurnPage::State::verifying);
+    f.settle(page);
+    EXPECT_NE(page.notice_text().find("could not be verified"), std::string::npos) << page.notice_text();
+
+    page.set_verify(true);
+    EXPECT_TRUE(f.settings.burn_verify);
+    page.start_burn();
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_NE(page.notice_text().find("The verify found no difference"), std::string::npos) << page.notice_text();
+    ASSERT_FALSE(page.verify_lines().empty());
+    EXPECT_EQ(page.verify_lines().front(), "Verify: the disc is the same as the image");
+
+    page.verify_disc();
+    f.settle(page);
+    EXPECT_NE(page.notice_text().find("The disc is the same as the image"), std::string::npos) << page.notice_text();
+}
+
 }  // namespace
 }  // namespace dc::dub::app

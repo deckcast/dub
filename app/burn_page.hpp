@@ -9,7 +9,8 @@
 /// then write the disc with the disc source. The check of the files and each write run on a worker
 /// thread; their results come back to the UI thread through the post function. Before each next
 /// copy, the page opens the tray and waits for the user. The page also shows the state of the disc
-/// (blank, appendable or closed, and the free space) and erases a CD-RW after a question.
+/// (blank, appendable or closed, and the free space), erases a CD-RW after a question, and verifies
+/// a written disc against the CUE sheet: after each write, or with the Verify disc button.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -42,12 +43,13 @@ class BurnPage {
 public:
     /// What the page does now.
     enum class State {
-        idle,      ///< The user can open a sheet or start a write.
-        reading,   ///< The worker checks the files of the sheet.
-        writing,   ///< The worker writes a disc.
-        waiting,   ///< A copy is done; the page waits for the next blank disc.
-        checking,  ///< The worker reads the state of the disc.
-        erasing,   ///< The worker erases the CD-RW.
+        idle,       ///< The user can open a sheet or start a write.
+        reading,    ///< The worker checks the files of the sheet.
+        writing,    ///< The worker writes a disc.
+        waiting,    ///< A copy is done; the page waits for the next blank disc.
+        checking,   ///< The worker reads the state of the disc.
+        erasing,    ///< The worker erases the CD-RW.
+        verifying,  ///< The worker compares the disc with the CUE sheet.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell, the source and the settings
@@ -78,6 +80,10 @@ public:
     void ask_erase();
     /// Erases the CD-RW in the selected drive on the worker thread, without a question.
     void erase(bool full);
+    /// Compares the disc in the selected drive with the open CUE sheet on the worker thread.
+    void verify_disc();
+    /// Sets the Verify box: verify each disc after its write.
+    void set_verify(bool verify);
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
 
@@ -89,6 +95,8 @@ public:
     [[nodiscard]] int copies_written() const noexcept { return written_; }
     /// Gives the line of the disc state, or an empty text before the first check.
     [[nodiscard]] const std::string& media_text() const noexcept { return media_text_; }
+    /// Gives the log lines of the last verification, or nothing.
+    [[nodiscard]] const std::vector<std::string>& verify_lines() const noexcept { return verify_lines_; }
     /// Gives the model of the track table.
     [[nodiscard]] const ui::TableModel& track_model() const noexcept { return *model_; }
     /// Gives the title and the detail of the notice on the screen, or an empty text.
@@ -107,6 +115,8 @@ private:
     void burn_one();
     /// Shows the result of one copy, and asks for the next disc.
     void apply_burn(Result<BurnReport> report);
+    /// Shows the result of a verification: a notice and the log lines below the tracks.
+    void show_verify(const DiscVerify& result, const std::string& what);
     /// Shows the state that the worker read.
     void apply_media(Result<MediaState> state);
     /// Makes the settings of a write from the controls, or gives an error for a bad value.
@@ -139,6 +149,7 @@ private:
     int written_{0};
     std::optional<MediaState> media_;
     std::string media_text_;
+    std::vector<std::string> verify_lines_;
 
     std::thread worker_;
     std::atomic<bool> cancel_{false};
@@ -156,6 +167,8 @@ private:
     ui::Dropdown* copies_list_{nullptr};
     ui::CheckBox* test_box_{nullptr};
     ui::CheckBox* cd_text_box_{nullptr};
+    ui::CheckBox* verify_box_{nullptr};
+    ui::Button* verify_button_{nullptr};
     ui::TextField* offset_field_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::Button* next_button_{nullptr};

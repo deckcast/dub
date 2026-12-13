@@ -45,6 +45,15 @@ std::vector<std::string> speed_names() {
     return names;
 }
 
+/// Joins lines with line breaks.
+std::string join_lines(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const auto& line : lines) {
+        text += (text.empty() ? "" : "\n") + line;
+    }
+    return text;
+}
+
 /// Gives the texts of the copies list.
 std::vector<std::string> copies_names() {
     std::vector<std::string> names;
@@ -130,6 +139,8 @@ void BurnPage::build() {
     test_box_ = &options_row.emplace<ui::CheckBox>("Test write", false);
     cd_text_box_ = &options_row.emplace<ui::CheckBox>("CD-TEXT", settings_.burn_cd_text);
     cd_text_box_->on_change([this](bool on) { settings_.burn_cd_text = on; });
+    verify_box_ = &options_row.emplace<ui::CheckBox>("Verify", settings_.burn_verify);
+    verify_box_->on_change([this](bool on) { settings_.burn_verify = on; });
     options_row.emplace<ui::Label>("Write offset", ui::TextRole::body);
     offset_field_ = &options_row.emplace<ui::TextField>(std::to_string(settings_.burn_write_offset), "Samples");
     offset_field_->set_fixed_size({80, 0});
@@ -140,6 +151,8 @@ void BurnPage::build() {
     media_label_->set_flex(1);
     check_button_ = &media_row.emplace<ui::Button>("Check disc");
     check_button_->on_click([this] { check_disc(); });
+    verify_button_ = &media_row.emplace<ui::Button>("Verify disc");
+    verify_button_->on_click([this] { verify_disc(); });
     erase_button_ = &media_row.emplace<ui::Button>("Erase disc...");
     erase_button_->on_click([this] { ask_erase(); });
 
@@ -188,6 +201,12 @@ std::string BurnPage::selected_drive() const {
 void BurnPage::set_copies(int copies) {
     copies_ = std::clamp(copies, 1, kMaxCopies);
     copies_list_->set_selected(static_cast<usize>(copies_ - 1));
+}
+
+/// Checks or clears the Verify box.
+void BurnPage::set_verify(bool verify) {
+    verify_box_->set_checked(verify);
+    settings_.burn_verify = verify;
 }
 
 /// Checks or clears the test write box.
@@ -255,6 +274,8 @@ Result<BurnSettings> BurnPage::burn_settings() const {
     settings.write_kbps = burn_speed_kbps(static_cast<int>(speed_->selected()));
     settings.test_write = test_box_->checked();
     settings.plan.cd_text = cd_text_box_->checked();
+    settings.verify = verify_box_->checked();
+    settings.verify_with.read_offset = settings_.read_offset;
     const std::string& text = offset_field_->text();
     int offset = 0;
     const auto* end = text.data() + text.size();
@@ -341,6 +362,19 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
     progress_->set_progress(1.0f);
     const auto& r = report.value();
     const bool test = test_box_->checked();
+    if (!r.verified.empty()) {
+        const std::string what = copies_ > 1 ? "Copy " + std::to_string(copy_) : "The disc";
+        if (!r.verified.back().ok()) {
+            show_verify(r.verified.back(), what);
+            set_state(copy_ < copies_ ? State::waiting : State::idle);
+            if (copy_ < copies_) {
+                (void)source_.eject(selected_drive());
+            }
+            return;
+        }
+        verify_lines_ = verify_log(r.verified.back());
+        notes_label_->set_text(join_lines(verify_lines_));
+    }
     if (copy_ < copies_) {
         (void)source_.eject(selected_drive());
         set_state(State::waiting);
@@ -358,8 +392,63 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
         ui::NoticeKind::success,
         std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
         std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT" : "") +
-            (r.cdg ? ", with CD+G graphics." : ".") +
+            (r.cdg ? ", with CD+G graphics." : ".") + (r.verified.empty() ? "" : " The verify found no difference.") +
             (test ? " The disc is still blank: a test write leaves it as it was." : ""));
+}
+
+/// Compares the disc with the sheet on the worker thread.
+void BurnPage::verify_disc() {
+    if (state_ != State::idle || drives_.empty() || !plan_) {
+        return;
+    }
+    set_state(State::verifying);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Verifying");
+    shell_.set_job("Verify", "Verifying the disc", 0.0f);
+    VerifySettings settings;
+    settings.read_offset = settings_.read_offset;
+    auto progress = [this](f64 p) {
+        post_([this, p] {
+            if (state_ != State::verifying) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(p));
+            shell_.set_job("Verify", "Verifying the disc", static_cast<f32>(p));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, drive = selected_drive(), cue = cue_, settings, progress] {
+        auto result = source_.verify(drive, cue, settings, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable {
+            shell_.set_job("", "", 0.0f);
+            progress_text_->set_text("");
+            set_state(State::idle);
+            if (!result.ok()) {
+                progress_->set_progress(0.0f);
+                const bool cancelled = cancel_ && result.error().code == ErrorCode::conflict;
+                show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                            cancelled ? "The verify was cancelled" : "The disc could not be verified",
+                            result.error().message);
+                return;
+            }
+            progress_->set_progress(1.0f);
+            show_verify(result.value(), "The disc");
+        });
+    });
+}
+
+/// Shows the result of a verification and keeps its log lines.
+void BurnPage::show_verify(const DiscVerify& result, const std::string& what) {
+    verify_lines_ = verify_log(result);
+    notes_label_->set_text(join_lines(verify_lines_));
+    if (result.ok()) {
+        show_notice(ui::NoticeKind::success, what + " is the same as the image",
+                    "MD5 " + result.image_md5 + ". The log is below the tracks.");
+    } else {
+        show_notice(ui::NoticeKind::warning, what + " is not the same as the image",
+                    verify_lines_.front() + ". The log is below the tracks.");
+    }
 }
 
 /// Reads the disc state on the worker thread.
@@ -442,7 +531,7 @@ void BurnPage::cancel() {
         progress_text_->set_text("");
         show_notice(ui::NoticeKind::warning, "The copies were stopped",
                     std::to_string(written_) + " of " + std::to_string(copies_) + " discs were written.");
-    } else if (state_ == State::writing || state_ == State::reading) {
+    } else if (state_ == State::writing || state_ == State::reading || state_ == State::verifying) {
         cancel_ = true;
         progress_text_->set_text("Cancelling...");
     }
@@ -525,8 +614,11 @@ void BurnPage::set_state(State state) {
     copies_list_->set_enabled(idle);
     test_box_->set_enabled(idle);
     cd_text_box_->set_enabled(idle);
+    verify_box_->set_enabled(idle);
+    verify_button_->set_enabled(idle && !drives_.empty() && plan_.has_value());
     offset_field_->set_enabled(idle);
-    cancel_button_->set_enabled(state == State::writing || state == State::waiting || state == State::reading);
+    cancel_button_->set_enabled(state == State::writing || state == State::waiting || state == State::reading ||
+                                state == State::verifying);
     check_button_->set_enabled(idle && !drives_.empty());
     erase_button_->set_enabled(idle && !drives_.empty() && (!media_ || media_->erasable));
     next_button_->set_enabled(state == State::waiting);
