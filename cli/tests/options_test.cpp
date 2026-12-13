@@ -244,6 +244,10 @@ TEST(Options, Verify) {
 
     auto burn = parse_options({"burn", "a.cue", "--verify", "--offset", "6", "--verify-offset", "-30"});
     ASSERT_TRUE(burn.ok()) << burn.error().message;
+    EXPECT_TRUE(burn.value().burn.plan.cdg_files);
+    auto no_cdg = parse_options({"burn", "a.cue", "--no-cdg"});
+    ASSERT_TRUE(no_cdg.ok());
+    EXPECT_FALSE(no_cdg.value().burn.plan.cdg_files);
     EXPECT_TRUE(burn.value().burn.verify);
     EXPECT_EQ(burn.value().burn.verify_with.read_offset, -30);
     EXPECT_TRUE(burn.value().verify_offset_given);

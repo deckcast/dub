@@ -112,7 +112,7 @@ For example: `deckcast-dub-cli master 01.flac 02.flac --hdcd --out master --ddp 
 
 ### Audio CDs from a CUE sheet
 
-`deckcast-dub-cli burn album.cue` writes an audio CD at once (DAO) in the drive of `--drive`. The CUE sheet can have one file for the disc or one file for each track. A file can be WAV, FLAC or another audio format that FFmpeg reads (FILE type `WAVE`), or raw 16-bit samples (`BINARY` little-endian, `MOTOROLA` big-endian). A CD+G disc comes from a `BINARY` file with `TRACK nn CDG`: each sector has 2448 bytes, 2352 bytes of audio and 96 bytes of R-W sub-channel data (four packs, as in a `.cdg` file). All tracks of that file must be `CDG` tracks. The other tracks of the disc get no R-W data.
+`deckcast-dub-cli burn album.cue` writes an audio CD at once (DAO) in the drive of `--drive`. The CUE sheet can have one file for the disc or one file for each track. A file can be WAV, FLAC or another audio format that FFmpeg reads (FILE type `WAVE`), or raw 16-bit samples (`BINARY` little-endian, `MOTOROLA` big-endian). A CD+G disc comes from a `BINARY` file with `TRACK nn CDG`: each sector has 2448 bytes, 2352 bytes of audio and 96 bytes of R-W sub-channel data (four packs, as in a `.cdg` file). All tracks of that file must be `CDG` tracks. The other tracks of the disc get no R-W data. A rip of a CD+G disc also writes CD+G graphics: when an audio file has a `.cdg` file with the same name next to it, the R-W data of its sectors comes from that file. So `burn` writes a CD+G rip back to a CD+G disc.
 
 Before the write, the program decodes each file one time. This finds the exact length of each file, and it finds a bad file before the disc is used. The disc gets:
 
@@ -132,6 +132,7 @@ It uses `--drive` and `--quiet`, and these options:
 | `--test` | Simulate the write. The drive does all steps with the laser at read power, and the disc stays blank |
 | `--write-offset N` | The write offset of the drive in samples, -5880 to 5880. The default is 0 |
 | `--no-cd-text` | Do not write CD-TEXT |
+| `--no-cdg` | Do not write the CD+G graphics of a `.cdg` file next to an audio file |
 | `--eject` | Open the tray after the last disc |
 | `--verify` | Read each disc again after its write and compare it with the image. See [Verify a disc](#verify-a-disc) |
 | `--verify-offset N` | The read offset of the drive for the verification, in samples. The default is `--offset`, or 0 |
