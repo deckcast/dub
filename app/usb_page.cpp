@@ -27,7 +27,7 @@ std::vector<ui::Column> drive_columns() {
         c.sortable = false;
         return c;
     };
-    return {col("Device", 150, 0, false), col("Model", 180, 2, false), col("Bus", 70, 0, false),
+    return {col("Device", 150, 0, false), col("Model", 180, 2, false),      col("Bus", 70, 0, false),
             col("Size", 90, 0, true),     col("Mounted at", 140, 1, false), col("Status", 240, 1, false)};
 }
 
@@ -211,8 +211,9 @@ void UsbPage::confirm_write() {
     auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
     label.set_wrap(true);
     dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
-    dialog->add_button(chosen_.size() == 1 ? "Write to the drive" : "Write to the drives",
-                       [this] { post_([this] { start_write(); }); }, ui::DialogButton::accept);
+    dialog->add_button(
+        chosen_.size() == 1 ? "Write to the drive" : "Write to the drives",
+        [this] { post_([this] { start_write(); }); }, ui::DialogButton::accept);
     ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
@@ -310,8 +311,8 @@ void UsbPage::apply_result(Result<UsbWriteResult> result) {
     update_rows();
     progress_->set_progress(1.0f);
     progress_text_->set_text("Done");
-    const std::string detail = result_->image.filename().string() + ", " + format_size(result_->image_bytes) +
-                               ", MD5 " + result_->image_md5;
+    const std::string detail =
+        result_->image.filename().string() + ", " + format_size(result_->image_bytes) + ", MD5 " + result_->image_md5;
     if (result_->ok()) {
         const usize n = result_->drives.size();
         show_notice(ui::NoticeKind::success,

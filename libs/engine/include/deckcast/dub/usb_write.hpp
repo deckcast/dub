@@ -32,12 +32,12 @@ struct UsbTarget {
 
 /// The result of one drive.
 struct UsbDriveResult {
-    std::string device;      ///< The device name.
-    u64 written{0};          ///< The bytes written, with the zeros to the end of the last sector.
-    bool verified{false};    ///< The verification ran to the end.
-    std::string drive_md5;   ///< The MD5 of the first image bytes of the drive, after the verification.
+    std::string device;        ///< The device name.
+    u64 written{0};            ///< The bytes written, with the zeros to the end of the last sector.
+    bool verified{false};      ///< The verification ran to the end.
+    std::string drive_md5;     ///< The MD5 of the first image bytes of the drive, after the verification.
     s64 first_difference{-1};  ///< The byte offset of the first byte that differs from the image, or -1.
-    std::string error;       ///< Why the write or the verification of this drive stopped. Empty when it worked.
+    std::string error;         ///< Why the write or the verification of this drive stopped. Empty when it worked.
 
     /// Tells if the drive was written, and verified with no difference when a verification ran.
     [[nodiscard]] bool ok() const noexcept { return error.empty() && first_difference < 0; }
@@ -45,10 +45,10 @@ struct UsbDriveResult {
 
 /// The result of a write to USB drives.
 struct UsbWriteResult {
-    std::filesystem::path image;          ///< The image file.
-    u64 image_bytes{0};                   ///< The size of the image.
-    std::string image_md5;                ///< The MD5 of the image.
-    std::vector<UsbDriveResult> drives;   ///< The result of each drive, in the order of the targets.
+    std::filesystem::path image;         ///< The image file.
+    u64 image_bytes{0};                  ///< The size of the image.
+    std::string image_md5;               ///< The MD5 of the image.
+    std::vector<UsbDriveResult> drives;  ///< The result of each drive, in the order of the targets.
 
     /// Tells if each drive is good.
     [[nodiscard]] bool ok() const noexcept;

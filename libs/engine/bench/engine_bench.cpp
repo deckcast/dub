@@ -25,6 +25,7 @@
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
@@ -38,11 +39,10 @@
 #include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
 #include "deckcast/dub/photo_cd_make.hpp"
-#include "deckcast/dub/usb_write.hpp"
-#include <deckcast/fs/removable_drive.hpp>
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
+#include "deckcast/dub/usb_write.hpp"
 #include "deckcast/dub/vcd_cdi.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 #include "emulated_burner.hpp"
