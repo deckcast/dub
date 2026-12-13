@@ -176,10 +176,9 @@ ImageTrackMode data_sector_mode(std::span<const u8> sector) noexcept {
 
 /// Writes the disc lines, then one FILE with a TRACK for each track of each session, with the gaps between the
 /// sessions as REM lines.
-std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& source,
+std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& album,
                                  const std::vector<ImageTrackMode>& modes, const std::string& bin_name,
                                  const std::string& cdt_name) {
-    const AlbumMetadata album = cue_text_album(disc, source);
     std::string out;
     if (disc.toc.disc_type == cd::DiscType::cd_i || disc.toc.disc_type == cd::DiscType::cd_rom_xa) {
         line(out, std::string("REM DISCTYPE ") + quoted(cd::to_string(disc.toc.disc_type)));
@@ -264,13 +263,14 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& sour
 }
 
 /// Reads each block of sectors until each sector has enough equal reads, then writes the best read
-/// Encodes the CD-TEXT that the drive gave. The blocks keep their text, so a burn of the CDT file gives the same
-/// CD-TEXT.
-std::vector<u8> image_cd_text_packs(const DiscInfo& disc) {
-    if (!disc.cd_text || disc.cd_text->blocks.empty()) {
+/// Encodes the CD-TEXT of the disc with the text of the album (see album_cd_text()), so that the CDT file and the
+/// CUE sheet have the same text.
+std::vector<u8> image_cd_text_packs(const DiscInfo& disc, const AlbumMetadata& album) {
+    const auto text = album_cd_text(disc, album);
+    if (!text) {
         return {};
     }
-    auto packs = cd::encode_cd_text(*disc.cd_text);
+    auto packs = cd::encode_cd_text(*text);
     return packs.ok() ? std::move(packs.value()) : std::vector<u8>{};
 }
 
@@ -316,7 +316,7 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
         report.sub = settings.bin;
         report.sub.replace_extension(".sub");
     }
-    const std::vector<u8> cd_text = image_cd_text_packs(disc);
+    const std::vector<u8> cd_text = image_cd_text_packs(disc, album);
     if (!cd_text.empty()) {
         report.cdt = settings.bin;
         report.cdt.replace_extension(".cdt");

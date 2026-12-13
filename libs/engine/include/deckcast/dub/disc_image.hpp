@@ -79,16 +79,17 @@ struct ImageReport {
 /// sessions one after the other, without the gaps between them. A disc with more than one session
 /// gets "REM SESSION nn" before the tracks of each session, "REM LEAD-OUT" and "REM LEAD-IN" with the
 /// lengths of the gap, and "PREGAP 00:02:00" on the first track of each later session. The
-/// text (see cue_text_album()), the ISRCs, the catalogue number and the flags come from the arguments. A CD-i disc
+/// text, the ISRCs, the catalogue number and the flags come from the arguments. A CD-i disc
 /// gets a REM line with its disc type. A cdt_name that is not empty gives a CDTEXTFILE line. The text has CRLF line
 /// ends.
 [[nodiscard]] std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& album,
                                                const std::vector<ImageTrackMode>& modes, const std::string& bin_name,
                                                const std::string& cdt_name = {});
 
-/// Gives the CD-TEXT packs of the disc for a CDTEXTFILE: 18 bytes for each pack, with the CRCs. It gives nothing
-/// when the disc has no CD-TEXT or the packs cannot be made.
-[[nodiscard]] std::vector<u8> image_cd_text_packs(const DiscInfo& disc);
+/// Gives the CD-TEXT packs for a CDTEXTFILE: the CD-TEXT of the disc with the text of the album (see
+/// album_cd_text()), 18 bytes for each pack, with the CRCs. It gives nothing when the disc has no CD-TEXT or the
+/// packs cannot be made.
+[[nodiscard]] std::vector<u8> image_cd_text_packs(const DiscInfo& disc, const AlbumMetadata& album);
 
 /// Rips all sessions of the disc to an image. The progress is 0 to 1. When cancel becomes true,
 /// the rip stops at the next block, removes its files, and fails with conflict. It fails with

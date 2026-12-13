@@ -81,7 +81,7 @@ A disc with more than one session, for example an enhanced CD, gets these lines 
 
 The audio tracks get the read offset correction of the drive (`--offset`, or the AccurateRip drive offset list). The correction moves each run of audio tracks in a session. Past the start or the end of the run, the samples are zero.
 
-When the disc has CD-TEXT, the CUE sheet gets a `CDTEXTFILE` line, and its `TITLE`, `PERFORMER` and `SONGWRITER` lines come from the CD-TEXT. The CD-TEXT of the disc is more important than the online album data. A burn of the CUE sheet writes the packs of the `CDTEXTFILE` without a change.
+The `TITLE`, `PERFORMER` and `SONGWRITER` lines of the CUE sheet are the album data that the user sees and edits. When the disc has CD-TEXT, the image also gets a `.cdt` file and a `CDTEXTFILE` line. The `.cdt` file has the CD-TEXT of the disc with the same text as the CUE sheet (`album_cd_text()`): the other blocks and fields of the disc stay. A burn of the CUE sheet writes the packs of the `CDTEXTFILE` without a change.
 
 Notes:
 

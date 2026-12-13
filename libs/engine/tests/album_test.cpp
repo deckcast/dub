@@ -51,36 +51,37 @@ TEST(Album, FromCdText) {
     EXPECT_EQ(album.tracks[2].number, 3);
 }
 
-/// Checks that the CD-TEXT of the disc gives the text of a CUE sheet, and that the album fills the text that it
-/// does not have.
-TEST(Album, CueTextAlbum) {
-    AlbumMetadata online = empty_album(1, 2);
-    online.title = "Online Title";
-    online.artist = "Online Artist";
-    online.date = "2001";
-    online.tracks[0].title = "Online One";
-    online.tracks[1].title = "Online Two";
+/// Checks that the CD-TEXT of the album has the text of the user, and keeps the other fields of the disc.
+TEST(Album, CdTextOfTheAlbum) {
+    AlbumMetadata album = empty_album(1, 2);
+    album.title = "User Title";
+    album.artist = "Ann";
+    album.tracks[0].title = "One";
+    album.tracks[0].composer = "Di";
+    album.tracks[1].title = "Two";
+    album.tracks[1].artist = "Cy";
     DiscInfo disc;
-    EXPECT_EQ(cue_text_album(disc, online).title, "Online Title");
+    EXPECT_FALSE(album_cd_text(disc, album).has_value());
 
     cd::CdTextBlock block;
+    block.language = 0x08;
     block.album.title = "Disc Title";
-    cd::CdTextEntry t1;
-    t1.title = "Disc One";
-    t1.performer = "Cy";
-    t1.songwriter = "Di";
-    block.tracks = {t1, cd::CdTextEntry{}};
+    block.album.message = "Hello";
+    block.tracks.resize(2);
+    block.tracks[0].title = "Disc One";
     disc.cd_text = cd::CdText{};
     disc.cd_text->blocks.push_back(block);
-    const auto album = cue_text_album(disc, online);
-    EXPECT_EQ(album.title, "Disc Title");
-    EXPECT_EQ(album.artist, "Online Artist");
-    EXPECT_EQ(album.date, "2001");
-    ASSERT_EQ(album.tracks.size(), 2U);
-    EXPECT_EQ(album.tracks[0].title, "Disc One");
-    EXPECT_EQ(album.tracks[0].artist, "Cy");
-    EXPECT_EQ(album.tracks[0].composer, "Di");
-    EXPECT_EQ(album.tracks[1].title, "Online Two");
+    const auto text = album_cd_text(disc, album);
+    ASSERT_TRUE(text.has_value());
+    const auto& b = text->blocks[0];
+    EXPECT_EQ(b.language, 0x08);
+    EXPECT_EQ(b.album.message, "Hello");
+    EXPECT_EQ(b.album.title, "User Title");
+    EXPECT_EQ(b.album.performer, "Ann");
+    EXPECT_EQ(b.tracks[0].title, "One");
+    EXPECT_EQ(b.tracks[0].performer, "Ann");
+    EXPECT_EQ(b.tracks[0].songwriter, "Di");
+    EXPECT_EQ(b.tracks[1].performer, "Cy");
 }
 
 /// Checks the album from a release and its matched medium.

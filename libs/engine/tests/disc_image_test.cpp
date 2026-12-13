@@ -303,7 +303,7 @@ TEST(DiscImage, CorrectsTheReadOffset) {
     }
 }
 
-/// Checks the CD-TEXT of an image: the CDT file has the packs of the disc, and the CUE sheet has its text and a
+/// Checks the CD-TEXT of an image: the CUE sheet and the CDT file have the text of the user, and the CUE sheet has a
 /// CDTEXTFILE line.
 TEST(DiscImage, KeepsTheCdText) {
     TestDir dir;
@@ -329,13 +329,14 @@ TEST(DiscImage, KeepsTheCdText) {
     block.tracks = {t1, t2};
     disc.cd_text = cd::CdText{};
     disc.cd_text->blocks.push_back(block);
-    AlbumMetadata online = empty_album(1, 2);
-    online.title = "Online Title";
+    // The user starts from the CD-TEXT and changes the title of track 2.
+    AlbumMetadata album = album_from_cd_text(*disc.cd_text, 1, 2);
+    album.tracks[1].title = "Two (Edit)";
     RawDisc raw(60);
     ImageSettings settings;
     settings.bin = dir.path() / "album.bin";
     settings.write_sub = false;
-    auto report = rip_image(raw, disc, online, settings);
+    auto report = rip_image(raw, disc, album, settings);
     ASSERT_TRUE(report.ok()) << report.error().message;
     const auto& r = report.value();
     EXPECT_EQ(r.cdt, dir.path() / "album.cdt");
@@ -349,7 +350,7 @@ TEST(DiscImage, KeepsTheCdText) {
               "    SONGWRITER \"Bo\"\r\n"
               "    INDEX 01 00:00:00\r\n"
               "  TRACK 02 AUDIO\r\n"
-              "    TITLE \"Two\"\r\n"
+              "    TITLE \"Two (Edit)\"\r\n"
               "    INDEX 01 00:00:30\r\n");
     const auto packs = test::read_file(r.cdt);
     ASSERT_FALSE(packs.empty());
@@ -363,6 +364,7 @@ TEST(DiscImage, KeepsTheCdText) {
     ASSERT_EQ(text.value().blocks.size(), 1U);
     EXPECT_EQ(text.value().blocks[0].album.title, "Disc Title");
     EXPECT_EQ(text.value().blocks[0].tracks[0].songwriter, "Bo");
+    EXPECT_EQ(text.value().blocks[0].tracks[1].title, "Two (Edit)");
     EXPECT_EQ(text.value().bad_packs, 0);
 }
 

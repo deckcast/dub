@@ -73,7 +73,7 @@ For each audio track, `rip_album()` calls `dc::cd::rip_track()` on the TOC range
 
 ## Output files
 
-The name of each track file comes from `name_pattern` and the tags (see `dc::media::expand_output_template()`). The default is `{album_artist}/{album}/{track:2} {title}`. The CUE sheet and the log are in the folder of the first track file, with the album title as their name. The text of the CUE sheet comes from the CD-TEXT of the disc when it has CD-TEXT (`cue_text_album()`), else from the album data. The CUE sheet is written only for a rip of all tracks.
+The name of each track file comes from `name_pattern` and the tags (see `dc::media::expand_output_template()`). The default is `{album_artist}/{album}/{track:2} {title}`. The CUE sheet and the log are in the folder of the first track file, with the album title as their name. The text of the CUE sheet is the album data that the user sees and edits. The CUE sheet is written only for a rip of all tracks.
 
 The tags have the FFmpeg names that `dc_media` writes: `artist`, `album_artist`, `album`, `title`, `track` ("3/12"), `disc`, `date`, `genre`, `composer`, and `ISRC`, `BARCODE`, `MUSICBRAINZ_ALBUMID`, `MUSICBRAINZ_TRACKID` and `MUSICBRAINZ_DISCID` when they are known.
 
