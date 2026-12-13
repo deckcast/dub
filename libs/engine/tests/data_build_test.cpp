@@ -137,10 +137,10 @@ TEST(DataBuild, Bootable) {
     const std::vector<u8> bytes = read_file(s.output);
     const u8* record = bytes.data() + 17 * 2048;
     EXPECT_EQ(std::memcmp(record + 7, "EL TORITO SPECIFICATION", 23), 0);
-    const u32 catalog = record[71] | (record[72] << 8U) | (record[73] << 16U);
+    const u32 catalog = record[71] | (u32{record[72]} << 8U) | (u32{record[73]} << 16U);
     const u8* c = bytes.data() + catalog * 2048;
     EXPECT_EQ(c[32], 0x88);
-    const u32 bios_block = c[40] | (c[41] << 8U) | (c[42] << 16U);
+    const u32 bios_block = c[40] | (u32{c[41]} << 8U) | (u32{c[42]} << 16U);
     EXPECT_EQ(std::vector<u8>(bytes.data() + bios_block * 2048, bytes.data() + bios_block * 2048 + 2048),
               read_file(bios.file));
     EXPECT_EQ(c[64], 0x91);
