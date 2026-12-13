@@ -5,6 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
