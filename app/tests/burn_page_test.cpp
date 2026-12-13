@@ -240,6 +240,15 @@ TEST(BurnPage, WritesDataImage) {
     ASSERT_FALSE(page.verify_lines().empty());
     EXPECT_EQ(page.verify_lines().front().rfind("Verify: the disc is the same as the image", 0), 0U);
 
+    // Half of the data on each layer makes the demo disc a DVD+R DL.
+    page.set_keep_open(false);
+    page.set_layer_break_half(true);
+    page.start_burn();
+    f.settle(page);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_NE(page.notice_text().find("DVD+R DL"), std::string::npos) << page.notice_text();
+
     // A file that is not whole 2048-byte sectors is refused.
     const auto bad = f.dir.path() / "bad.iso";
     std::ofstream(bad, std::ios::binary) << "short";

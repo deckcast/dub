@@ -186,10 +186,13 @@ It uses `--drive`, `--copies`, `--write-speed`, `--test` (CD and DVD-R only), `-
 | --- | --- |
 | `--keep-open` | Close the session but not the disc, so that a later session can follow. Not for rewritable DVD and BD media |
 | `--write-mode M` | `auto` (the default), `dao` or `incremental` for DVD-R, `tao` for CD |
+| `--layer-break N` | DVD-R DL and DVD+R DL: the number of sectors on layer 0, a multiple of 16. `half` puts half of the data on each layer when the data does not fit on layer 0. The default keeps the value of the drive, which usually fills layer 0 first. Only a blank disc takes a layer break |
 
 For example: `deckcast-dub-cli burn backup.iso --drive /dev/sr0 --keep-open`.
 
-After each disc, the program shows the media, the size, the first sector and the state of the disc (closed, appendable or written). `--write-speed` sets the speed of CDs. Most DVD and BD drives write at their own speed. With `--verify`, the program reads each sector of the image back from the disc (READ (10)) and compares it with the file. It shows the MD5 of the disc, or the number of sectors that are not the same and the first of them. A sector that the drive cannot read counts as not the same. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
+Dual-layer DVDs: the layer break must not be after the end of layer 0 of the disc (2,086,912 sectors on most DVD+R DL discs), and layer 1 must not have more data than layer 0. The program reads the end of layer 0 from the drive (READ DISC STRUCTURE format 20h) and sends the break before the first write (SEND DISC STRUCTURE format 20h).
+
+After each disc, the program shows the media, the size, the first sector, the state of the disc (closed, appendable or written) and the layer break that it set. `--write-speed` sets the speed of CDs. Most DVD and BD drives write at their own speed. With `--verify`, the program reads each sector of the image back from the disc (READ (10)) and compares it with the file. It shows the MD5 of the disc, or the number of sectors that are not the same and the first of them. A sector that the drive cannot read counts as not the same. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
 
 #### Add a session
 

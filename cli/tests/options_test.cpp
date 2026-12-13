@@ -406,7 +406,7 @@ TEST(Options, Build) {
 }
 
 }  // namespace
-/// Reads the options of a data burn: --keep-open and each --write-mode, and refuses a bad mode.
+/// Reads the options of a data burn: --keep-open, each --write-mode and --layer-break, and refuses bad values.
 TEST(Options, DataBurn) {
     auto o = parse_options({"burn", "backup.iso", "--keep-open", "--write-mode", "incremental", "--copies", "2"});
     ASSERT_TRUE(o.ok()) << o.error().message;
@@ -421,6 +421,12 @@ TEST(Options, DataBurn) {
               dc::cd::DataWriteMode::track_at_once);
     EXPECT_FALSE(parse_options({"burn", "a.iso", "--write-mode", "sao"}).ok());
     EXPECT_FALSE(parse_options({"rip", "--keep-open"}).ok());
+    EXPECT_EQ(o.value().layer_break, 0);
+    EXPECT_EQ(parse_options({"burn", "a.iso", "--layer-break", "2086912"}).value().layer_break, 2086912);
+    EXPECT_EQ(parse_options({"burn", "a.iso", "--layer-break", "half"}).value().layer_break, kBalancedLayerBreak);
+    EXPECT_FALSE(parse_options({"burn", "a.iso", "--layer-break", "1000"}).ok());
+    EXPECT_FALSE(parse_options({"burn", "a.iso", "--layer-break", "0"}).ok());
+    EXPECT_FALSE(parse_options({"build", "x", "--append", "--layer-break", "16"}).ok());
 }
 
 }  // namespace dc::dub::cli

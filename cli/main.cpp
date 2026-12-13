@@ -791,6 +791,7 @@ int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
     settings.test_write = o.burn.test_write;
     settings.mode = o.data_mode;
     settings.keep_appendable = o.keep_open;
+    settings.layer_break = o.layer_break;
     settings.copies = o.burn.copies;
     settings.eject_when_done = o.burn.eject_when_done;
     settings.verify = o.burn.verify;

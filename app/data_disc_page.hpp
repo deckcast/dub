@@ -12,6 +12,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/data_build.hpp>
+#include <deckcast/dub/media_state.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -36,15 +37,14 @@ struct DataMedium {
     u64 sectors{0};         ///< The 2048-byte sectors that the disc holds.
 };
 
-/// The discs of the space list, from the smallest. The sizes are the common sizes of blank discs.
-inline constexpr std::array<DataMedium, 6> kDataMedia{{
-    {"CD-R 74 min (650 MB)", 333'000},
-    {"CD-R 80 min (700 MB)", 360'000},
-    {"DVD±R (4.7 GB)", 2'295'104},
-    {"DVD±R DL (8.5 GB)", 4'171'712},
-    {"BD-R (25 GB)", 12'219'392},
-    {"BD-R DL (50 GB)", 24'438'784},
-}};
+/// The discs of the space list, from the smallest: the capacity table of the engine (kMediaCapacities).
+inline constexpr std::array<DataMedium, kMediaCapacities.size()> kDataMedia = [] {
+    std::array<DataMedium, kMediaCapacities.size()> media{};
+    for (usize i = 0; i < media.size(); ++i) {
+        media[i] = {kMediaCapacities[i].name, static_cast<u64>(kMediaCapacities[i].sectors)};
+    }
+    return media;
+}();
 
 /// One file or folder of the new disc, as the worker measured it.
 struct DataItem {

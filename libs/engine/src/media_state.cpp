@@ -118,4 +118,14 @@ Result<void> erase_media(cd::Drive& drive, bool full) {
     return cd::blank_disc(drive, full ? cd::BlankType::full : cd::BlankType::minimal);
 }
 
+/// Finds the first disc of the table that is large enough.
+const MediaCapacity* smallest_media_for(s64 sectors) noexcept {
+    for (const auto& media : kMediaCapacities) {
+        if (sectors <= media.sectors) {
+            return &media;
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace dc::dub

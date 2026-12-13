@@ -340,8 +340,8 @@ public:
         return report;
     }
 
-    /// Reads the data image as a write to a blank DVD+R would, and gives the result of that write. With
-    /// verify, the disc is the image, so the MD5 values agree.
+    /// Reads the data image as a write to a blank DVD+R (a DVD+R DL with a layer break) would, and gives the
+    /// result of that write. With verify, the disc is the image, so the MD5 values agree.
     Result<DataBurnResult> burn_data(const std::string& /*drive*/, const std::filesystem::path& image,
                                      const DataBurnSettings& settings, const std::function<void(f64)>& progress,
                                      const std::atomic<bool>* cancel) override {
@@ -373,10 +373,13 @@ public:
             }
         }
         cd::DataBurnReport disc;
-        disc.profile = cd::profile::dvd_plus_r;
         disc.model = cd::WriteModel::sequential_plus;
         disc.sectors = static_cast<s32>((sectors + 15) / 16 * 16);
         disc.appendable = settings.keep_appendable;
+        // A layer break makes the demo disc a DVD+R DL.
+        disc.profile = settings.layer_break != 0 ? cd::profile::dvd_plus_r_dl : cd::profile::dvd_plus_r;
+        disc.layer_break =
+            settings.layer_break == kBalancedLayerBreak ? cd::balanced_layer_break(sectors) : settings.layer_break;
         result.discs.push_back(disc);
         result.copies = 1;
         if (settings.verify && !settings.test_write) {

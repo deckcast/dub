@@ -79,5 +79,19 @@ TEST(MediaState, Erase) {
     EXPECT_EQ(cdr->blanked, -1);
 }
 
+/// Finds the smallest disc for a size, and keeps the table in order of size.
+TEST(MediaState, Capacities) {
+    for (usize i = 1; i < kMediaCapacities.size(); ++i) {
+        EXPECT_LT(kMediaCapacities[i - 1].sectors, kMediaCapacities[i].sectors) << i;
+        EXPECT_LE(kMediaCapacities[i].layer0 * s64{2}, kMediaCapacities[i].sectors) << i;
+    }
+    ASSERT_NE(smallest_media_for(1), nullptr);
+    EXPECT_EQ(smallest_media_for(1)->name, "CD-R 74 min (650 MB)");
+    EXPECT_EQ(smallest_media_for(359'845)->name, "CD-R 80 min (700 MB)");
+    EXPECT_EQ(smallest_media_for(2'295'105)->name, "DVD-R (4.7 GB)");
+    EXPECT_EQ(smallest_media_for(4'173'824)->layer0, 2'086'912);
+    EXPECT_EQ(smallest_media_for(62'500'865), nullptr);
+}
+
 }  // namespace
 }  // namespace dc::dub

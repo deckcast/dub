@@ -157,6 +157,9 @@ void BurnPage::build() {
     verify_box_ = &options_row.emplace<ui::CheckBox>("Verify", settings_.burn_verify);
     verify_box_->on_change([this](bool on) { settings_.burn_verify = on; });
     keep_open_box_ = &options_row.emplace<ui::CheckBox>("Leave the disc open", false);
+    layer_list_ =
+        &options_row.emplace<ui::Dropdown>(std::vector<std::string>{"Layer break: drive", "Layer break: half"}, 0);
+    layer_list_->set_fixed_size({160, 0});
     options_row.emplace<ui::Label>("Write offset", ui::TextRole::body);
     offset_field_ = &options_row.emplace<ui::TextField>(std::to_string(settings_.burn_write_offset), "Samples");
     offset_field_->set_fixed_size({80, 0});
@@ -345,6 +348,11 @@ void BurnPage::open_session(DataBuildSettings build) {
     show_notice(ui::NoticeKind::info, "Add a session to a disc",
                 "Put the disc that you left open in the drive, then click Burn. The new session keeps the files of the "
                 "earlier sessions.");
+}
+
+/// Selects the layer break of a data image.
+void BurnPage::set_layer_break_half(bool half) {
+    layer_list_->set_selected(half ? 1 : 0);
 }
 
 /// Checks or clears the box "Leave the disc open".
@@ -639,6 +647,7 @@ void BurnPage::burn_data_one() {
     settings.test_write = test_box_->checked();
     settings.verify = verify_box_->checked();
     settings.keep_appendable = keep_open_box_->checked();
+    settings.layer_break = layer_list_->selected() == 1 ? kBalancedLayerBreak : 0;
     const std::string verb = settings.test_write ? "Simulating" : "Writing";
     const std::string what =
         copies_ > 1 ? verb + " copy " + std::to_string(copy_) + " of " + std::to_string(copies_) : verb;
@@ -1104,6 +1113,7 @@ void BurnPage::set_state(State state) {
     cd_text_box_->set_enabled(idle);
     verify_box_->set_enabled(idle);
     keep_open_box_->set_enabled(idle && data_.has_value());
+    layer_list_->set_enabled(idle && data_.has_value());
     verify_button_->set_enabled(idle && !drives_.empty() && plan_.has_value() && !cue_.empty());
     offset_field_->set_enabled(idle);
     cancel_button_->set_enabled(state == State::writing || state == State::waiting || state == State::reading ||

@@ -206,6 +206,8 @@ std::string usage() {
            "--eject, --verify and --quiet):\n"
            "  --keep-open          Close the session but not the disc, so that a later session can follow\n"
            "  --write-mode M       auto (default), dao or incremental (DVD-R), tao (CD)\n"
+           "  --layer-break N      DVD-R DL and DVD+R DL: the sectors on layer 0 (a multiple of 16), or half\n"
+           "                       for half of the data on each layer (default: the value of the drive)\n"
            "\n"
            "Options of copy (with --drive, --offset, --min-reads, --max-reads, --no-c2, --quiet and the\n"
            "options of burn except --eject, and --no-cdg):\n"
@@ -757,6 +759,21 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 o.data_mode = cd::DataWriteMode::incremental;
             } else {
                 return fail(ErrorCode::invalid_argument, "--write-mode must be auto, dao, tao or incremental");
+            }
+        } else if (a == "--layer-break" && o.command == Command::burn) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "half") {
+                o.layer_break = kBalancedLayerBreak;
+            } else {
+                const auto n = to_int(v.value(), 16, 4'173'824);
+                if (!n || *n % 16 != 0) {
+                    return fail(ErrorCode::invalid_argument,
+                                "--layer-break must be half or a multiple of 16 from 16 to 4173824");
+                }
+                o.layer_break = *n;
             }
         } else if ((a == "--target" || a == "--temp") && o.command == Command::copy) {
             auto v = value(a);

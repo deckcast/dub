@@ -149,6 +149,38 @@ TEST(DataBurn, CopiesAndDescription) {
     EXPECT_EQ(stopped.value().copies, 1);
 }
 
+/// Sets the layer break of a DVD+R DL, names it in the line of the disc, and keeps the value of the drive
+/// for a balanced break of data that fits on layer 0 or of a disc with one layer.
+TEST(DataBurn, LayerBreak) {
+    test::TestDir dir;
+    const auto iso = dir.path() / "disc.iso";
+    (void)make_iso(iso);
+    auto state = std::make_shared<BurnerState>();
+    state->profile = cd::profile::dvd_plus_r_dl;
+    state->last_lead_out = 4173824;
+    state->l0_capacity = 32;
+    auto drive = make_drive(state);
+    DataBurnSettings settings;
+    settings.layer_break = 32;
+    auto result = burn_data_image(drive, iso, settings);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_TRUE(state->error.empty()) << state->error;
+    EXPECT_EQ(state->layer_breaks, (std::vector<u32>{32}));
+    EXPECT_EQ(describe_data_disc(result.value().discs[0], false),
+              "DVD+R DL: 131.1 kB at LBA 0, closed, layer break at sector 32");
+
+    for (const u16 kind : {cd::profile::dvd_plus_r_dl, cd::profile::dvd_plus_r}) {
+        *state = BurnerState{};
+        state->profile = kind;
+        state->last_lead_out = 4173824;
+        settings.layer_break = kBalancedLayerBreak;
+        auto balanced = burn_data_image(drive, iso, settings);
+        ASSERT_TRUE(balanced.ok()) << balanced.error().message;
+        EXPECT_TRUE(state->layer_breaks.empty());
+        EXPECT_EQ(balanced.value().discs[0].layer_break, 0);
+    }
+}
+
 /// Refuses a bad number of copies and a test write on DVD+R, and stops when cancel becomes true.
 TEST(DataBurn, RefusalsAndCancel) {
     test::TestDir dir;

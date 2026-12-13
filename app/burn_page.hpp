@@ -81,6 +81,9 @@ public:
     [[nodiscard]] const std::optional<SessionAppend>& last_session() const noexcept { return last_session_; }
     /// Sets the box "Leave the disc open" of a data image.
     void set_keep_open(bool keep);
+    /// Sets the layer break of a data image on a DVD-R DL or DVD+R DL: half of the data on each layer, or the
+    /// value of the drive.
+    void set_layer_break_half(bool half);
     /// Lists the drives of the source again.
     void refresh_drives();
     /// Sets the number of copies, 1 to 20.
@@ -244,6 +247,7 @@ private:
     ui::CheckBox* cd_text_box_{nullptr};
     ui::CheckBox* verify_box_{nullptr};
     ui::CheckBox* keep_open_box_{nullptr};
+    ui::Dropdown* layer_list_{nullptr};  ///< The layer break of a data image: the drive's value, or half.
     ui::Button* verify_button_{nullptr};
     ui::TextField* offset_field_{nullptr};
     ui::Button* log_button_{nullptr};
