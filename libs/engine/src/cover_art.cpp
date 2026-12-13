@@ -25,17 +25,17 @@ std::string image_mime_type(std::span<const std::byte> data) noexcept {
 }
 
 /// Uses the "front-500" thumbnail, which the archive makes for each front cover.
-std::string cover_art_url(const std::string& release_id) {
-    return "https://coverartarchive.org/release/" + release_id + "/front-500";
+std::string cover_art_url(const std::string& release_id, int size) {
+    return "https://coverartarchive.org/release/" + release_id + "/front-" + std::to_string(size);
 }
 
 /// Sends a GET request, follows the redirect to the image, and checks the image type.
-Result<std::optional<CoverArt>> fetch_cover_art(net::HttpClient& http, const std::string& release_id) {
+Result<std::optional<CoverArt>> fetch_cover_art(net::HttpClient& http, const std::string& release_id, int size) {
     if (release_id.empty()) {
         return std::optional<CoverArt>{};
     }
     net::HttpRequest request;
-    request.url = cover_art_url(release_id);
+    request.url = cover_art_url(release_id, size);
     auto response = http.send(request);
     if (!response.ok()) {
         return response.error();

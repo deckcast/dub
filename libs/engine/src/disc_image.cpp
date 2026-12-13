@@ -189,12 +189,20 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
     if (!disc.mcn.empty()) {
         line(out, "CATALOG " + disc.mcn);
     }
-    if (!album.artist.empty()) {
-        line(out, "PERFORMER " + quoted(album.artist));
-    }
-    if (!album.title.empty()) {
-        line(out, "TITLE " + quoted(album.title));
-    }
+    // The CD-TEXT of the disc: a text that the user changed keeps its value from the disc in a REM ORIGINAL line.
+    const cd::CdTextBlock* block =
+        disc.cd_text && !disc.cd_text->blocks.empty() ? &disc.cd_text->blocks.front() : nullptr;
+    const auto text_line = [&out](const char* indent, const char* key, const std::string& value,
+                                  const std::string* original) {
+        if (original != nullptr && !original->empty() && *original != value) {
+            line(out, std::string(indent) + "REM ORIGINAL " + key + " " + quoted(*original));
+        }
+        if (!value.empty()) {
+            line(out, std::string(indent) + key + " " + quoted(value));
+        }
+    };
+    text_line("", "PERFORMER", album.artist, block != nullptr ? &block->album.performer : nullptr);
+    text_line("", "TITLE", album.title, block != nullptr ? &block->album.title : nullptr);
     if (!cdt_name.empty()) {
         line(out, "CDTEXTFILE " + quoted(cdt_name));
     }
@@ -222,17 +230,30 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
             line(out, std::string("  TRACK ") + number + " " + cue_track_type(mode));
             s32 pregap = 0;
             if (t.audio) {
-                if (const auto* m = album.track(t.number); m != nullptr) {
-                    if (!m->title.empty()) {
-                        line(out, "    TITLE " + quoted(m->title));
-                    }
-                    if (!m->artist.empty()) {
-                        line(out, "    PERFORMER " + quoted(m->artist));
-                    }
-                    if (!m->composer.empty()) {
-                        line(out, "    SONGWRITER " + quoted(m->composer));
+                const cd::CdTextEntry* entry = nullptr;
+                if (block != nullptr) {
+                    const int index = t.number - block->first_track;
+                    if (index >= 0 && static_cast<usize>(index) < block->tracks.size()) {
+                        entry = &block->tracks[static_cast<usize>(index)];
                     }
                 }
+                const auto* m = album.track(t.number);
+                const std::string none;
+                const std::string& title = m != nullptr ? m->title : none;
+                const std::string& artist = m != nullptr ? m->artist : none;
+                const std::string& songwriter = m != nullptr ? m->composer : none;
+                text_line("    ", "TITLE", title, entry != nullptr ? &entry->title : nullptr);
+                // An empty performer is the album performer, on the disc and in the album.
+                const std::string original_performer =
+                    entry == nullptr ? std::string{}
+                                     : (entry->performer.empty() ? block->album.performer : entry->performer);
+                const std::string& performer = artist.empty() ? album.artist : artist;
+                if (!original_performer.empty() && original_performer != performer) {
+                    text_line("    ", "PERFORMER", performer, &original_performer);
+                } else if (!artist.empty()) {
+                    text_line("    ", "PERFORMER", artist, nullptr);
+                }
+                text_line("    ", "SONGWRITER", songwriter, entry != nullptr ? &entry->songwriter : nullptr);
                 if (audio_index < disc.isrcs.size() && !disc.isrcs[audio_index].empty()) {
                     line(out, "    ISRC " + disc.isrcs[audio_index]);
                 }

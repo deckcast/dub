@@ -303,8 +303,8 @@ TEST(DiscImage, CorrectsTheReadOffset) {
     }
 }
 
-/// Checks the CD-TEXT of an image: the CUE sheet and the CDT file have the text of the user, and the CUE sheet has a
-/// CDTEXTFILE line.
+/// Checks the CD-TEXT of an image: the CUE sheet and the CDT file have the text of the user, the CUE sheet keeps each
+/// changed text of the disc in a REM ORIGINAL line, and it has a CDTEXTFILE line.
 TEST(DiscImage, KeepsTheCdText) {
     TestDir dir;
     DiscInfo disc;
@@ -332,6 +332,8 @@ TEST(DiscImage, KeepsTheCdText) {
     // The user starts from the CD-TEXT and changes the title of track 2.
     AlbumMetadata album = album_from_cd_text(*disc.cd_text, 1, 2);
     album.tracks[1].title = "Two (Edit)";
+    album.tracks[1].artist = "Ann and Bo";
+    album.title = "User Title";
     RawDisc raw(60);
     ImageSettings settings;
     settings.bin = dir.path() / "album.bin";
@@ -342,7 +344,8 @@ TEST(DiscImage, KeepsTheCdText) {
     EXPECT_EQ(r.cdt, dir.path() / "album.cdt");
     EXPECT_EQ(r.cue_text,
               "PERFORMER \"Ann\"\r\n"
-              "TITLE \"Disc Title\"\r\n"
+              "REM ORIGINAL TITLE \"Disc Title\"\r\n"
+              "TITLE \"User Title\"\r\n"
               "CDTEXTFILE \"album.cdt\"\r\n"
               "FILE \"album.bin\" BINARY\r\n"
               "  TRACK 01 AUDIO\r\n"
@@ -350,7 +353,10 @@ TEST(DiscImage, KeepsTheCdText) {
               "    SONGWRITER \"Bo\"\r\n"
               "    INDEX 01 00:00:00\r\n"
               "  TRACK 02 AUDIO\r\n"
+              "    REM ORIGINAL TITLE \"Two\"\r\n"
               "    TITLE \"Two (Edit)\"\r\n"
+              "    REM ORIGINAL PERFORMER \"Ann\"\r\n"
+              "    PERFORMER \"Ann and Bo\"\r\n"
               "    INDEX 01 00:00:30\r\n");
     const auto packs = test::read_file(r.cdt);
     ASSERT_FALSE(packs.empty());
@@ -362,7 +368,7 @@ TEST(DiscImage, KeepsTheCdText) {
     const auto text = cd::parse_cd_text(response);
     ASSERT_TRUE(text.ok());
     ASSERT_EQ(text.value().blocks.size(), 1U);
-    EXPECT_EQ(text.value().blocks[0].album.title, "Disc Title");
+    EXPECT_EQ(text.value().blocks[0].album.title, "User Title");
     EXPECT_EQ(text.value().blocks[0].tracks[0].songwriter, "Bo");
     EXPECT_EQ(text.value().blocks[0].tracks[1].title, "Two (Edit)");
     EXPECT_EQ(text.value().bad_packs, 0);
