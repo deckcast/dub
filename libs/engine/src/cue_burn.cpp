@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -502,6 +503,38 @@ std::optional<cd::CdText> make_cd_text(const formats::CueSheet& sheet, const std
     return text;
 }
 
+/// Reads the CD-TEXT of a CDTEXTFILE: CD-TEXT packs of 18 bytes, after a header of 4 bytes or before one more byte
+/// when the file has them. It fails when the file cannot be read or has no good packs.
+Result<cd::CdText> read_cd_text_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return fail(ErrorCode::not_found, "Cannot open the file " + path.string());
+    }
+    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    constexpr usize kPack = cd::cd_text_pack_size;
+    usize first = 0;
+    if (bytes.size() % kPack == 4) {
+        first = 4;
+    }
+    const usize count = (bytes.size() - first) / kPack;
+    if (count == 0 || count > 256 * 8) {
+        return fail(ErrorCode::parse, "The file " + path.string() + " has no CD-TEXT packs");
+    }
+    std::vector<u8> response(4 + count * kPack, 0);
+    const usize length = response.size() - 2;
+    response[0] = static_cast<u8>(length >> 8U);
+    response[1] = static_cast<u8>(length & 0xFFU);
+    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(first), count * kPack, response.begin() + 4);
+    auto text = cd::parse_cd_text(response);
+    if (!text.ok()) {
+        return text.error();
+    }
+    if (text.value().blocks.empty()) {
+        return fail(ErrorCode::parse, "The file " + path.string() + " has no good CD-TEXT");
+    }
+    return text;
+}
+
 }  // namespace
 
 /// Makes the plan of a parsed CUE sheet.
@@ -677,11 +710,23 @@ Result<CueBurnPlan> plan_cue_burn(const formats::CueSheet& sheet, const std::fil
             notes.push_back("The CATALOG number " + sheet.catalog + " does not have 13 digits; Dub does not write it.");
         }
     }
-    if (!sheet.cdtextfile.empty()) {
-        notes.push_back("Dub does not use the CDTEXTFILE " + sheet.cdtextfile + "; the CD-TEXT comes from the sheet.");
-    }
     if (options.cd_text) {
-        plan.layout.cd_text = make_cd_text(sheet, tracks);
+        // The packs of a CDTEXTFILE as they are, else the text of the sheet.
+        if (!sheet.cdtextfile.empty()) {
+            std::string name = sheet.cdtextfile;
+            std::replace(name.begin(), name.end(), '\\', '/');
+            std::filesystem::path path(name);
+            auto text = read_cd_text_file(path.is_relative() ? folder / path : path);
+            if (text.ok()) {
+                plan.layout.cd_text = std::move(text.value());
+            } else {
+                notes.push_back("Dub cannot use the CDTEXTFILE (" + text.error().message +
+                                "); the CD-TEXT comes from the sheet.");
+            }
+        }
+        if (!plan.layout.cd_text) {
+            plan.layout.cd_text = make_cd_text(sheet, tracks);
+        }
     }
     if (auto valid = cd::validate_layout(plan.layout); !valid.ok()) {
         return valid.error();

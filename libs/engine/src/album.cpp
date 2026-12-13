@@ -46,7 +46,7 @@ AlbumMetadata album_from_cd_text(const cd::CdText& text, int first_track, int tr
         const auto& entry = block.tracks[static_cast<usize>(index)];
         track.title = entry.title;
         track.artist = entry.performer == album.artist ? std::string{} : entry.performer;
-        track.composer = entry.composer;
+        track.composer = entry.songwriter.empty() ? entry.composer : entry.songwriter;
         track.isrc = entry.code;
     }
     return album;
@@ -122,6 +122,26 @@ AlbumMetadata choose_album(const DiscInfo& disc, const std::vector<net::ReleaseI
         }
     }
     return album;
+}
+
+/// Copies the disc CD-TEXT, then puts the album text into block 0. A track performer that is empty is the album
+/// artist.
+std::optional<cd::CdText> album_cd_text(const DiscInfo& disc, const AlbumMetadata& album) {
+    if (!disc.cd_text || disc.cd_text->blocks.empty()) {
+        return std::nullopt;
+    }
+    cd::CdText text = *disc.cd_text;
+    auto& block = text.blocks.front();
+    block.album.title = album.title;
+    block.album.performer = album.artist;
+    for (usize i = 0; i < block.tracks.size(); ++i) {
+        auto& entry = block.tracks[i];
+        const auto* t = album.track(block.first_track + static_cast<int>(i));
+        entry.title = t != nullptr ? t->title : std::string{};
+        entry.performer = t != nullptr && !t->artist.empty() ? t->artist : album.artist;
+        entry.songwriter = t != nullptr ? t->composer : std::string{};
+    }
+    return text;
 }
 
 /// Adds each tag that has a value.

@@ -46,7 +46,7 @@ Run `deckcast-dub-cli help` for the full list. The most important options are:
 | `--ctdb-submit` | Send a good rip to CTDB: the checksums and the repair data, with no audio and no personal data. See [discs.md](discs.md#ctdb-submission) |
 | `--no-cdg` | Do not write `.cdg` and `.mid` files for a CD+G, CD+EG or CD+MIDI disc |
 | `--hdcd-decode` | Also write a decoded 24-bit file of each HDCD track, in the folder `HDCD 24-bit`. See [engine.md](engine.md#hdcd) |
-| `--image` | Rip a disc image (BIN, CUE and SUB) and no track files. A CD-i disc or a disc with no audio always gets an image. See [discs.md](discs.md) |
+| `--image` | Rip a disc image (BIN, CUE, SUB and CDT) of all sessions and no track files. A CD-i disc or a disc with no audio always gets an image. See [discs.md](discs.md) |
 | `--no-sub` | Do not write the SUB file of a disc image |
 
 Ctrl+C stops the rip at the next block. The files of the track that was ripping are removed.
@@ -120,7 +120,7 @@ Before the write, the program decodes each file one time. This finds the exact l
 
 - The tracks, the pregaps (`INDEX 00` and `PREGAP`), `POSTGAP` and the index marks (`INDEX 02` and up).
 - The ISRCs, the catalogue number (`CATALOG`), and the flags `PRE` (pre-emphasis) and `DCP` (copy permitted).
-- CD-TEXT from the `TITLE`, `PERFORMER` and `SONGWRITER` lines.
+- CD-TEXT from the `CDTEXTFILE` file (CD-TEXT packs of 18 bytes, with or without a header of 4 bytes), or from the `TITLE`, `PERFORMER` and `SONGWRITER` lines when the sheet has no `CDTEXTFILE`, or the file is bad.
 - The CD+G graphics of `CDG` tracks in the R-W sub-channel. The drive must write raw sub-channel data in disc-at-once mode.
 
 The program tells you when it changes the sheet. For example, it uses `album.flac` when the sheet gives `album.wav` and only the FLAC file is there. It also adds silence to a file that does not end on a whole sector, and converts a file that is not 44.1 kHz stereo. It does not write data tracks, a hidden track before index 1 of track 1, or a track shorter than 4 s.

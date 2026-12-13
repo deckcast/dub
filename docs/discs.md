@@ -66,16 +66,25 @@ An image has these files:
 
 | File | Contents |
 | --- | --- |
-| `.bin` | Each sector of the first session as 2352 raw bytes: audio, mode 1 or mode 2 data |
+| `.bin` | Each sector of each session as 2352 raw bytes: audio, mode 1 or mode 2 data. The sessions are one after the other, without the gaps between them |
 | `.cue` | A CUE sheet with one `FILE ... BINARY` line and a `TRACK` for each track: `AUDIO`, `MODE1/2352` or `MODE2/2352`. A CD-i disc gets `REM DISCTYPE "CD-i"` |
-| `.sub` | The sub-channel of each sector: 96 bytes, 12 bytes for each channel P to W. Turn it off with `--no-sub` |
+| `.sub` | The sub-channel of each sector: 96 bytes, 12 bytes for each channel P to W. The file is there when the drive gives the sub-channel. Turn it off with `--no-sub` |
+| `.cdt` | The CD-TEXT packs of the disc: 18 bytes for each pack. The file is there when the disc has CD-TEXT |
 
 The image rip reads each block of sectors two times and compares the reads. A sector with different reads gets more reads, up to the maximum. The report gives the sectors that did not get two equal reads, and the sectors that no read gave. The image has zeros for those sectors.
 
+A disc with more than one session, for example an enhanced CD, gets these lines in the CUE sheet:
+
+- `REM SESSION nn` before the tracks of each session.
+- `REM LEAD-OUT mm:ss:ff` after a session: the length of its lead-out.
+- `REM LEAD-IN 01:00:00` at the start of a later session, and `PREGAP 00:02:00` on its first track.
+
+The audio tracks get the read offset correction of the drive (`--offset`, or the AccurateRip drive offset list). The correction moves each run of audio tracks in a session. Past the start or the end of the run, the samples are zero.
+
+The `TITLE`, `PERFORMER` and `SONGWRITER` lines of the CUE sheet are the album data that the user sees and edits. When the disc has CD-TEXT, the image also gets a `.cdt` file and a `CDTEXTFILE` line. The `.cdt` file has the CD-TEXT of the disc with the same text as the CUE sheet (`album_cd_text()`): the other blocks and fields of the disc stay. A burn of the CUE sheet writes the packs of the `CDTEXTFILE` without a change.
+
 Notes:
 
-- The image has the first session only. The second session of an enhanced CD is not in the image.
-- The audio in an image does not have the read offset correction.
 - The image name is the album title, in the folder of the name pattern. A disc with no album data gets the disc kind and a number from its TOC, for example `CD-i 1A2B3C4D.bin`.
 
 ## SACD images
