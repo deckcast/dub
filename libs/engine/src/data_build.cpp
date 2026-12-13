@@ -135,7 +135,13 @@ fs::DateTime file_date(const std::filesystem::path& path) {
     if (ec) {
         return {};
     }
+#if defined(_MSC_VER)
     const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
+#else
+    // libc++ on macOS has no clock_cast; the file clock gives the conversion.
+    const auto system = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+        std::filesystem::file_time_type::clock::to_sys(time));
+#endif
     const std::time_t t = std::chrono::system_clock::to_time_t(system);
     std::tm local{};
     std::tm utc{};
