@@ -566,6 +566,8 @@ Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, 
     options.test_write = settings.test_write;
     options.write_offset = settings.write_offset;
     const f64 copy_share = (1.0 - kPlanShare) / static_cast<f64>(settings.copies);
+    const bool verify = settings.verify && !settings.test_write;
+    const f64 write_share = verify ? 0.5 * copy_share : copy_share;
     for (int copy = 1; copy <= settings.copies; ++copy) {
         if (copy > 1) {
             (void)drive.eject(true);
@@ -580,19 +582,59 @@ Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, 
         const f64 base = kPlanShare + copy_share * static_cast<f64>(copy - 1);
         auto written =
             cd::write_disc(drive, plan.value().layout, burn_stream(plan.value(), cancel), options, [&](f64 p) {
-                report_progress(base + copy_share * p);
+                report_progress(base + write_share * p);
                 return !cancelled(cancel);
             });
         if (!written.ok()) {
             return written.error();
         }
         ++report.copies;
+        if (verify) {
+            cd::DriveSectorReader reader(drive, false);
+            auto checked = verify_against(
+                reader, plan.value().layout, burn_stream(plan.value(), cancel), settings.verify_with,
+                [&](f64 p) { report_progress(base + write_share + write_share * p); }, cancel);
+            if (!checked.ok()) {
+                return checked.error();
+            }
+            report.verified.push_back(std::move(checked.value()));
+        }
     }
     if (settings.eject_when_done) {
         (void)drive.eject(true);
     }
     report_progress(1.0);
     return report;
+}
+
+/// Makes the plan of a CUE sheet file and verifies the disc in the drive against it.
+Result<DiscVerify> verify_cue(cd::Drive& drive, const std::filesystem::path& cue, const VerifySettings& settings,
+                              const CueBurnPlanOptions& options, const std::function<void(f64)>& progress,
+                              const std::atomic<bool>* cancel) {
+    constexpr f64 kPlanShare = 0.1;
+    auto plan = read_cue_burn(
+        cue, options,
+        [&](f64 p) {
+            if (progress) {
+                progress(kPlanShare * p);
+            }
+        },
+        cancel);
+    if (!plan.ok()) {
+        return plan.error();
+    }
+    if (auto ready = drive.ready(); !ready.ok()) {
+        return ready.error();
+    }
+    cd::DriveSectorReader reader(drive, false);
+    return verify_against(
+        reader, plan.value().layout, burn_stream(plan.value(), cancel), settings,
+        [&](f64 p) {
+            if (progress) {
+                progress(kPlanShare + (1.0 - kPlanShare) * p);
+            }
+        },
+        cancel);
 }
 
 }  // namespace dc::dub

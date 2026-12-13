@@ -232,6 +232,31 @@ TEST(Options, CopyCommand) {
     EXPECT_NE(usage().find("copy  "), std::string::npos);
 }
 
+/// Checks the verify command and the --verify options of burn and copy.
+TEST(Options, Verify) {
+    auto v = parse_options({"verify", "album.cue", "--drive", "/dev/sr0", "--offset", "6"});
+    ASSERT_TRUE(v.ok()) << v.error().message;
+    EXPECT_EQ(v.value().command, Command::verify);
+    EXPECT_EQ(v.value().burn_cue, std::filesystem::path("album.cue"));
+    EXPECT_EQ(v.value().burn.verify_with.read_offset, 6);
+    EXPECT_FALSE(parse_options({"verify"}).ok());
+    EXPECT_FALSE(parse_options({"verify", "a.cue", "--verify"}).ok());
+
+    auto burn = parse_options({"burn", "a.cue", "--verify", "--offset", "6", "--verify-offset", "-30"});
+    ASSERT_TRUE(burn.ok()) << burn.error().message;
+    EXPECT_TRUE(burn.value().burn.verify);
+    EXPECT_EQ(burn.value().burn.verify_with.read_offset, -30);
+    EXPECT_TRUE(burn.value().verify_offset_given);
+
+    auto copy = parse_options({"copy", "--verify"});
+    ASSERT_TRUE(copy.ok()) << copy.error().message;
+    EXPECT_TRUE(copy.value().copy.verify);
+    EXPECT_EQ(copy.value().copy.verify_with.read_offset, 0);
+    EXPECT_FALSE(copy.value().verify_offset_given);
+    EXPECT_FALSE(parse_options({"rip", "--verify"}).ok());
+    EXPECT_NE(usage().find("verify CUE"), std::string::npos);
+}
+
 /// Checks the media and erase commands.
 TEST(Options, MediaAndErase) {
     auto media = parse_options({"media", "--drive", "/dev/sr0"});

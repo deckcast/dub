@@ -299,6 +299,24 @@ void submit_to_ctdb(dc::net::HttpClient& http, const dub::RipReport& report, boo
     }
 }
 
+/// Writes the log of the verification of a disc. A disc number of 0 writes no number.
+void print_verify(const dub::DiscVerify& result, int disc) {
+    for (const auto& line : dub::verify_log(result)) {
+        note(disc > 0 ? "Disc " + std::to_string(disc) + ": " + line : line);
+    }
+}
+
+/// Writes the logs of the verifications of the discs of a job, and tells if all discs are the same as
+/// the image.
+bool print_verifies(const std::vector<dub::DiscVerify>& results) {
+    bool all_ok = true;
+    for (usize i = 0; i < results.size(); ++i) {
+        print_verify(results[i], results.size() > 1 ? static_cast<int>(i) + 1 : 0);
+        all_ok = all_ok && results[i].ok();
+    }
+    return all_ok;
+}
+
 /// Asks for the disc of a copy on the terminal: a blank disc, after the read of the original in the same
 /// drive. End of input stops the copies.
 bool ask_copy_disc(int copy) {
@@ -348,7 +366,8 @@ int run_copy(dc::cd::Drive& drive, const dub::cli::Options& o) {
     note(std::string(o.copy.test_write ? "Simulated " : "Wrote ") + std::to_string(r.copies) + " of " +
          std::to_string(o.copy.copies) + " disc(s): " + std::to_string(r.image.layout.tracks.size()) + " tracks, " +
          dub::format_sector_time(dc::cd::layout_sectors(r.image.layout)) + (r.image.layout.cd_text ? ", CD-TEXT" : ""));
-    return r.stopped || suspicious > 0 ? 2 : 0;
+    const bool verified = print_verifies(r.verified);
+    return r.stopped || suspicious > 0 || !verified ? 2 : 0;
 }
 
 /// Reads the disc, gets the album data and the AccurateRip data, and rips or writes the facts.
@@ -398,6 +417,9 @@ int run(const dub::cli::Options& options) {
     }
     if (o.command == dub::cli::Command::copy) {
         o.copy.rip.read_offset = o.settings.rip.read_offset;
+        if (!o.verify_offset_given && o.copy_target.empty()) {
+            o.copy.verify_with.read_offset = o.settings.rip.read_offset;
+        }
         return run_copy(drive, o);
     }
     std::vector<dc::net::ReleaseInfo> releases;
@@ -785,7 +807,37 @@ int run_burn(const dub::cli::Options& o) {
                   o.burn.test_write ? "Simulated" : "Wrote", r.copies, o.burn.copies, r.tracks,
                   dub::format_sector_time(r.sectors).c_str(), r.cd_text ? ", CD-TEXT" : "");
     note(line.data());
-    return r.stopped ? 2 : 0;
+    const bool verified = print_verifies(r.verified);
+    return r.stopped || !verified ? 2 : 0;
+}
+
+/// Compares the disc in the drive with a CUE sheet and writes the log.
+int run_verify(const dub::cli::Options& o) {
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        note("deckcast-dub-cli: " + device.error().message);
+        return 1;
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
+        return 1;
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rVerifying: %3.0f%%", p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto result = dub::verify_cue(opened.value(), o.burn_cue, o.burn.verify_with, o.burn.plan, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    print_verify(result.value(), 0);
+    return result.value().ok() ? 0 : 2;
 }
 
 /// Writes the state of the writable disc, or erases a CD-RW after a question.
@@ -862,6 +914,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::photocd: return run_photo_cd(options.value());
         case dub::cli::Command::photocd_make: return run_photo_cd_make(options.value());
         case dub::cli::Command::burn: return run_burn(options.value());
+        case dub::cli::Command::verify: return run_verify(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());
     }

@@ -15,6 +15,8 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/formats/cue.hpp>
 
+#include "deckcast/dub/disc_verify.hpp"
+
 #include <atomic>
 #include <filesystem>
 #include <functional>
@@ -88,16 +90,19 @@ struct BurnSettings {
     int write_offset{0};          ///< The write offset of the drive, in samples. Positive values move the audio later.
     CueBurnPlanOptions plan;      ///< The settings of the plan.
     bool eject_when_done{false};  ///< Open the tray after the last disc.
+    bool verify{false};           ///< Read each disc again after the write and compare it with the image.
+    VerifySettings verify_with;   ///< The settings of the verification: the read offset of the drive.
 };
 
 /// The result of a write.
 struct BurnReport {
-    int copies{0};                   ///< The discs that were written (or simulated).
-    bool stopped{false};             ///< True when next_disc() stopped the copies before the last one.
-    int tracks{0};                   ///< The number of tracks on each disc.
-    s32 sectors{0};                  ///< The sectors from LBA 0 to the lead-out.
-    bool cd_text{false};             ///< True when the discs have CD-TEXT.
-    std::vector<std::string> notes;  ///< The notes of the plan.
+    int copies{0};                     ///< The discs that were written (or simulated).
+    bool stopped{false};               ///< True when next_disc() stopped the copies before the last one.
+    int tracks{0};                     ///< The number of tracks on each disc.
+    s32 sectors{0};                    ///< The sectors from LBA 0 to the lead-out.
+    bool cd_text{false};               ///< True when the discs have CD-TEXT.
+    std::vector<std::string> notes;    ///< The notes of the plan.
+    std::vector<DiscVerify> verified;  ///< With BurnSettings::verify, the verification of each disc, in order.
 };
 
 /// Asks for the next blank disc before copy number copy (2 and up). Dub opens the tray before it calls
@@ -105,11 +110,21 @@ struct BurnReport {
 using NextDisc = std::function<bool(int copy)>;
 
 /// Makes the plan of a CUE sheet file (see read_cue_burn()), then writes it at once (DAO) one time for
-/// each copy. The progress is 0 to 1 for the whole job: the first tenth is the check of the files.
-/// It fails like read_cue_burn() and dc::cd::write_disc(), with invalid_argument for a bad setting,
-/// and with conflict when cancel becomes true. A write that stops leaves a CD-R that cannot be used.
+/// each copy. With BurnSettings::verify, it verifies each disc after its write (not after a test
+/// write): a disc that is not the same does not stop the copies, the report has its result. The
+/// progress is 0 to 1 for the whole job: the first tenth is the check of the files. It fails like read_cue_burn() and
+/// dc::cd::write_disc(), with invalid_argument for a bad setting, and with conflict when cancel becomes true. A write
+/// that stops leaves a CD-R that cannot be used.
 [[nodiscard]] Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue,
                                           const BurnSettings& settings, const std::function<void(f64)>& progress = {},
                                           const NextDisc& next_disc = {}, const std::atomic<bool>* cancel = nullptr);
+
+/// Makes the plan of a CUE sheet file (see read_cue_burn()) and verifies the disc in the drive against
+/// it: see verify_against(). The progress is 0 to 1: the first tenth is the check of the files. It
+/// fails like read_cue_burn() and verify_against().
+[[nodiscard]] Result<DiscVerify> verify_cue(cd::Drive& drive, const std::filesystem::path& cue,
+                                            const VerifySettings& settings = {}, const CueBurnPlanOptions& options = {},
+                                            const std::function<void(f64)>& progress = {},
+                                            const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace dc::dub

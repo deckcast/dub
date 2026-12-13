@@ -18,6 +18,7 @@
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `copy` | Copies an audio CD: reads it to an image in the temporary folder, then writes the copies. See [Copy an audio CD](#copy-an-audio-cd) |
+| `verify CUE` | Compares the disc in the drive with a CUE sheet, sector by sector, and gives the MD5 of the image and of the disc. See [Verify a disc](#verify-a-disc) |
 | `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `erase` | Erases the CD-RW in the drive. See [Erase a CD-RW](#erase-a-cd-rw) |
 | `help` | Shows the options |
@@ -131,10 +132,12 @@ It uses `--drive` and `--quiet`, and these options:
 | `--write-offset N` | The write offset of the drive in samples, -5880 to 5880. The default is 0 |
 | `--no-cd-text` | Do not write CD-TEXT |
 | `--eject` | Open the tray after the last disc |
+| `--verify` | Read each disc again after its write and compare it with the image. See [Verify a disc](#verify-a-disc) |
+| `--verify-offset N` | The read offset of the drive for the verification, in samples. The default is `--offset`, or 0 |
 
 For example: `deckcast-dub-cli burn album.cue --copies 2 --write-speed 16`.
 
-A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc.
+A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R that you cannot use. The exit status is 2 when you stop the copies before the last disc, or when a verified disc is not the same as the image.
 
 ### Copy an audio CD
 
@@ -145,7 +148,7 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 3. It writes the copies at once (DAO). With one drive, it opens the tray and waits for Enter before each disc, also the first one. With `--target DEV`, the second drive writes, and the program waits only before the second and later copies.
 4. It removes the image, unless you give `--keep-image`.
 
-It uses `--drive`, `--offset`, `--no-offset-list`, `--min-reads`, `--max-reads`, `--no-c2`, `--quiet`, the burn options `--copies`, `--write-speed`, `--test`, `--write-offset` and `--no-cd-text`, and these options:
+It uses `--drive`, `--offset`, `--no-offset-list`, `--min-reads`, `--max-reads`, `--no-c2`, `--quiet`, the burn options `--copies`, `--write-speed`, `--test`, `--write-offset`, `--no-cd-text`, `--verify` and `--verify-offset`, and these options:
 
 | Option | Effect |
 | --- | --- |
@@ -155,7 +158,29 @@ It uses `--drive`, `--offset`, `--no-offset-list`, `--min-reads`, `--max-reads`,
 
 For example: `deckcast-dub-cli copy --drive /dev/sr0 --target /dev/sr1 --copies 3`.
 
-When the folder is too small, the program stops before it reads, and tells the free space and the size of the image. The exit status is 2 when the read has suspicious sectors (the copies can have clicks where the original is damaged) or when you stop the copies before the last disc.
+When the folder is too small, the program stops before it reads, and tells the free space and the size of the image. The exit status is 2 when the read has suspicious sectors (the copies can have clicks where the original is damaged) when you stop the copies before the last disc, or when a verified copy is not the same as the image. With one drive, `--verify` uses the read offset of the drive. With `--target`, give the read offset of the target drive with `--verify-offset`.
+
+### Verify a disc
+
+`deckcast-dub-cli verify album.cue` reads the audio CD in the drive of `--drive` and compares it with the CUE sheet, sector by sector. `--verify` on `burn` and `copy` does the same after each write. A test write is not verified.
+
+1. The program finds the shift between the disc and the image: it looks for the first second of the image on the disc, up to 5880 samples before or after. A shift that is not 0 tells you that the write offset and the read offset do not agree.
+2. It compares each sector after the shift. A sector that does not agree is read again (3 reads in total), with the cache of the drive defeated.
+3. It calculates the MD5 of the image and the MD5 of the disc, with the read offset correction (`--offset` or `--verify-offset`). The two values are the same when the disc is a correct copy.
+
+The log has the result, the shift, the repeated reads, the two MD5 values, and for each track the CRC-32 of the image and of the disc. It gives the time (m:ss.ff) of each sector that is not the same. For example:
+
+```
+Verify: 1 sector is not the same as the image
+Shift: 0 samples
+Repeated reads: 2
+Image MD5: 6a3c2e0f3d9e1b7a2c4f8e5d1a0b9c7e
+Disc MD5:  0f5e9d8c7b6a5f4e3d2c1b0a9f8e7d6c
+Track 1: image CRC 1F0A3B44, disc CRC 1F0A3B44, OK
+Track 2: image CRC 82C51D09, disc CRC 5E2A7710, 25 different samples in 1 sector: 0:06.50
+```
+
+The exit status of `verify` is 0 when the disc is the same as the image, and 2 when it is not, or when the audio is shifted.
 
 ### Erase a CD-RW
 

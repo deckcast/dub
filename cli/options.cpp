@@ -95,6 +95,7 @@ std::string usage() {
            "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
            "  copy           Copy the audio CD: read it to an image in the temporary folder, then write\n"
            "                 the copies with the same drive or with --target\n"
+           "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
            "  help           Show this text\n"
@@ -157,12 +158,17 @@ std::string usage() {
            "  --write-offset N     The write offset of the drive in samples, -5880 to 5880 (default: 0)\n"
            "  --no-cd-text         Do not write the text of the sheet as CD-TEXT\n"
            "  --eject              Open the tray after the last disc\n"
+           "  --verify             Read each disc again after the write and compare it with the image\n"
+           "  --verify-offset N    The read offset of the drive for the verification (default: --offset, or\n"
+           "                       for a copy with one drive the read offset of the drive, else 0)\n"
            "\n"
            "Options of copy (with --drive, --offset, --min-reads, --max-reads, --no-c2, --quiet and the\n"
            "options of burn except --eject):\n"
            "  --target DEV         The drive that writes the copies (default: the drive that reads)\n"
            "  --temp DIR           The folder of the image (default: the temporary folder of the system)\n"
            "  --keep-image         Keep copy.bin and copy.cue in the folder after the last copy\n"
+           "\n"
+           "Options of verify: --drive, --offset or --verify-offset, and --quiet\n"
            "\n"
            "Options of erase (with --drive):\n"
            "  --full               Erase the whole disc (as long as a write), not only the table of contents\n"
@@ -235,10 +241,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.command = Command::media;
         } else if (c == "erase") {
             o.command = Command::erase;
-        } else if (c == "burn") {
-            o.command = Command::burn;
+        } else if (c == "burn" || c == "verify") {
+            o.command = c == "burn" ? Command::burn : Command::verify;
             if (args.size() < 2 || args[1].starts_with("-")) {
-                return fail(ErrorCode::invalid_argument, "burn needs the CUE sheet");
+                return fail(ErrorCode::invalid_argument, c + " needs the CUE sheet");
             }
             o.burn_cue = args[1];
         } else if (c == "photocd-make") {
@@ -247,7 +253,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         } else {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
-        i = o.command == Command::sacd || o.command == Command::photocd || o.command == Command::burn ? 2 : 1;
+        i = o.command == Command::sacd || o.command == Command::photocd || o.command == Command::burn ||
+                    o.command == Command::verify
+                ? 2
+                : 1;
         if (o.command == Command::photocd_make) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.photo_cd_sources.emplace_back(args[i]);
@@ -519,6 +528,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return n.error();
             }
             o.burn.write_offset = n.value();
+        } else if (a == "--verify" && (o.command == Command::burn || o.command == Command::copy)) {
+            o.burn.verify = true;
+        } else if (a == "--verify-offset" &&
+                   (o.command == Command::burn || o.command == Command::copy || o.command == Command::verify)) {
+            auto n = number(a, -5880, 5880);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.burn.verify_with.read_offset = n.value();
+            o.verify_offset_given = true;
         } else if (a == "--no-cd-text" && (o.command == Command::burn || o.command == Command::copy)) {
             o.burn.plan.cd_text = false;
         } else if (a == "--eject" && o.command == Command::burn) {
@@ -611,6 +630,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     o.copy.test_write = o.burn.test_write;
     o.copy.write_offset = o.burn.write_offset;
     o.copy.cd_text = o.burn.plan.cd_text;
+    if (!o.verify_offset_given && o.offset_given) {
+        o.burn.verify_with.read_offset = o.settings.rip.read_offset;
+    }
+    o.copy.verify = o.burn.verify;
+    o.copy.verify_with = o.burn.verify_with;
     if (o.copy.temp_dir.empty()) {
         std::error_code ec;
         o.copy.temp_dir = std::filesystem::temp_directory_path(ec);

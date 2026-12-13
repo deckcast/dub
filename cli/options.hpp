@@ -38,6 +38,7 @@ enum class Command {
     media,         ///< Write the state of the writable disc: blank, appendable or closed, and the free space.
     erase,         ///< Erase a CD-RW.
     copy,          ///< Copy an audio CD: read it to an image, then write the copies.
+    verify,        ///< Compare the disc in the drive with a CUE sheet, sector by sector.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -81,7 +82,7 @@ struct Options {
     PhotoCdMakeSettings photo_cd_make;
     /// The name of the BIN file of the photocd-make command.
     std::string photo_cd_name{"PHOTO_CD.BIN"};
-    /// The CUE sheet of the burn command.
+    /// The CUE sheet of the burn command and of the verify command.
     std::filesystem::path burn_cue;
     /// The settings of the burn command.
     BurnSettings burn;
@@ -91,6 +92,9 @@ struct Options {
     std::string copy_target;  ///< The drive that writes the copies. Empty: the drive that reads.
     bool erase_full{false};   ///< Erase the whole disc, not only the table of contents.
     bool yes{false};          ///< Erase without the question.
+    /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a
+    /// copy with one drive the read offset of the drive.
+    bool verify_offset_given{false};
 };
 
 /// Gives the usage text.

@@ -7,6 +7,7 @@ dub_add_library(engine
     src/accuraterip_db.cpp
     src/album.cpp
     src/cd_copy.cpp
+    src/disc_verify.cpp
     src/cd_master.cpp
     src/cover_art.cpp
     src/ctdb.cpp
@@ -44,6 +45,7 @@ dub_add_library(engine
   TESTS
     tests/album_test.cpp
     tests/cd_copy_test.cpp
+    tests/disc_verify_test.cpp
     tests/cd_master_test.cpp
     tests/cover_art_test.cpp
     tests/ctdb_test.cpp
