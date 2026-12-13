@@ -518,4 +518,32 @@ TEST(Options, Convert) {
     EXPECT_FALSE(parse_options({"convert", "a.iso", "b.img", "--format", "vcd"}).ok());
 }
 
+/// Checks the convert-audio command: the input files, the format, the rate, the bits, the dither, the DSD rate, the
+/// folder and the refusals.
+TEST(Options, ConvertAudio) {
+    auto o = parse_options({"convert-audio", "a.flac", "b.dsf", "--format", "aiff", "--rate", "48000", "--bits", "16",
+                            "--dither", "shaped", "--out", "done", "--overwrite", "--no-tags"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& s = o.value().audio_convert;
+    EXPECT_EQ(o.value().command, Command::convert_audio);
+    ASSERT_EQ(s.inputs.size(), 2U);
+    EXPECT_EQ(s.inputs[1], "b.dsf");
+    EXPECT_EQ(s.format, AudioOutput::aiff);
+    EXPECT_EQ(s.sample_rate, 48000U);
+    EXPECT_EQ(s.bits, 16);
+    EXPECT_EQ(s.dither, AudioDither::shaped);
+    EXPECT_EQ(s.output_dir, "done");
+    EXPECT_TRUE(s.overwrite);
+    EXPECT_FALSE(s.keep_tags);
+    o = parse_options({"convert-audio", "a.wav", "--format", "dsdiff", "--dsd-rate", "128"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().audio_convert.format, AudioOutput::dsdiff);
+    EXPECT_EQ(o.value().audio_convert.dsd_rate, 5'644'800U);
+    EXPECT_TRUE(o.value().audio_convert.output_dir.empty());
+    EXPECT_FALSE(parse_options({"convert-audio"}).ok());
+    EXPECT_FALSE(parse_options({"convert-audio", "a.wav", "--bits", "20"}).ok());
+    EXPECT_FALSE(parse_options({"convert-audio", "a.wav", "--dsd-rate", "100"}).ok());
+    EXPECT_FALSE(parse_options({"convert-audio", "a.wav", "--format", "wma"}).ok());
+}
+
 }  // namespace dc::dub::cli

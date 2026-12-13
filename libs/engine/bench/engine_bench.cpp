@@ -26,6 +26,7 @@
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include "deckcast/dub/audio_convert.hpp"
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
@@ -713,5 +714,52 @@ void BM_ConvertImage16MiB(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_ConvertImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Converts 10 s of 24-bit 44.1 kHz stereo WAV: argument 0 to 16-bit FLAC with shaped dither, argument 1 to 24-bit
+/// WAV at 48 kHz (the FFmpeg resampler), argument 2 to DSD64 in a DSF file (the modulator of core).
+void BM_ConvertAudio10s(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_audio";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kFrames = 441'000;
+    {
+        dc::formats::PcmAudio audio;
+        audio.sample_rate = 44'100;
+        audio.channels = 2;
+        audio.samples.resize(kFrames * 2);
+        for (std::size_t i = 0; i < audio.samples.size(); ++i) {
+            audio.samples[i] = static_cast<float>(0.5 * std::sin(static_cast<double>(i) * 0.031));
+        }
+        (void)dc::formats::write_wav(folder / "in.wav", audio, dc::formats::SampleFormat::int24);
+    }
+    dub::AudioConvertSettings settings;
+    settings.inputs = {folder / "in.wav"};
+    settings.output_dir = folder / "out";
+    settings.overwrite = true;
+    settings.keep_tags = false;
+    switch (state.range(0)) {
+        case 0:
+            settings.format = dub::AudioOutput::flac;
+            settings.bits = 16;
+            settings.dither = dub::AudioDither::shaped;
+            break;
+        case 1:
+            settings.format = dub::AudioOutput::wav;
+            settings.sample_rate = 48'000;
+            break;
+        default: settings.format = dub::AudioOutput::dsf; break;
+    }
+    for (auto _ : state) {
+        auto report = dub::convert_audio(settings);
+        if (!report.ok() || report.value().failed() != 0) {
+            state.SkipWithError("The conversion failed");
+            break;
+        }
+        benchmark::DoNotOptimize(report.value().files.size());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(kFrames * 2 * 3));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_ConvertAudio10s)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
 }  // namespace

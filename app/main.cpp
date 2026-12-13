@@ -13,6 +13,7 @@
 //   --photo-cd-pictures D  Add the pictures of a folder on the page Create › Photo CD.
 //   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
+//   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -53,6 +54,7 @@ struct Args {
     bool start_page{false};
     std::string sacd_image;
     std::string convert_image;
+    std::string convert_audio;
     std::string photo_cd_image;
     std::string photo_cd_pictures;
     std::string burn_cue;
@@ -82,6 +84,8 @@ Args parse_args(int argc, char** argv) {
             a.burn_cue = argv[++i];
         } else if (std::strcmp(argv[i], "--convert-image") == 0 && i + 1 < argc) {
             a.convert_image = argv[++i];
+        } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
+            a.convert_audio = argv[++i];
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
         }
@@ -165,6 +169,9 @@ int screenshot(const Args& a) {
         window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
         window.convert_image_page().wait_for_worker();
         drain();
+    } else if (!a.convert_audio.empty()) {
+        window.show_page(app::Page::convert_audio);
+        window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
     } else if (a.database_dialog) {
         window.show_database_dialog();
     } else {
@@ -237,6 +244,9 @@ int main(int argc, char** argv) {
     } else if (!a.convert_image.empty()) {
         main_window.show_page(app::Page::convert_disc_image);
         main_window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
+    } else if (!a.convert_audio.empty()) {
+        main_window.show_page(app::Page::convert_audio);
+        main_window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
     }
     return application->run();
 }

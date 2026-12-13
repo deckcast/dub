@@ -18,7 +18,7 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, and **Convert › Disc image** converts a disc image to another container. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -162,6 +162,19 @@ Dub writes each copy from the image, never from encoded files. See [cli.md](cli.
 
 The conversion does not change the input files. The command-line program does the same with `convert`. See [cli.md](cli.md#convert-a-disc-image).
 
+## Convert audio files
+
+![Convert › Audio files with three files](images/convert-audio-page-light.png)
+
+1. Click **Convert**, then **Audio files**.
+2. Click **Add files...** and select the files. A folder adds its audio files, also the files of its subfolders. **Clear list** removes all files.
+3. Select the format: FLAC, Apple Lossless (ALAC), WAV, AIFF, MP3, AAC, Opus, Ogg Vorbis, DSF or DSDIFF. The list shows only the formats that this build writes.
+4. For PCM, select the rate. For FLAC, ALAC, WAV and AIFF, select the bits and the dither. Only WAV takes 32-bit float. For DSF and DSDIFF, select the DSD rate.
+5. Type the output folder, or click **Browse...**. With no folder, each output file goes next to its input. Keep **Keep tags** on to copy the tags and the pictures. Turn on **Replace files** to write over files that exist.
+6. Click **Convert**. The Status column shows the result of each file. A file that fails does not stop the other files. **Cancel** stops the conversion.
+
+The conversion does not change the input files. The command-line program does the same with `convert-audio`. See [cli.md](cli.md#convert-audio-files).
+
 ## About
 
 Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
@@ -179,7 +192,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output and the checksum files of Convert › Disc image, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output and the checksum files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |
@@ -197,6 +210,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
+| `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-image FILE` | Opens a disc image on **Convert › Disc image**. With `--screenshot`: draws that page in place of the rip |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
@@ -210,6 +224,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/main.cpp` | The options, the native window and the screenshot mode |
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
+| `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |
 | `app/convert_image_page.cpp` | The page Convert › Disc image: the read of the image and the conversion on its own worker thread |
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
 | `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
