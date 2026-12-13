@@ -21,12 +21,14 @@
 #include <deckcast/formats/cue.hpp>
 
 #include "deckcast/dub/cue_burn.hpp"
+#include "deckcast/dub/disc_verify.hpp"
 
 #include <atomic>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace dc::dub {
 
@@ -48,12 +50,14 @@ struct CopySettings {
         options.find_indexes = true;
         return options;
     }()};
-    bool cd_text{true};      ///< Copy the CD-TEXT of the disc.
-    int copies{1};           ///< The number of discs to write, 1 to 99.
-    u16 write_kbps{0xFFFF};  ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
-    bool test_write{false};  ///< Simulate the writes.
-    int write_offset{0};     ///< The write offset of the target drive, in samples.
-    bool keep_image{false};  ///< Keep the image files after the last copy.
+    bool cd_text{true};          ///< Copy the CD-TEXT of the disc.
+    int copies{1};               ///< The number of discs to write, 1 to 99.
+    u16 write_kbps{0xFFFF};      ///< The write speed in kB/s (176 kB/s is 1x). 0xFFFF is the maximum.
+    bool test_write{false};      ///< Simulate the writes.
+    int write_offset{0};         ///< The write offset of the target drive, in samples.
+    bool keep_image{false};      ///< Keep the image files after the last copy.
+    bool verify{false};          ///< Read each copy again after the write and compare it with the image.
+    VerifySettings verify_with;  ///< The settings of the verification: the read offset of the target drive.
 };
 
 /// The image of a disc in the temporary folder.
@@ -67,10 +71,11 @@ struct CopyImage {
 
 /// The result of a copy.
 struct CopyReport {
-    CopyImage image;      ///< The image and the read.
-    int copies{0};        ///< The discs that were written (or simulated).
-    bool stopped{false};  ///< True when next_disc() stopped the copies before the last one.
-    bool kept{false};     ///< True when the image files are still in the temporary folder.
+    CopyImage image;                   ///< The image and the read.
+    int copies{0};                     ///< The discs that were written (or simulated).
+    bool stopped{false};               ///< True when next_disc() stopped the copies before the last one.
+    bool kept{false};                  ///< True when the image files are still in the temporary folder.
+    std::vector<DiscVerify> verified;  ///< With CopySettings::verify, the verification of each copy, in order.
 };
 
 /// Fails with conflict when a folder has less free space than bytes, with a message that gives both
@@ -91,7 +96,8 @@ struct CopyReport {
                                                 const std::atomic<bool>* cancel = nullptr);
 
 /// Writes the image once for each copy, at once (DAO). With ask_first, it asks next_disc() for the
-/// first disc too (one drive: the original is in it). Before each next disc it opens the tray. The
+/// first disc too (one drive: the original is in it). Before each next disc it opens the tray. With
+/// CopySettings::verify, it verifies each copy after its write (not after a test write). The
 /// progress gives 0 to 1. It fails like dc::cd::write_disc() and with conflict when cancel becomes true.
 [[nodiscard]] Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySettings& settings,
                                               bool ask_first, const std::function<void(f64)>& progress = {},

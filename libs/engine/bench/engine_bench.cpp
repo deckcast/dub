@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -27,6 +28,7 @@
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
+#include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
@@ -473,5 +475,29 @@ void BM_CopyImage10Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{750} * 2352);
 }
 BENCHMARK(BM_CopyImage10Seconds)->Unit(benchmark::kMillisecond);
+
+/// Verifies 10 s of a one-track emulated disc against its image: the shift search, the comparison
+/// of each sector, and the MD5 of the image and of the disc.
+void BM_VerifyDisc10Seconds(benchmark::State& state) {
+    dc::cd::test::EmulatedDisc disc({0}, 750);
+    dc::cd::test::EmulatedReader reader(disc, false);
+    dc::cd::DiscLayout layout;
+    dc::cd::BurnTrack track;
+    track.sectors = 750;
+    layout.tracks.push_back(track);
+    const auto audio = disc.bytes(0, std::int64_t{750} * 2352);
+    for (auto _ : state) {
+        std::size_t position = 0;
+        const dc::cd::BurnSource source = [&](std::span<dc::u8> out) -> dc::Result<void> {
+            std::copy_n(audio.begin() + static_cast<std::ptrdiff_t>(position), out.size(), out.begin());
+            position += out.size();
+            return {};
+        };
+        auto result = dub::verify_against(reader, layout, source);
+        benchmark::DoNotOptimize(result.value().disc_md5.size());
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{750} * 2352);
+}
+BENCHMARK(BM_VerifyDisc10Seconds)->Unit(benchmark::kMillisecond);
 
 }  // namespace

@@ -47,6 +47,17 @@ void remove_image(const CopyImage& image) {
     std::filesystem::remove(image.cue, ec);
 }
 
+/// Gives the audio of an open image file as a source for the writer or the verification.
+cd::BurnSource image_stream(std::ifstream& in) {
+    return [&in](std::span<u8> out) -> Result<void> {
+        in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        if (in.gcount() != static_cast<std::streamsize>(out.size())) {
+            return fail(ErrorCode::io, "The image file is shorter than the disc");
+        }
+        return {};
+    };
+}
+
 }  // namespace
 
 /// Compares the free space of the folder with the bytes and the spare bytes.
@@ -198,6 +209,8 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
     options.test_write = settings.test_write;
     options.write_offset = settings.write_offset;
     const f64 share = 1.0 / static_cast<f64>(settings.copies);
+    const bool verify = settings.verify && !settings.test_write;
+    const f64 write_share = verify ? 0.5 * share : share;
     for (int copy = 1; copy <= settings.copies; ++copy) {
         if (copy > 1 || ask_first) {
             (void)target.eject(true);
@@ -213,17 +226,10 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
         if (!in) {
             return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
         }
-        const cd::BurnSource stream = [&in](std::span<u8> out) -> Result<void> {
-            in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
-            if (in.gcount() != static_cast<std::streamsize>(out.size())) {
-                return fail(ErrorCode::io, "The image file is shorter than the disc");
-            }
-            return {};
-        };
         const f64 base = share * static_cast<f64>(copy - 1);
-        auto written = cd::write_disc(target, image.layout, stream, options, [&](f64 p) {
+        auto written = cd::write_disc(target, image.layout, image_stream(in), options, [&](f64 p) {
             if (progress) {
-                progress(base + share * p);
+                progress(base + write_share * p);
             }
             return !cancelled(cancel);
         });
@@ -231,6 +237,25 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
             return written.error();
         }
         ++report.copies;
+        if (verify) {
+            std::ifstream again(image.bin, std::ios::binary);
+            if (!again) {
+                return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
+            }
+            cd::DriveSectorReader reader(target, false);
+            auto checked = verify_against(
+                reader, image.layout, image_stream(again), settings.verify_with,
+                [&](f64 p) {
+                    if (progress) {
+                        progress(base + write_share + write_share * p);
+                    }
+                },
+                cancel);
+            if (!checked.ok()) {
+                return checked.error();
+            }
+            report.verified.push_back(std::move(checked.value()));
+        }
     }
     if (progress) {
         progress(1.0);

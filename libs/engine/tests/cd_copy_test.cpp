@@ -16,6 +16,7 @@
 #include "deckcast/dub/cue_burn.hpp"
 #include "emulated_burner.hpp"
 #include "emulated_disc.hpp"
+#include "reading_burner.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {
@@ -222,6 +223,23 @@ TEST(CdCopy, TwoDrivesAndStop) {
     EXPECT_EQ(report.value().copies, 1);
     EXPECT_TRUE(report.value().stopped);
     EXPECT_EQ(asked, 1);
+}
+
+/// Writes one copy with verify on: the copy is read again and is the same as the image.
+TEST(CdCopy, VerifiesCopy) {
+    Fixture f;
+    auto image = read_copy_image(f.source, f.settings);
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    auto state = std::make_shared<BurnerState>();
+    cd::Drive drive(std::make_unique<test::ReadingBurner>(state));
+    f.settings.verify = true;
+    std::vector<f64> steps;
+    auto report = write_copies(drive, image.value(), f.settings, false, [&](f64 p) { steps.push_back(p); });
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    ASSERT_EQ(report.value().verified.size(), 1U);
+    EXPECT_TRUE(report.value().verified[0].ok());
+    EXPECT_EQ(report.value().verified[0].disc_md5, report.value().verified[0].image_md5);
+    EXPECT_TRUE(std::is_sorted(steps.begin(), steps.end()));
 }
 
 /// Checks the space check and a folder that does not exist.
