@@ -246,6 +246,7 @@ void MainWindow::build() {
     }
 
     sacd_page_ = std::make_unique<SacdPage>(root_, *shell_, post_, settings_);
+    convert_image_page_ = std::make_unique<ConvertImagePage>(root_, *shell_, post_, settings_);
     photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *shell_, post_, settings_);
     photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *shell_, post_, settings_);
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);

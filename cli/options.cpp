@@ -144,6 +144,8 @@ std::string usage() {
            "                 sync, speed KBPS (0 for the maximum), close-track N, close-session,\n"
            "                 close-disc, region, set-region N, format-bd, format-bd-no-spare, sector LBA\n"
            "                 or raw-sector LBA\n"
+           "  convert IMAGE OUTPUT  Convert a disc image (ISO, BIN/CUE, CloneCD, Alcohol, Nero, Toast, CDR or\n"
+           "                 DMG) to another format. The extension of OUTPUT selects the format\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -238,6 +240,12 @@ std::string usage() {
            "                       smaller than 4 GiB (always done when it is 4 GiB or more)\n"
            "  --no-verify          Do not read each drive again after the write\n"
            "  --yes                Do not ask before the write\n"
+           "\n"
+           "Options of convert (with --overwrite and --quiet):\n"
+           "  --format F           bin-cue, ccd, mds, nrg, iso, toast, cdr, dmg or dmg-raw (default: from the\n"
+           "                       extension of OUTPUT). iso, toast, cdr and dmg keep the first data track only\n"
+           "  --md5, --sha1, --sha256  Also write a checksum file of the output files (OUTPUT.md5 and others)\n"
+           "  --checksums          Write all three checksum files\n"
            "\n"
            "Options of drive (with --drive):\n"
            "  --yes                Do not ask before close-disc, format-bd and format-bd-no-spare. set-region\n"
@@ -375,6 +383,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                     return checked.error();
                 }
             }
+        } else if (c == "convert") {
+            o.command = Command::convert;
+            if (args.size() < 3 || args[1].starts_with("-") || args[2].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "convert needs the image and the output file");
+            }
+            o.convert.input = args[1];
+            o.convert.output = args[2];
         } else if (c == "build") {
             o.command = Command::build;
         } else if (c == "photocd-make") {
@@ -389,6 +404,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 : 1;
         if (o.command == Command::usb && !o.usb_image.empty()) {
             i = 2;
+        }
+        if (o.command == Command::convert) {
+            i = 3;
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
             i = drive_tool_has_value(o.drive_tool.tool) ? 3 : 2;
@@ -460,6 +478,22 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.settings.output_dir = v.value();
+        } else if (a == "--format" && o.command == Command::convert) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto format = parse_image_output(v.value());
+            if (!format.ok()) {
+                return format.error();
+            }
+            o.convert.format = format.value();
+            o.convert_format_given = true;
+        } else if ((a == "--md5" || a == "--sha1" || a == "--sha256" || a == "--checksums") &&
+                   o.command == Command::convert) {
+            o.convert.checksums.md5 = o.convert.checksums.md5 || a == "--md5" || a == "--checksums";
+            o.convert.checksums.sha1 = o.convert.checksums.sha1 || a == "--sha1" || a == "--checksums";
+            o.convert.checksums.sha256 = o.convert.checksums.sha256 || a == "--sha256" || a == "--checksums";
         } else if (a == "--format" && o.command == Command::sacd) {
             auto v = value(a);
             if (!v.ok()) {
@@ -922,6 +956,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.settings.keep_wav = true;
         } else if (a == "--overwrite") {
             o.settings.overwrite = true;
+            o.convert.overwrite = true;
         } else if (a == "--no-cue") {
             o.settings.write_cue = false;
         } else if (a == "--no-log") {
@@ -994,6 +1029,15 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         o.data_build.output =
             o.data_build_name.empty() ? o.settings.output_dir : o.settings.output_dir / o.data_build_name;
+    }
+    if (o.command == Command::convert && !o.convert_format_given) {
+        const auto format = image_output_from_path(o.convert.output);
+        if (!format) {
+            return fail(ErrorCode::invalid_argument,
+                        "The extension of the output file does not give a format: use .cue, .ccd, .mds, .nrg, .iso, "
+                        ".toast, .cdr or .dmg, or --format");
+        }
+        o.convert.format = *format;
     }
     return o;
 }

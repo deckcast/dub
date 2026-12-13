@@ -493,4 +493,29 @@ TEST(Options, Scan) {
     EXPECT_FALSE(parse_options({"scan", "--quiet"}).ok());
 }
 
+/// Reads the convert command: the input, the output, the format from the extension or --format, and the checksums.
+TEST(Options, Convert) {
+    auto o = parse_options({"convert", "game.cue", "game.nrg", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::convert);
+    EXPECT_EQ(o.value().convert.input, "game.cue");
+    EXPECT_EQ(o.value().convert.output, "game.nrg");
+    EXPECT_EQ(o.value().convert.format, ImageOutput::nero);
+    EXPECT_TRUE(o.value().convert.overwrite);
+    EXPECT_FALSE(o.value().convert.checksums.any());
+    o = parse_options({"convert", "game.mds", "out.img", "--format", "ccd", "--sha1", "--md5"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().convert.format, ImageOutput::clonecd);
+    EXPECT_TRUE(o.value().convert.checksums.md5);
+    EXPECT_TRUE(o.value().convert.checksums.sha1);
+    EXPECT_FALSE(o.value().convert.checksums.sha256);
+    o = parse_options({"convert", "a.iso", "b.DMG", "--checksums"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().convert.format, ImageOutput::dmg);
+    EXPECT_TRUE(o.value().convert.checksums.sha256);
+    EXPECT_FALSE(parse_options({"convert", "a.iso"}).ok());
+    EXPECT_FALSE(parse_options({"convert", "a.iso", "b.txt"}).ok());
+    EXPECT_FALSE(parse_options({"convert", "a.iso", "b.img", "--format", "vcd"}).ok());
+}
+
 }  // namespace dc::dub::cli

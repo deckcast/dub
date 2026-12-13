@@ -36,6 +36,7 @@
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
+#include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
@@ -680,5 +681,37 @@ void BM_UsbUefi16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{200} * (80 << 10));
 }
 BENCHMARK(BM_UsbUefi16MiB)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
+
+/// Converts a 16 MiB ISO file (8192 sectors) to BIN/CUE: each sector is encoded as a raw Mode 1 sector. With
+/// argument 1 it also writes the MD5, SHA-1 and SHA-256 checksum files.
+void BM_ConvertImage16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_convert";
+    std::filesystem::create_directories(folder);
+    {
+        std::vector<dc::u8> iso(std::size_t{8192} * 2048);
+        for (std::size_t i = 0; i < iso.size(); ++i) {
+            iso[i] = static_cast<dc::u8>(i * 31 + (i >> 11));
+        }
+        std::ofstream out(folder / "in.iso", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
+    }
+    dub::ImageConvertSettings settings;
+    settings.input = folder / "in.iso";
+    settings.output = folder / "out.cue";
+    settings.overwrite = true;
+    settings.checksums = {state.range(0) != 0, state.range(0) != 0, state.range(0) != 0};
+    for (auto _ : state) {
+        auto report = dub::convert_image(settings);
+        if (!report.ok()) {
+            state.SkipWithError("The conversion failed");
+            break;
+        }
+        benchmark::DoNotOptimize(report.value().files.size());
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{8192} * 2352);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_ConvertImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 }  // namespace

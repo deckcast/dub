@@ -19,6 +19,7 @@
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/folder_scan.hpp>
+#include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -1165,6 +1166,49 @@ int run_scan(const dub::cli::Options& o) {
     return s.video_ts_ok() ? 0 : 2;
 }
 
+/// Converts a disc image: writes the tracks of the input and what the output does not keep, then converts it and
+/// writes the output files and their digests.
+int run_convert(const dub::cli::Options& o) {
+    const auto& settings = o.convert;
+    auto plan = dub::plan_image_convert(settings.input, settings.format);
+    if (!plan.ok()) {
+        note("deckcast-dub-cli: " + plan.error().message);
+        return 1;
+    }
+    const auto& p = plan.value();
+    if (!o.quiet) {
+        note(std::string("Input: ") + dc::fs::to_string(p.input_format) + ", " +
+             std::to_string(p.layout.sessions.size()) + " session(s), " + std::to_string(p.layout.tracks.size()) +
+             " track(s)" + (p.subchannel ? ", sub-channel" : ""));
+        note(std::string("Output: ") + dub::image_output_name(settings.format));
+        for (const auto& loss : p.losses) {
+            note("Note: " + loss);
+        }
+    }
+    dub::ImageConvertProgress progress;
+    if (!o.quiet) {
+        progress = [](std::string_view part, f64 f) {
+            std::fprintf(stderr, "\r%-10s %3.0f%%", std::string(part).c_str(), f * 100.0);
+        };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::convert_image(settings, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    for (const auto& f : report.value().files) {
+        std::printf("%s\n", dc::path_to_utf8(f).c_str());
+    }
+    for (const auto& f : report.value().checksum_files) {
+        std::printf("%s\n", dc::path_to_utf8(f).c_str());
+    }
+    return 0;
+}
+
 /// Builds a data image from the files and folders, and writes the path of the image.
 int run_build(const dub::cli::Options& o) {
     dub::DataBuildSettings settings = o.data_build;
@@ -1227,6 +1271,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::drive: return run_drive(options.value());
         case dub::cli::Command::usb: return run_usb(options.value());
         case dub::cli::Command::scan: return run_scan(options.value());
+        case dub::cli::Command::convert: return run_convert(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());
     }

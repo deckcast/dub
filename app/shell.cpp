@@ -31,8 +31,8 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "Make a floppy image: FAT12 and FAT16, the floppy format table, boot sectors, and files in and out. "
      "Milestone 5 of the roadmap adds this page."},
     {Page::create_image, Tab::create, "create-image", "Image file",
-     "Open a disc image, see its sessions, tracks and files, extract files, and convert it to other formats. "
-     "Milestone 4 of the roadmap adds this page."},
+     "Open a disc image, see its sessions, tracks and files, and extract files. Convert › Disc image converts "
+     "an image to other formats. Milestone 4 of the roadmap adds this page."},
     {Page::create_folder, Tab::create, "create-folder", "Folder", ""},
     {Page::copy_disc, Tab::copy, "copy-disc", "CD or DVD", ""},
     {Page::copy_sacd, Tab::copy, "copy-sacd", "SACD image", ""},
@@ -52,10 +52,25 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::explore_lost, Tab::explore, "explore-lost", "Lost files",
      "Search free space and damaged areas for files by their headers, and recover them to another drive. Milestone 4 "
      "of the roadmap adds this page."},
+    {Page::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
+    {Page::convert_audio, Tab::convert, "convert-audio", "Audio files",
+     "Convert audio files to FLAC, ALAC, WAV, AIFF, MP3, AAC, Opus or Vorbis, and DSF or DSDIFF files to PCM and "
+     "back. Select the sample rate, the bit depth and the dither. The tags and the front cover stay. Step 2 of the "
+     "Convert menu in the roadmap adds this page."},
+    {Page::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",
+     "Convert IMA, IMG, VFD, FLP, IMZ and VHD images, raw drive images, and SCP and KryoFlux flux files to sector "
+     "images. Milestone 5 of the roadmap adds this page."},
+    {Page::convert_pictures, Tab::convert, "convert-pictures", "Pictures",
+     "Convert Photo CD Image Pacs to PNG or TIFF at a selected size, and PNG or TIFF to Image Pacs. Milestone 10 of "
+     "the roadmap adds this page."},
+    {Page::convert_video, Tab::convert, "convert-video", "Video files",
+     "Convert video files, also older formats (MPEG-1 and MPEG-2, AVI, Bink and Smacker, QuickTime, RealMedia, ASF "
+     "and WMV, FLV and DV), to MPEG-1 for Video CD, MPEG-2 for Super Video CD and DVD-Video, and other formats. "
+     "Milestones 7 and 9 of the roadmap add this page."},
 }};
 
 /// The tabs of the header, in their order.
-constexpr std::array<Tab, kTabCount> kTabs{Tab::create, Tab::copy, Tab::burn, Tab::explore};
+constexpr std::array<Tab, kTabCount> kTabs{Tab::create, Tab::copy, Tab::burn, Tab::explore, Tab::convert};
 
 /// Gives the index of a tab in kTabs. Tab::start gives 0; the callers do not use it.
 usize tab_index(Tab tab) noexcept {
@@ -115,6 +130,7 @@ std::string_view tab_name(Tab tab) noexcept {
         case Tab::copy: return "Copy";
         case Tab::burn: return "Burn";
         case Tab::explore: return "Explore";
+        case Tab::convert: return "Convert";
     }
     return "Start";
 }
@@ -192,7 +208,7 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
     set_devices({});
 }
 
-/// Makes the File, Edit, View, Tools and Help menus.
+/// Makes the File, View, Convert, Tools and Help menus. The Convert menu has one item for each Convert page.
 void Shell::build_menu(ui::Stack& frame) {
     std::vector<ui::MenuTitle> menus;
     menus.emplace_back("File", std::vector<ui::MenuItem>{
@@ -212,6 +228,14 @@ void Shell::build_menu(ui::Stack& frame) {
         view.push_back(command(std::string(tab_name(tab)), [this, tab] { go(first_page(tab)); }));
     }
     menus.emplace_back("View", std::move(view));
+    std::vector<ui::MenuItem> convert;
+    for (const auto& p : kPages) {
+        if (p.tab == Tab::convert) {
+            const Page page = p.page;
+            convert.push_back(command(std::string(p.name) + "...", [this, page] { go(page); }));
+        }
+    }
+    menus.emplace_back("Convert", std::move(convert));
     menus.emplace_back("Tools", std::vector<ui::MenuItem>{command("Database...", actions_.database)});
     menus.emplace_back("Help", std::vector<ui::MenuItem>{command("About DeckCast Dub", actions_.about)});
     menu_bar_ = &frame.emplace<ui::MenuBar>(std::move(menus));
@@ -256,6 +280,7 @@ void Shell::build_start(bool show_start) {
          "Copy a CD, DVD, SACD image, Photo CD or floppy to files, to another disc, or both. Verify the copy."},
         {Tab::burn, "Write an image or a Dub project to a CD, DVD, BD or floppy, or to USB drives."},
         {Tab::explore, "Open a disc, drive or image and change it. Find deleted files, hidden sessions and lost data."},
+        {Tab::convert, "Convert a disc image to another container with checksum files, or convert media files."},
     }};
     auto& row = page.emplace<ui::Grid>(2, 16.0f);
     for (const auto& task : tasks) {

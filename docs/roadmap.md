@@ -128,6 +128,8 @@ Status: step 1 is done in core: `write_data_disc()` writes 2048-byte sectors to 
 | 7 | Discovery: write test data and examine the surface of the disc. Speed graph | `dub-re-imgburn` (Discovery) |
 | 8 | Forensics, in core so that other programs can use it: deleted files in FAT, exFAT, NTFS, HFS, HFS+, ext and APFS, sessions and tracks that a later session hides or writes over, lost files found by their headers in free space, and forensic images (E01, Ex01, L01). The scans do not write to the drive that they examine. The Explore tab shows the results (Files, Sessions, Lost files). See `external/core/docs/specs/disc-storage.md` | `dub-re-buster` |
 
+Status: step 1 is done in core for ISO, BIN/CUE, CloneCD, Alcohol 120%, Nero, Toast, CDR and DMG (raw and zlib chunks). libmirage checks the CloneCD, Alcohol 120% and Nero writers in core CI. DiscJuggler (CDI) and the bzip2, LZFSE and LZMA chunks of DMG are still open. Step 5 is done for disc images in the engine (`convert_image()`), the command-line program (`convert`) and the window (**Convert › Disc image**), with MD5, SHA-1 and SHA-256 checksum files.
+
 ## Milestone 5: floppies (reference design: `dub-re-wimg`)
 
 | Step | Contents |
@@ -240,7 +242,7 @@ The **Convert** menu is in the menu bar, between **View** and **Tools**. Each it
 
 | Step | Contents | When |
 | --- | --- | --- |
-| 1 | The menu and the page frame. **Disc image**: each container that core reads (ISO, BIN/CUE, CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR, DMG) to each container that core writes. The page shows the sessions and the tracks of the input, and tells what the output format cannot keep (for example, an ISO file keeps only the first data track, and an MDS file does not keep CD-TEXT). Checksum files (MD5, SHA-1, SHA-256) of the input and the output | After milestone 4, step 1 (this is milestone 4, step 5) |
+| 1 | **Done.** The menu and the page frame. **Disc image**: each container that core reads (ISO, BIN/CUE, CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR, DMG) to each container that core writes. The page shows the sessions and the tracks of the input, and tells what the output format cannot keep (for example, an ISO file keeps only the first data track, and an MDS file does not keep CD-TEXT). Checksum files (MD5, SHA-1, SHA-256) of the input and the output | After milestone 4, step 1 (this is milestone 4, step 5) |
 | 2 | **Audio files**: each file that core decodes (FFmpeg) to FLAC, ALAC, WAV, AIFF, and the lossy codecs that the FFmpeg build has (MP3, AAC, Opus, Vorbis). DSF and DSDIFF (plain DSD or DST) to PCM through the DSD to PCM converter of core, and PCM to DSF or DSDIFF through the modulator of core. Sample rate, bit depth and dither. The tags and the front cover stay | Now: core has the decoders, the encoders and the encode queue |
 | 3 | **Floppy or disk image**: IMA, IMG, VFD, FLP and IMZ, VHD (fixed and dynamic) and raw drive images, and flux files (SCP, KryoFlux stream files) to sector images | With milestone 5 |
 | 4 | **Pictures**: Photo CD Image Pacs (`.pcd`) to PNG or TIFF at a selected resolution, and PNG or TIFF to Image Pacs. The engine has this in Copy › Photo CD | With milestone 10 |
