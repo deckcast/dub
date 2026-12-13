@@ -146,6 +146,9 @@ std::string usage() {
            "                 or raw-sector LBA\n"
            "  convert IMAGE OUTPUT  Convert a disc image (ISO, BIN/CUE, CloneCD, Alcohol, Nero, Toast, CDR or\n"
            "                 DMG) to another format. The extension of OUTPUT selects the format\n"
+           "  read OUTPUT    Read the disc in the drive to an image file (Read mode). A CD gives BIN/CUE,\n"
+           "                 CloneCD, Alcohol, Nero, ISO, Toast, CDR or DMG; a DVD or a BD gives an ISO file.\n"
+           "                 The extension of OUTPUT selects the format. A log file is written next to it\n"
            "  convert-audio FILE...  Convert audio files (also DSF and DSDIFF) to FLAC, ALAC, WAV, AIFF, MP3,\n"
            "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
            "  help           Show this text\n"
@@ -253,6 +256,13 @@ std::string usage() {
            "                       extension\n"
            "  --md5, --sha1, --sha256  The same as --checksum md5, sha1 or sha256\n"
            "  --checksums          Write all twenty checksum files\n"
+           "\n"
+           "Options of read (with --drive, --format, --checksum, --min-reads, --max-reads, --no-sub, --speed,\n"
+           "--offset, --no-log, --overwrite and --quiet):\n"
+           "  --retries N          DVD, BD and data CD: the reads of a sector that fails, after the first\n"
+           "                       (default: 3). An unreadable sector is zeros in the image and the log names it\n"
+           "  --hw-retries N       The read retry count of the drive during the read, 0 to 255 (mode page 01h;\n"
+           "                       default: the setting of the drive). The drive gets its old count back\n"
            "\n"
            "Options of convert-audio (with --out, --overwrite and --quiet):\n"
            "  --format F           flac (default), alac, wav, aiff, mp3, aac, opus, vorbis, dsf or dsdiff\n"
@@ -408,6 +418,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             o.convert.input = args[1];
             o.convert.output = args[2];
+        } else if (c == "read") {
+            o.command = Command::read;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "read needs the output file");
+            }
+            o.convert.output = args[1];
         } else if (c == "convert-audio") {
             o.command = Command::convert_audio;
         } else if (c == "build") {
@@ -419,7 +435,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             return fail(ErrorCode::invalid_argument, "Unknown command: " + c);
         }
         i = o.command == Command::sacd || o.command == Command::photocd || o.command == Command::burn ||
-                    o.command == Command::verify || o.command == Command::scan
+                    o.command == Command::verify || o.command == Command::scan || o.command == Command::read
                 ? 2
                 : 1;
         if (o.command == Command::usb && !o.usb_image.empty()) {
@@ -507,7 +523,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             o.settings.output_dir = v.value();
             o.out_given = true;
-        } else if (a == "--format" && o.command == Command::convert) {
+        } else if (a == "--format" && (o.command == Command::convert || o.command == Command::read)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -519,13 +535,25 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.convert.format = format.value();
             o.convert_format_given = true;
         } else if ((a == "--md5" || a == "--sha1" || a == "--sha256" || a == "--checksums") &&
-                   o.command == Command::convert) {
+                   (o.command == Command::convert || o.command == Command::read)) {
             if (a == "--checksums") {
                 o.convert.checksums = ChecksumKinds::all();
             } else {
                 o.convert.checksums.set(parse_checksum(a.substr(2)).value());
             }
-        } else if (a == "--checksum" && o.command == Command::convert) {
+        } else if (a == "--retries" && o.command == Command::read) {
+            auto n = number(a, 0, 99);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.read_retries = n.value();
+        } else if (a == "--hw-retries" && o.command == Command::read) {
+            auto n = number(a, 0, 255);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.hardware_retries = n.value();
+        } else if (a == "--checksum" && (o.command == Command::convert || o.command == Command::read)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -1121,7 +1149,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     if (o.command == Command::convert_audio && o.out_given) {
         o.audio_convert.output_dir = o.settings.output_dir;
     }
-    if (o.command == Command::convert && !o.convert_format_given) {
+    if ((o.command == Command::convert || o.command == Command::read) && !o.convert_format_given) {
         const auto format = image_output_from_path(o.convert.output);
         if (!format) {
             return fail(ErrorCode::invalid_argument,

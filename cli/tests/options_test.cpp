@@ -525,6 +525,31 @@ TEST(Options, Convert) {
     EXPECT_FALSE(parse_options({"convert", "a.iso", "b.img", "--format", "vcd"}).ok());
 }
 
+/// Checks the read command: the output, the format from the extension, the retries and the refusals.
+TEST(Options, Read) {
+    auto o = parse_options(
+        {"read", "disc.ccd", "--drive", "/dev/sr1", "--retries", "5", "--hw-retries", "20", "--sha256", "--no-sub"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::read);
+    EXPECT_EQ(o.value().convert.output, "disc.ccd");
+    EXPECT_EQ(o.value().convert.format, ImageOutput::clonecd);
+    EXPECT_EQ(o.value().drive, "/dev/sr1");
+    EXPECT_EQ(o.value().read_retries, 5);
+    ASSERT_TRUE(o.value().hardware_retries.has_value());
+    EXPECT_EQ(*o.value().hardware_retries, 20);
+    EXPECT_TRUE(o.value().convert.checksums.has(ChecksumKind::sha256));
+    EXPECT_FALSE(o.value().image_sub);
+    o = parse_options({"read", "movie.img", "--format", "iso"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().convert.format, ImageOutput::iso);
+    EXPECT_EQ(o.value().read_retries, 3);
+    EXPECT_FALSE(o.value().hardware_retries.has_value());
+    EXPECT_FALSE(parse_options({"read"}).ok());
+    EXPECT_FALSE(parse_options({"read", "a.txt"}).ok());
+    EXPECT_FALSE(parse_options({"read", "a.iso", "--hw-retries", "300"}).ok());
+    EXPECT_FALSE(parse_options({"convert", "a.iso", "b.cue", "--retries", "2"}).ok());
+}
+
 /// Checks the convert-audio command: the input files, the format, the rate, the bits, the dither, the DSD rate, the
 /// folder and the refusals.
 TEST(Options, ConvertAudio) {

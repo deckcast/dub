@@ -26,6 +26,7 @@
 | `drive` | Runs a drive tool: shows the drive, locks the tray, closes a track, a session or the disc, sets the read speed or the DVD region, formats a BD-RE, or shows a sector. See [Drive tools](#drive-tools) |
 | `usb` | Lists the USB drives and memory cards, or writes an image to one or more of them and verifies each drive. See [USB drives](#usb-drives) |
 | `convert IMAGE OUTPUT` | Converts a disc image to another container, with checksum files if asked. See [Convert a disc image](#convert-a-disc-image) |
+| `read OUTPUT` | Reads the disc in the drive to an image file, with retries and a log. See [Read a disc to an image](#read-a-disc-to-an-image) |
 | `convert-audio FILE...` | Converts audio files to another format. See [Convert audio files](#convert-audio-files) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
@@ -186,6 +187,22 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 | `--checksums` | Write all twenty checksum files |
 
 BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
+
+### Read a disc to an image
+
+`deckcast-dub-cli read OUTPUT` reads the disc in the drive to an image file (Read mode). The extension of OUTPUT selects the format, or use `--format`.
+
+- A CD goes through the disc image rip: raw sectors, the sub-channel and re-reads (`--min-reads` and `--max-reads`). BIN/CUE is the rip itself. For CloneCD, Alcohol 120%, Nero, ISO, Toast, CDR and DMG, the program converts a rip in a temporary folder next to OUTPUT, and then removes the folder. ISO, Toast, CDR and DMG need a data track.
+- A DVD or a BD gives an ISO file of its 2048-byte sectors. The size comes from READ CAPACITY.
+
+The program uses `--drive`, `--speed`, `--offset`, `--min-reads`, `--max-reads`, `--no-sub`, `--checksum`, `--no-log`, `--overwrite` and `--quiet`, and these options:
+
+| Option | Function |
+| --- | --- |
+| `--retries N` | DVD, BD and data CD: the reads of a sector that fails, after the first read (default: 3) |
+| `--hw-retries N` | The read retry count of the drive during the read, 0 to 255 (mode page 01h). The drive gets its old count back at the end |
+
+A sector that no read gives does not stop the read. It is zeros in the image. The log file (OUTPUT with `.log`) gives the facts of the read and names each unreadable and suspicious sector with its LBA and its time. The exit status is 2 when a sector was unreadable or suspicious. For example: `deckcast-dub-cli read game.ccd --sha256`.
 
 ### Convert audio files
 

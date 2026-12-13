@@ -50,6 +50,7 @@ enum class Command {
     usb,            ///< List the USB drives, or write an image to one or more USB drives.
     scan,           ///< Examine a folder and tell the tasks that agree with it.
     convert,        ///< Convert a disc image to another container (Convert › Disc image).
+    read,           ///< Read the disc in the drive to an image file (Read mode).
     convert_audio,  ///< Convert audio files to another format (Convert › Audio files).
 };
 
@@ -138,6 +139,10 @@ struct Options {
     /// and overwrite from --overwrite.
     ImageConvertSettings convert;
     bool convert_format_given{false};  ///< True when --format sets the container of the convert command.
+    /// The read command: the software retries of a data sector (DVD, BD and data CD to ISO) after the first read.
+    int read_retries{3};
+    /// The read command: the read retry count of the drive (mode page 01h) during the read. No value: no change.
+    std::optional<int> hardware_retries;
     /// The settings of the convert-audio command: the inputs come from the arguments, the folder from --out, and the
     /// rest from --format, --rate, --bits, --dither, --bitrate, --dsd-rate, --no-tags and --overwrite.
     AudioConvertSettings audio_convert;
