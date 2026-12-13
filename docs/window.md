@@ -85,6 +85,8 @@ Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [disc
 
 **Cancel** during a write gives a CD-R that you cannot use. See [cli.md](cli.md#audio-cds-from-a-cue-sheet) for the sheets that Dub writes.
 
+**When done** tells what Dub does after the last disc of a job: nothing, open the tray (**eject**), or close Dub. **Log...** shows the log of the jobs of the page: the sheets, each write, the notices, the disc states and the verify results. **Copy** puts the log on the clipboard.
+
 **Verify disc** compares the disc in the drive with the open sheet. Dub uses the read offset of the **Copy › CD or DVD** page. The notice tells the result, and the log below the tracks gives the shift, the MD5 of the image and of the disc, and the sectors that are not the same. See [cli.md](cli.md#verify-a-disc).
 
 ## Copy an audio CD

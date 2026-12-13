@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -246,6 +247,32 @@ TEST(BurnPage, CopiesDisc) {
 
     page.set_copy_mode(false);
     EXPECT_FALSE(page.can_burn());
+}
+
+/// Checks the job log and "When done: close Dub" after a write.
+TEST(BurnPage, LogAndWhenDone) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    bool closed = false;
+    page.set_close_action([&closed] { closed = true; });
+    page.open_cue(f.album());
+    f.settle(page);
+    const auto has = [&page](const std::string& text) {
+        const auto& log = page.log_lines();
+        return std::any_of(log.begin(), log.end(),
+                           [&text](const std::string& l) { return l.find(text) != std::string::npos; });
+    };
+    EXPECT_TRUE(has("album.cue: 2 tracks"));
+
+    page.set_when_done(2);
+    EXPECT_EQ(f.settings.burn_when_done, 2);
+    page.start_burn();
+    f.settle(page);
+    EXPECT_TRUE(closed);
+    EXPECT_TRUE(has("Writing in Demo drive at Fastest"));
+    EXPECT_TRUE(has("Wrote 1 disc"));
+    EXPECT_TRUE(has("When done: Dub closes"));
+    page.show_log();
 }
 
 }  // namespace

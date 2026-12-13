@@ -81,6 +81,8 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.burn_write_offset = write_offset >= -5880 && write_offset <= 5880 ? static_cast<int>(write_offset) : 0;
     s.burn_cd_text = v.get_bool("burn_cd_text", true);
     s.burn_verify = v.get_bool("burn_verify", false);
+    const auto when_done = v.get_int("burn_when_done", 0);
+    s.burn_when_done = when_done >= 0 && when_done <= 2 ? static_cast<int>(when_done) : 0;
     s.show_start_page = v.get_bool("show_start_page", true);
     s.last_page = v.get_string("last_page", "copy-disc");
     return s;
@@ -115,6 +117,7 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("burn_write_offset", settings.burn_write_offset);
     v.set("burn_cd_text", settings.burn_cd_text);
     v.set("burn_verify", settings.burn_verify);
+    v.set("burn_when_done", settings.burn_when_done);
     v.set("show_start_page", settings.show_start_page);
     v.set("last_page", settings.last_page);
     std::error_code ec;
