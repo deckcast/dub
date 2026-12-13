@@ -228,6 +228,8 @@ std::string usage() {
            "\n"
            "Options of usb IMAGE:\n"
            "  --to DEV             A USB drive to write, for example /dev/sdb (more than one --to is possible)\n"
+           "  --mode M             auto (default), as-is (the image from the first sector) or uefi (a FAT32\n"
+           "                       partition with the files of the ISO, for UEFI)\n"
            "  --no-verify          Do not read each drive again after the write\n"
            "  --yes                Do not ask before the write\n"
            "\n"
@@ -839,6 +841,20 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.usb_targets.push_back(v.value());
+        } else if (a == "--mode" && o.command == Command::usb) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "auto") {
+                o.usb_mode.reset();
+            } else {
+                auto mode = parse_usb_write_mode(v.value());
+                if (!mode.ok()) {
+                    return fail(ErrorCode::invalid_argument, "--mode must be auto, as-is or uefi");
+                }
+                o.usb_mode = mode.value();
+            }
         } else if (a == "--no-verify" && o.command == Command::usb) {
             o.usb_verify = false;
         } else if (a == "--yes" && (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {

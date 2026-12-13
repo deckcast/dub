@@ -16,6 +16,7 @@
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_session.hpp>
+#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 
 #include <optional>
@@ -102,6 +103,7 @@ struct Options {
     std::filesystem::path usb_image;       ///< The usb command: the image to write. Empty lists the drives.
     std::vector<std::string> usb_targets;  ///< The usb command: the drives of --to.
     bool usb_verify{true};                 ///< The usb command: verify each drive (off with --no-verify).
+    std::optional<UsbWriteMode> usb_mode;  ///< The usb command: the mode of --mode. Empty: the mode that fits the image.
     /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a
     /// copy with one drive the read offset of the drive.
     bool verify_offset_given{false};

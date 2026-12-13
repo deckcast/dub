@@ -295,10 +295,21 @@ Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
 | Option | Effect |
 | --- | --- |
 | `--to DEV` | A drive to write: `/dev/sdb` on Linux, `\\.\PhysicalDrive2` on Windows, `disk4` on macOS. Only a drive of the list is accepted |
+| `--mode M` | `auto` (the default), `as-is` or `uefi`. See below |
 | `--no-verify` | Do not read each drive again after the write |
 | `--yes` | Do not ask before the write. Without it, the program shows each drive and asks you to type `yes` |
 
-The write removes all data on each drive. A cancelled write gives a drive that you cannot use until you write it again. On Linux and macOS, the program needs write access to the device (for example the `disk` group, or `sudo`). On Windows, run it as an administrator. The exit status is 2 when a drive failed or the verify found a difference. For example: `deckcast-dub-cli usb debian.iso --to /dev/sdb --to /dev/sdc`.
+`--mode` tells how the image goes on the drives:
+
+| Mode | Effect |
+| --- | --- |
+| `as-is` | The image from the first sector. Use it for a hybrid ISO (an ISO with a partition table, as most Linux ISOs have) and for a drive image |
+| `uefi` | A new MBR with one active FAT32 partition from 1 MiB to the end of the drive, with the files and folders of the ISO and its label. A computer with UEFI starts the drive from `\EFI\BOOT`. The verify reads each file from the drive and compares it with the ISO; the MD5 is of the files. A file of 4 GiB or more stops the write, because FAT32 cannot keep it. The drive must be at least about 34 MB |
+| `auto` | `uefi` for an ISO with a UEFI boot file (`EFI/BOOT/BOOT*.EFI`) and no partition table, else `as-is` |
+
+Before the write, the program shows the facts of the image (the volume, the files, the partition table and the UEFI boot file) and the mode.
+
+The write removes all data on each drive. A cancelled write gives a drive that you cannot use until you write it again. On Linux and macOS, the program needs write access to the device (for example the `disk` group, or `sudo`). On Windows, run it as an administrator. The exit status is 2 when a drive failed or the verify found a difference. For example: `deckcast-dub-cli usb debian.iso --to /dev/sdb --to /dev/sdc`, or `deckcast-dub-cli usb rescue.iso --to /dev/sdb --mode uefi`.
 
 ## Exit status
 

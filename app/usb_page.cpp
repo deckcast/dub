@@ -82,6 +82,15 @@ void UsbPage::build() {
         notices_.push_back(&n);
     }
 
+    auto& mode_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    mode_row.set_align(ui::Align::center);
+    mode_list_ = &mode_row.emplace<ui::Dropdown>(
+        std::vector<std::string>{"As it is (hybrid ISO or drive image)", "Bootable copy for UEFI (FAT32)"});
+    mode_list_->set_fixed_size({300, 0});
+    mode_list_->on_change([this](usize i) { set_mode(i == 1 ? UsbWriteMode::uefi : UsbWriteMode::as_is); });
+    facts_label_ = &mode_row.emplace<ui::Label>("No image is chosen.", ui::TextRole::caption);
+    facts_label_->set_flex(1);
+
     auto& list_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     list_row.set_align(ui::Align::center);
     hint_ = &list_row.emplace<ui::Label>(
@@ -153,10 +162,50 @@ void UsbPage::refresh_drives() {
     set_state(state_);
 }
 
-/// Puts the image in the field.
+/// Puts the image in the field and reads its facts on the worker thread.
 void UsbPage::set_image(const std::filesystem::path& image) {
+    if (state_ != State::idle) {
+        return;
+    }
     image_field_->set_text(path_to_utf8(image));
-    set_state(state_);
+    facts_.reset();
+    facts_label_->set_text("Reading the image...");
+    set_state(State::checking);
+    run_worker([this, image] {
+        auto facts = inspect_usb_image(image);
+        post_([this, facts = std::move(facts)]() mutable { apply_facts(std::move(facts)); });
+    });
+}
+
+/// Shows the facts in one line and selects the mode of the image. A file of 4 GiB or more gets a warning.
+void UsbPage::apply_facts(Result<UsbImageFacts> facts) {
+    set_state(State::idle);
+    if (!facts.ok()) {
+        facts_label_->set_text("");
+        show_notice(ui::NoticeKind::error, "The image could not be read", facts.error().message);
+        return;
+    }
+    facts_ = std::move(facts).value();
+    facts_label_->set_text(describe_usb_image(*facts_));
+    set_mode(facts_->suggested_mode());
+    if (facts_->iso9660 && !facts_->hybrid && facts_->efi_loader.empty()) {
+        show_notice(ui::NoticeKind::warning, "This ISO has no UEFI boot file and no partition table",
+                    "A drive written as it is may not start a computer. The ISO may boot only from a disc.");
+    } else if (!facts_->large_files.empty()) {
+        show_notice(ui::NoticeKind::warning, "A file is 4 GiB or larger",
+                    facts_->large_files.front() + ": FAT32 cannot keep it. A later version of Dub writes NTFS.");
+    } else {
+        show_notice(ui::NoticeKind::info, "", "");
+    }
+}
+
+/// Keeps the mode and selects it in the list.
+void UsbPage::set_mode(UsbWriteMode mode) {
+    mode_ = mode;
+    const usize index = mode == UsbWriteMode::uefi ? 1 : 0;
+    if (mode_list_->selected() != index) {
+        mode_list_->set_selected(index);
+    }
 }
 
 /// Keeps the names that are listed, in the order of the list.
@@ -204,7 +253,10 @@ void UsbPage::confirm_write() {
             text += "\n" + describe_removable_drive(d);
         }
     }
-    text += "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
+    text += mode_ == UsbWriteMode::uefi
+                ? "\n\nDub makes a FAT32 partition on each drive and copies the files of " + image_field_->text() +
+                      " to it."
+                : "\n\nDub writes " + image_field_->text() + " to them from the first sector.";
     auto dialog = std::make_unique<ui::Dialog>(
         chosen_.size() == 1 ? "Write to this drive?" : "Write to " + std::to_string(chosen_.size()) + " drives?",
         560.0F);
@@ -224,6 +276,7 @@ void UsbPage::start_write() {
     const auto image = path_from_utf8(image_field_->text());
     UsbWriteSettings settings;
     settings.verify = verify_box_->checked();
+    settings.mode = mode_;
     result_.reset();
     for (usize i = 0; i < drives_.size(); ++i) {
         const bool chosen = std::find(chosen_.begin(), chosen_.end(), drives_[i].device) != chosen_.end();
@@ -311,7 +364,8 @@ void UsbPage::apply_result(Result<UsbWriteResult> result) {
     progress_->set_progress(1.0f);
     progress_text_->set_text("Done");
     const std::string detail = result_->image.filename().string() + ", " + format_size(result_->image_bytes) +
-                               ", MD5 " + result_->image_md5;
+                               ", MD5 " + result_->image_md5 +
+                               (result_->mode == UsbWriteMode::uefi ? " (of the files)" : "");
     if (result_->ok()) {
         const usize n = result_->drives.size();
         show_notice(ui::NoticeKind::success,
@@ -358,11 +412,12 @@ void UsbPage::set_state(State state) {
     state_ = state;
     const bool idle = state == State::idle;
     image_field_->set_enabled(idle);
+    mode_list_->set_enabled(idle);
     browse_button_->set_enabled(idle);
     refresh_button_->set_enabled(idle);
     table_->set_enabled(idle);
     verify_box_->set_enabled(idle);
-    cancel_button_->set_enabled(!idle);
+    cancel_button_->set_enabled(state == State::writing);
     write_button_->set_enabled(can_write());
     write_button_->set_text(chosen_.size() > 1 ? "Write to " + std::to_string(chosen_.size()) + " drives" : "Write");
     relayout();

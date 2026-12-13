@@ -596,7 +596,7 @@ public:
         return fail(ErrorCode::invalid_argument, "Unknown drive tool");
     }
 
-    /// Gives the two demo USB drives: a 32 MiB USB stick and an 8 MiB memory card.
+    /// Gives the two demo USB drives: a 64 MiB USB stick and an 8 MiB memory card.
     std::vector<fs::RemovableDrive> usb_drives() override {
         return {{"demo-usb-1", "DeckCast Demo Stick", fs::DriveBus::usb, kDemoUsbSizes[0], 512, {"/media/demo"}},
                 {"demo-usb-2", "DeckCast Demo Card", fs::DriveBus::sd, kDemoUsbSizes[1], 512, {}}};
@@ -622,7 +622,7 @@ public:
 
 private:
     /// The sizes of the demo USB drives.
-    static constexpr std::array<u64, 2> kDemoUsbSizes{u64{32} << 20, u64{8} << 20};
+    static constexpr std::array<u64, 2> kDemoUsbSizes{u64{64} << 20, u64{8} << 20};
 
     /// Gives a blank 80-minute CD-RW.
     static MediaState blank_demo_media() {

@@ -1085,13 +1085,23 @@ int run_usb(const dub::cli::Options& o) {
             return 1;
         }
     }
+    auto facts = dub::inspect_usb_image(o.usb_image);
+    if (!facts.ok()) {
+        note("deckcast-dub-cli: " + facts.error().message);
+        return 1;
+    }
+    dub::UsbWriteSettings settings;
+    settings.verify = o.usb_verify;
+    settings.mode = o.usb_mode.value_or(facts.value().suggested_mode());
+    if (!o.quiet) {
+        std::fprintf(stderr, "%s\nMode: %s\n", dub::describe_usb_image(facts.value()).c_str(),
+                     dub::usb_write_mode_name(settings.mode));
+    }
     std::function<void(f64)> progress;
     if (!o.quiet) {
         progress = [](f64 p) { std::fprintf(stderr, "\rWriting: %3.0f%%", p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    dub::UsbWriteSettings settings;
-    settings.verify = o.usb_verify;
     auto result = dub::write_usb_devices(o.usb_image, o.usb_targets, settings, progress, &g_cancel);
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
@@ -1100,7 +1110,9 @@ int run_usb(const dub::cli::Options& o) {
         note("deckcast-dub-cli: " + result.error().message);
         return 1;
     }
-    std::printf("Image: %s, MD5 %s\n", dc::path_to_utf8(o.usb_image).c_str(), result.value().image_md5.c_str());
+    std::printf("Image: %s, %s, MD5 %s%s\n", dc::path_to_utf8(o.usb_image).c_str(),
+                dub::usb_write_mode_name(settings.mode), result.value().image_md5.c_str(),
+                settings.mode == dub::UsbWriteMode::uefi ? " (of the files)" : "");
     for (const auto& d : result.value().drives) {
         std::printf("%s\n", dub::describe_usb_drive(d, o.usb_verify).c_str());
     }

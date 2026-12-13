@@ -28,6 +28,7 @@
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
+#include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_verify.hpp"
@@ -641,5 +642,40 @@ void BM_UsbWrite16MiBTwoDrives(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
 }
 BENCHMARK(BM_UsbWrite16MiBTwoDrives)->Unit(benchmark::kMillisecond);
+
+/// Makes a drive in memory bootable with UEFI from a 16 MiB ISO of 200 files and verifies it: the ISO walk and
+/// reads, the FAT32 volume, and the read back of each file.
+void BM_UsbUefi16MiB(benchmark::State& state) {
+    const auto root = std::filesystem::temp_directory_path() / "dub_bench_uefi";
+    std::filesystem::create_directories(root / "tree" / "EFI" / "BOOT");
+    const std::vector<char> block(80 << 10, 'e');
+    for (int i = 0; i < 200; ++i) {
+        std::ofstream(root / "tree" / ("file " + std::to_string(i) + ".bin"), std::ios::binary)
+            .write(block.data(), static_cast<std::streamsize>(block.size()));
+    }
+    std::ofstream(root / "tree" / "EFI" / "BOOT" / "BOOTX64.EFI") << "efi";
+    dub::DataBuildSettings build;
+    build.sources = {root / "tree"};
+    build.output = root / "live.iso";
+    build.systems = dub::FileSystems::iso9660_joliet;
+    if (!dub::build_data_image(build).ok()) {
+        state.SkipWithError("build_data_image failed");
+        return;
+    }
+    dc::fs::MemoryDrive drive(std::uint64_t{64} << 20);
+    dub::UsbWriteSettings settings;
+    settings.mode = dub::UsbWriteMode::uefi;
+    for (auto _ : state) {
+        auto result = dub::write_usb_image(build.output, {{"drive", &drive}}, settings);
+        if (!result.ok() || !result.value().ok()) {
+            state.SkipWithError("write_usb_image failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    state.SetBytesProcessed(state.iterations() * std::int64_t{200} * (80 << 10));
+}
+BENCHMARK(BM_UsbUefi16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace

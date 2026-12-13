@@ -108,12 +108,14 @@ For a data image (`.iso` or `.udf`) on a DVD-R DL or DVD+R DL, select **Layer br
 ## Write an image to a USB drive
 
 1. Click **Burn**, then **USB drive**. The table shows the USB drives and memory cards: the device, the model, the bus, the size and the mounted volumes. The drive of the system is never in the table. Click **Refresh** after you connect a drive.
-2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image).
+2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image). The line next to the mode list gives the facts of the image: the volume, the files, the partition table and the UEFI boot file. Dub selects the mode that fits the image:
+   - **As it is** writes the image from the first sector. Use it for a hybrid ISO (most Linux ISOs) and for a drive image.
+   - **Bootable copy for UEFI (FAT32)** makes a FAT32 partition and copies the files of the ISO to it. A computer with UEFI starts the drive. FAT32 cannot keep a file of 4 GiB or more; Dub tells you when the ISO has one.
 3. Select the drives to write. Ctrl+click (Command+click on macOS) selects more than one drive.
 4. Turn off **Verify each drive after the write** only if you do not need the check. With it, Dub reads each drive again and compares it with the image.
 5. Click **Write**. Dub shows each drive and its volumes and asks you again, because the write removes all data on the drives. Click **Write to the drive**.
 
-Dub writes the image as it is, from the first sector, to all selected drives at the same time. The **Status** column shows the result of each drive, and the notice gives the size and the MD5 of the image. **Cancel** gives a drive that you cannot use until you write it again. See [cli.md](cli.md#usb-drives).
+In the mode **As it is**, Dub writes the image from the first sector to all selected drives at the same time. In the UEFI mode, Dub makes each drive in turn and reads each file back. The **Status** column shows the result of each drive, and the notice gives the size and the MD5 of the image. **Cancel** gives a drive that you cannot use until you write it again. See [cli.md](cli.md#usb-drives).
 
 ## Copy an audio CD
 
