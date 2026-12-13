@@ -19,8 +19,8 @@ namespace {
 
 using test::TestDir;
 
-/// Reads a text file.
-std::string read_text(const std::filesystem::path& file) {
+/// Reads a text file. Only the Linux test uses it.
+[[maybe_unused]] std::string read_text(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
