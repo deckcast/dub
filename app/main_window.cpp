@@ -208,7 +208,12 @@ void MainWindow::build() {
     sacd_page_ = std::make_unique<SacdPage>(root_, *shell_, post_, settings_);
     photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *shell_, post_, settings_);
     photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *shell_, post_, settings_);
+    data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);
     burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
+    data_disc_page_->set_burn_action([this](const std::filesystem::path& image) {
+        shell_->show(Page::burn_disc);
+        burn_page_->open_cue(image);
+    });
     burn_page_->set_close_action([this] {
         if (quit_) {
             quit_();

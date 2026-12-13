@@ -18,7 +18,7 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 The start page shows the four tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, and **Burn › Disc or floppy** writes an audio CD from a CUE sheet. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, and **Burn › Disc or floppy** writes an audio CD from a CUE sheet. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -72,6 +72,17 @@ See [discs.md](discs.md#photo-cd).
 5. Click **Make Photo CD**. **Cancel** stops the make.
 
 Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [discs.md](discs.md#new-photo-cds).
+
+## Build a data disc
+
+1. Click **Create**, then **Data disc**.
+2. Click **Add files...** or **Add folder...**. The table shows each file and folder, with the number of files in a folder and the size. **Remove** and **Clear** change the list. One folder alone gives its contents to the disc, and its name becomes the label. With more items, each one goes into the root folder of the disc.
+3. Select the disc in the space list: CD-R 74 or 80 min, DVD±R, DVD±R DL, BD-R or BD-R DL. The bar and the text next to it show the exact size of the image and the free space on that disc. A warning tells when the files do not fit.
+4. Type the volume label, or leave the field empty for the automatic label. Select the file systems (the default is ISO 9660 + UDF) and the UDF revision.
+5. Type the image file, or a folder for a file with the name of the label. Click **Browse...** to select it. Turn on **Replace the image file** to write over a file that exists.
+6. Click **Build image**. Or click **Build and burn**: Dub builds the image, then opens it on **Burn › Disc or floppy**. **Cancel** stops the build and removes the image file.
+
+The command-line program has more options, such as bootable discs. See [cli.md](cli.md#data-images).
 
 ## Write an audio CD
 

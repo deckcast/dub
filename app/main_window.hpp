@@ -28,6 +28,7 @@
 
 #include "app_settings.hpp"
 #include "burn_page.hpp"
+#include "data_disc_page.hpp"
 #include "disc_source.hpp"
 #include "photo_cd_make_page.hpp"
 #include "photo_cd_page.hpp"
@@ -95,6 +96,8 @@ public:
     [[nodiscard]] PhotoCdPage& photo_cd_page() noexcept { return *photo_cd_page_; }
     /// Gives the Burn › Disc or floppy page.
     [[nodiscard]] BurnPage& burn_page() noexcept { return *burn_page_; }
+    /// Gives the Create › Data disc page.
+    [[nodiscard]] DataDiscPage& data_disc_page() noexcept { return *data_disc_page_; }
     /// Gives the Create › Photo CD page.
     [[nodiscard]] PhotoCdMakePage& photo_cd_make_page() noexcept { return *photo_cd_make_page_; }
 
@@ -254,6 +257,7 @@ private:
     std::unique_ptr<PhotoCdPage> photo_cd_page_;  ///< The Copy › Photo CD page. It is destroyed before the shell.
     std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;  ///< The Create › Photo CD page. It is destroyed before
                                                            ///< the shell.
+    std::unique_ptr<DataDiscPage> data_disc_page_;  ///< The Create › Data disc page. It is destroyed before the shell.
     std::unique_ptr<BurnPage> burn_page_;  ///< The Burn › Disc or floppy page. It is destroyed before the shell.
     std::function<void()> quit_;           ///< The action of File › Quit.
     std::shared_ptr<TrackModel> model_;
