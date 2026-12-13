@@ -8,6 +8,7 @@ dub_add_library(engine
     src/album.cpp
     src/cd_copy.cpp
     src/disc_verify.cpp
+    src/dat_verify.cpp
     src/cd_master.cpp
     src/cover_art.cpp
     src/ctdb.cpp
@@ -22,6 +23,8 @@ dub_add_library(engine
     src/demo_disc.cpp
     src/disc.cpp
     src/checksums.cpp
+    src/checksum_files.cpp
+    src/file_manager_menus.cpp
     src/disc_image.cpp
     src/disc_read.cpp
     src/drive_offset.cpp
@@ -57,6 +60,9 @@ dub_add_library(engine
     tests/album_test.cpp
     tests/audio_convert_test.cpp
     tests/checksums_test.cpp
+    tests/checksum_files_test.cpp
+    tests/file_manager_menus_test.cpp
+    tests/dat_verify_test.cpp
     tests/image_convert_test.cpp
     tests/cd_copy_test.cpp
     tests/disc_verify_test.cpp

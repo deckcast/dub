@@ -10,15 +10,15 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
-| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
+| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -157,8 +157,9 @@ Dub writes each copy from the image, never from encoded files. See [cli.md](cli.
 2. Type the image file, or click **Browse...**. Then click **Read image**. The page shows the container, the sessions, the tracks and the length, and a table with the session, the type, the start, the length, the pregap and the ISRC of each track.
 3. Select the output container in **Output**. The text below the row tells what the output does not keep, for example the sub-channel or the tracks after the first data track. An image without a data track cannot go to ISO, Toast, CDR or DMG.
 4. Select the checksum files in the three **Checksum files** rows: CRC-16, CRC-32 (an SFV file), CRC-32C, CRC-64, Adler-32, XXH3-64, XXH3-128, MD5, ED2K, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/256, SHA3-256, SHA3-512, BLAKE2s, BLAKE2b and BLAKE3. Each one is a file next to the output with a line for each output file. See [cli.md](cli.md#convert-a-disc-image) for the names and the layouts.
-5. The output file is next to the input, with the extension of the container. Type another file, or click **Browse...**. Turn on **Replace files** to write over files that exist.
-6. Click **Convert**. The bar and the Jobs rail show the progress. **Cancel** stops the conversion.
+5. To check the dump, type DAT files or folders of Redump, TOSEC or No-Intro in **DAT files** (separated by `;`), or click **Add DAT...**. Then click **Check tracks**. The table shows the CRC-32 and the SHA-1 of each track, and the file of the DAT that the track matches. The notice tells **Verified good dump**, **Partial match** or **Not in the DAT files**. Without DAT files, **Check tracks** gives the checksums only. See [cli.md](cli.md#check-a-disc-image) for the rules.
+6. The output file is next to the input, with the extension of the container. Type another file, or click **Browse...**. Turn on **Replace files** to write over files that exist.
+7. Click **Convert**. The bar and the Jobs rail show the progress. **Cancel** stops the conversion or the check.
 
 The conversion does not change the input files. The command-line program does the same with `convert`. See [cli.md](cli.md#convert-a-disc-image).
 
@@ -174,6 +175,21 @@ The conversion does not change the input files. The command-line program does th
 6. Click **Convert**. The Status column shows the result of each file. A file that fails does not stop the other files. **Cancel** stops the conversion.
 
 The conversion does not change the input files. The command-line program does the same with `convert-audio`. See [cli.md](cli.md#convert-audio-files).
+
+## Checksums
+
+![Explore › Checksums after a check that found a changed file](images/checksum-page-light.png)
+
+1. Click **Explore**, then **Checksums**, or click **Tools › Checksums...**.
+2. Click **Add files...** or **Add folder...**. A folder adds all its files, also the files of its subfolders. **Clear list** removes all items.
+3. To write checksum files, select the kinds in **Checksum files**. Type a path in the field to change the place and the name of the checksum files. With an empty field, the place is the same as for the `checksum` command. See [cli.md](cli.md#checksum-files).
+4. Click **Write checksum files**. The Digest column shows the first selected kind.
+
+When you add only checksum files, the page checks them. The table shows each line of the checksum files. Click **Check files**. The Status column shows OK, FAILED, MISSING or UNREADABLE for each file. **Cancel** stops the job.
+
+## File manager menus
+
+Click **Tools › File manager menus...** to add the items **Checksums** and **Convert** to the right-click menu of your file manager. Click **Add menus**. Click **Remove menus** to remove them. The items are for your user only. See [file-manager.md](file-manager.md).
 
 ## About
 
@@ -192,7 +208,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output and the checksum files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image**, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output, the checksum files and the DAT files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |
@@ -212,6 +228,9 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-image FILE` | Opens a disc image on **Convert › Disc image**. With `--screenshot`: draws that page in place of the rip |
+| `--checksums PATH...` | Adds all the arguments after it on **Explore › Checksums**. When all are checksum files, the page checks them at once. With `--screenshot`: draws that page after the job, in place of the rip |
+| `--convert PATH...` | Opens one disc image on **Convert › Disc image**, or adds audio files and folders on **Convert › Audio files**: all the arguments after it |
+| `--gather ID PATH...` | The same as `--checksums` (ID `checksums`) or `--convert` (ID `convert`), for Windows Explorer. See [file-manager.md](file-manager.md#windows-explorer) |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
 | `--dark` | Uses the dark theme |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |

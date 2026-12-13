@@ -28,6 +28,9 @@
 | `convert IMAGE OUTPUT` | Converts a disc image to another container, with checksum files if asked. See [Convert a disc image](#convert-a-disc-image) |
 | `read OUTPUT` | Reads the disc in the drive to an image file, with retries and a log. See [Read a disc to an image](#read-a-disc-to-an-image) |
 | `convert-audio FILE...` | Converts audio files to another format. See [Convert audio files](#convert-audio-files) |
+| `check-image IMAGE` | Gives the checksums of each track of a disc image, and checks them against DAT files of Redump, TOSEC or No-Intro. See [Check a disc image](#check-a-disc-image) |
+| `checksum PATH...` | Writes checksum files for files, groups of files and folders, or checks the files of checksum files with `--check`. See [Checksum files](#checksum-files) |
+| `menus [ACTION]` | Shows (`status`, the default), adds (`install`) or removes (`remove`) the right-click menu items of the file managers. See [file-manager.md](file-manager.md) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `help` | Shows the options |
 
@@ -203,6 +206,45 @@ The program uses `--drive`, `--speed`, `--offset`, `--min-reads`, `--max-reads`,
 | `--hw-retries N` | The read retry count of the drive during the read, 0 to 255 (mode page 01h). The drive gets its old count back at the end |
 
 A sector that no read gives does not stop the read. It is zeros in the image. The log file (OUTPUT with `.log`) gives the facts of the read and names each unreadable and suspicious sector with its LBA and its time. The exit status is 2 when a sector was unreadable or suspicious. For example: `deckcast-dub-cli read game.ccd --sha256`.
+
+### Check a disc image
+
+`deckcast-dub-cli check-image IMAGE` gives the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image. A track is hashed as one file of a split BIN/CUE dump holds it: its raw 2352-byte sectors from its index 0 to its end. A pregap that the image does not store (a CUE `PREGAP` command) is hashed as silence, as a dump has it. An ISO, Toast or CDR image is hashed as the file itself. The program reads each container that `convert` reads.
+
+| Option | Effect |
+| --- | --- |
+| `--dat PATH` | A DAT file, or a folder with DAT files (`.dat` and `.xml`, also in subfolders). Give it more than once for more DATs. The program reads the Logiqx XML form (Redump, No-Intro and most TOSEC DATs) and the older clrmamepro text form |
+| `--checksum LIST` | Also give these checksums of each track. LIST has the names of `convert --checksum` |
+
+With DAT files, the program finds each track by its SHA-1, or by its size and CRC-32 when the DAT has no SHA-1. Each checksum that the DAT and the track both have must agree. Then it takes the game with the most matching tracks, and writes one of these results:
+
+| Result | Meaning |
+| --- | --- |
+| Verified | Each track matches a file of the game, and the game has no other data file (the CUE sheet does not count). The dump is a good dump |
+| Partial match | Some tracks match, but not all, or the game has more data files. A track differs from the DAT, or the dump is not complete |
+| Not in the DAT files | No track matches. The dump can be good if the DATs do not have this disc |
+
+For example: `deckcast-dub-cli check-image "Game (Europe).cue" --dat ~/dats/redump`. The exit status is 0 when the disc is verified or no DAT is given, 2 when DATs are given and the disc is not verified, and 1 on an error.
+
+### Checksum files
+
+`deckcast-dub-cli checksum PATH...` writes checksum files for files and folders. The checksum files go here:
+
+| Items | Checksum files |
+| --- | --- |
+| One file `F` | `F.sha256` and so on, next to the file |
+| One folder `D` | `D/D.sha256` and so on, in the folder. They have all the files of the folder and of its subfolders |
+| More than one item | `checksums.sha256` and so on, in the deepest folder that has all the items |
+
+A folder does not add the checksum files that it has, or links. Each line has the name of the file relative to the folder of the checksum file, with `/` between folders. The files use the layouts of md5sum, sha256sum, b2sum, b3sum and xxhsum, and SFV for CRC-32, so these tools can check them.
+
+| Option | Effect |
+| --- | --- |
+| `--checksum LIST` | The checksum files to write. LIST has the names of `convert --checksum`. The default is `sha256` |
+| `--output PATH` | Write `PATH.sha256` and so on. The names in the files are then relative to the folder of PATH |
+| `--check` | The PATHs are checksum files. The program checks each file that they name |
+
+With `--check`, the program reads the layouts of md5sum and sha*sum (`digest  name` and `digest *name`), the BSD tag layout (`SHA256 (name) = digest`) and SFV. The name of the checksum file gives its kind: an extension such as `.md5`, `.sfv` or `.b3`, or a name such as `SHA256SUMS`. With no known name, the length of the digest gives the kind. For each line, the program writes `name: OK`, `FAILED`, `MISSING` or `UNREADABLE`. For example: `deckcast-dub-cli checksum ~/Music/Album --checksum sha256,crc32`, then `deckcast-dub-cli checksum --check ~/Music/Album/Album.sha256`. The exit status is 0 when all files match, 2 when a file does not match or is missing, and 1 on an error.
 
 ### Convert audio files
 

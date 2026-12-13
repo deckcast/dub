@@ -11,6 +11,7 @@
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cue_burn.hpp>
+#include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/drive_tools.hpp>
@@ -52,6 +53,9 @@ enum class Command {
     convert,        ///< Convert a disc image to another container (Convert › Disc image).
     read,           ///< Read the disc in the drive to an image file (Read mode).
     convert_audio,  ///< Convert audio files to another format (Convert › Audio files).
+    check_image,    ///< Give the checksums of each track of a disc image, and check them against DAT files.
+    checksum,       ///< Write checksum files of files and folders, or check the files of checksum files.
+    menus,          ///< Show, add or remove the "Checksums with DeckCast Dub" item of the file manager menus.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -138,7 +142,16 @@ struct Options {
     /// --format or the extension of the output, the checksum files from --md5, --sha1, --sha256 and --checksums,
     /// and overwrite from --overwrite.
     ImageConvertSettings convert;
-    bool convert_format_given{false};  ///< True when --format sets the container of the convert command.
+    std::filesystem::path check_image;                  ///< The disc image of the check-image command.
+    std::vector<std::filesystem::path> dats;            ///< The DAT files and folders of --dat.
+    ChecksumKinds check_kinds;                          ///< The extra checksums of check-image (--checksum).
+    std::vector<std::filesystem::path> checksum_items;  ///< The files and folders, or the checksum files, of checksum.
+    ChecksumKinds checksum_kinds;                       ///< The kinds of checksum (--checksum). Empty: SHA-256.
+    bool checksum_check{false};                         ///< checksum --check: check the checksum files.
+    std::string menus_action{"status"};                 ///< menus: "status", "install" or "remove".
+    std::filesystem::path menus_program;    ///< menus --program: the window program. Empty: the one next to the CLI.
+    std::filesystem::path checksum_output;  ///< checksum --output: the path of the checksum files, without extension.
+    bool convert_format_given{false};       ///< True when --format sets the container of the convert command.
     /// The read command: the software retries of a data sector (DVD, BD and data CD to ISO) after the first read.
     int read_retries{3};
     /// The read command: the read retry count of the drive (mode page 01h) during the read. No value: no change.

@@ -29,7 +29,9 @@
 #include "deckcast/dub/audio_convert.hpp"
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
+#include "deckcast/dub/checksum_files.hpp"
 #include "deckcast/dub/cue_burn.hpp"
+#include "deckcast/dub/dat_verify.hpp"
 #include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
@@ -790,5 +792,92 @@ void BM_AllChecksums16MiB(benchmark::State& state) {
     std::filesystem::remove(file, ignored);
 }
 BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
+
+/// Writes the SHA-256 and SFV files of a folder of 64 files of 256 KiB (16 MiB), then checks the SHA-256 file: the
+/// work of the "Create checksums" and "Check checksums" menu items of the file manager. Argument 0 writes, argument 1
+/// checks.
+void BM_ChecksumFolder16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_checksum_folder";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder / "sub");
+    std::vector<char> bytes(std::size_t{256} << 10);
+    for (int f = 0; f < 64; ++f) {
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<char>(i * 131 + (i >> 9) + static_cast<std::size_t>(f));
+        }
+        const auto file = (f % 2 == 0 ? folder : folder / "sub") / ("file" + std::to_string(f) + ".bin");
+        std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    dub::ChecksumKinds kinds;
+    kinds.set(dub::ChecksumKind::sha256);
+    kinds.set(dub::ChecksumKind::crc32);
+    auto plan = dub::plan_checksums({folder});
+    if (!plan.ok() || !dub::make_checksums(plan.value(), kinds).ok()) {
+        state.SkipWithError("The checksum files were not written");
+        return;
+    }
+    const bool check = state.range(0) == 1;
+    for (auto _ : state) {
+        if (check) {
+            auto c = dub::check_checksum_file(plan.value().main.string() + ".sha256");
+            if (!c.ok() || !c.value().all_ok()) {
+                state.SkipWithError("The check failed");
+                break;
+            }
+            benchmark::DoNotOptimize(c.value().entries.size());
+        } else {
+            auto p = dub::plan_checksums({folder});
+            auto run = p.ok() ? dub::make_checksums(p.value(), kinds) : dc::Result<dub::ChecksumRun>(p.error());
+            if (!run.ok()) {
+                state.SkipWithError("The checksum files were not written");
+                break;
+            }
+            benchmark::DoNotOptimize(run.value().written.size());
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{16} << 20));
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_ChecksumFolder16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Checks a BIN/CUE image of two audio tracks (about 16 MiB) against a DAT of 10,000 games: the CRC-32, MD5, SHA-1
+/// and SHA-256 of each track, and the look-up of the tracks.
+void BM_CheckImage16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_check";
+    std::filesystem::create_directories(folder);
+    constexpr std::size_t kSectors = 7134;
+    {
+        std::vector<char> bin(kSectors * 2352);
+        for (std::size_t i = 0; i < bin.size(); ++i) {
+            bin[i] = static_cast<char>(i * 131 + (i >> 9));
+        }
+        std::ofstream(folder / "disc.bin", std::ios::binary)
+            .write(bin.data(), static_cast<std::streamsize>(bin.size()));
+        std::ofstream(folder / "disc.cue") << "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+                                              "  TRACK 02 AUDIO\n    INDEX 01 00:40:00\n";
+    }
+    dub::Dat dat;
+    dat.name = "Bench";
+    for (int g = 0; g < 10'000; ++g) {
+        dub::DatGame game;
+        game.name = "Game " + std::to_string(g);
+        game.roms.push_back({"Track 1.bin", 1000, "00000000", "", std::to_string(g), ""});
+        dat.games.push_back(std::move(game));
+    }
+    const dub::DatIndex index({std::move(dat)});
+    for (auto _ : state) {
+        auto check = dub::check_disc_image(folder / "disc.cue", {}, index);
+        if (!check.ok()) {
+            state.SkipWithError("The check failed");
+            break;
+        }
+        benchmark::DoNotOptimize(check.value().items.size());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(kSectors * 2352));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_CheckImage16MiB)->Unit(benchmark::kMillisecond);
 
 }  // namespace
