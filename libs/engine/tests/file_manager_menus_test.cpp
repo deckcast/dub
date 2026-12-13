@@ -19,11 +19,13 @@ namespace {
 
 using test::TestDir;
 
-/// Reads a text file. Only the Linux test uses it.
-[[maybe_unused]] std::string read_text(const std::filesystem::path& file) {
+#if !defined(_WIN32) && !defined(__APPLE__)
+/// Reads a text file.
+std::string read_text(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
+#endif
 
 /// Gives a menu place in a test folder, with all file managers.
 MenuPlace test_place(const std::filesystem::path& root) {
