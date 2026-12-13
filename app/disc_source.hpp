@@ -10,6 +10,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/accuraterip_db.hpp>
+#include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/disc.hpp>
@@ -73,6 +74,11 @@ public:
                                                   const BurnSettings& settings,
                                                   const std::function<void(f64)>& progress,
                                                   const std::atomic<bool>* cancel) = 0;
+    /// Reads the audio CD in a drive to an image (copy.bin and copy.cue) in the temporary folder of
+    /// the settings, for Copy CD. See read_drive_image(). The page writes the copies from copy.cue.
+    [[nodiscard]] virtual Result<CopyImage> read_copy(const std::string& drive, const CopySettings& settings,
+                                                      const std::function<void(f64)>& progress,
+                                                      const std::atomic<bool>* cancel) = 0;
     /// Compares the disc in a drive with a CUE sheet. See verify_cue().
     [[nodiscard]] virtual Result<DiscVerify> verify(const std::string& drive, const std::filesystem::path& cue,
                                                     const VerifySettings& settings,

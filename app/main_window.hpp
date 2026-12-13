@@ -259,6 +259,7 @@ private:
     std::shared_ptr<TrackModel> model_;
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* read_button_{nullptr};
+    ui::Button* copy_button_{nullptr};  ///< Opens Burn › Disc or floppy in the copy mode with this drive.
     ui::Button* eject_button_{nullptr};
     dc::AboutInfo about_;
     std::vector<ui::Notice*> notices_;

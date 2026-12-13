@@ -206,5 +206,47 @@ TEST(BurnPage, VerifiesDisc) {
     EXPECT_NE(page.notice_text().find("The disc is the same as the image"), std::string::npos) << page.notice_text();
 }
 
+/// Copies the demo disc with one drive: the page reads the original to an image, waits for a blank
+/// disc, writes and verifies the copy, and removes the image. With Keep the image, the files stay.
+TEST(BurnPage, CopiesDisc) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.set_copy_mode(true);
+    EXPECT_TRUE(page.copy_mode());
+    EXPECT_TRUE(page.can_burn());
+    page.set_copy_folder(f.dir.path(), false);
+    page.set_verify(true);
+    page.start_burn();
+    EXPECT_EQ(page.state(), BurnPage::State::copying);
+    f.settle(page);
+    ASSERT_EQ(page.state(), BurnPage::State::waiting) << page.notice_text();
+    EXPECT_NE(page.notice_text().find("The original is in the image"), std::string::npos) << page.notice_text();
+    ASSERT_TRUE(page.copy_image().has_value());
+    const auto bin = page.copy_image()->bin;
+    EXPECT_TRUE(std::filesystem::exists(bin));
+    EXPECT_EQ(page.track_model().row_count(), 8U);
+    EXPECT_EQ(page.track_model().cell(0, 1), "Signal Orange");
+
+    page.next_copy();
+    EXPECT_EQ(page.state(), BurnPage::State::writing);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_EQ(page.copies_written(), 1);
+    EXPECT_NE(page.notice_text().find("The verify found no difference"), std::string::npos) << page.notice_text();
+    EXPECT_FALSE(page.copy_image().has_value());
+    EXPECT_FALSE(std::filesystem::exists(bin));
+
+    page.set_copy_folder(f.dir.path(), true);
+    page.start_burn();
+    f.settle(page);
+    page.cancel();
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    ASSERT_TRUE(page.copy_image().has_value());
+    EXPECT_TRUE(std::filesystem::exists(page.copy_image()->cue));
+
+    page.set_copy_mode(false);
+    EXPECT_FALSE(page.can_burn());
+}
+
 }  // namespace
 }  // namespace dc::dub::app

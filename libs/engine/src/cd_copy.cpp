@@ -264,29 +264,40 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
     return report;
 }
 
-/// Reads the source drive to the image, writes the copies, and removes the image.
-Result<CopyReport> copy_cd(cd::Drive& source, cd::Drive* target, const CopySettings& settings,
-                           const std::function<void(f64)>& progress, const NextDisc& next_disc,
-                           const std::atomic<bool>* cancel) {
-    if (auto ready = source.ready(); !ready.ok()) {
+/// Reads the TOC, the CD-TEXT and the audio of a drive to an image.
+Result<CopyImage> read_drive_image(cd::Drive& drive, const CopySettings& settings,
+                                   const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    if (auto ready = drive.ready(); !ready.ok()) {
         return ready.error();
     }
-    auto toc = source.read_best_toc();
+    auto toc = drive.read_best_toc();
     if (!toc.ok()) {
         return toc.error();
     }
     CopySource from;
     from.toc = std::move(toc.value());
-    from.q = cd::drive_q_source(source);
-    cd::DriveSectorReader reader(source, settings.rip.use_c2);
+    from.q = cd::drive_q_source(drive);
+    cd::DriveSectorReader reader(drive, settings.rip.use_c2);
     from.reader = &reader;
     if (settings.cd_text) {
-        if (auto text = source.read_cd_text(); text.ok()) {
+        if (auto text = drive.read_cd_text(); text.ok()) {
             from.cd_text = std::move(text.value());
         }
     }
-    auto image = read_copy_image(
-        from, settings,
+    return read_copy_image(from, settings, progress, cancel);
+}
+
+/// Removes the files of an image.
+void remove_copy_image(const CopyImage& image) noexcept {
+    remove_image(image);
+}
+
+/// Reads the source drive to the image, writes the copies, and removes the image.
+Result<CopyReport> copy_cd(cd::Drive& source, cd::Drive* target, const CopySettings& settings,
+                           const std::function<void(f64)>& progress, const NextDisc& next_disc,
+                           const std::atomic<bool>* cancel) {
+    auto image = read_drive_image(
+        source, settings,
         [&progress](f64 p) {
             if (progress) {
                 progress(0.5 * p);

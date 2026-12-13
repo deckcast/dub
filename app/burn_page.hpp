@@ -10,7 +10,9 @@
 /// thread; their results come back to the UI thread through the post function. Before each next
 /// copy, the page opens the tray and waits for the user. The page also shows the state of the disc
 /// (blank, appendable or closed, and the free space), erases a CD-RW after a question, and verifies
-/// a written disc against the CUE sheet: after each write, or with the Verify disc button.
+/// a written disc against the CUE sheet: after each write, or with the Verify disc button. In the
+/// "Copy a disc" mode, the page reads an audio CD to an image in the temporary folder (Copy CD), then
+/// writes each copy from the image with the same drive or another drive.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -50,6 +52,7 @@ public:
         checking,   ///< The worker reads the state of the disc.
         erasing,    ///< The worker erases the CD-RW.
         verifying,  ///< The worker compares the disc with the CUE sheet.
+        copying,    ///< The worker reads the original disc to an image.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell, the source and the settings
@@ -68,8 +71,14 @@ public:
     void set_copies(int copies);
     /// Sets the test write.
     void set_test_write(bool test);
-    /// Writes the first copy on the worker thread.
+    /// Writes the first copy on the worker thread. In the copy mode, it first reads the original.
     void start_burn();
+    /// Chooses the mode: write a CUE sheet (false) or copy a disc (true). Only when the page is idle.
+    void set_copy_mode(bool copy);
+    /// Sets the drive that reads the original in the copy mode, by its index in the drive list.
+    void set_copy_source(usize index);
+    /// Sets the folder of the image and the keep box of the copy mode.
+    void set_copy_folder(const std::filesystem::path& folder, bool keep_image);
     /// Writes the next copy, after the user put in a blank disc.
     void next_copy();
     /// Stops the copies, or asks the write to stop. A write that stops gives a CD-R that cannot be used.
@@ -95,6 +104,10 @@ public:
     [[nodiscard]] int copies_written() const noexcept { return written_; }
     /// Gives the line of the disc state, or an empty text before the first check.
     [[nodiscard]] const std::string& media_text() const noexcept { return media_text_; }
+    /// Tells if the page is in the copy mode.
+    [[nodiscard]] bool copy_mode() const noexcept { return copy_mode_; }
+    /// Gives the image of the copy mode, while it is in the temporary folder.
+    [[nodiscard]] const std::optional<CopyImage>& copy_image() const noexcept { return image_; }
     /// Gives the log lines of the last verification, or nothing.
     [[nodiscard]] const std::vector<std::string>& verify_lines() const noexcept { return verify_lines_; }
     /// Gives the model of the track table.
@@ -115,6 +128,14 @@ private:
     void burn_one();
     /// Shows the result of one copy, and asks for the next disc.
     void apply_burn(Result<BurnReport> report);
+    /// Reads the original to an image on the worker thread.
+    void start_copy();
+    /// Keeps the image and writes the first copy, or asks for a blank disc when one drive reads and writes.
+    void apply_image(Result<CopyImage> image);
+    /// Removes the image of the copy mode, unless the keep box is checked.
+    void finish_copy();
+    /// Gives the drive that reads the original in the copy mode, or an empty string.
+    [[nodiscard]] std::string source_drive() const;
     /// Shows the result of a verification: a notice and the log lines below the tracks.
     void show_verify(const DiscVerify& result, const std::string& what);
     /// Shows the state that the worker read.
@@ -150,11 +171,18 @@ private:
     std::optional<MediaState> media_;
     std::string media_text_;
     std::vector<std::string> verify_lines_;
+    bool copy_mode_{false};
+    std::optional<CopyImage> image_;
 
     std::thread worker_;
     std::atomic<bool> cancel_{false};
 
     ui::Button* open_button_{nullptr};
+    ui::SegmentedControl* mode_{nullptr};
+    ui::Stack* copy_row_{nullptr};
+    ui::Dropdown* source_list_{nullptr};
+    ui::TextField* temp_field_{nullptr};
+    ui::CheckBox* keep_box_{nullptr};
     std::vector<ui::Notice*> notices_;
     ui::Label* summary_label_{nullptr};
     ui::Table* table_{nullptr};

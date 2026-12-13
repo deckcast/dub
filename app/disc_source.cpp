@@ -142,6 +142,16 @@ public:
         return burn_cue(opened.value(), cue, settings, progress, {}, cancel);
     }
 
+    /// Opens the drive and reads its disc to an image.
+    Result<CopyImage> read_copy(const std::string& drive, const CopySettings& settings,
+                                const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return read_drive_image(opened.value(), settings, progress, cancel);
+    }
+
     /// Opens the drive and compares its disc with the CUE sheet.
     Result<DiscVerify> verify(const std::string& drive, const std::filesystem::path& cue,
                               const VerifySettings& settings, const std::function<void(f64)>& progress,
@@ -304,6 +314,36 @@ public:
             report.verified.push_back(std::move(checked).value());
         }
         return report;
+    }
+
+    /// Reads the demo disc to an image, with a Q sub-channel made from its TOC and pregaps.
+    Result<CopyImage> read_copy(const std::string& /*drive*/, const CopySettings& settings,
+                                const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
+        const DiscInfo info = demo_disc_info();
+        DemoSectorReader reader(delay_us_);
+        CopySource from;
+        from.toc = info.toc;
+        from.reader = &reader;
+        if (settings.cd_text) {
+            from.cd_text = info.cd_text;
+        }
+        from.q = [info](s32 lba) -> Result<cd::QSubchannel> {
+            const auto& tracks = info.toc.tracks;
+            usize t = 0;
+            while (t + 1 < tracks.size() &&
+                   lba >= tracks[t + 1].lba - (t + 1 < info.pregaps.size() ? info.pregaps[t + 1] : 0)) {
+                ++t;
+            }
+            cd::QSubchannel q;
+            q.crc_ok = true;
+            q.kind = cd::QKind::position;
+            q.track = tracks[t].number;
+            q.absolute = lba;
+            q.index = lba < tracks[t].lba ? 0 : 1;
+            q.relative = lba < tracks[t].lba ? tracks[t].lba - lba : lba - tracks[t].lba;
+            return q;
+        };
+        return read_copy_image(from, settings, progress, cancel);
     }
 
     /// Compares the audio of the last demo write with the CUE sheet. Before a write with verify,

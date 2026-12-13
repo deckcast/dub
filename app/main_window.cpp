@@ -220,6 +220,12 @@ void MainWindow::build() {
     drive_list_->set_fixed_size({260, 0});
     read_button_ = &header.emplace<ui::Button>("Read disc");
     read_button_->on_click([this] { read_disc(); });
+    copy_button_ = &header.emplace<ui::Button>("Copy to a disc...");
+    copy_button_->on_click([this] {
+        burn_page_->set_copy_mode(true);
+        burn_page_->set_copy_source(drive_list_->selected());
+        shell_->show(Page::burn_disc);
+    });
     eject_button_ = &header.emplace<ui::Button>("Eject");
     eject_button_->on_click([this] {
         if (auto ok = source_->eject(selected_drive()); !ok.ok()) {
@@ -572,6 +578,7 @@ void MainWindow::set_state(State state) {
     const bool busy = state == State::reading || state == State::ripping;
     read_button_->set_enabled(!busy && !drives_.empty());
     eject_button_->set_enabled(!busy && !drives_.empty());
+    copy_button_->set_enabled(!busy && !drives_.empty());
     drive_list_->set_enabled(!busy && !drives_.empty());
     rip_button_->set_enabled(state == State::ready);
     cancel_button_->set_enabled(state == State::ripping);
