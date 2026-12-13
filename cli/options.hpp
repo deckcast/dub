@@ -34,6 +34,8 @@ enum class Command {
     photocd,       ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
     photocd_make,  ///< Make a Photo CD disc image (BIN and CUE) from pictures.
     burn,          ///< Write an audio CD from a CUE sheet.
+    media,         ///< Write the state of the writable disc: blank, appendable or closed, and the free space.
+    erase,         ///< Erase a CD-RW.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -81,6 +83,8 @@ struct Options {
     std::filesystem::path burn_cue;
     /// The settings of the burn command.
     BurnSettings burn;
+    bool erase_full{false};  ///< Erase the whole disc, not only the table of contents.
+    bool yes{false};         ///< Erase without the question.
 };
 
 /// Gives the usage text.

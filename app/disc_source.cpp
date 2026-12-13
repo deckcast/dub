@@ -140,6 +140,24 @@ public:
         return burn_cue(opened.value(), cue, settings, progress, {}, cancel);
     }
 
+    /// Opens the drive and reads the state of its disc.
+    Result<MediaState> media_state(const std::string& drive) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return read_media_state(opened.value());
+    }
+
+    /// Opens the drive and erases its CD-RW.
+    Result<void> erase(const std::string& drive, bool full) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return erase_media(opened.value(), full);
+    }
+
     /// Opens the tray.
     Result<void> eject(const std::string& drive) override {
         auto opened = cd::Drive::open(drive);
@@ -219,6 +237,13 @@ public:
                 progress(static_cast<f64>(done + static_cast<s32>(count)) / static_cast<f64>(sectors));
             }
         }
+        if (!settings.test_write) {
+            media_.status = cd::DiscStatus::complete;
+            media_.sessions = 1;
+            media_.tracks = static_cast<int>(plan.value().layout.tracks.size());
+            media_.used = sectors;
+            media_.free = 0;
+        }
         BurnReport report;
         report.copies = 1;
         report.tracks = static_cast<int>(plan.value().layout.tracks.size());
@@ -228,10 +253,33 @@ public:
         return report;
     }
 
+    /// Gives the state of the demo disc: a blank CD-RW at first, closed after a burn.
+    Result<MediaState> media_state(const std::string& /*drive*/) override { return media_; }
+
+    /// Makes the demo disc blank again after a wait of 100 reads.
+    Result<void> erase(const std::string& /*drive*/, bool /*full*/) override {
+        if (delay_us_ > 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(delay_us_ * 100));
+        }
+        media_ = blank_demo_media();
+        return {};
+    }
+
     /// Does nothing.
     Result<void> eject(const std::string& /*drive*/) override { return {}; }
 
 private:
+    /// Gives a blank 80-minute CD-RW.
+    static MediaState blank_demo_media() {
+        MediaState media;
+        media.status = cd::DiscStatus::empty;
+        media.erasable = true;
+        media.capacity = 359849;
+        media.free = media.capacity;
+        return media;
+    }
+
+    MediaState media_{blank_demo_media()};
     int delay_us_;
     std::optional<CoverArt> cover_;
 };

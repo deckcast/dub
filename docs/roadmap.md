@@ -91,7 +91,7 @@ Core has most of the engine: `dc_cd` has disc-at-once and track-at-once writing,
 | 6 | CD+G discs: write the R to W sub-channel from 2448-byte BIN files | `dub-re-kbpro`, `dub-re-imgburn` |
 | 7 | Log window, exit codes and actions when the job is done (eject, close) | `dub-re-imgburn` |
 
-Status: step 2 is done in the engine and the command-line program (`burn`) for CUE sheets: one file or one file for each track (also the EAC layout with the pregap in the file before), WAV, FLAC and BIN files, copies, write speed, test write, write offset and CD-TEXT. The tests use the emulated CD writer of core. The window writes CUE sheets on **Burn › Disc or floppy**. The write from a rip in the library and a test on a real drive are still open.
+Status: step 2 is done in the engine and the command-line program (`burn`) for CUE sheets: one file or one file for each track (also the EAC layout with the pregap in the file before), WAV, FLAC and BIN files, copies, write speed, test write, write offset and CD-TEXT. The tests use the emulated CD writer of core. The window writes CUE sheets on **Burn › Disc or floppy**. The write from a rip in the library and a test on a real drive are still open. Step 3 is done in the engine, the command-line program (`media` and `erase`) and on **Burn › Disc or floppy** (**Check disc** and **Erase disc...**). Explore › Sessions (milestone 4) will show the same state.
 
 ## Milestone 3: data discs (CD, DVD, BD)
 

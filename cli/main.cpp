@@ -14,6 +14,7 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
+#include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
@@ -728,6 +729,53 @@ int run_burn(const dub::cli::Options& o) {
     return r.stopped ? 2 : 0;
 }
 
+/// Writes the state of the writable disc, or erases a CD-RW after a question.
+int run_media(const dub::cli::Options& o) {
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        note("deckcast-dub-cli: " + device.error().message);
+        return 1;
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        note("deckcast-dub-cli: " + device.value() + ": " + opened.error().message);
+        return 1;
+    }
+    auto state = dub::read_media_state(opened.value());
+    if (!state.ok()) {
+        note("deckcast-dub-cli: " + state.error().message);
+        return 1;
+    }
+    std::printf("%s\n", dub::describe_media(state.value()).c_str());
+    if (o.command != dub::cli::Command::erase) {
+        return 0;
+    }
+    if (!state.value().erasable) {
+        note("deckcast-dub-cli: The disc is not rewritable: only a CD-RW can be erased");
+        return 1;
+    }
+    if (!o.yes) {
+        std::fprintf(stderr, "Erase %s the disc in %s? All data on it is lost. Type yes: ",
+                     o.erase_full ? "all of" : "the table of contents of", device.value().c_str());
+        std::array<char, 16> answer{};
+        if (std::fgets(answer.data(), static_cast<int>(answer.size()), stdin) == nullptr ||
+            std::string(answer.data()).rfind("yes", 0) != 0) {
+            note("The disc was not erased");
+            return 1;
+        }
+    }
+    if (!o.quiet) {
+        note(o.erase_full ? "Erasing the whole disc. This takes as long as a write..."
+                          : "Erasing the table of contents. This takes about a minute...");
+    }
+    if (auto erased = dub::erase_media(opened.value(), o.erase_full); !erased.ok()) {
+        note("deckcast-dub-cli: " + erased.error().message);
+        return 1;
+    }
+    note("The disc is blank");
+    return 0;
+}
+
 /// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -754,6 +802,8 @@ int main(int argc, char** argv) {
         case dub::cli::Command::photocd: return run_photo_cd(options.value());
         case dub::cli::Command::photocd_make: return run_photo_cd_make(options.value());
         case dub::cli::Command::burn: return run_burn(options.value());
+        case dub::cli::Command::media:
+        case dub::cli::Command::erase: return run_media(options.value());
     }
     return 1;
 }

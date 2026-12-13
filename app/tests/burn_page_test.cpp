@@ -139,6 +139,32 @@ TEST(BurnPage, OpensSheetAndWritesCopies) {
     EXPECT_NE(page.notice_text().find("1 of 2"), std::string::npos) << page.notice_text();
 }
 
+/// Checks the disc state before and after a write, and the erasure of the demo CD-RW.
+TEST(BurnPage, DiscStateAndErase) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.check_disc();
+    EXPECT_EQ(page.state(), BurnPage::State::checking);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_EQ(page.media_text().rfind("Blank CD-RW: ", 0), 0U) << page.media_text();
+
+    page.open_cue(f.album());
+    f.settle(page);
+    page.start_burn();
+    f.settle(page);  // The write; then the page reads the disc state again.
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_EQ(page.media_text(), "Closed CD-RW: 1 session, 2 tracks, 0:10.00 used. Erase it to write again");
+
+    page.erase(false);
+    EXPECT_EQ(page.state(), BurnPage::State::erasing);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_NE(page.notice_text().find("The disc is blank"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.media_text().rfind("Blank CD-RW: ", 0), 0U) << page.media_text();
+}
+
 /// Shows the error of a sheet that Dub cannot write, and keeps no plan.
 TEST(BurnPage, BadSheet) {
     Fixture f;

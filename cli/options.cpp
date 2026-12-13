@@ -91,6 +91,8 @@ std::string usage() {
            "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
            "                 GIF, TGA or PCD) and folders of pictures\n"
            "  burn CUE       Write an audio CD from a CUE sheet with WAV, FLAC or BIN files\n"
+           "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
+           "  erase          Erase the CD-RW in the drive\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -151,6 +153,10 @@ std::string usage() {
            "  --write-offset N     The write offset of the drive in samples, -5880 to 5880 (default: 0)\n"
            "  --no-cd-text         Do not write the text of the sheet as CD-TEXT\n"
            "  --eject              Open the tray after the last disc\n"
+           "\n"
+           "Options of erase (with --drive):\n"
+           "  --full               Erase the whole disc (as long as a write), not only the table of contents\n"
+           "  --yes                Do not ask before the erasure\n"
            "\n"
            "Options of photocd (with --out, --tracks for the pictures, --overwrite and --quiet):\n"
            "  --format F           png (default) or tiff\n"
@@ -213,6 +219,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "photocd needs the disc image or the Image Pac file");
             }
             o.photo_cd_input = args[1];
+        } else if (c == "media") {
+            o.command = Command::media;
+        } else if (c == "erase") {
+            o.command = Command::erase;
         } else if (c == "burn") {
             o.command = Command::burn;
             if (args.size() < 2 || args[1].starts_with("-")) {
@@ -501,6 +511,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.burn.plan.cd_text = false;
         } else if (a == "--eject" && o.command == Command::burn) {
             o.burn.eject_when_done = true;
+        } else if (a == "--full" && o.command == Command::erase) {
+            o.erase_full = true;
+        } else if (a == "--yes" && o.command == Command::erase) {
+            o.yes = true;
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);
             if (!n.ok()) {

@@ -205,6 +205,24 @@ TEST(Options, BurnCommand) {
     EXPECT_NE(usage().find("burn CUE"), std::string::npos);
 }
 
+/// Checks the media and erase commands.
+TEST(Options, MediaAndErase) {
+    auto media = parse_options({"media", "--drive", "/dev/sr0"});
+    ASSERT_TRUE(media.ok());
+    EXPECT_EQ(media.value().command, Command::media);
+    auto erase = parse_options({"erase", "--full", "--yes"});
+    ASSERT_TRUE(erase.ok());
+    EXPECT_EQ(erase.value().command, Command::erase);
+    EXPECT_TRUE(erase.value().erase_full);
+    EXPECT_TRUE(erase.value().yes);
+    auto quick = parse_options({"erase"});
+    ASSERT_TRUE(quick.ok());
+    EXPECT_FALSE(quick.value().erase_full);
+    EXPECT_FALSE(quick.value().yes);
+    EXPECT_FALSE(parse_options({"media", "--full"}).ok());
+    EXPECT_NE(usage().find("erase "), std::string::npos);
+}
+
 /// Checks the photocd command: the input, the format, the size, the colour, the orientation and the pictures.
 TEST(Options, PhotoCdCommand) {
     auto o = parse_options({"photocd", "disc.cue"});
