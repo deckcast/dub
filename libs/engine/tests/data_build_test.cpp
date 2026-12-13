@@ -6,6 +6,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/volume_header.hpp>
 
 #include <atomic>
 #include <cstring>
@@ -116,6 +117,45 @@ TEST(DataBuild, BuildsBridgeImage) {
     ASSERT_TRUE(image.ok()) << image.error().message;
     EXPECT_EQ(image.value().sectors, static_cast<s64>(report.value().sectors));
     EXPECT_TRUE(image.value().iso9660);
+}
+
+/// Reads and writes the dates of the volume header, and refuses bad dates.
+TEST(DataBuild, HeaderDates) {
+    auto d = parse_header_date("2025-03-04 05:06:07");
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_EQ(d.value().year, 2025);
+    EXPECT_EQ(d.value().second, 7);
+    EXPECT_EQ(header_date_text(d.value()), "2025-03-04 05:06:07");
+    EXPECT_EQ(header_date_text(parse_header_date("2030-12-31").value()), "2030-12-31 00:00:00");
+    EXPECT_EQ(header_date_text(parse_header_date("2030-12-31 23:59").value()), "2030-12-31 23:59:00");
+    EXPECT_FALSE(parse_header_date("").value().valid());
+    EXPECT_EQ(header_date_text({}), "");
+    for (const char* bad : {"2025-13-01", "2025-1-1", "1899-01-01", "2025-01-01T00:00", "2025-01-01 24:00", "x"}) {
+        EXPECT_FALSE(parse_header_date(bad).ok()) << bad;
+    }
+}
+
+/// Writes the fields of the volume header that the settings give, and keeps the defaults for the others.
+TEST(DataBuild, HeaderFields) {
+    test::TestDir dir;
+    DataBuildSettings s;
+    s.sources = {sample_folder(dir)};
+    s.output = dir.path() / "header.iso";
+    s.header.publisher = "DECKCAST";
+    s.header.volume_set = "SET_1";
+    s.header.expires = parse_header_date("2040-01-02 03:04:05").value();
+    ASSERT_TRUE(build_data_image(s).ok());
+    const std::vector<u8> bytes = read_file(s.output);
+    fs::MemorySource source(bytes, 2048);
+    auto volume = fs::open_iso9660(source);
+    ASSERT_TRUE(volume.ok()) << volume.error().message;
+    const fs::VolumeHeader header = fs::header_of(volume.value().info());
+    EXPECT_EQ(header.publisher, "DECKCAST");
+    EXPECT_EQ(header.volume_set, "SET_1");
+    EXPECT_EQ(header.preparer, "DECKCAST DUB");  // ISO 9660 keeps capital letters.
+    EXPECT_EQ(header.expires.year, 2040);
+    EXPECT_EQ(header.expires.second, 5);
+    EXPECT_TRUE(header.created.valid());
 }
 
 /// Builds a UDF image of two sources: each goes into the root folder with its name.

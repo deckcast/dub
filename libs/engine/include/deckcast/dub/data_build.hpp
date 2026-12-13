@@ -56,6 +56,35 @@ struct BootImage {
 /// another text.
 [[nodiscard]] Result<fs::BootEmulation> parse_boot_emulation(std::string_view text);
 
+/// The fields of the volume header that the user can change. An empty text or a date that is not set keeps the
+/// default: the preparer and the application are the program, the creation, modification and effective dates are
+/// now, and the volume does not expire.
+struct HeaderFields {
+    std::string system;              ///< The system identifier.
+    std::string volume_set;          ///< The volume set identifier.
+    std::string publisher;           ///< The publisher.
+    std::string preparer;            ///< The data preparer.
+    std::string application;         ///< The application.
+    std::string copyright_file;      ///< The name of the copyright file in the root folder.
+    std::string abstract_file;       ///< The name of the abstract file in the root folder.
+    std::string bibliographic_file;  ///< The name of the bibliographic file in the root folder.
+    fs::DateTime created;            ///< The creation date.
+    fs::DateTime modified;           ///< The modification date.
+    fs::DateTime expires;            ///< The expiration date.
+    fs::DateTime effective;          ///< The effective date.
+
+    /// Compares all fields.
+    friend bool operator==(const HeaderFields&, const HeaderFields&) = default;
+};
+
+/// Reads a date of the volume header: "YYYY-MM-DD", "YYYY-MM-DD HH:MM" or "YYYY-MM-DD HH:MM:SS", in the local time
+/// zone. An empty text gives a date that is not set. It fails with invalid_argument for another text, or for a
+/// year before 1900 or after 2155.
+[[nodiscard]] Result<fs::DateTime> parse_header_date(std::string_view text);
+
+/// Writes a date of the volume header as "YYYY-MM-DD HH:MM:SS". A date that is not set gives an empty text.
+[[nodiscard]] std::string header_date_text(const fs::DateTime& date);
+
 /// The settings of a data image.
 struct DataBuildSettings {
     /// The files and folders, in order. One folder alone gives its contents to the root folder of
@@ -71,6 +100,7 @@ struct DataBuildSettings {
     s32 iso_level{1};                               ///< The ISO 9660 level: 1 (8.3 names), 2 or 3 (files of 4
                                                     ///< GiB and more).
     bool overwrite{false};                          ///< Replace the image file when it exists.
+    HeaderFields header;                            ///< The fields of the volume header other than the label.
     std::vector<BootImage> boot;  ///< The boot images, at most 8. The first is the default entry. Needs ISO 9660.
     bool hybrid{false};  ///< Write a hybrid partition table, so that the image also boots from a USB drive. Needs a
                          ///< UEFI boot image or hybrid_code.

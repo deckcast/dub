@@ -61,6 +61,19 @@ struct DataItem {
 /// Gives a size in bytes as text, in B, KB, MB or GB (1000-based, one decimal from MB).
 [[nodiscard]] std::string data_size_text(u64 bytes);
 
+/// The boot settings of the page.
+struct DataBootSettings {
+    std::filesystem::path bios;                            ///< The BIOS boot image. Empty: none.
+    fs::BootEmulation emulation{fs::BootEmulation::none};  ///< The emulation of the BIOS image.
+    bool info_table{false};                                ///< Write the boot information table (ISOLINUX).
+    std::filesystem::path efi;                             ///< The UEFI boot image. Empty: none.
+    bool hybrid{false};                                    ///< Write the hybrid partition table for USB drives.
+    std::filesystem::path hybrid_code;                     ///< The BIOS code of the hybrid table. Empty: none.
+
+    /// Tells if the disc boots: it has a BIOS or a UEFI image.
+    [[nodiscard]] bool bootable() const noexcept { return !bios.empty() || !efi.empty(); }
+};
+
 /// The widgets and the logic of the Create › Data disc page.
 class DataDiscPage {
 public:
@@ -95,6 +108,14 @@ public:
     void set_file_systems(usize index);
     /// Sets the disc of the space bar (an index of kDataMedia).
     void set_medium(usize index);
+    /// Sets the fields of the volume header other than the label, and plans again.
+    void set_header(const HeaderFields& header);
+    /// Sets the boot images, and plans again.
+    void set_boot(const DataBootSettings& boot);
+    /// Shows the dialog of the volume header fields.
+    void edit_header();
+    /// Shows the dialog of the boot images.
+    void edit_boot();
     /// Sets the image file, or a folder for the file of the label.
     void set_output(const std::filesystem::path& output);
     /// Builds the image on the worker thread. With burn, gives the image to the burn action after
@@ -107,6 +128,10 @@ public:
     /// Sets the function that opens a built image on the burn page.
     void set_burn_action(std::function<void(const std::filesystem::path&)> burn) { burn_ = std::move(burn); }
 
+    /// Gives the fields of the volume header other than the label.
+    [[nodiscard]] const HeaderFields& header() const noexcept { return header_; }
+    /// Gives the boot settings.
+    [[nodiscard]] const DataBootSettings& boot() const noexcept { return boot_; }
     /// Gives the state.
     [[nodiscard]] State state() const noexcept { return state_; }
     /// Gives the items of the list.
@@ -167,6 +192,8 @@ private:
     std::optional<DataBuildReport> plan_;
     std::optional<DataBuildReport> report_;
     std::string plan_error_;
+    HeaderFields header_;
+    DataBootSettings boot_;
     std::shared_ptr<ui::StringTableModel> model_;
     std::function<void(const std::filesystem::path&)> burn_;
 
@@ -186,6 +213,8 @@ private:
     ui::TextField* label_field_{nullptr};
     ui::Dropdown* systems_{nullptr};
     ui::Dropdown* udf_{nullptr};
+    ui::Button* header_button_{nullptr};
+    ui::Button* boot_button_{nullptr};
     ui::CheckBox* overwrite_box_{nullptr};
     ui::TextField* output_field_{nullptr};
     ui::Button* output_button_{nullptr};

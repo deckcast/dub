@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <ctime>
 #include <fstream>
 #include <ios>
@@ -187,6 +188,56 @@ fs::DateTime file_date(const std::filesystem::path& path) {
     return d;
 }
 
+/// Reads the numbers at their places, checks each range, and takes the offset of the local time zone now.
+Result<fs::DateTime> parse_header_date(std::string_view text) {
+    if (text.empty()) {
+        return fs::DateTime{};
+    }
+    const auto bad = [&] {
+        return Error{
+            ErrorCode::invalid_argument,
+            "The date \"" + std::string(text) + "\" must be YYYY-MM-DD, YYYY-MM-DD HH:MM or YYYY-MM-DD HH:MM:SS."};
+    };
+    if (text.size() != 10 && text.size() != 16 && text.size() != 19) {
+        return bad();
+    }
+    const auto number = [&](usize at, usize digits, int& out) {
+        out = 0;
+        for (usize i = at; i < at + digits; ++i) {
+            if (text[i] < '0' || text[i] > '9') {
+                return false;
+            }
+            out = out * 10 + (text[i] - '0');
+        }
+        return true;
+    };
+    fs::DateTime d;
+    bool ok = number(0, 4, d.year) && text[4] == '-' && number(5, 2, d.month) && text[7] == '-' && number(8, 2, d.day);
+    if (ok && text.size() >= 16) {
+        ok = text[10] == ' ' && number(11, 2, d.hour) && text[13] == ':' && number(14, 2, d.minute);
+    }
+    if (ok && text.size() == 19) {
+        ok = text[16] == ':' && number(17, 2, d.second);
+    }
+    if (!ok || d.year < 1900 || d.year > 2155 || d.month < 1 || d.month > 12 || d.day < 1 || d.day > 31 ||
+        d.hour > 23 || d.minute > 59 || d.second > 59) {
+        return bad();
+    }
+    d.utc_offset_min = fs::now_local().utc_offset_min;
+    return d;
+}
+
+/// Writes the fields with zeros in front.
+std::string header_date_text(const fs::DateTime& date) {
+    if (!date.valid()) {
+        return {};
+    }
+    char text[32];
+    std::snprintf(text, sizeof text, "%04d-%02d-%02d %02d:%02d:%02d", date.year, date.month, date.day, date.hour,
+                  date.minute, date.second);
+    return text;
+}
+
 namespace {
 
 /// A builder with all files and folders, its options, and the facts of the plan.
@@ -263,6 +314,28 @@ Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<
     }
     fs::IsoBuildOptions& options = prepared.options;
     options.header = fs::default_header(settings.program, label, fs::now_local());
+    const HeaderFields& fields = settings.header;
+    const auto keep = [](std::string& field, const std::string& text) {
+        if (!text.empty()) {
+            field = text;
+        }
+    };
+    keep(options.header.system, fields.system);
+    keep(options.header.volume_set, fields.volume_set);
+    keep(options.header.publisher, fields.publisher);
+    keep(options.header.preparer, fields.preparer);
+    keep(options.header.application, fields.application);
+    keep(options.header.copyright_file, fields.copyright_file);
+    keep(options.header.abstract_file, fields.abstract_file);
+    keep(options.header.bibliographic_file, fields.bibliographic_file);
+    for (const auto& [field, date] :
+         {std::pair{&options.header.created, &fields.created}, std::pair{&options.header.modified, &fields.modified},
+          std::pair{&options.header.expires, &fields.expires},
+          std::pair{&options.header.effective, &fields.effective}}) {
+        if (date->valid()) {
+            *field = *date;
+        }
+    }
     options.level = settings.iso_level;
     options.iso9660 = settings.systems != FileSystems::udf;
     options.joliet =

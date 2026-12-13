@@ -154,6 +154,9 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | `--fs F` | The file systems: `iso`, `iso+joliet`, `iso+joliet+udf`, `iso+udf` (the default) or `udf` |
 | `--udf R` | The UDF revision: `1.02` (the default), `1.50`, `2.00`, `2.01`, `2.50` or `2.60`. From 2.50, the folders are in a metadata partition |
 | `--iso-level N` | The ISO 9660 level: `1` (8.3 names, the default), `2` (31 characters) or `3`. Only level 3 takes files of 4 GiB and more |
+| `--system T`, `--volume-set T`, `--publisher T`, `--preparer T`, `--application T` | The text fields of the volume header. The default preparer and application are "DeckCast Dub" |
+| `--copyright-file F`, `--abstract-file F`, `--bibliographic-file F` | The files of the volume header. Give the name of a file in the root folder of the image |
+| `--created D`, `--modified D`, `--expires D`, `--effective D` | The dates of the volume header, as `YYYY-MM-DD`, `YYYY-MM-DD HH:MM` or `YYYY-MM-DD HH:MM:SS` in local time. The default is now, and no expiry |
 | `--boot FILE` | Make the disc bootable on a BIOS computer with this boot image (El Torito). The image is on the disc but not in the folders |
 | `--boot-efi FILE` | Make the disc bootable on a UEFI computer with this image, usually a FAT image with `EFI/BOOT/BOOTX64.EFI`. The firmware loads the whole image |
 | `--boot-emulation E` | The emulation of the BIOS image: `none` (the default), `1.2`, `1.44` or `2.88` (a floppy image of that size), or `hd` (a hard disk image) |

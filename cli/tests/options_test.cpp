@@ -383,6 +383,15 @@ TEST(Options, Build) {
     EXPECT_TRUE(o.value().data_build.hybrid);
     EXPECT_EQ(o.value().data_build.hybrid_code, std::filesystem::path("isohdpfx.bin"));
     EXPECT_FALSE(parse_options({"build", "x", "--hybrid-code"}).ok());
+
+    o = parse_options(
+        {"build", "x", "--publisher", "DeckCast", "--copyright-file", "COPYING.TXT", "--expires", "2040-01-02 03:04"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().data_build.header.publisher, "DeckCast");
+    EXPECT_EQ(o.value().data_build.header.copyright_file, "COPYING.TXT");
+    EXPECT_EQ(o.value().data_build.header.expires.minute, 4);
+    EXPECT_FALSE(parse_options({"build", "x", "--created", "yesterday"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--publisher", "x"}).ok());
 }
 
 }  // namespace
