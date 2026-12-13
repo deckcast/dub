@@ -205,6 +205,33 @@ TEST(Options, BurnCommand) {
     EXPECT_NE(usage().find("burn CUE"), std::string::npos);
 }
 
+/// Checks the copy command: the target drive, the folder, the image, and the options of burn and rip.
+TEST(Options, CopyCommand) {
+    auto o = parse_options({"copy",   "--drive",        "/dev/sr0", "--target", "/dev/sr1",      "--temp",
+                            "tmp",    "--keep-image",   "--copies", "2",        "--write-speed", "8",
+                            "--test", "--write-offset", "6",        "--offset", "667",           "--min-reads",
+                            "3",      "--no-cd-text"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& c = o.value().copy;
+    EXPECT_EQ(o.value().command, Command::copy);
+    EXPECT_EQ(o.value().copy_target, "/dev/sr1");
+    EXPECT_EQ(c.temp_dir, std::filesystem::path("tmp"));
+    EXPECT_TRUE(c.keep_image);
+    EXPECT_EQ(c.copies, 2);
+    EXPECT_EQ(c.write_kbps, 8 * 176);
+    EXPECT_TRUE(c.test_write);
+    EXPECT_EQ(c.write_offset, 6);
+    EXPECT_EQ(c.rip.read_offset, 667);
+    EXPECT_EQ(c.rip.min_reads, 3);
+    EXPECT_FALSE(c.cd_text);
+    auto plain = parse_options({"copy"});
+    ASSERT_TRUE(plain.ok());
+    EXPECT_FALSE(plain.value().copy.temp_dir.empty());
+    EXPECT_TRUE(plain.value().copy_target.empty());
+    EXPECT_FALSE(parse_options({"rip", "--target", "x"}).ok());
+    EXPECT_NE(usage().find("copy  "), std::string::npos);
+}
+
 /// Checks the media and erase commands.
 TEST(Options, MediaAndErase) {
     auto media = parse_options({"media", "--drive", "/dev/sr0"});

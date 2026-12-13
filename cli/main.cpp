@@ -9,6 +9,7 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/album.hpp>
+#include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/disc.hpp>
@@ -35,6 +36,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -297,6 +299,58 @@ void submit_to_ctdb(dc::net::HttpClient& http, const dub::RipReport& report, boo
     }
 }
 
+/// Asks for the disc of a copy on the terminal: a blank disc, after the read of the original in the same
+/// drive. End of input stops the copies.
+bool ask_copy_disc(int copy) {
+    std::fprintf(stderr, "\nPut a blank disc in the drive for copy %d and press Enter (Ctrl+D stops): ", copy);
+    std::array<char, 64> line{};
+    return std::fgets(line.data(), static_cast<int>(line.size()), stdin) != nullptr && !g_cancel.load();
+}
+
+/// Copies the audio CD in the drive: reads it to an image, then writes the copies with the same drive
+/// or with the target drive.
+int run_copy(dc::cd::Drive& drive, const dub::cli::Options& o) {
+    std::optional<dc::cd::Drive> target;
+    if (!o.copy_target.empty()) {
+        auto opened = dc::cd::Drive::open(o.copy_target);
+        if (!opened.ok()) {
+            note("deckcast-dub-cli: " + o.copy_target + ": " + opened.error().message);
+            return 1;
+        }
+        target.emplace(std::move(opened.value()));
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", p < 0.5 ? "Reading" : "Writing", p * 100.0); };
+        note("Reading the disc to " + dc::path_to_utf8(o.copy.temp_dir / "copy.bin") + "...");
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto report = dub::copy_cd(drive, target ? &*target : nullptr, o.copy, progress, ask_copy_disc, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    usize suspicious = 0;
+    for (const auto& t : r.image.rip.tracks) {
+        suspicious += t.suspicious.size();
+    }
+    if (suspicious > 0) {
+        note("The read has " + std::to_string(suspicious) +
+             " suspicious sectors: the copies can have clicks where the original is damaged");
+    }
+    if (r.kept) {
+        note("The image is in " + dc::path_to_utf8(r.image.cue));
+    }
+    note(std::string(o.copy.test_write ? "Simulated " : "Wrote ") + std::to_string(r.copies) + " of " +
+         std::to_string(o.copy.copies) + " disc(s): " + std::to_string(r.image.layout.tracks.size()) + " tracks, " +
+         dub::format_sector_time(dc::cd::layout_sectors(r.image.layout)) + (r.image.layout.cd_text ? ", CD-TEXT" : ""));
+    return r.stopped || suspicious > 0 ? 2 : 0;
+}
+
 /// Reads the disc, gets the album data and the AccurateRip data, and rips or writes the facts.
 int run(const dub::cli::Options& options) {
     auto o = options;
@@ -331,7 +385,8 @@ int run(const dub::cli::Options& options) {
     if (o.command == dub::cli::Command::offset) {
         return run_offset(drive, disc.value(), *http);
     }
-    if (o.command == dub::cli::Command::rip && !o.offset_given && o.offset_list) {
+    if ((o.command == dub::cli::Command::rip || o.command == dub::cli::Command::copy) && !o.offset_given &&
+        o.offset_list) {
         if (const auto listed = listed_offset(*http, disc.value().drive, o.quiet)) {
             o.settings.rip.read_offset = *listed;
             if (!o.quiet) {
@@ -340,6 +395,10 @@ int run(const dub::cli::Options& options) {
         } else if (!o.quiet) {
             note("Read offset: the drive is not in the drive offset list. Run the offset command, then use --offset.");
         }
+    }
+    if (o.command == dub::cli::Command::copy) {
+        o.copy.rip.read_offset = o.settings.rip.read_offset;
+        return run_copy(drive, o);
     }
     std::vector<dc::net::ReleaseInfo> releases;
     const bool has_audio = disc.value().audio_track_count() > 0;
@@ -795,6 +854,7 @@ int main(int argc, char** argv) {
             }
             return 0;
         case dub::cli::Command::info:
+        case dub::cli::Command::copy:
         case dub::cli::Command::offset:
         case dub::cli::Command::rip: return run(options.value());
         case dub::cli::Command::sacd: return run_sacd(options.value());

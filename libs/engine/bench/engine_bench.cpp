@@ -23,6 +23,7 @@
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
+#include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
@@ -441,5 +442,36 @@ void BM_CueBurnStream30Seconds(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(sectors * 2352));
 }
 BENCHMARK(BM_CueBurnStream30Seconds)->Unit(benchmark::kMillisecond);
+
+/// Reads 10 s of a one-track emulated disc to a copy image: the layout scan, the secure read with two
+/// reads of each sector, and the BIN file.
+void BM_CopyImage10Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_copy_image");
+    dc::cd::test::EmulatedDisc disc({0}, 750);
+    dc::cd::test::EmulatedReader reader(disc, true);
+    dub::CopySource source;
+    source.toc = disc.toc;
+    source.reader = &reader;
+    source.q = [](dc::s32 lba) -> dc::Result<dc::cd::QSubchannel> {
+        dc::cd::QSubchannel q;
+        q.crc_ok = true;
+        q.kind = dc::cd::QKind::position;
+        q.track = 1;
+        q.index = 1;
+        q.absolute = lba;
+        q.relative = lba;
+        return q;
+    };
+    dub::CopySettings settings;
+    settings.temp_dir = dir.path();
+    settings.rip.defeat_cache = false;
+    settings.scan.find_isrc = false;
+    for (auto _ : state) {
+        auto image = dub::read_copy_image(source, settings);
+        benchmark::DoNotOptimize(image.value().layout.tracks.size());
+    }
+    state.SetBytesProcessed(state.iterations() * std::int64_t{750} * 2352);
+}
+BENCHMARK(BM_CopyImage10Seconds)->Unit(benchmark::kMillisecond);
 
 }  // namespace
