@@ -207,6 +207,49 @@ TEST(BurnPage, VerifiesDisc) {
     EXPECT_NE(page.notice_text().find("The disc is the same as the image"), std::string::npos) << page.notice_text();
 }
 
+/// Opens a data image, writes it with Verify and Leave the disc open on, and refuses a bad size.
+TEST(BurnPage, WritesDataImage) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    const auto image = f.dir.path() / "backup.iso";
+    {
+        std::ofstream out(image, std::ios::binary);
+        const std::string sector(2048, 'd');
+        for (int i = 0; i < 40; ++i) {
+            out << sector;
+        }
+    }
+    page.open_cue(image);
+    f.settle(page);
+    ASSERT_TRUE(page.data_image().has_value()) << page.notice_text();
+    EXPECT_FALSE(page.plan().has_value());
+    EXPECT_EQ(page.data_image()->sectors, 40);
+    EXPECT_TRUE(page.can_burn());
+
+    page.set_verify(true);
+    page.set_keep_open(true);
+    page.start_burn();
+    EXPECT_EQ(page.state(), BurnPage::State::writing);
+    f.settle(page);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_EQ(page.copies_written(), 1);
+    EXPECT_NE(page.notice_text().find("DVD+R"), std::string::npos) << page.notice_text();
+    EXPECT_NE(page.notice_text().find("appendable"), std::string::npos) << page.notice_text();
+    EXPECT_NE(page.notice_text().find("The verify found no difference"), std::string::npos) << page.notice_text();
+    ASSERT_FALSE(page.verify_lines().empty());
+    EXPECT_EQ(page.verify_lines().front().rfind("Verify: the disc is the same as the image", 0), 0U);
+
+    // A file that is not whole 2048-byte sectors is refused.
+    const auto bad = f.dir.path() / "bad.iso";
+    std::ofstream(bad, std::ios::binary) << "short";
+    page.open_cue(bad);
+    f.settle(page);
+    EXPECT_FALSE(page.data_image().has_value());
+    EXPECT_FALSE(page.can_burn());
+    EXPECT_NE(page.notice_text().find("cannot write"), std::string::npos) << page.notice_text();
+}
+
 /// Copies the demo disc with one drive: the page reads the original to an image, waits for a blank
 /// disc, writes and verifies the copy, and removes the image. With Keep the image, the files stay.
 TEST(BurnPage, CopiesDisc) {

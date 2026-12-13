@@ -4,6 +4,8 @@
 #include "disc_source.hpp"
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/crc.hpp>
+#include <deckcast/cd/data_burn.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/cover_art.hpp>
 #include <deckcast/dub/demo_disc.hpp>
@@ -140,6 +142,17 @@ public:
             return opened.error();
         }
         return burn_cue(opened.value(), cue, settings, progress, {}, cancel);
+    }
+
+    /// Opens the drive and writes the data image to its disc.
+    Result<DataBurnResult> burn_data(const std::string& drive, const std::filesystem::path& image,
+                                     const DataBurnSettings& settings, const std::function<void(f64)>& progress,
+                                     const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return burn_data_image(opened.value(), image, settings, progress, {}, cancel);
     }
 
     /// Opens the drive and reads its disc to an image.
@@ -314,6 +327,62 @@ public:
             report.verified.push_back(std::move(checked).value());
         }
         return report;
+    }
+
+    /// Reads the data image as a write to a blank DVD+R would, and gives the result of that write. With
+    /// verify, the disc is the image, so the MD5 values agree.
+    Result<DataBurnResult> burn_data(const std::string& /*drive*/, const std::filesystem::path& image,
+                                     const DataBurnSettings& settings, const std::function<void(f64)>& progress,
+                                     const std::atomic<bool>* cancel) override {
+        auto opened = read_data_image(image);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        DataBurnResult result;
+        result.image = std::move(opened).value();
+        std::ifstream in(result.image.file, std::ios::binary);
+        std::vector<u8> part(16 * cd::data_sector_bytes);
+        cd::Md5 md5;
+        const s64 sectors = result.image.sectors;
+        for (s64 done = 0; done < sectors; done += 16) {
+            if (cancel != nullptr && cancel->load()) {
+                return fail(ErrorCode::conflict, "The burn was cancelled");
+            }
+            const auto bytes = static_cast<usize>(std::min<s64>(16, sectors - done)) * cd::data_sector_bytes;
+            in.read(reinterpret_cast<char*>(part.data()), static_cast<std::streamsize>(bytes));
+            if (in.gcount() != static_cast<std::streamsize>(bytes)) {
+                return fail(ErrorCode::io, "Cannot read the image file");
+            }
+            md5.update(std::span<const u8>(part).first(bytes));
+            if (delay_us_ > 0) {
+                std::this_thread::sleep_for(std::chrono::microseconds(delay_us_));
+            }
+            if (progress) {
+                progress(static_cast<f64>(done + 16) / static_cast<f64>(sectors));
+            }
+        }
+        cd::DataBurnReport disc;
+        disc.profile = cd::profile::dvd_plus_r;
+        disc.model = cd::WriteModel::sequential_plus;
+        disc.sectors = static_cast<s32>((sectors + 15) / 16 * 16);
+        disc.appendable = settings.keep_appendable;
+        result.discs.push_back(disc);
+        result.copies = 1;
+        if (settings.verify && !settings.test_write) {
+            DataVerify verify;
+            verify.sectors = sectors;
+            verify.image_md5 = md5.finish_hex();
+            verify.disc_md5 = verify.image_md5;
+            result.verified.push_back(std::move(verify));
+        }
+        if (!settings.test_write) {
+            media_.status = settings.keep_appendable ? cd::DiscStatus::incomplete : cd::DiscStatus::complete;
+            media_.sessions = 1;
+            media_.tracks = 1;
+            media_.used = disc.sectors;
+            media_.free = 0;
+        }
+        return result;
     }
 
     /// Reads the demo disc to an image, with a Q sub-channel made from its TOC and pregaps.
