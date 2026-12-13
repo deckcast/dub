@@ -22,13 +22,15 @@ namespace dc::dub {
 /// text for other data.
 [[nodiscard]] std::string image_mime_type(std::span<const std::byte> data) noexcept;
 
-/// Gives the URL of the front cover of a MusicBrainz release at the Cover Art Archive, 500 pixels wide.
-[[nodiscard]] std::string cover_art_url(const std::string& release_id);
+/// Gives the URL of the front cover of a MusicBrainz release at the Cover Art Archive, size pixels wide (250, 500 or
+/// 1200).
+[[nodiscard]] std::string cover_art_url(const std::string& release_id, int size = 500);
 
 /// Downloads the front cover of a release. A release with no cover (HTTP 404), or an empty release
 /// ID, gives nothing and is not a failure. It fails with io when the server does not answer or gives
-/// another error status, and with unsupported when the data is not JPEG or PNG.
-[[nodiscard]] Result<std::optional<CoverArt>> fetch_cover_art(net::HttpClient& http, const std::string& release_id);
+/// another error status, and with unsupported when the data is not JPEG or PNG. Size 250 gives a thumbnail.
+[[nodiscard]] Result<std::optional<CoverArt>> fetch_cover_art(net::HttpClient& http, const std::string& release_id,
+                                                              int size = 500);
 
 /// Puts the cover into the tags of an audio file as its front cover. The other pictures of the file
 /// are removed. It fails with unsupported for a file type that has no tags (WAV), and with the error

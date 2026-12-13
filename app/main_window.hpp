@@ -158,6 +158,34 @@ public:
     /// Gives the album data, with the edits of the user.
     [[nodiscard]] const AlbumMetadata& album() const noexcept { return album_; }
 
+    /// Looks up the disc online from its TOC on the worker thread. One release fills the fields at once; more than
+    /// one opens the release list.
+    void look_up_online();
+
+    /// Shows the dialog "Search for a release": artist, title, barcode and catalogue number.
+    void show_search_dialog();
+
+    /// Searches the releases online on the worker thread, then opens the release list.
+    void search_online(const net::ReleaseQuery& query);
+
+    /// Puts the release at an index of the last lookup or search into the fields. A release from a search gets its
+    /// tracks first, on the worker thread.
+    void use_release(usize index);
+
+    /// Puts the CD-TEXT of the disc into the fields again, or empty fields when the disc has none.
+    void use_cd_text();
+
+    /// Gives the releases of the last lookup or search.
+    [[nodiscard]] const std::vector<net::ReleaseInfo>& candidates() const noexcept { return candidates_; }
+
+    /// Gives the small cover of each release of the last lookup or search, or nullptr when it has none.
+    [[nodiscard]] const std::vector<std::shared_ptr<const ui::Image>>& thumbnails() const noexcept {
+        return thumbnails_;
+    }
+
+    /// Tells if the release list is open. The tests use it.
+    [[nodiscard]] bool release_list_open() const noexcept { return release_dialog_ != nullptr; }
+
     /// Gives the report of the last disc image rip, if there is one.
     [[nodiscard]] const std::optional<ImageReport>& last_image() const noexcept { return image_report_; }
 
@@ -185,8 +213,18 @@ private:
     void run_worker(std::function<void()> job);
     /// Shows the disc that the worker read, or the error.
     void apply_loaded(Result<LoadedDisc> loaded);
-    /// Uses the release at an index of the release list, or CD-TEXT for the last item.
-    void choose_release(usize index);
+    /// Keeps the releases and their small covers of a lookup or a search, and opens the release list. A lookup
+    /// with one release fills the fields at once.
+    void apply_candidates(Result<std::vector<net::ReleaseInfo>> found,
+                          std::vector<std::shared_ptr<const ui::Image>> thumbnails, bool search);
+    /// Puts the album data of a release with its tracks into the fields, and gets its cover.
+    void apply_release(net::ReleaseInfo release);
+    /// Shows the release list: the cover, the text and a Use button for each release.
+    void show_release_dialog();
+    /// Finds the releases on the worker thread with find, and gets their small covers.
+    void find_releases(std::function<Result<std::vector<net::ReleaseInfo>>()> find, bool search);
+    /// Enables the lookup buttons for the state.
+    void update_lookup_controls();
     /// Puts the album data into the fields.
     void show_album();
     /// Makes the rows of the track table again.
@@ -249,6 +287,10 @@ private:
     std::vector<std::string> drives_;
     std::optional<LoadedDisc> loaded_;
     AlbumMetadata album_;
+    std::vector<net::ReleaseInfo> candidates_;                  ///< The releases of the last lookup or search.
+    std::vector<std::shared_ptr<const ui::Image>> thumbnails_;  ///< The small cover of each release, or nullptr.
+    bool looking_up_{false};                                    ///< True while the worker looks up releases.
+    ui::Dialog* release_dialog_{nullptr};                       ///< The open release list, or nullptr.
     std::optional<RipReport> report_;
     std::optional<LibraryOutcome> library_;
     std::string earlier_rips_;
@@ -279,10 +321,13 @@ private:
     ui::TextField* title_{nullptr};
     ui::TextField* date_{nullptr};
     ui::TextField* genre_{nullptr};
-    ui::Dropdown* release_list_{nullptr};
+    ui::Button* lookup_button_{nullptr};   ///< "Look up online": the releases of the TOC.
+    ui::Button* search_button_{nullptr};   ///< "Search...": the releases of an artist, a title or a code.
+    ui::Button* cd_text_button_{nullptr};  ///< "Use CD-TEXT": the text of the disc again.
     ui::Table* table_{nullptr};
     ui::TextField* track_title_{nullptr};
     ui::TextField* track_artist_{nullptr};
+    ui::TextField* track_composer_{nullptr};
     ui::SegmentedControl* format_{nullptr};
     ui::Dropdown* gaps_{nullptr};
     ui::TextField* offset_{nullptr};

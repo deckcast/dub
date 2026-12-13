@@ -39,6 +39,46 @@ std::vector<ui::Column> track_columns() {
             col("ISRC", 136, 0, false), col("Copy CRC", 92, 0, true), col("Status", 220, 0, false)};
 }
 
+/// Gives the first line of a release in the release list: the artist and the title.
+std::string release_heading(const net::ReleaseInfo& r) {
+    return r.artist + " \u2013 " + r.title;
+}
+
+/// Gives the second line of a release in the release list: the date, the country, the label, the catalogue number,
+/// the barcode and the media, so that the user can tell editions apart.
+std::string release_details(const net::ReleaseInfo& r) {
+    std::vector<std::string> parts;
+    for (const auto* text : {&r.date, &r.country}) {
+        if (!text->empty()) {
+            parts.push_back(*text);
+        }
+    }
+    std::string label = r.label;
+    if (!r.catalog_number.empty()) {
+        label += (label.empty() ? "" : " ") + r.catalog_number;
+    }
+    if (!label.empty()) {
+        parts.push_back(label);
+    }
+    if (!r.barcode.empty()) {
+        parts.push_back("Barcode " + r.barcode);
+    }
+    std::string media;
+    for (const auto& m : r.media) {
+        const int tracks = m.tracks.empty() ? m.track_count : static_cast<int>(m.tracks.size());
+        media += (media.empty() ? "" : " + ") + (m.format.empty() ? std::string("Medium") : m.format) + ", " +
+                 std::to_string(tracks) + " tracks";
+    }
+    if (!media.empty()) {
+        parts.push_back(media);
+    }
+    std::string out;
+    for (const auto& part : parts) {
+        out += (out.empty() ? "" : "  \u00b7  ") + part;
+    }
+    return out;
+}
+
 /// Gives the codec of an output format.
 std::optional<media::Codec> codec_of(OutputFormat format) {
     switch (format) {
@@ -294,9 +334,12 @@ void MainWindow::build() {
     genre_ = &album_row.emplace<ui::TextField>("", "Genre");
     genre_->set_fixed_size({140, 0});
     genre_->on_change([this](const std::string& t) { album_.genre = t; });
-    release_list_ = &album_row.emplace<ui::Dropdown>(std::vector<std::string>{"CD-TEXT"});
-    release_list_->set_fixed_size({240, 0});
-    release_list_->on_change([this](usize i) { choose_release(i); });
+    lookup_button_ = &album_row.emplace<ui::Button>("Look up online");
+    lookup_button_->on_click([this] { look_up_online(); });
+    search_button_ = &album_row.emplace<ui::Button>("Search...");
+    search_button_->on_click([this] { show_search_dialog(); });
+    cd_text_button_ = &album_row.emplace<ui::Button>("Use CD-TEXT");
+    cd_text_button_->on_click([this] { use_cd_text(); });
 
     // The track table, with the cover of the album on its right.
     auto& table_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 16.0f);
@@ -337,6 +380,18 @@ void MainWindow::build() {
                 }
             }
             update_rows();
+        }
+    });
+    track_composer_ = &track_row.emplace<ui::TextField>("", "Songwriter");
+    track_composer_->set_flex(1);
+    track_composer_->on_change([this](const std::string& t) {
+        const auto rows = table_->selected_rows();
+        if (!rows.empty() && rows.front() < model_->numbers.size()) {
+            for (auto& track : album_.tracks) {
+                if (track.number == model_->numbers[rows.front()]) {
+                    track.composer = t;
+                }
+            }
         }
     });
 
@@ -406,12 +461,13 @@ void MainWindow::wait_for_worker() {
 /// Reads the disc on the worker thread.
 void MainWindow::read_disc() {
     const auto drive = selected_drive();
-    if (drive.empty() || state_ == State::ripping || state_ == State::reading) {
+    if (drive.empty() || state_ == State::ripping || state_ == State::reading || looking_up_) {
         return;
     }
     set_state(State::reading);
-    show_notice(ui::NoticeKind::info, "Reading the disc",
-                settings_.online ? "The TOC, the gaps, MusicBrainz and AccurateRip" : "The TOC and the gaps");
+    show_notice(
+        ui::NoticeKind::info, "Reading the disc",
+        settings_.online ? "The TOC, the CD-TEXT, the gaps and AccurateRip" : "The TOC, the CD-TEXT and the gaps");
     progress_text_->set_text("Reading the disc...");
     run_worker([this, drive] {
         auto loaded = source_->load(drive, settings_.online);
@@ -445,18 +501,9 @@ void MainWindow::apply_loaded(Result<LoadedDisc> loaded) {
     }
     loaded_ = std::move(loaded).value();
     image_report_.reset();
-    std::vector<std::string> options;
-    for (const auto& r : loaded_->releases) {
-        std::string text = r.artist + " - " + r.title;
-        if (!r.date.empty()) {
-            text += " (" + r.date.substr(0, 4) + (r.country.empty() ? "" : ", " + r.country) + ")";
-        }
-        options.push_back(std::move(text));
-    }
-    options.emplace_back(loaded_->disc.cd_text ? "CD-TEXT" : "No album data");
-    release_list_->set_options(options);
-    release_list_->set_selected(0);
-    choose_release(0);
+    candidates_.clear();
+    thumbnails_.clear();
+    use_cd_text();
 
     const auto& d = loaded_->disc;
     if (d.audio_track_count() > 0) {
@@ -493,15 +540,209 @@ void MainWindow::apply_loaded(Result<LoadedDisc> loaded) {
     set_state(State::ready);
 }
 
-/// Picks the album data of the release, or of CD-TEXT for the last item.
-void MainWindow::choose_release(usize index) {
+/// The album data comes from the CD-TEXT, else it is empty titles for the tracks.
+void MainWindow::use_cd_text() {
     if (!loaded_) {
         return;
     }
-    const int release = index < loaded_->releases.size() ? static_cast<int>(index) : -1;
-    album_ = choose_album(loaded_->disc, loaded_->releases, release);
+    album_ = choose_album(loaded_->disc, {}, -1);
     show_album();
     load_cover();
+}
+
+/// Starts a lookup by the TOC.
+void MainWindow::look_up_online() {
+    if (!loaded_) {
+        return;
+    }
+    find_releases([this, disc = loaded_->disc] { return source_->lookup_releases(disc); }, false);
+}
+
+/// Starts a search.
+void MainWindow::search_online(const net::ReleaseQuery& query) {
+    find_releases([this, query] { return source_->search_releases(query); }, true);
+}
+
+/// Runs find and the cover downloads on the worker, then gives the result to apply_candidates.
+void MainWindow::find_releases(std::function<Result<std::vector<net::ReleaseInfo>>()> find, bool search) {
+    if (state_ != State::ready || looking_up_) {
+        return;
+    }
+    looking_up_ = true;
+    update_lookup_controls();
+    show_notice(ui::NoticeKind::info, "Looking up the album",
+                search ? "Searching MusicBrainz" : "MusicBrainz, by the TOC of the disc");
+    run_worker([this, find = std::move(find), search] {
+        auto found = find();
+        std::vector<std::shared_ptr<const ui::Image>> thumbs;
+        if (found.ok()) {
+            for (const auto& r : found.value()) {
+                std::shared_ptr<const ui::Image> image;
+                if (auto cover = source_->fetch_thumbnail(r.id); cover.ok() && cover.value()) {
+                    if (auto decoded = ui::decode_image(cover.value()->data, cover.value()->mime_type); decoded.ok()) {
+                        image = std::make_shared<const ui::Image>(std::move(decoded).value());
+                    }
+                }
+                thumbs.push_back(std::move(image));
+            }
+        }
+        post_([this, found = std::move(found), thumbs = std::move(thumbs), search]() mutable {
+            apply_candidates(std::move(found), std::move(thumbs), search);
+        });
+    });
+}
+
+/// Keeps the releases. A lookup with one release fills the fields; a search always shows the list.
+void MainWindow::apply_candidates(Result<std::vector<net::ReleaseInfo>> found,
+                                  std::vector<std::shared_ptr<const ui::Image>> thumbnails, bool search) {
+    looking_up_ = false;
+    update_lookup_controls();
+    if (!found.ok()) {
+        const bool unknown = found.error().code == ErrorCode::not_found;
+        show_notice(
+            unknown ? ui::NoticeKind::warning : ui::NoticeKind::error,
+            unknown ? "MusicBrainz does not know this disc" : "The lookup did not work",
+            unknown ? "Click Search... to find the release by its artist, title or barcode." : found.error().message);
+        return;
+    }
+    candidates_ = std::move(found).value();
+    thumbnails_ = std::move(thumbnails);
+    if (candidates_.empty()) {
+        show_notice(ui::NoticeKind::warning, "No release found", "Change the search, or type the album data.");
+        return;
+    }
+    show_notice(ui::NoticeKind::info, "", "");
+    if (candidates_.size() == 1 && !search) {
+        use_release(0);
+        return;
+    }
+    show_release_dialog();
+}
+
+/// Shows one row for each release, with its cover, its text and a Use button.
+void MainWindow::show_release_dialog() {
+    auto dialog = std::make_unique<ui::Dialog>("Choose the release", 680.0F);
+    auto scroll = std::make_unique<ui::ScrollView>();
+    scroll->set_fixed_size({0, 420});
+    auto& list = scroll->set_content(std::make_unique<ui::Stack>(ui::Axis::vertical, 10.0F));
+    for (usize i = 0; i < candidates_.size(); ++i) {
+        const auto& r = candidates_[i];
+        auto& row = list.emplace<ui::Stack>(ui::Axis::horizontal, 12.0F);
+        row.set_align(ui::Align::center);
+        auto& cover = row.emplace<ui::ImageView>(72.0F, 72.0F);
+        cover.set_fit(ui::ImageFit::cover);
+        cover.set_accessible_name("Cover of " + r.title);
+        if (i < thumbnails_.size() && thumbnails_[i]) {
+            cover.set_image(thumbnails_[i]);
+        } else {
+            cover.set_placeholder(ui::Icon::disc, "No cover");
+        }
+        auto& text = row.emplace<ui::Stack>(ui::Axis::vertical, 2.0F);
+        text.set_flex(1);
+        text.emplace<ui::Label>(release_heading(r));
+        auto& details = text.emplace<ui::Label>(release_details(r), ui::TextRole::caption);
+        details.set_wrap(true);
+        row.emplace<ui::Button>("Use").on_click([this, i] { use_release(i); });
+    }
+    dialog->set_body(std::move(scroll));
+    dialog->add_button("Search...", [this] {
+        release_dialog_ = nullptr;
+        show_search_dialog();
+    });
+    dialog->add_button("Cancel", [this] { release_dialog_ = nullptr; }, ui::DialogButton::cancel);
+    release_dialog_ = &ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows the search fields, filled from the album fields.
+void MainWindow::show_search_dialog() {
+    if (state_ != State::ready || looking_up_) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Search for a release", 480.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0F));
+    body.emplace<ui::Label>("Give one or more fields. MusicBrainz finds the releases that fit.", ui::TextRole::caption)
+        .set_wrap(true);
+    auto& artist = body.emplace<ui::TextField>(album_.artist, "Artist");
+    auto& title = body.emplace<ui::TextField>(album_.title, "Album title");
+    auto& barcode = body.emplace<ui::TextField>(album_.barcode, "Barcode (UPC or EAN)");
+    auto& catalog = body.emplace<ui::TextField>("", "Catalogue number");
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_checked_button(
+        "Search",
+        [this, &artist, &title, &barcode, &catalog] {
+            net::ReleaseQuery query;
+            query.artist = artist.text();
+            query.title = title.text();
+            query.barcode = barcode.text();
+            query.catalog_number = catalog.text();
+            query.limit = 15;
+            if (query.artist.empty() && query.title.empty() && query.barcode.empty() && query.catalog_number.empty()) {
+                return false;
+            }
+            search_online(query);
+            return true;
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Uses a release with tracks at once, and gets the tracks of a release from a search first.
+void MainWindow::use_release(usize index) {
+    if (release_dialog_ != nullptr) {
+        auto* dialog = release_dialog_;
+        release_dialog_ = nullptr;
+        dialog->close();
+    }
+    if (!loaded_ || index >= candidates_.size()) {
+        return;
+    }
+    const auto& release = candidates_[index];
+    const bool has_tracks =
+        std::any_of(release.media.begin(), release.media.end(), [](const auto& m) { return !m.tracks.empty(); });
+    if (has_tracks) {
+        apply_release(release);
+        return;
+    }
+    if (state_ != State::ready || looking_up_) {
+        return;
+    }
+    looking_up_ = true;
+    update_lookup_controls();
+    show_notice(ui::NoticeKind::info, "Getting the tracks", release_heading(release));
+    run_worker([this, id = release.id] {
+        auto full = source_->fetch_release(id);
+        post_([this, full = std::move(full)]() mutable {
+            looking_up_ = false;
+            update_lookup_controls();
+            if (!full.ok()) {
+                show_notice(ui::NoticeKind::error, "The release could not be read", full.error().message);
+                return;
+            }
+            show_notice(ui::NoticeKind::info, "", "");
+            apply_release(std::move(full).value());
+        });
+    });
+}
+
+/// Replaces the fields with the release on the medium of the disc. The user can then edit them.
+void MainWindow::apply_release(net::ReleaseInfo release) {
+    if (!loaded_) {
+        return;
+    }
+    release.matched_medium = match_medium(release, loaded_->disc);
+    album_ = choose_album(loaded_->disc, {release}, 0);
+    show_album();
+    load_cover();
+}
+
+/// The lookup buttons work when a disc is ready and no lookup runs. "Use CD-TEXT" needs CD-TEXT.
+void MainWindow::update_lookup_controls() {
+    const bool can = state_ == State::ready && !looking_up_ && loaded_.has_value();
+    lookup_button_->set_enabled(can && !loaded_->disc.toc.audio_tracks().empty());
+    search_button_->set_enabled(can);
+    cd_text_button_->set_enabled(can && loaded_->disc.cd_text.has_value());
+    rip_button_->set_enabled(state_ == State::ready && !looking_up_);
+    read_button_->set_enabled(state_ != State::reading && state_ != State::ripping && !looking_up_ && !drives_.empty());
 }
 
 /// Clears the cover, then gets and decodes the new one on the cover thread. While a request runs,
@@ -605,8 +846,10 @@ void MainWindow::show_selected_track() {
     }
     track_title_->set_text(t != nullptr ? t->title : "");
     track_artist_->set_text(t != nullptr ? t->artist : "");
+    track_composer_->set_text(t != nullptr ? t->composer : "");
     track_title_->set_enabled(t != nullptr);
     track_artist_->set_enabled(t != nullptr);
+    track_composer_->set_enabled(t != nullptr);
 }
 
 /// Enables the controls of the state.
@@ -619,8 +862,8 @@ void MainWindow::set_state(State state) {
     drive_list_->set_enabled(!busy && !drives_.empty());
     rip_button_->set_enabled(state == State::ready);
     cancel_button_->set_enabled(state == State::ripping);
-    for (ui::Widget* w : std::initializer_list<ui::Widget*>{artist_, title_, date_, genre_, release_list_, format_,
-                                                            gaps_, offset_, output_dir_, browse_button_}) {
+    for (ui::Widget* w : std::initializer_list<ui::Widget*>{artist_, title_, date_, genre_, format_, gaps_, offset_,
+                                                            output_dir_, browse_button_}) {
         w->set_enabled(state == State::ready);
     }
     library_box_->set_enabled(state == State::ready && !database_name_.empty() && !connecting_);
@@ -632,6 +875,7 @@ void MainWindow::set_state(State state) {
         shell_->set_job("", "", 0.0f);
     }
     update_rip_controls();
+    update_lookup_controls();
     relayout();
 }
 
@@ -688,7 +932,7 @@ Result<RipSettings> MainWindow::rip_settings() {
 
 /// Starts the rip on the worker thread. The events come back to the UI thread through post.
 void MainWindow::start_rip() {
-    if (state_ != State::ready || !loaded_) {
+    if (state_ != State::ready || !loaded_ || looking_up_) {
         return;
     }
     auto settings = rip_settings();

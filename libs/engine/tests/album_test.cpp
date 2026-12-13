@@ -6,6 +6,7 @@
 #include <string>
 
 #include "deckcast/dub/album.hpp"
+#include "deckcast/dub/demo_disc.hpp"
 
 namespace dc::dub {
 namespace {
@@ -82,6 +83,23 @@ TEST(Album, CdTextOfTheAlbum) {
     EXPECT_EQ(b.tracks[0].performer, "Ann");
     EXPECT_EQ(b.tracks[0].songwriter, "Di");
     EXPECT_EQ(b.tracks[1].performer, "Cy");
+}
+
+/// Checks the medium of a release for a disc: the matched medium, else the medium whose tracks fit the TOC.
+TEST(Album, MatchMedium) {
+    const DiscInfo disc = demo_disc_info();
+    net::ReleaseInfo release;
+    EXPECT_EQ(match_medium(release, disc), -1);
+    net::MediumInfo vinyl;
+    vinyl.format = "Vinyl";
+    vinyl.track_count = 3;
+    net::MediumInfo cd;
+    cd.format = "CD";
+    cd.track_count = static_cast<int>(disc.toc.tracks.size());
+    release.media = {vinyl, cd};
+    EXPECT_EQ(match_medium(release, disc), 1);
+    release.matched_medium = 0;
+    EXPECT_EQ(match_medium(release, disc), 0);
 }
 
 /// Checks the album from a release and its matched medium.

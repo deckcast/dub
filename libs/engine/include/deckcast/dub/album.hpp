@@ -67,6 +67,10 @@ struct AlbumMetadata {
 /// Makes an album with empty titles for the track numbers, for a disc that no source knows.
 [[nodiscard]] AlbumMetadata empty_album(int first_track, int track_count);
 
+/// Finds the medium of a release that is the disc: the medium that MusicBrainz matched, else the medium whose
+/// tracks fit the TOC best (see net::toc_match()). It gives -1 when the release has no medium.
+[[nodiscard]] int match_medium(const net::ReleaseInfo& release, const DiscInfo& disc);
+
 /// Picks the album data of a disc: the release at release_index (in the order of the MusicBrainz
 /// match), else the CD-TEXT, else empty titles. The ISRCs and the disc ID of the disc fill the
 /// fields that the source does not have.

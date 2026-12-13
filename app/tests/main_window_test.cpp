@@ -103,6 +103,58 @@ TEST(MainWindow, ReadsAndRipsTheDemoDisc) {
     std::filesystem::remove_all(dir, ec);
 }
 
+/// Checks the album data flow: the read shows the CD-TEXT, the lookup by the TOC opens the release list with covers,
+/// a search gives releases whose tracks come when the user picks one, and "Use CD-TEXT" goes back.
+TEST(MainWindow, LooksUpAndSearchesReleases) {
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    PostQueue posts;
+    AppSettings settings;
+    settings.online = false;
+    MainWindow window(root, posts.poster(), make_demo_source(0), settings, {});
+    root.layout({1280, 800});
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_EQ(window.state(), MainWindow::State::ready);
+    EXPECT_EQ(window.album().title, "Rip. Tag. Mix. Sing. Cast.");
+    EXPECT_TRUE(window.album().release_id.empty());
+    EXPECT_TRUE(window.candidates().empty());
+
+    window.look_up_online();
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_EQ(window.candidates().size(), 2U);
+    ASSERT_EQ(window.thumbnails().size(), 2U);
+    EXPECT_NE(window.thumbnails()[1], nullptr);
+    EXPECT_TRUE(window.release_list_open());
+    window.use_release(1);
+    EXPECT_FALSE(window.release_list_open());
+    EXPECT_EQ(window.album().title, "Rip. Tag. Mix. Sing. Cast. (Deluxe Edition)");
+    EXPECT_EQ(window.album().release_id, "demo-release-2");
+    ASSERT_EQ(window.album().tracks.size(), 8U);
+    EXPECT_NE(window.album().tracks[0].title.find("(Remastered)"), std::string::npos);
+    EXPECT_EQ(window.track_model().cell(0, 1), window.album().tracks[0].title);
+
+    net::ReleaseQuery query;
+    query.title = "deluxe";
+    window.search_online(query);
+    window.wait_for_worker();
+    posts.drain();
+    ASSERT_EQ(window.candidates().size(), 1U);
+    EXPECT_TRUE(window.candidates()[0].media[0].tracks.empty());
+    EXPECT_TRUE(window.release_list_open());
+    window.use_release(0);
+    window.wait_for_worker();
+    posts.drain();
+    EXPECT_EQ(window.album().release_id, "demo-release-2");
+    EXPECT_EQ(window.album().tracks.size(), 8U);
+
+    window.use_cd_text();
+    EXPECT_EQ(window.album().title, "Rip. Tag. Mix. Sing. Cast.");
+    EXPECT_TRUE(window.album().release_id.empty());
+    window.wait_for_cover();
+    posts.drain();
+}
+
 /// Checks that a status with a percentage shows a progress bar in its cell and other statuses do not.
 TEST(MainWindow, ShowsTrackProgressInTheStatus) {
     ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
