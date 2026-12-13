@@ -284,8 +284,12 @@ TEST(CdCopy, CopiesCdg) {
     ASSERT_TRUE(image.ok()) << image.error().message;
     EXPECT_TRUE(image.value().layout.rw_subcode);
     ASSERT_EQ(image.value().cdg, f.dir.path() / "copy.cdg");
-    std::ifstream in(image.value().cdg, std::ios::binary);
-    const std::vector<u8> file{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    std::vector<u8> file;
+    {
+        // Close the file before remove_copy_image(): Windows does not remove an open file.
+        std::ifstream in(image.value().cdg, std::ios::binary);
+        file.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
     constexpr s32 kTail = 2;
     const auto body = static_cast<usize>(sectors - kTail) * 96;
     ASSERT_EQ(file.size(), packs.size());
