@@ -52,6 +52,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::explore_lost, Tab::explore, "explore-lost", "Lost files",
      "Search free space and damaged areas for files by their headers, and recover them to another drive. Milestone 4 "
      "of the roadmap adds this page."},
+    {Page::explore_checksums, Tab::explore, "explore-checksums", "Checksums", ""},
     {Page::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
     {Page::convert_audio, Tab::convert, "convert-audio", "Audio files", ""},
     {Page::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",
@@ -233,7 +234,10 @@ void Shell::build_menu(ui::Stack& frame) {
         }
     }
     menus.emplace_back("Convert", std::move(convert));
-    menus.emplace_back("Tools", std::vector<ui::MenuItem>{command("Database...", actions_.database)});
+    menus.emplace_back("Tools", std::vector<ui::MenuItem>{
+                                    command("Checksums...", [this] { go(Page::explore_checksums); }),
+                                    command("Database...", actions_.database),
+                                });
     menus.emplace_back("Help", std::vector<ui::MenuItem>{command("About DeckCast Dub", actions_.about)});
     menu_bar_ = &frame.emplace<ui::MenuBar>(std::move(menus));
 }

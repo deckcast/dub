@@ -14,17 +14,21 @@
 //   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
+//   --checksums P...    Add files and folders on the page Explore › Checksums: all the arguments after it. When
+//                       all are checksum files, the page checks them at once. The file manager menus use it.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/db/profile.hpp>
@@ -58,6 +62,7 @@ struct Args {
     std::string photo_cd_image;
     std::string photo_cd_pictures;
     std::string burn_cue;
+    std::vector<std::string> checksums;  ///< The items of --checksums.
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
@@ -86,11 +91,24 @@ Args parse_args(int argc, char** argv) {
             a.convert_image = argv[++i];
         } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
             a.convert_audio = argv[++i];
+        } else if (std::strcmp(argv[i], "--checksums") == 0) {
+            for (++i; i < argc; ++i) {
+                a.checksums.emplace_back(argv[i]);
+            }
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             a.screenshot = argv[++i];
         }
     }
     return a;
+}
+
+/// Gives the paths of the --checksums items.
+std::vector<std::filesystem::path> checksum_items(const Args& a) {
+    std::vector<std::filesystem::path> items;
+    for (const auto& c : a.checksums) {
+        items.push_back(dc::path_from_utf8(c));
+    }
+    return items;
 }
 
 /// Opens the demo library: a database in memory, so the demo does not change the library of the user.
@@ -172,6 +190,14 @@ int screenshot(const Args& a) {
     } else if (!a.convert_audio.empty()) {
         window.show_page(app::Page::convert_audio);
         window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
+    } else if (!a.checksums.empty()) {
+        window.show_page(app::Page::explore_checksums);
+        window.checksum_page().add_items(checksum_items(a));
+        window.checksum_page().wait_for_worker();
+        drain();
+        window.checksum_page().start();
+        window.checksum_page().wait_for_worker();
+        drain();
     } else if (a.database_dialog) {
         window.show_database_dialog();
     } else {
@@ -247,6 +273,13 @@ int main(int argc, char** argv) {
     } else if (!a.convert_audio.empty()) {
         main_window.show_page(app::Page::convert_audio);
         main_window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
+    } else if (!a.checksums.empty()) {
+        main_window.show_page(app::Page::explore_checksums);
+        auto& page = main_window.checksum_page();
+        page.add_items(checksum_items(a));
+        if (page.mode() == app::ChecksumPage::Mode::check) {
+            page.start();
+        }
     }
     return application->run();
 }

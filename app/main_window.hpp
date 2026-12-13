@@ -28,6 +28,7 @@
 
 #include "app_settings.hpp"
 #include "burn_page.hpp"
+#include "checksum_page.hpp"
 #include "convert_audio_page.hpp"
 #include "convert_image_page.hpp"
 #include "data_disc_page.hpp"
@@ -98,6 +99,8 @@ public:
     [[nodiscard]] SacdPage& sacd_page() noexcept { return *sacd_page_; }
     /// Gives the Convert › Disc image page.
     [[nodiscard]] ConvertImagePage& convert_image_page() noexcept { return *convert_image_page_; }
+    /// Gives the Explore › Checksums page.
+    [[nodiscard]] ChecksumPage& checksum_page() noexcept { return *checksum_page_; }
     /// Gives the Convert › Audio files page.
     [[nodiscard]] ConvertAudioPage& convert_audio_page() noexcept { return *convert_audio_page_; }
     /// Gives the Copy › Photo CD page.
@@ -312,7 +315,8 @@ private:
                                                             ///< the shell.
     std::unique_ptr<ConvertAudioPage> convert_audio_page_;  ///< The Convert › Audio files page. It is destroyed before
                                                             ///< the shell.
-    std::unique_ptr<PhotoCdPage> photo_cd_page_;  ///< The Copy › Photo CD page. It is destroyed before the shell.
+    std::unique_ptr<ChecksumPage> checksum_page_;  ///< The Explore › Checksums page. It is destroyed before the shell.
+    std::unique_ptr<PhotoCdPage> photo_cd_page_;   ///< The Copy › Photo CD page. It is destroyed before the shell.
     std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;  ///< The Create › Photo CD page. It is destroyed before
                                                            ///< the shell.
     std::unique_ptr<DataDiscPage> data_disc_page_;  ///< The Create › Data disc page. It is destroyed before the shell.

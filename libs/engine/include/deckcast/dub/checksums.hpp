@@ -98,6 +98,7 @@ struct ChecksumKinds {
 struct FileDigests {
     std::filesystem::path file;                          ///< The file.
     std::array<std::string, kChecksumKinds.size()> hex;  ///< The digest of each kind in hexadecimal, or empty.
+    std::string name;  ///< The name in a checksum file, with "/" between folders. Empty: the file name of file.
 
     /// Gives the digest of a kind, or an empty text.
     [[nodiscard]] const std::string& of(ChecksumKind kind) const noexcept { return hex[static_cast<usize>(kind)]; }
@@ -135,7 +136,9 @@ private:
 
 /// Gives the text of a checksum file. An SFV file has a comment line, then "name CRC" with 8 upper-case digits for
 /// each file. The other files have "digest  name" for each file, as md5sum, sha256sum, b2sum and b3sum write them;
-/// an XXH3-64 digest starts with "XXH3_", as xxhsum writes it.
+/// an XXH3-64 digest starts with "XXH3_", as xxhsum writes it. A name with a backslash or a line break gets the
+/// escapes of md5sum: the line starts with a backslash, a backslash in the name becomes two, and a line feed or a
+/// carriage return becomes a backslash and "n" or "r".
 [[nodiscard]] std::string checksum_file_text(ChecksumKind kind, const std::vector<FileDigests>& digests);
 
 /// Writes a checksum file for each selected kind next to a main file: "MAIN.md5", "MAIN.sfv" and so on. Gives the

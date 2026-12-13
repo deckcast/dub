@@ -29,6 +29,7 @@
 #include "deckcast/dub/audio_convert.hpp"
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
+#include "deckcast/dub/checksum_files.hpp"
 #include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/dat_verify.hpp"
 #include "deckcast/dub/data_build.hpp"
@@ -791,6 +792,54 @@ void BM_AllChecksums16MiB(benchmark::State& state) {
     std::filesystem::remove(file, ignored);
 }
 BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
+
+/// Writes the SHA-256 and SFV files of a folder of 64 files of 256 KiB (16 MiB), then checks the SHA-256 file: the
+/// work of the "Create checksums" and "Check checksums" menu items of the file manager. Argument 0 writes, argument 1
+/// checks.
+void BM_ChecksumFolder16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_checksum_folder";
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+    std::filesystem::create_directories(folder / "sub");
+    std::vector<char> bytes(std::size_t{256} << 10);
+    for (int f = 0; f < 64; ++f) {
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<char>(i * 131 + (i >> 9) + static_cast<std::size_t>(f));
+        }
+        const auto file = (f % 2 == 0 ? folder : folder / "sub") / ("file" + std::to_string(f) + ".bin");
+        std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    dub::ChecksumKinds kinds;
+    kinds.set(dub::ChecksumKind::sha256);
+    kinds.set(dub::ChecksumKind::crc32);
+    auto plan = dub::plan_checksums({folder});
+    if (!plan.ok() || !dub::make_checksums(plan.value(), kinds).ok()) {
+        state.SkipWithError("The checksum files were not written");
+        return;
+    }
+    const bool check = state.range(0) == 1;
+    for (auto _ : state) {
+        if (check) {
+            auto c = dub::check_checksum_file(plan.value().main.string() + ".sha256");
+            if (!c.ok() || !c.value().all_ok()) {
+                state.SkipWithError("The check failed");
+                break;
+            }
+            benchmark::DoNotOptimize(c.value().entries.size());
+        } else {
+            auto p = dub::plan_checksums({folder});
+            auto run = p.ok() ? dub::make_checksums(p.value(), kinds) : dc::Result<dub::ChecksumRun>(p.error());
+            if (!run.ok()) {
+                state.SkipWithError("The checksum files were not written");
+                break;
+            }
+            benchmark::DoNotOptimize(run.value().written.size());
+        }
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{16} << 20));
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_ChecksumFolder16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 /// Checks a BIN/CUE image of two audio tracks (about 16 MiB) against a DAT of 10,000 games: the CRC-32, MD5, SHA-1
 /// and SHA-256 of each track, and the look-up of the tracks.
