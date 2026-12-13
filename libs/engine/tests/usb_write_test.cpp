@@ -7,11 +7,13 @@
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <string>
 #include <vector>
 
+#include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/usb_write.hpp"
 #include "test_dir.hpp"
 
@@ -142,6 +144,107 @@ TEST(UsbWrite, DescribesDrives) {
     drive.size = 32'000'000'000ULL;
     drive.volumes = {"/media/x"};
     EXPECT_EQ(describe_removable_drive(drive), "/dev/sdb: SanDisk Ultra, USB, 32.0 GB (mounted at /media/x)");
+}
+
+/// Builds an ISO with a UEFI boot file, a file with a long name and a folder, and gives its path.
+std::filesystem::path make_boot_iso(const test::TestDir& dir) {
+    const auto tree = dir.path() / "tree";
+    std::filesystem::create_directories(tree / "EFI" / "BOOT");
+    std::filesystem::create_directories(tree / "live");
+    make_image(tree / "EFI" / "BOOT" / "BOOTX64.EFI", 70000);
+    make_image(tree / "live" / "Filesystem Image.squashfs", 300000);
+    std::ofstream(tree / "readme.txt") << "Boot me";
+    DataBuildSettings s;
+    s.sources = {tree};
+    s.output = dir.path() / "boot.iso";
+    s.label = "LIVE_2026";
+    s.systems = FileSystems::iso9660_joliet;
+    if (auto built = build_data_image(s); !built.ok()) {
+        ADD_FAILURE() << built.error().message;
+    }
+    return s.output;
+}
+
+/// Reads the facts of an ISO and of an image that is not ISO 9660.
+TEST(UsbWrite, InspectsImages) {
+    test::TestDir dir;
+    const auto iso = make_boot_iso(dir);
+    auto facts = inspect_usb_image(iso);
+    ASSERT_TRUE(facts.ok()) << facts.error().message;
+    EXPECT_TRUE(facts.value().iso9660);
+    EXPECT_FALSE(facts.value().hybrid);
+    EXPECT_EQ(facts.value().label, "LIVE_2026");
+    EXPECT_EQ(facts.value().files, 3U);
+    EXPECT_EQ(facts.value().efi_loader, "EFI/BOOT/BOOTX64.EFI");
+    EXPECT_EQ(facts.value().suggested_mode(), UsbWriteMode::uefi);
+    EXPECT_NE(describe_usb_image(facts.value()).find("UEFI boot file"), std::string::npos);
+
+    make_image(dir.path() / "raw.img", 100000);
+    auto raw = inspect_usb_image(dir.path() / "raw.img");
+    ASSERT_TRUE(raw.ok());
+    EXPECT_FALSE(raw.value().iso9660);
+    EXPECT_EQ(raw.value().suggested_mode(), UsbWriteMode::as_is);
+    EXPECT_FALSE(inspect_usb_image(dir.path() / "missing.iso").ok());
+
+    EXPECT_EQ(parse_usb_write_mode("uefi").value(), UsbWriteMode::uefi);
+    EXPECT_EQ(parse_usb_write_mode(usb_write_mode_name(UsbWriteMode::as_is)).value(), UsbWriteMode::as_is);
+    EXPECT_FALSE(parse_usb_write_mode("bios").ok());
+}
+
+/// Makes two drives bootable with UEFI and verifies them: the MBR, the FAT32 partition and the files.
+TEST(UsbWrite, MakesUefiDrives) {
+    test::TestDir dir;
+    const auto iso = make_boot_iso(dir);
+    fs::MemoryDrive first(u64{48} << 20, 512, 0xEE);
+    fs::MemoryDrive second(u64{300} << 20, 4096, 0xEE);
+    UsbWriteSettings settings;
+    settings.mode = UsbWriteMode::uefi;
+    std::vector<f64> steps;
+    auto result = write_usb_image(iso, {{"first", &first}, {"second", &second}}, settings,
+                                  [&steps](f64 f) { steps.push_back(f); });
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    const auto& r = result.value();
+    EXPECT_TRUE(r.ok());
+    EXPECT_EQ(r.mode, UsbWriteMode::uefi);
+    ASSERT_EQ(r.drives.size(), 2U);
+    for (const auto& d : r.drives) {
+        EXPECT_TRUE(d.verified) << d.device;
+        EXPECT_EQ(d.drive_md5, r.image_md5) << d.device;
+    }
+    for (const fs::MemoryDrive* drive : {&first, &second}) {
+        const auto& b = drive->bytes();
+        // The MBR: an active FAT32 (LBA) partition at 1 MiB.
+        EXPECT_EQ(b[510], 0x55);
+        EXPECT_EQ(b[511], 0xAA);
+        EXPECT_EQ(b[446], 0x80);
+        EXPECT_EQ(b[450], 0x0C);
+        const u32 start = u32{b[454]} | (u32{b[455]} << 8U) | (u32{b[456]} << 16U);
+        EXPECT_EQ(u64{start} * drive->sector_size(), u64{1} << 20U);
+        // The volume: a FAT32 boot sector with the label of the ISO.
+        const u8* v = b.data() + (u64{1} << 20U);
+        EXPECT_EQ(std::string(reinterpret_cast<const char*>(v + 82), 8), "FAT32   ");
+        EXPECT_EQ(std::string(reinterpret_cast<const char*>(v + 71), 11), "LIVE_2026  ");
+        // The old data at the end of the drive is cleared, so no old GPT stays.
+        EXPECT_EQ(b.back(), 0);
+    }
+    ASSERT_FALSE(steps.empty());
+    EXPECT_DOUBLE_EQ(steps.back(), 1.0);
+    EXPECT_TRUE(std::is_sorted(steps.begin(), steps.end()));
+}
+
+/// Refuses a drive that is too small for FAT32 and an image that is not ISO 9660.
+TEST(UsbWrite, UefiRefusals) {
+    test::TestDir dir;
+    const auto iso = make_boot_iso(dir);
+    UsbWriteSettings settings;
+    settings.mode = UsbWriteMode::uefi;
+    fs::MemoryDrive tiny(u64{16} << 20);
+    EXPECT_FALSE(write_usb_image(iso, {{"tiny", &tiny}}, settings).ok());
+    make_image(dir.path() / "raw.img", 100000);
+    fs::MemoryDrive drive(u64{48} << 20);
+    auto raw = write_usb_image(dir.path() / "raw.img", {{"drive", &drive}}, settings);
+    ASSERT_FALSE(raw.ok());
+    EXPECT_NE(raw.error().message.find("as it is"), std::string::npos);
 }
 
 }  // namespace

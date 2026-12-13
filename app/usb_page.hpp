@@ -38,8 +38,9 @@ public:
 
     /// What the page does now.
     enum class State {
-        idle,     ///< The page waits for the user.
-        writing,  ///< The worker writes and verifies the drives.
+        idle,      ///< The page waits for the user.
+        checking,  ///< The worker reads the facts of the image.
+        writing,   ///< The worker writes and verifies the drives.
     };
 
     /// Builds the widgets in the page of the shell and lists the drives. The root, the shell, the source and the
@@ -52,8 +53,10 @@ public:
 
     /// Lists the removable drives again. The chosen drives that are still there stay chosen.
     void refresh_drives();
-    /// Sets the image file.
+    /// Sets the image file and reads its facts on the worker thread. The mode becomes the mode that fits the image.
     void set_image(const std::filesystem::path& image);
+    /// Sets how the image goes on the drives.
+    void set_mode(UsbWriteMode mode);
     /// Chooses the drives to write, by device name. Names that are not in the list are ignored.
     void choose_drives(const std::vector<std::string>& devices);
     /// Sets if each drive is read again and compared with the image.
@@ -73,6 +76,10 @@ public:
     [[nodiscard]] const std::vector<fs::RemovableDrive>& drives() const noexcept { return drives_; }
     /// Gives the device names of the chosen drives.
     [[nodiscard]] const std::vector<std::string>& chosen() const noexcept { return chosen_; }
+    /// Gives the mode of the next write.
+    [[nodiscard]] UsbWriteMode mode() const noexcept { return mode_; }
+    /// Gives the facts of the image, when they are read.
+    [[nodiscard]] const std::optional<UsbImageFacts>& facts() const noexcept { return facts_; }
     /// Gives the result of the last write, if there is one.
     [[nodiscard]] const std::optional<UsbWriteResult>& last_result() const noexcept { return result_; }
     /// Gives the model of the drive table.
@@ -87,6 +94,8 @@ private:
     void build();
     /// Runs a job on the worker thread. The previous job must be finished.
     void run_worker(std::function<void()> job);
+    /// Shows the facts of the image, or the error, and selects the mode that fits.
+    void apply_facts(Result<UsbImageFacts> facts);
     /// Shows the result of a write.
     void apply_result(Result<UsbWriteResult> result);
     /// Keeps the chosen drives from the selection of the table.
@@ -112,6 +121,8 @@ private:
     std::vector<std::string> chosen_;
     std::vector<std::string> status_;  ///< The status of each listed drive, in the order of drives_.
     std::optional<UsbWriteResult> result_;
+    std::optional<UsbImageFacts> facts_;
+    UsbWriteMode mode_{UsbWriteMode::as_is};
     std::shared_ptr<ui::StringTableModel> model_;
 
     std::thread worker_;
@@ -120,6 +131,8 @@ private:
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     std::vector<ui::Notice*> notices_;
+    ui::Label* facts_label_{nullptr};
+    ui::Dropdown* mode_list_{nullptr};
     ui::Label* hint_{nullptr};
     ui::Button* refresh_button_{nullptr};
     ui::Table* table_{nullptr};

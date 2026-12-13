@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include <deckcast/dub/data_build.hpp>
+
 #include "app_settings.hpp"
 #include "disc_source.hpp"
 #include "shell.hpp"
@@ -93,6 +95,7 @@ TEST(UsbPage, ListsDrives) {
     EXPECT_TRUE(page.chosen().empty());
     EXPECT_FALSE(page.can_write());
     page.set_image(f.image(100000));
+    f.settle(page);
     EXPECT_FALSE(page.can_write());
     page.choose_drives({"demo-usb-2", "not-a-drive"});
     ASSERT_EQ(page.chosen().size(), 1U);
@@ -106,6 +109,7 @@ TEST(UsbPage, WritesAndVerifies) {
     Fixture f;
     UsbPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
     page.set_image(f.image(3 * 1024 * 1024 + 100));
+    f.settle(page);
     page.choose_drives({"demo-usb-1", "demo-usb-2"});
     page.start_write();
     EXPECT_EQ(page.state(), UsbPage::State::writing);
@@ -124,6 +128,7 @@ TEST(UsbPage, TooLargeAndNoVerify) {
     Fixture f;
     UsbPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
     page.set_image(f.image(9 * 1024 * 1024));
+    f.settle(page);
     page.choose_drives({"demo-usb-2"});
     page.start_write();
     f.settle(page);
@@ -139,6 +144,45 @@ TEST(UsbPage, TooLargeAndNoVerify) {
     ASSERT_TRUE(page.last_result().has_value());
     EXPECT_EQ(page.drive_model().cell(0, 5), "Written");
     EXPECT_NE(page.notice_text().find("Written: 1 drive"), std::string::npos) << page.notice_text();
+}
+
+/// Reads the facts of a bootable ISO, selects the UEFI mode, and makes the demo stick bootable.
+TEST(UsbPage, MakesUefiDrive) {
+    Fixture f;
+    const auto tree = f.dir.path() / "tree";
+    std::filesystem::create_directories(tree / "EFI" / "BOOT");
+    std::ofstream(tree / "EFI" / "BOOT" / "BOOTX64.EFI") << std::string(5000, 'x');
+    std::ofstream(tree / "readme.txt") << "Boot me";
+    DataBuildSettings build;
+    build.sources = {tree};
+    build.output = f.dir.path() / "live.iso";
+    build.label = "LIVE";
+    build.systems = FileSystems::iso9660_joliet;
+    ASSERT_TRUE(build_data_image(build).ok());
+
+    UsbPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.set_image(build.output);
+    EXPECT_EQ(page.state(), UsbPage::State::checking);
+    EXPECT_FALSE(page.can_write());
+    f.settle(page);
+    ASSERT_TRUE(page.facts().has_value());
+    EXPECT_EQ(page.facts()->efi_loader, "EFI/BOOT/BOOTX64.EFI");
+    EXPECT_EQ(page.mode(), UsbWriteMode::uefi);
+    page.choose_drives({"demo-usb-1"});
+    page.start_write();
+    f.settle(page);
+    ASSERT_TRUE(page.last_result().has_value());
+    EXPECT_EQ(page.last_result()->mode, UsbWriteMode::uefi);
+    EXPECT_TRUE(page.last_result()->ok());
+    EXPECT_NE(page.notice_text().find("(of the files)"), std::string::npos) << page.notice_text();
+
+    // The memory card is too small for FAT32.
+    page.choose_drives({"demo-usb-2"});
+    page.start_write();
+    f.settle(page);
+    EXPECT_NE(page.notice_text().find("The write failed"), std::string::npos) << page.notice_text();
+    page.set_mode(UsbWriteMode::as_is);
+    EXPECT_EQ(page.mode(), UsbWriteMode::as_is);
 }
 
 }  // namespace

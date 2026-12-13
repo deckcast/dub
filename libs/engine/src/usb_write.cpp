@@ -5,8 +5,13 @@
 #include "deckcast/dub/time_format.hpp"
 
 #include <deckcast/cd/crc.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/iso9660.hpp>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <system_error>
@@ -41,7 +46,362 @@ Result<void> read_part(std::ifstream& in, u64 offset, u64 file_bytes, std::span<
     return {};
 }
 
+/// The bytes of a sector of an ISO 9660 volume.
+constexpr u32 kIsoBlock = 2048;
+/// The start of the FAT32 partition: 1 MiB.
+constexpr u64 kPartitionStart = 1ULL << 20U;
+
+/// An open ISO 9660 volume and the files to copy.
+struct IsoFiles {
+    std::unique_ptr<fs::FileSource> source;  ///< The image file.
+    std::unique_ptr<fs::IsoVolume> volume;   ///< The volume of the image.
+    std::vector<fs::FatNode> nodes;          ///< The files and folders, with readers from the volume.
+    std::vector<std::string> large_files;    ///< The files of 4 GiB or more.
+    u64 file_bytes{0};                       ///< The bytes of the files.
+};
+
+/// Opens the ISO 9660 volume of an image and lists its files and folders as FAT nodes.
+Result<IsoFiles> open_iso_files(const std::filesystem::path& image) {
+    IsoFiles out;
+    auto source = fs::FileSource::open(image, kIsoBlock);
+    if (!source.ok()) {
+        return source.error();
+    }
+    out.source = std::move(source).value();
+    auto volume = fs::open_iso9660(*out.source);
+    if (!volume.ok()) {
+        return volume.error();
+    }
+    out.volume = std::make_unique<fs::IsoVolume>(std::move(volume).value());
+    fs::IsoVolume* v = out.volume.get();
+    auto walked = v->walk([&out, v](const std::string& path, const fs::Entry& entry) {
+        fs::FatNode node;
+        node.path = path.size() > 1 && path.front() == '/' ? path.substr(1) : path;
+        node.folder = entry.folder;
+        node.size = entry.folder ? 0 : entry.size;
+        node.modified = entry.modified;
+        if (!entry.folder) {
+            out.file_bytes += entry.size;
+            if (entry.size >= (1ULL << 32U)) {
+                out.large_files.push_back(node.path);
+            }
+            node.read = [v, entry](u64 offset, std::span<u8> data) -> Result<void> {
+                auto got = v->read(entry, offset, data);
+                if (!got.ok()) {
+                    return got.error();
+                }
+                if (got.value() != data.size()) {
+                    return fail(ErrorCode::io, "The image ends inside " + entry.name);
+                }
+                return {};
+            };
+        }
+        out.nodes.push_back(std::move(node));
+        return true;
+    });
+    if (!walked.ok()) {
+        return walked.error();
+    }
+    return out;
+}
+
+/// Tells if the image has a UDF volume: a "NSR02" or "NSR03" descriptor in sectors 16 to 31.
+bool has_udf(std::ifstream& in) {
+    std::array<char, 6> id{};
+    for (u64 sector = 16; sector < 32; ++sector) {
+        in.clear();
+        in.seekg(static_cast<std::streamoff>(sector * kIsoBlock));
+        in.read(id.data(), static_cast<std::streamsize>(id.size()));
+        if (in.gcount() != static_cast<std::streamsize>(id.size())) {
+            return false;
+        }
+        const std::string_view text(id.data() + 1, 5);
+        if (text == "NSR02" || text == "NSR03") {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Tells if the first sector of the image has an MBR: the 55h AAh signature and a partition entry with a type
+/// and a size.
+bool has_mbr(std::ifstream& in) {
+    std::array<u8, 512> mbr{};
+    in.clear();
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(mbr.data()), static_cast<std::streamsize>(mbr.size()));
+    if (in.gcount() != static_cast<std::streamsize>(mbr.size()) || mbr[510] != 0x55 || mbr[511] != 0xAA) {
+        return false;
+    }
+    for (usize i = 0; i < 4; ++i) {
+        const u8* e = &mbr[446 + 16 * i];
+        const u32 sectors = u32{e[12]} | (u32{e[13]} << 8U) | (u32{e[14]} << 16U) | (u32{e[15]} << 24U);
+        if (e[4] != 0 && sectors != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Gives the FAT32 label of an ISO label: up to 11 characters.
+std::string fat_label(const std::string& iso_label) {
+    std::string label = iso_label.substr(0, std::min<usize>(iso_label.size(), 11));
+    while (!label.empty() && label.back() == ' ') {
+        label.pop_back();
+    }
+    return label.empty() ? std::string("DECKCAST") : label;
+}
+
+/// Makes one drive bootable with UEFI: clears the old tables, writes the FAT32 volume with the files, then the MBR.
+/// The progress of this drive goes from 0 to 1.
+Result<fs::Fat32Report> write_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const std::string& label,
+                                         const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    const u32 ss = drive.sector_size();
+    const u64 first = kPartitionStart / ss;
+    const u64 sectors = std::min<u64>(drive.size() / ss > first ? drive.size() / ss - first : 0, 0xFFFFFFFFULL);
+    if (auto cleared = fs::clear_partition_tables(drive); !cleared.ok()) {
+        return cleared.error();
+    }
+    fs::Fat32Options options;
+    options.label = fat_label(label);
+    options.volume_id = static_cast<u32>(std::chrono::system_clock::now().time_since_epoch().count());
+    options.hidden_sectors = static_cast<u32>(first);
+    auto report = fs::write_fat32(drive, first * ss, sectors * ss, iso.nodes, options, progress, cancel);
+    if (!report.ok()) {
+        return report.error();
+    }
+    const std::array<fs::MbrPartition, 1> partitions{
+        fs::MbrPartition{0x0C, true, static_cast<u32>(first), static_cast<u32>(sectors)}};
+    auto mbr = fs::make_mbr(partitions, fs::no_bios_boot_code(), options.volume_id);
+    if (!mbr.ok()) {
+        return mbr.error();
+    }
+    std::vector<u8> sector(ss, 0);
+    std::copy(mbr.value().begin(), mbr.value().end(), sector.begin());
+    if (auto w = drive.write(0, sector); !w.ok()) {
+        return w.error();
+    }
+    return report;
+}
+
+/// Reads each file from the drive at its place and compares it with the ISO. It keeps the MD5 of the files of the
+/// ISO and of the drive, and the first drive byte that differs.
+Result<void> verify_uefi_drive(fs::RawDrive& drive, const IsoFiles& iso, const fs::Fat32Report& report,
+                               UsbDriveResult& r, std::string& image_md5, const std::function<void(f64)>& progress,
+                               const std::atomic<bool>* cancel) {
+    const u32 ss = drive.sector_size();
+    const u64 volume = kPartitionStart / ss * ss;
+    cd::Md5 iso_sum;
+    cd::Md5 drive_sum;
+    std::vector<u8> want(static_cast<usize>(part_bytes));
+    std::vector<u8> got(static_cast<usize>(part_bytes));
+    u64 done = 0;
+    usize file = 0;
+    for (const auto& node : iso.nodes) {
+        if (node.folder) {
+            continue;
+        }
+        const auto& place = report.files.at(file++);
+        for (u64 at = 0; at < place.size; at += want.size()) {
+            if (stopped(cancel)) {
+                return fail(ErrorCode::conflict, "The verification was cancelled");
+            }
+            const u64 data = std::min<u64>(want.size(), place.size - at);
+            auto wanted = node.read(at, std::span<u8>(want).first(static_cast<usize>(data)));
+            if (!wanted.ok()) {
+                return wanted.error();
+            }
+            auto read = drive.read(volume + place.offset + at,
+                                   std::span<u8>(got).first(static_cast<usize>(round_up(data, ss))));
+            if (!read.ok()) {
+                r.error = "Verify: " + read.error().message;
+                return {};
+            }
+            iso_sum.update(std::span<const u8>(want).first(static_cast<usize>(data)));
+            drive_sum.update(std::span<const u8>(got).first(static_cast<usize>(data)));
+            if (r.first_difference < 0) {
+                const auto end = want.begin() + static_cast<std::ptrdiff_t>(data);
+                const auto m = std::mismatch(want.begin(), end, got.begin());
+                if (m.first != end) {
+                    r.first_difference = static_cast<s64>(volume + place.offset + at) + (m.first - want.begin());
+                }
+            }
+            done += data;
+            if (progress && iso.file_bytes > 0) {
+                progress(static_cast<f64>(done) / static_cast<f64>(iso.file_bytes));
+            }
+        }
+    }
+    r.verified = true;
+    r.drive_md5 = drive_sum.finish_hex();
+    image_md5 = iso_sum.finish_hex();
+    return {};
+}
+
+/// Makes each drive bootable with UEFI in turn, then verifies it.
+Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, const std::vector<UsbTarget>& targets,
+                                         const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
+                                         const std::atomic<bool>* cancel) {
+    std::error_code error;
+    const auto size = std::filesystem::file_size(image, error);
+    if (error) {
+        return fail(ErrorCode::not_found, "Cannot find the image " + image.string());
+    }
+    auto opened = open_iso_files(image);
+    if (!opened.ok()) {
+        return fail(ErrorCode::invalid_argument,
+                    "The image has no ISO 9660 volume to copy (" + opened.error().message + "). Write it as it is");
+    }
+    const auto& iso = opened.value();
+    if (!iso.large_files.empty()) {
+        return fail(ErrorCode::invalid_argument, iso.large_files.front() +
+                                                     " is 4 GiB or larger, and FAT32 cannot keep it. Dub will "
+                                                     "write such ISOs to NTFS in a later version");
+    }
+    for (const auto& t : targets) {
+        if (t.drive == nullptr) {
+            return fail(ErrorCode::invalid_argument, "No drive for " + t.device);
+        }
+        if (auto plan = fs::plan_fat32(t.drive->size() > kPartitionStart ? t.drive->size() - kPartitionStart : 0,
+                                       t.drive->sector_size());
+            !plan.ok()) {
+            return fail(ErrorCode::invalid_argument, t.device + ": " + plan.error().message);
+        }
+    }
+    UsbWriteResult result;
+    result.image = image;
+    result.image_bytes = size;
+    result.mode = UsbWriteMode::uefi;
+    const f64 share = 1.0 / static_cast<f64>(targets.size());
+    const f64 write_share = settings.verify ? 0.5 : 1.0;
+    for (usize i = 0; i < targets.size(); ++i) {
+        UsbDriveResult r;
+        r.device = targets[i].device;
+        const f64 base = share * static_cast<f64>(i);
+        auto step = [&progress, base, share](f64 from, f64 width) {
+            return [&progress, base, share, from, width](f64 f) {
+                if (progress) {
+                    progress(base + share * (from + width * f));
+                }
+            };
+        };
+        auto report =
+            write_uefi_drive(*targets[i].drive, iso, iso.volume->info().label, step(0.0, write_share), cancel);
+        if (!report.ok()) {
+            if (report.error().code == ErrorCode::conflict) {
+                return report.error();
+            }
+            r.error = report.error().message;
+            result.drives.push_back(std::move(r));
+            continue;
+        }
+        r.written = kPartitionStart + report.value().layout.data_offset() +
+                    u64{report.value().used_clusters} * report.value().layout.cluster_bytes();
+        if (auto flushed = targets[i].drive->flush(); !flushed.ok()) {
+            r.error = flushed.error().message;
+        } else if (settings.verify) {
+            auto verified =
+                verify_uefi_drive(*targets[i].drive, iso, report.value(), r, result.image_md5, step(0.5, 0.5), cancel);
+            if (!verified.ok()) {
+                return verified.error();
+            }
+        }
+        result.drives.push_back(std::move(r));
+    }
+    if (progress) {
+        progress(1.0);
+    }
+    return result;
+}
+
 }  // namespace
+
+/// Gives "as-is" or "uefi".
+const char* usb_write_mode_name(UsbWriteMode mode) noexcept {
+    return mode == UsbWriteMode::uefi ? "uefi" : "as-is";
+}
+
+/// Reads "as-is" or "uefi".
+Result<UsbWriteMode> parse_usb_write_mode(std::string_view name) {
+    if (name == "as-is") {
+        return UsbWriteMode::as_is;
+    }
+    if (name == "uefi") {
+        return UsbWriteMode::uefi;
+    }
+    return fail(ErrorCode::invalid_argument, "The USB mode must be as-is or uefi");
+}
+
+/// A hybrid image, or an image that is not ISO 9660 or has no UEFI boot file, is written as it is.
+UsbWriteMode UsbImageFacts::suggested_mode() const noexcept {
+    return iso9660 && !hybrid && !efi_loader.empty() ? UsbWriteMode::uefi : UsbWriteMode::as_is;
+}
+
+/// Reads the first sector, the volume descriptors and the files.
+Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
+    UsbImageFacts facts;
+    std::error_code error;
+    facts.bytes = std::filesystem::file_size(image, error);
+    if (error) {
+        return fail(ErrorCode::not_found, "Cannot find the image " + image.string());
+    }
+    std::ifstream in(image, std::ios::binary);
+    if (!in) {
+        return fail(ErrorCode::io, "Cannot open the image " + image.string());
+    }
+    facts.hybrid = has_mbr(in);
+    facts.udf = has_udf(in);
+    auto iso = open_iso_files(image);
+    if (!iso.ok()) {
+        return facts;
+    }
+    facts.iso9660 = true;
+    facts.label = iso.value().volume->info().label;
+    facts.file_bytes = iso.value().file_bytes;
+    facts.large_files = iso.value().large_files;
+    for (const auto& node : iso.value().nodes) {
+        if (node.folder) {
+            continue;
+        }
+        ++facts.files;
+        std::string upper = node.path;
+        std::transform(upper.begin(), upper.end(), upper.begin(),
+                       [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; });
+        if (facts.efi_loader.empty() && upper.rfind("EFI/BOOT/BOOT", 0) == 0 && upper.size() > 4 &&
+            upper.substr(upper.size() - 4) == ".EFI") {
+            facts.efi_loader = node.path;
+        }
+    }
+    return facts;
+}
+
+/// Names the volume, the files, the size and the boot facts.
+std::string describe_usb_image(const UsbImageFacts& facts) {
+    std::string line;
+    if (facts.iso9660) {
+        line = "ISO 9660";
+        if (!facts.label.empty()) {
+            line += " \"" + facts.label + "\"";
+        }
+        line += ", " + std::to_string(facts.files) + (facts.files == 1 ? " file, " : " files, ") +
+                format_size(facts.file_bytes);
+    } else {
+        line = "Not an ISO 9660 image, " + format_size(facts.bytes);
+    }
+    if (facts.udf) {
+        line += ", UDF";
+    }
+    if (facts.hybrid) {
+        line += ", hybrid (partition table)";
+    }
+    if (!facts.efi_loader.empty()) {
+        line += ", UEFI boot file " + facts.efi_loader;
+    }
+    if (!facts.large_files.empty()) {
+        line += ", " + std::to_string(facts.large_files.size()) + " files of 4 GiB or more";
+    }
+    return line;
+}
 
 /// Tells if each drive is good.
 bool UsbWriteResult::ok() const noexcept {
@@ -54,6 +414,9 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
                                        const std::atomic<bool>* cancel) {
     if (targets.empty()) {
         return fail(ErrorCode::invalid_argument, "Select one or more USB drives");
+    }
+    if (settings.mode == UsbWriteMode::uefi) {
+        return write_uefi_drives(image, targets, settings, progress, cancel);
     }
     std::error_code error;
     const auto size = std::filesystem::file_size(image, error);
