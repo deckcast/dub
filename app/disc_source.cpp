@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <span>
 #include <system_error>
 #include <thread>
@@ -402,6 +403,8 @@ public:
 
     /// Gives the cover of the demo album: a PNG with the colours of the suite, made the first time.
     Result<std::optional<CoverArt>> fetch_cover(const AlbumMetadata& /*album*/, bool /*online*/) override {
+        // The cover thread and the lookup worker can ask at the same time.
+        const std::lock_guard lock(cover_mutex_);
         if (!cover_) {
             auto made = demo_cover();
             if (!made.ok()) {
@@ -802,6 +805,7 @@ private:
     std::vector<u8> written_;  ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
     std::optional<CoverArt> cover_;
+    std::mutex cover_mutex_;  ///< Guards cover_, which two threads can make.
 };
 
 }  // namespace
