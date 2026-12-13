@@ -324,7 +324,7 @@ Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
 | Mode | Effect |
 | --- | --- |
 | `as-is` | The image from the first sector. Use it for a hybrid ISO (an ISO with a partition table, as most Linux ISOs have) and for a drive image |
-| `uefi` | A new MBR with one active FAT32 partition from 1 MiB to the end of the drive, with the files and folders of the ISO and its label. A computer with UEFI starts the drive from `\EFI\BOOT`. The verify reads each file from the drive and compares it with the ISO; the MD5 is of the files. A file of 4 GiB or more stops the write, because FAT32 cannot keep it. The drive must be at least about 34 MB |
+| `uefi` | A new MBR with one active FAT32 partition from 1 MiB to the end of the drive, with the files and folders of the ISO and its label. The files come from the UDF volume when the ISO has one (a Windows ISO keeps its files only in UDF), else from the ISO 9660 volume. A computer with UEFI starts the drive from `\EFI\BOOT`. The verify reads each file from the drive and compares it with the ISO; the MD5 is of the files. A file of 4 GiB or more stops the write, because FAT32 cannot keep it. The drive must be at least about 34 MB |
 | `auto` | `uefi` for an ISO with a UEFI boot file (`EFI/BOOT/BOOT*.EFI`) and no partition table, else `as-is` |
 
 Before the write, the program shows the facts of the image (the volume, the files, the partition table and the UEFI boot file) and the mode.

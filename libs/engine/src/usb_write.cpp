@@ -8,6 +8,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/udf_reader.hpp>
 
 #include <algorithm>
 #include <array>
@@ -51,30 +52,21 @@ constexpr u32 kIsoBlock = 2048;
 /// The start of the FAT32 partition: 1 MiB.
 constexpr u64 kPartitionStart = 1ULL << 20U;
 
-/// An open ISO 9660 volume and the files to copy.
+/// An open ISO 9660 or UDF volume and the files to copy.
 struct IsoFiles {
     std::unique_ptr<fs::FileSource> source;  ///< The image file.
-    std::unique_ptr<fs::IsoVolume> volume;   ///< The volume of the image.
+    std::unique_ptr<fs::IsoVolume> iso;      ///< The ISO 9660 volume, when the files come from it.
+    std::unique_ptr<fs::UdfVolume> udf;      ///< The UDF volume, when the files come from it.
+    std::string label;                       ///< The volume label.
     std::vector<fs::FatNode> nodes;          ///< The files and folders, with readers from the volume.
     std::vector<std::string> large_files;    ///< The files of 4 GiB or more.
     u64 file_bytes{0};                       ///< The bytes of the files.
 };
 
-/// Opens the ISO 9660 volume of an image and lists its files and folders as FAT nodes.
-Result<IsoFiles> open_iso_files(const std::filesystem::path& image) {
-    IsoFiles out;
-    auto source = fs::FileSource::open(image, kIsoBlock);
-    if (!source.ok()) {
-        return source.error();
-    }
-    out.source = std::move(source).value();
-    auto volume = fs::open_iso9660(*out.source);
-    if (!volume.ok()) {
-        return volume.error();
-    }
-    out.volume = std::make_unique<fs::IsoVolume>(std::move(volume).value());
-    fs::IsoVolume* v = out.volume.get();
-    auto walked = v->walk([&out, v](const std::string& path, const fs::Entry& entry) {
+/// Walks a volume (IsoVolume or UdfVolume) and makes a FAT node with a reader for each entry.
+template <class Volume>
+Result<void> collect_nodes(Volume* v, IsoFiles& out) {
+    return v->walk([&out, v](const std::string& path, const fs::Entry& entry) {
         fs::FatNode node;
         node.path = path.size() > 1 && path.front() == '/' ? path.substr(1) : path;
         node.folder = entry.folder;
@@ -99,7 +91,35 @@ Result<IsoFiles> open_iso_files(const std::filesystem::path& image) {
         out.nodes.push_back(std::move(node));
         return true;
     });
-    if (!walked.ok()) {
+}
+
+/// Opens the files of an image: from UDF when the image has UDF (a Windows ISO keeps its files only there), else
+/// from ISO 9660.
+Result<IsoFiles> open_iso_files(const std::filesystem::path& image) {
+    IsoFiles out;
+    auto source = fs::FileSource::open(image, kIsoBlock);
+    if (!source.ok()) {
+        return source.error();
+    }
+    out.source = std::move(source).value();
+    if (fs::has_udf(*out.source)) {
+        auto udf = fs::open_udf(*out.source);
+        if (udf.ok()) {
+            out.udf = std::make_unique<fs::UdfVolume>(std::move(udf).value());
+            out.label = out.udf->info().label;
+            if (auto walked = collect_nodes(out.udf.get(), out); !walked.ok()) {
+                return walked.error();
+            }
+            return out;
+        }
+    }
+    auto volume = fs::open_iso9660(*out.source);
+    if (!volume.ok()) {
+        return volume.error();
+    }
+    out.iso = std::make_unique<fs::IsoVolume>(std::move(volume).value());
+    out.label = out.iso->info().label;
+    if (auto walked = collect_nodes(out.iso.get(), out); !walked.ok()) {
         return walked.error();
     }
     return out;
@@ -249,8 +269,8 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
     }
     auto opened = open_iso_files(image);
     if (!opened.ok()) {
-        return fail(ErrorCode::invalid_argument,
-                    "The image has no ISO 9660 volume to copy (" + opened.error().message + "). Write it as it is");
+        return fail(ErrorCode::invalid_argument, "The image has no ISO 9660 or UDF volume to copy (" +
+                                                     opened.error().message + "). Write it as it is");
     }
     const auto& iso = opened.value();
     if (!iso.large_files.empty()) {
@@ -285,8 +305,7 @@ Result<UsbWriteResult> write_uefi_drives(const std::filesystem::path& image, con
                 }
             };
         };
-        auto report =
-            write_uefi_drive(*targets[i].drive, iso, iso.volume->info().label, step(0.0, write_share), cancel);
+        auto report = write_uefi_drive(*targets[i].drive, iso, iso.label, step(0.0, write_share), cancel);
         if (!report.ok()) {
             if (report.error().code == ErrorCode::conflict) {
                 return report.error();
@@ -332,9 +351,9 @@ Result<UsbWriteMode> parse_usb_write_mode(std::string_view name) {
     return fail(ErrorCode::invalid_argument, "The USB mode must be as-is or uefi");
 }
 
-/// A hybrid image, or an image that is not ISO 9660 or has no UEFI boot file, is written as it is.
+/// A hybrid image, or an image without a volume of files or without a UEFI boot file, is written as it is.
 UsbWriteMode UsbImageFacts::suggested_mode() const noexcept {
-    return iso9660 && !hybrid && !efi_loader.empty() ? UsbWriteMode::uefi : UsbWriteMode::as_is;
+    return volume && !hybrid && !efi_loader.empty() ? UsbWriteMode::uefi : UsbWriteMode::as_is;
 }
 
 /// Reads the first sector, the volume descriptors and the files.
@@ -355,8 +374,9 @@ Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
     if (!iso.ok()) {
         return facts;
     }
-    facts.iso9660 = true;
-    facts.label = iso.value().volume->info().label;
+    facts.volume = true;
+    facts.label = iso.value().label;
+    facts.from_udf = iso.value().udf != nullptr;
     facts.file_bytes = iso.value().file_bytes;
     facts.large_files = iso.value().large_files;
     for (const auto& node : iso.value().nodes) {
@@ -378,17 +398,17 @@ Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
 /// Names the volume, the files, the size and the boot facts.
 std::string describe_usb_image(const UsbImageFacts& facts) {
     std::string line;
-    if (facts.iso9660) {
-        line = "ISO 9660";
+    if (facts.volume) {
+        line = facts.from_udf ? "UDF" : "ISO 9660";
         if (!facts.label.empty()) {
             line += " \"" + facts.label + "\"";
         }
         line += ", " + std::to_string(facts.files) + (facts.files == 1 ? " file, " : " files, ") +
                 format_size(facts.file_bytes);
     } else {
-        line = "Not an ISO 9660 image, " + format_size(facts.bytes);
+        line = "Not an ISO 9660 or UDF image, " + format_size(facts.bytes);
     }
-    if (facts.udf) {
+    if (facts.udf && !facts.from_udf) {
         line += ", UDF";
     }
     if (facts.hybrid) {

@@ -42,16 +42,17 @@ struct UsbWriteSettings {
 /// The facts of an image for a USB drive.
 struct UsbImageFacts {
     u64 bytes{0};                          ///< The size of the image file.
-    bool iso9660{false};                   ///< The image has an ISO 9660 volume.
+    bool volume{false};                    ///< The image has an ISO 9660 or UDF volume with files to copy.
     bool hybrid{false};                    ///< The image has an MBR partition table (a hybrid ISO or a drive image).
     bool udf{false};                       ///< The image has a UDF volume.
-    std::string label;                     ///< The ISO 9660 volume label.
-    usize files{0};                        ///< The files of the ISO 9660 volume.
+    bool from_udf{false};                  ///< The files and the label come from UDF, not from ISO 9660.
+    std::string label;                     ///< The volume label.
+    usize files{0};                        ///< The files of the volume.
     u64 file_bytes{0};                     ///< The bytes of the files.
     std::string efi_loader;                ///< The UEFI boot file, for example "EFI/BOOT/BOOTX64.EFI", or empty.
     std::vector<std::string> large_files;  ///< The files of 4 GiB or more, which FAT32 cannot keep.
 
-    /// Gives the mode that fits the image: as_is for a hybrid image or an image that is not ISO 9660, and uefi
+    /// Gives the mode that fits the image: as_is for a hybrid image or an image without a volume of files, and uefi
     /// for an ISO with a UEFI boot file and no partition table.
     [[nodiscard]] UsbWriteMode suggested_mode() const noexcept;
 };
@@ -95,10 +96,11 @@ struct UsbWriteResult {
 };
 
 /// Writes the image to each drive with the mode of the settings. In uefi mode, each drive in turn gets a new MBR
-/// with one active FAT32 partition (type 0Ch) from 1 MiB to the end, with the files and folders of the ISO 9660
-/// volume and the ISO label. The verify then reads each file from the drive and compares it with the ISO; the MD5
-/// values are of the files in the order of the volume. uefi mode fails with invalid_argument for an image without
-/// ISO 9660, for a file of 4 GiB or more, and for a drive that is too small for FAT32 or for the files.
+/// with one active FAT32 partition (type 0Ch) from 1 MiB to the end, with the files and folders of the UDF volume
+/// (when the image has one) or of the ISO 9660 volume, and the volume label. The verify then reads each file from
+/// the drive and compares it with the ISO; the MD5 values are of the files in the order of the volume. uefi mode
+/// fails with invalid_argument for an image without an ISO 9660 or UDF volume, for a file of 4 GiB or more, and
+/// for a drive that is too small for FAT32 or for the files.
 ///
 /// In as_is mode, it writes the image to each drive from byte 0, in parts of 4 MiB: each part goes to each drive in
 /// turn, so the image is read one time. The last part gets zeros to a whole sector. A drive that fails is noted in its
