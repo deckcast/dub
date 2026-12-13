@@ -16,12 +16,14 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <span>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 namespace dc::dub::app {
 
@@ -140,6 +142,27 @@ public:
         return burn_cue(opened.value(), cue, settings, progress, {}, cancel);
     }
 
+    /// Opens the drive and reads its disc to an image.
+    Result<CopyImage> read_copy(const std::string& drive, const CopySettings& settings,
+                                const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return read_drive_image(opened.value(), settings, progress, cancel);
+    }
+
+    /// Opens the drive and compares its disc with the CUE sheet.
+    Result<DiscVerify> verify(const std::string& drive, const std::filesystem::path& cue,
+                              const VerifySettings& settings, const std::function<void(f64)>& progress,
+                              const std::atomic<bool>* cancel) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return verify_cue(opened.value(), cue, settings, CueBurnPlanOptions{}, progress, cancel);
+    }
+
     /// Opens the drive and reads the state of its disc.
     Result<MediaState> media_state(const std::string& drive) override {
         auto opened = cd::Drive::open(drive);
@@ -166,6 +189,31 @@ public:
         }
         return opened.value().eject(true);
     }
+};
+
+/// Reads the sectors of the audio in memory: the demo "disc" after a demo write. Sectors after the
+/// end fail.
+class MemoryReader final : public cd::SectorReader {
+public:
+    /// Keeps the audio, from LBA 0.
+    explicit MemoryReader(const std::vector<u8>& audio) : audio_(audio) {}
+
+    /// Copies the sectors.
+    Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> /*c2*/) override {
+        const auto from = static_cast<usize>(lba) * 2352;
+        const auto size = usize{count} * 2352;
+        if (lba < 0 || from + size > audio_.size()) {
+            return fail(ErrorCode::io, "The demo disc has no such sector");
+        }
+        std::copy_n(audio_.begin() + static_cast<std::ptrdiff_t>(from), size, audio.begin());
+        return {};
+    }
+
+    /// Gives no C2 pointers.
+    [[nodiscard]] bool has_c2() const noexcept override { return false; }
+
+private:
+    const std::vector<u8>& audio_;
 };
 
 /// The demo disc in a demo drive.
@@ -223,12 +271,17 @@ public:
             return plan.error();
         }
         const s32 sectors = cd::layout_sectors(plan.value().layout);
+        const bool verify = settings.verify && !settings.test_write;
         auto source = burn_stream(plan.value(), cancel);
         std::vector<u8> part(75 * 2352);
+        written_.clear();
         for (s32 done = 0; done < sectors; done += 75) {
             const auto count = static_cast<usize>(std::min<s32>(75, sectors - done));
             if (auto read = source(std::span<u8>(part).first(count * 2352)); !read.ok()) {
                 return read.error();
+            }
+            if (verify) {
+                written_.insert(written_.end(), part.begin(), part.begin() + static_cast<std::ptrdiff_t>(count * 2352));
             }
             if (delay_us_ > 0) {
                 std::this_thread::sleep_for(std::chrono::microseconds(delay_us_));
@@ -249,8 +302,65 @@ public:
         report.tracks = static_cast<int>(plan.value().layout.tracks.size());
         report.sectors = sectors;
         report.cd_text = plan.value().layout.cd_text.has_value();
+        report.cdg = plan.value().layout.rw_subcode;
         report.notes = plan.value().notes;
+        if (verify) {
+            MemoryReader reader(written_);
+            auto checked = verify_against(reader, plan.value().layout, burn_stream(plan.value(), cancel),
+                                          settings.verify_with, {}, cancel);
+            if (!checked.ok()) {
+                return checked.error();
+            }
+            report.verified.push_back(std::move(checked).value());
+        }
         return report;
+    }
+
+    /// Reads the demo disc to an image, with a Q sub-channel made from its TOC and pregaps.
+    Result<CopyImage> read_copy(const std::string& /*drive*/, const CopySettings& settings,
+                                const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
+        const DiscInfo info = demo_disc_info();
+        DemoSectorReader reader(delay_us_);
+        CopySource from;
+        from.toc = info.toc;
+        from.reader = &reader;
+        if (settings.cd_text) {
+            from.cd_text = info.cd_text;
+        }
+        from.q = [info](s32 lba) -> Result<cd::QSubchannel> {
+            const auto& tracks = info.toc.tracks;
+            usize t = 0;
+            while (t + 1 < tracks.size() &&
+                   lba >= tracks[t + 1].lba - (t + 1 < info.pregaps.size() ? info.pregaps[t + 1] : 0)) {
+                ++t;
+            }
+            cd::QSubchannel q;
+            q.crc_ok = true;
+            q.kind = cd::QKind::position;
+            q.track = tracks[t].number;
+            q.absolute = lba;
+            q.index = lba < tracks[t].lba ? 0 : 1;
+            q.relative = lba < tracks[t].lba ? tracks[t].lba - lba : lba - tracks[t].lba;
+            return q;
+        };
+        return read_copy_image(from, settings, progress, cancel);
+    }
+
+    /// Compares the audio of the last demo write with the CUE sheet. Before a write with verify,
+    /// the demo disc has no audio.
+    Result<DiscVerify> verify(const std::string& /*drive*/, const std::filesystem::path& cue,
+                              const VerifySettings& settings, const std::function<void(f64)>& progress,
+                              const std::atomic<bool>* cancel) override {
+        auto plan = read_cue_burn(cue, CueBurnPlanOptions{}, {}, cancel);
+        if (!plan.ok()) {
+            return plan.error();
+        }
+        if (written_.empty()) {
+            return fail(ErrorCode::not_found, "The demo disc has no audio. Write it with Verify on first");
+        }
+        MemoryReader reader(written_);
+        return verify_against(reader, plan.value().layout, burn_stream(plan.value(), cancel), settings, progress,
+                              cancel);
     }
 
     /// Gives the state of the demo disc: a blank CD-RW at first, closed after a burn.
@@ -280,6 +390,7 @@ private:
     }
 
     MediaState media_{blank_demo_media()};
+    std::vector<u8> written_;  ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
     std::optional<CoverArt> cover_;
 };

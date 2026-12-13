@@ -41,6 +41,7 @@ struct AppSettings {
     int burn_speed{0};           ///< The write speed of Burn › Audio CD: 0 the fastest, else an entry of kBurnSpeeds.
     int burn_write_offset{0};    ///< The write offset of the drive, in samples.
     bool burn_cd_text{true};     ///< Write the text of the CUE sheet as CD-TEXT.
+    bool burn_verify{false};     ///< Read each written disc again and compare it with the image.
     bool show_start_page{true};  ///< Show the start page when Dub starts.
     std::string last_page{
         "copy-disc"};  ///< The key of the last page (see shell.hpp), for a start without the start page.

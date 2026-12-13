@@ -45,6 +45,15 @@ std::vector<std::string> speed_names() {
     return names;
 }
 
+/// Joins lines with line breaks.
+std::string join_lines(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const auto& line : lines) {
+        text += (text.empty() ? "" : "\n") + line;
+    }
+    return text;
+}
+
 /// Gives the texts of the copies list.
 std::vector<std::string> copies_names() {
     std::vector<std::string> names;
@@ -93,6 +102,9 @@ void BurnPage::build() {
     header.set_align(ui::Align::center);
     auto& title = header.emplace<ui::Label>("Write an audio CD", ui::TextRole::heading);
     title.set_flex(1);
+    mode_ = &header.emplace<ui::SegmentedControl>(std::vector<std::string>{"CUE sheet", "Copy a disc"}, 0);
+    mode_->set_fixed_size({240, 0});
+    mode_->on_change([this](int i) { set_copy_mode(i == 1); });
     open_button_ = &header.emplace<ui::Button>("Open CUE sheet...");
     open_button_->on_click([this] { choose_cue(); });
 
@@ -102,6 +114,18 @@ void BurnPage::build() {
         n.set_visible(false);
         notices_.push_back(&n);
     }
+
+    copy_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    copy_row_->set_align(ui::Align::center);
+    copy_row_->emplace<ui::Label>("Read from", ui::TextRole::body);
+    source_list_ = &copy_row_->emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
+    source_list_->set_fixed_size({220, 0});
+    copy_row_->emplace<ui::Label>("Image folder", ui::TextRole::body);
+    std::error_code ec;
+    temp_field_ = &copy_row_->emplace<ui::TextField>(path_to_utf8(std::filesystem::temp_directory_path(ec)), "Folder");
+    temp_field_->set_flex(1);
+    keep_box_ = &copy_row_->emplace<ui::CheckBox>("Keep the image", false);
+    copy_row_->set_visible(false);
 
     summary_label_ = &page.emplace<ui::Label>("", ui::TextRole::body);
     table_ = &page.emplace<ui::Table>(track_columns(), model_, ui::SelectionMode::single);
@@ -130,6 +154,8 @@ void BurnPage::build() {
     test_box_ = &options_row.emplace<ui::CheckBox>("Test write", false);
     cd_text_box_ = &options_row.emplace<ui::CheckBox>("CD-TEXT", settings_.burn_cd_text);
     cd_text_box_->on_change([this](bool on) { settings_.burn_cd_text = on; });
+    verify_box_ = &options_row.emplace<ui::CheckBox>("Verify", settings_.burn_verify);
+    verify_box_->on_change([this](bool on) { settings_.burn_verify = on; });
     options_row.emplace<ui::Label>("Write offset", ui::TextRole::body);
     offset_field_ = &options_row.emplace<ui::TextField>(std::to_string(settings_.burn_write_offset), "Samples");
     offset_field_->set_fixed_size({80, 0});
@@ -140,6 +166,8 @@ void BurnPage::build() {
     media_label_->set_flex(1);
     check_button_ = &media_row.emplace<ui::Button>("Check disc");
     check_button_->on_click([this] { check_disc(); });
+    verify_button_ = &media_row.emplace<ui::Button>("Verify disc");
+    verify_button_->on_click([this] { verify_disc(); });
     erase_button_ = &media_row.emplace<ui::Button>("Erase disc...");
     erase_button_->on_click([this] { ask_erase(); });
 
@@ -175,6 +203,7 @@ void BurnPage::wait_for_worker() {
 void BurnPage::refresh_drives() {
     drives_ = source_.drives();
     drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
+    source_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
     set_state(state_);
 }
 
@@ -188,6 +217,12 @@ std::string BurnPage::selected_drive() const {
 void BurnPage::set_copies(int copies) {
     copies_ = std::clamp(copies, 1, kMaxCopies);
     copies_list_->set_selected(static_cast<usize>(copies_ - 1));
+}
+
+/// Checks or clears the Verify box.
+void BurnPage::set_verify(bool verify) {
+    verify_box_->set_checked(verify);
+    settings_.burn_verify = verify;
 }
 
 /// Checks or clears the test write box.
@@ -244,9 +279,131 @@ void BurnPage::apply_plan(std::filesystem::path cue, Result<CueBurnPlan> plan) {
     }
 }
 
-/// Tells if a write can start: a plan and a drive.
+/// Tells if a write can start: a plan (or the copy mode) and a drive.
 bool BurnPage::can_burn() const noexcept {
-    return state_ == State::idle && plan_.has_value() && !drives_.empty();
+    return state_ == State::idle && (plan_.has_value() || copy_mode_) && !drives_.empty();
+}
+
+/// Switches the mode and forgets the sheet or the image of the other mode.
+void BurnPage::set_copy_mode(bool copy) {
+    if (state_ != State::idle) {
+        mode_->set_selected(copy_mode_ ? 1 : 0);
+        return;
+    }
+    if (copy != copy_mode_) {
+        copy_mode_ = copy;
+        mode_->set_selected(copy ? 1 : 0);
+        cue_.clear();
+        plan_.reset();
+        image_.reset();
+        written_ = 0;
+        update_rows();
+        show_notice(ui::NoticeKind::info, "", "");
+    }
+    copy_row_->set_visible(copy_mode_);
+    set_state(state_);
+}
+
+/// Selects the drive that reads the original.
+void BurnPage::set_copy_source(usize index) {
+    if (index < drives_.size()) {
+        source_list_->set_selected(index);
+    }
+}
+
+/// Sets the image folder and the keep box.
+void BurnPage::set_copy_folder(const std::filesystem::path& folder, bool keep_image) {
+    temp_field_->set_text(path_to_utf8(folder));
+    keep_box_->set_checked(keep_image);
+}
+
+/// Gives the drive of the Read from list.
+std::string BurnPage::source_drive() const {
+    const auto i = source_list_->selected();
+    return i < drives_.size() ? drives_[i] : std::string{};
+}
+
+/// Reads the original to an image in the folder on the worker thread.
+void BurnPage::start_copy() {
+    CopySettings settings;
+    settings.temp_dir = path_from_utf8(temp_field_->text());
+    settings.rip.read_offset = settings_.read_offset;
+    settings.cd_text = cd_text_box_->checked();
+    image_.reset();
+    cue_.clear();
+    plan_.reset();
+    update_rows();
+    set_state(State::copying);
+    show_notice(ui::NoticeKind::info, "Reading the original",
+                "Dub reads each sector until two reads agree, and writes the image to " + temp_field_->text() + ".");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Reading the original");
+    shell_.set_job("Copy CD", "Reading the original", 0.0f);
+    auto progress = [this](f64 p) {
+        post_([this, p] {
+            if (state_ != State::copying) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(p));
+            shell_.set_job("Copy CD", "Reading the original", static_cast<f32>(p));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, drive = source_drive(), settings, progress] {
+        auto image = source_.read_copy(drive, settings, progress, &cancel_);
+        post_([this, image = std::move(image)]() mutable { apply_image(std::move(image)); });
+    });
+}
+
+/// Shows the tracks of the image, then writes or waits for a blank disc.
+void BurnPage::apply_image(Result<CopyImage> image) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    progress_->set_progress(0.0f);
+    if (!image.ok()) {
+        set_state(State::idle);
+        const bool cancelled = cancel_ && image.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The copy was cancelled" : "The original could not be read", image.error().message);
+        return;
+    }
+    image_ = std::move(image).value();
+    cue_ = image_->cue;
+    CueBurnPlan plan;
+    plan.layout = image_->layout;
+    usize suspicious = 0;
+    for (const auto& t : image_->rip.tracks) {
+        suspicious += t.suspicious.size();
+    }
+    if (suspicious > 0) {
+        plan.notes.push_back("The read has " + std::to_string(suspicious) +
+                             " suspicious sectors: the copies can have clicks where the original is damaged.");
+    }
+    plan_ = std::move(plan);
+    update_rows();
+    copy_ = 0;
+    if (source_drive() == selected_drive()) {
+        (void)source_.eject(selected_drive());
+        set_state(State::waiting);
+        show_notice(ui::NoticeKind::info, "The original is in the image",
+                    "Put a blank disc in " + selected_drive() + ", then click Write next copy. Cancel stops the copy.");
+        return;
+    }
+    copy_ = 1;
+    burn_one();
+}
+
+/// Removes the image files, unless the user keeps them.
+void BurnPage::finish_copy() {
+    if (!copy_mode_ || !image_) {
+        return;
+    }
+    if (!keep_box_->checked()) {
+        remove_copy_image(*image_);
+        image_.reset();
+        cue_.clear();
+    }
+    set_state(state_);
 }
 
 /// Reads the controls into the settings of one copy.
@@ -255,6 +412,8 @@ Result<BurnSettings> BurnPage::burn_settings() const {
     settings.write_kbps = burn_speed_kbps(static_cast<int>(speed_->selected()));
     settings.test_write = test_box_->checked();
     settings.plan.cd_text = cd_text_box_->checked();
+    settings.verify = verify_box_->checked();
+    settings.verify_with.read_offset = settings_.read_offset;
     const std::string& text = offset_field_->text();
     int offset = 0;
     const auto* end = text.data() + text.size();
@@ -278,8 +437,12 @@ void BurnPage::start_burn() {
         return;
     }
     settings_.burn_write_offset = settings.value().write_offset;
-    copy_ = 1;
     written_ = 0;
+    if (copy_mode_) {
+        start_copy();
+        return;
+    }
+    copy_ = 1;
     burn_one();
 }
 
@@ -335,12 +498,28 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
                     cancelled ? "The write was cancelled" : "The disc could not be written",
                     report.error().message +
                         (written_ > 0 ? ". " + std::to_string(written_) + " copies were written before." : ""));
+        finish_copy();
         return;
     }
     ++written_;
     progress_->set_progress(1.0f);
     const auto& r = report.value();
     const bool test = test_box_->checked();
+    if (!r.verified.empty()) {
+        const std::string what = copies_ > 1 ? "Copy " + std::to_string(copy_) : "The disc";
+        if (!r.verified.back().ok()) {
+            show_verify(r.verified.back(), what);
+            set_state(copy_ < copies_ ? State::waiting : State::idle);
+            if (copy_ < copies_) {
+                (void)source_.eject(selected_drive());
+            } else {
+                finish_copy();
+            }
+            return;
+        }
+        verify_lines_ = verify_log(r.verified.back());
+        notes_label_->set_text(join_lines(verify_lines_));
+    }
     if (copy_ < copies_) {
         (void)source_.eject(selected_drive());
         set_state(State::waiting);
@@ -351,6 +530,7 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
     }
     set_state(State::idle);
     progress_text_->set_text("Done");
+    finish_copy();
     if (media_) {
         check_disc();
     }
@@ -358,8 +538,63 @@ void BurnPage::apply_burn(Result<BurnReport> report) {
         ui::NoticeKind::success,
         std::string(test ? "Simulated " : "Wrote ") + std::to_string(written_) + (written_ == 1 ? " disc" : " discs"),
         std::to_string(r.tracks) + " tracks, " + format_sector_time(r.sectors) + (r.cd_text ? ", with CD-TEXT" : "") +
-            (r.cdg ? ", with CD+G graphics." : ".") +
+            (r.cdg ? ", with CD+G graphics." : ".") + (r.verified.empty() ? "" : " The verify found no difference.") +
             (test ? " The disc is still blank: a test write leaves it as it was." : ""));
+}
+
+/// Compares the disc with the sheet on the worker thread.
+void BurnPage::verify_disc() {
+    if (state_ != State::idle || drives_.empty() || !plan_ || cue_.empty()) {
+        return;
+    }
+    set_state(State::verifying);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Verifying");
+    shell_.set_job("Verify", "Verifying the disc", 0.0f);
+    VerifySettings settings;
+    settings.read_offset = settings_.read_offset;
+    auto progress = [this](f64 p) {
+        post_([this, p] {
+            if (state_ != State::verifying) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(p));
+            shell_.set_job("Verify", "Verifying the disc", static_cast<f32>(p));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, drive = selected_drive(), cue = cue_, settings, progress] {
+        auto result = source_.verify(drive, cue, settings, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable {
+            shell_.set_job("", "", 0.0f);
+            progress_text_->set_text("");
+            set_state(State::idle);
+            if (!result.ok()) {
+                progress_->set_progress(0.0f);
+                const bool cancelled = cancel_ && result.error().code == ErrorCode::conflict;
+                show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                            cancelled ? "The verify was cancelled" : "The disc could not be verified",
+                            result.error().message);
+                return;
+            }
+            progress_->set_progress(1.0f);
+            show_verify(result.value(), "The disc");
+        });
+    });
+}
+
+/// Shows the result of a verification and keeps its log lines.
+void BurnPage::show_verify(const DiscVerify& result, const std::string& what) {
+    verify_lines_ = verify_log(result);
+    notes_label_->set_text(join_lines(verify_lines_));
+    if (result.ok()) {
+        show_notice(ui::NoticeKind::success, what + " is the same as the image",
+                    "MD5 " + result.image_md5 + ". The log is below the tracks.");
+    } else {
+        show_notice(ui::NoticeKind::warning, what + " is not the same as the image",
+                    verify_lines_.front() + ". The log is below the tracks.");
+    }
 }
 
 /// Reads the disc state on the worker thread.
@@ -442,7 +677,9 @@ void BurnPage::cancel() {
         progress_text_->set_text("");
         show_notice(ui::NoticeKind::warning, "The copies were stopped",
                     std::to_string(written_) + " of " + std::to_string(copies_) + " discs were written.");
-    } else if (state_ == State::writing || state_ == State::reading) {
+        finish_copy();
+    } else if (state_ == State::writing || state_ == State::reading || state_ == State::verifying ||
+               state_ == State::copying) {
         cancel_ = true;
         progress_text_->set_text("Cancelling...");
     }
@@ -485,12 +722,16 @@ void BurnPage::update_rows() {
     }
     if (!plan_) {
         summary_label_->set_text(
-            "Open a CUE sheet with WAV, FLAC or BIN files. Images, data discs and floppies come in later milestones of "
-            "the roadmap.");
+            copy_mode_ ? "Copy an audio CD: Dub reads the original in the Read from drive to an image in the image "
+                         "folder, then writes each copy from the image. The copies get the pregaps, the index marks, "
+                         "the ISRCs, the catalogue number and the CD-TEXT of the original."
+                       : "Open a CUE sheet with WAV, FLAC or BIN files. Images, data discs and floppies come in later "
+                         "milestones of the roadmap.");
         notes_label_->set_text("");
     } else {
         const auto& layout = plan_->layout;
-        std::string text = path_to_utf8(cue_.filename()) + ": " + std::to_string(layout.tracks.size()) +
+        std::string text = (copy_mode_ ? std::string("The original") : path_to_utf8(cue_.filename())) + ": " +
+                           std::to_string(layout.tracks.size()) +
                            (layout.tracks.size() == 1 ? " track, " : " tracks, ") +
                            format_sector_time(cd::layout_sectors(layout) + 150);
         if (layout.cd_text && !layout.cd_text->blocks.empty()) {
@@ -519,14 +760,21 @@ void BurnPage::update_rows() {
 void BurnPage::set_state(State state) {
     state_ = state;
     const bool idle = state == State::idle;
-    open_button_->set_enabled(idle);
+    open_button_->set_enabled(idle && !copy_mode_);
+    mode_->set_enabled(idle);
+    source_list_->set_enabled(idle && !drives_.empty());
+    temp_field_->set_enabled(idle);
+    keep_box_->set_enabled(idle);
     drive_list_->set_enabled(idle && !drives_.empty());
     speed_->set_enabled(idle);
     copies_list_->set_enabled(idle);
     test_box_->set_enabled(idle);
     cd_text_box_->set_enabled(idle);
+    verify_box_->set_enabled(idle);
+    verify_button_->set_enabled(idle && !drives_.empty() && plan_.has_value() && !cue_.empty());
     offset_field_->set_enabled(idle);
-    cancel_button_->set_enabled(state == State::writing || state == State::waiting || state == State::reading);
+    cancel_button_->set_enabled(state == State::writing || state == State::waiting || state == State::reading ||
+                                state == State::verifying || state == State::copying);
     check_button_->set_enabled(idle && !drives_.empty());
     erase_button_->set_enabled(idle && !drives_.empty() && (!media_ || media_->erasable));
     next_button_->set_enabled(state == State::waiting);

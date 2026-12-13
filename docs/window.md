@@ -79,11 +79,22 @@ Burn the BIN and CUE files as a CD-ROM XA disc with a burning program. See [disc
 
 1. Click **Burn**, then **Disc or floppy**.
 2. Click **Open CUE sheet...**. The sheet can have WAV, FLAC or BIN files. Dub decodes each file one time to find its length and errors. Then the table shows the tracks: the title, the performer, the length, the pregap, the ISRC and the flags. The summary line gives the album, the length of the disc and the catalogue number. The notes below the table tell what Dub changes in the sheet, for example another file extension.
-3. Select the drive, the write speed and the number of copies. Turn on **Test write** to simulate the write: the disc stays blank. **CD-TEXT** writes the text of the sheet. Type the write offset of the drive in samples, if you know it.
+3. Select the drive, the write speed and the number of copies. Turn on **Test write** to simulate the write: the disc stays blank. **CD-TEXT** writes the text of the sheet. **Verify** reads each disc again after its write and compares it with the sheet. Type the write offset of the drive in samples, if you know it.
 4. Click **Check disc** to see the disc in the drive: blank, appendable or closed, CD-R or CD-RW, and the free space. Dub checks the disc again after each write. To erase a CD-RW, click **Erase disc...**, then **Erase quickly** (the table of contents, about a minute) or **Erase all of the disc** (as long as a write).
 5. Click **Write disc**. For more than one copy, Dub opens the tray after each disc. Put in a blank disc and click **Write next copy**. **Cancel** stops the copies.
 
 **Cancel** during a write gives a CD-R that you cannot use. See [cli.md](cli.md#audio-cds-from-a-cue-sheet) for the sheets that Dub writes.
+
+**Verify disc** compares the disc in the drive with the open sheet. Dub uses the read offset of the **Copy › CD or DVD** page. The notice tells the result, and the log below the tracks gives the shift, the MD5 of the image and of the disc, and the sectors that are not the same. See [cli.md](cli.md#verify-a-disc).
+
+## Copy an audio CD
+
+1. Click **Copy a disc** at the top of **Burn › Disc or floppy**. Or click **Copy to a disc...** on **Copy › CD or DVD**: this opens the page with the drive of the rip.
+2. Select the drive that reads the original in **Read from**, and the folder of the image. The folder must have space for the whole disc (up to 800 MB). Turn on **Keep the image** to keep `copy.bin` and `copy.cue` after the copies.
+3. Select the drive that writes, the speed, the copies, **CD-TEXT** and **Verify**, as for a CUE sheet.
+4. Click **Write disc**. Dub reads the original securely to the image, with the read offset of **Copy › CD or DVD**. The table then shows the tracks of the original. With one drive, Dub opens the tray: put in a blank disc and click **Write next copy**. With two drives, the first copy starts at once.
+
+Dub writes each copy from the image, never from encoded files. See [cli.md](cli.md#copy-an-audio-cd).
 
 ## About
 

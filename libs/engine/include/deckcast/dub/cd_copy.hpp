@@ -95,6 +95,15 @@ struct CopyReport {
                                                 const std::function<void(f64)>& progress = {},
                                                 const std::atomic<bool>* cancel = nullptr);
 
+/// Reads the audio CD in a drive to an image: the TOC, the Q sub-channel, the CD-TEXT (with
+/// CopySettings::cd_text) and the audio. See read_copy_image().
+[[nodiscard]] Result<CopyImage> read_drive_image(cd::Drive& drive, const CopySettings& settings,
+                                                 const std::function<void(f64)>& progress = {},
+                                                 const std::atomic<bool>* cancel = nullptr);
+
+/// Removes the BIN file and the CUE sheet of an image. A file that is not there is not an error.
+void remove_copy_image(const CopyImage& image) noexcept;
+
 /// Writes the image once for each copy, at once (DAO). With ask_first, it asks next_disc() for the
 /// first disc too (one drive: the original is in it). Before each next disc it opens the tray. With
 /// CopySettings::verify, it verifies each copy after its write (not after a test write). The
