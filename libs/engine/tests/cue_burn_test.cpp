@@ -5,6 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/burn.hpp>
+#include <deckcast/cd/cdtext.hpp>
 #include <deckcast/formats/cue.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -153,6 +154,50 @@ TEST(CueBurn, OneFileThreeTracks) {
     ASSERT_FALSE(steps.empty());
     EXPECT_TRUE(std::is_sorted(steps.begin(), steps.end()));
     EXPECT_DOUBLE_EQ(steps.back(), 1.0);
+}
+
+/// Checks that a CDTEXTFILE gives the CD-TEXT of the burn, with or without the header of 4 bytes, and that a sheet
+/// with a bad CDTEXTFILE uses its own text.
+TEST(CueBurn, CdTextFile) {
+    test::TestDir dir;
+    write_wav(dir.path() / "album.wav", 1, 2 * kFive);
+    cd::CdText text;
+    cd::CdTextBlock block;
+    block.language = 0x09;
+    block.album.title = "From The File";
+    block.tracks.resize(2);
+    block.tracks[0].title = "File One";
+    block.tracks[1].title = "File Two";
+    text.blocks.push_back(block);
+    auto packs = cd::encode_cd_text(text);
+    ASSERT_TRUE(packs.ok());
+    const std::string sheet =
+        "TITLE \"From The Sheet\"\r\n"
+        "CDTEXTFILE \"album.cdt\"\r\n"
+        "FILE \"album.wav\" WAVE\r\n"
+        "  TRACK 01 AUDIO\r\n"
+        "    INDEX 01 00:00:00\r\n"
+        "  TRACK 02 AUDIO\r\n"
+        "    INDEX 01 00:05:00\r\n";
+    write_text(dir.path() / "album.cue", sheet);
+    std::vector<u8> with_header{0, 0, 0, 0};
+    append(with_header, packs.value());
+    for (const auto& bytes : {packs.value(), with_header}) {
+        write_file(dir.path() / "album.cdt", bytes);
+        auto plan = read_cue_burn(dir.path() / "album.cue");
+        ASSERT_TRUE(plan.ok()) << plan.error().message;
+        ASSERT_TRUE(plan.value().layout.cd_text.has_value());
+        EXPECT_EQ(plan.value().layout.cd_text->blocks[0].album.title, "From The File");
+        EXPECT_EQ(plan.value().layout.cd_text->blocks[0].tracks[1].title, "File Two");
+        EXPECT_TRUE(plan.value().notes.empty());
+    }
+    std::filesystem::remove(dir.path() / "album.cdt");
+    auto plan = read_cue_burn(dir.path() / "album.cue");
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    ASSERT_TRUE(plan.value().layout.cd_text.has_value());
+    EXPECT_EQ(plan.value().layout.cd_text->blocks[0].album.title, "From The Sheet");
+    ASSERT_EQ(plan.value().notes.size(), 1U);
+    EXPECT_NE(plan.value().notes[0].find("CDTEXTFILE"), std::string::npos);
 }
 
 /// Checks a sheet in the EAC style with one file for each track: the pregap of track 2 is at the end

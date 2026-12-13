@@ -124,6 +124,41 @@ AlbumMetadata choose_album(const DiscInfo& disc, const std::vector<net::ReleaseI
     return album;
 }
 
+/// Puts each CD-TEXT text of the first block over the text of the album.
+AlbumMetadata cue_text_album(const DiscInfo& disc, const AlbumMetadata& album) {
+    AlbumMetadata out = album;
+    if (!disc.cd_text || disc.cd_text->blocks.empty()) {
+        return out;
+    }
+    const auto& block = disc.cd_text->blocks.front();
+    const auto set = [](std::string& field, const std::string& text) {
+        if (!text.empty()) {
+            field = text;
+        }
+    };
+    set(out.title, block.album.title);
+    set(out.artist, block.album.performer);
+    for (usize i = 0; i < block.tracks.size(); ++i) {
+        const auto& entry = block.tracks[i];
+        const int number = block.first_track + static_cast<int>(i);
+        auto it =
+            std::find_if(out.tracks.begin(), out.tracks.end(), [number](const auto& t) { return t.number == number; });
+        if (it == out.tracks.end()) {
+            TrackMetadata t;
+            t.number = number;
+            out.tracks.push_back(t);
+            it = out.tracks.end() - 1;
+        }
+        set(it->title, entry.title);
+        if (!entry.performer.empty()) {
+            it->artist = entry.performer == out.artist ? std::string{} : entry.performer;
+        }
+        set(it->composer, entry.songwriter);
+    }
+    std::sort(out.tracks.begin(), out.tracks.end(), [](const auto& a, const auto& b) { return a.number < b.number; });
+    return out;
+}
+
 /// Adds each tag that has a value.
 std::vector<std::pair<std::string, std::string>> track_tags(const AlbumMetadata& album, int number, int track_total) {
     std::vector<std::pair<std::string, std::string>> tags;

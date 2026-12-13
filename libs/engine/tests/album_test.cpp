@@ -51,6 +51,38 @@ TEST(Album, FromCdText) {
     EXPECT_EQ(album.tracks[2].number, 3);
 }
 
+/// Checks that the CD-TEXT of the disc gives the text of a CUE sheet, and that the album fills the text that it
+/// does not have.
+TEST(Album, CueTextAlbum) {
+    AlbumMetadata online = empty_album(1, 2);
+    online.title = "Online Title";
+    online.artist = "Online Artist";
+    online.date = "2001";
+    online.tracks[0].title = "Online One";
+    online.tracks[1].title = "Online Two";
+    DiscInfo disc;
+    EXPECT_EQ(cue_text_album(disc, online).title, "Online Title");
+
+    cd::CdTextBlock block;
+    block.album.title = "Disc Title";
+    cd::CdTextEntry t1;
+    t1.title = "Disc One";
+    t1.performer = "Cy";
+    t1.songwriter = "Di";
+    block.tracks = {t1, cd::CdTextEntry{}};
+    disc.cd_text = cd::CdText{};
+    disc.cd_text->blocks.push_back(block);
+    const auto album = cue_text_album(disc, online);
+    EXPECT_EQ(album.title, "Disc Title");
+    EXPECT_EQ(album.artist, "Online Artist");
+    EXPECT_EQ(album.date, "2001");
+    ASSERT_EQ(album.tracks.size(), 2U);
+    EXPECT_EQ(album.tracks[0].title, "Disc One");
+    EXPECT_EQ(album.tracks[0].artist, "Cy");
+    EXPECT_EQ(album.tracks[0].composer, "Di");
+    EXPECT_EQ(album.tracks[1].title, "Online Two");
+}
+
 /// Checks the album from a release and its matched medium.
 TEST(Album, FromRelease) {
     net::ReleaseInfo release;

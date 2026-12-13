@@ -73,6 +73,11 @@ struct AlbumMetadata {
 [[nodiscard]] AlbumMetadata choose_album(const DiscInfo& disc, const std::vector<net::ReleaseInfo>& releases,
                                          int release_index);
 
+/// Gives the album text for a CUE sheet. When the disc has CD-TEXT, the album title and performer and the title,
+/// performer and songwriter of each track come from its first block, where it has a text; the other text comes
+/// from album. The songwriter is in TrackMetadata::composer, which the CUE sheets write as SONGWRITER.
+[[nodiscard]] AlbumMetadata cue_text_album(const DiscInfo& disc, const AlbumMetadata& album);
+
 /// Gives the tags of the file of a track, with the FFmpeg key names that dc_media writes: artist,
 /// album_artist, album, title, track ("3/12"), disc, date, genre, composer, and ISRC and the
 /// MusicBrainz IDs when known. Empty values are left out. The track artist is the album artist when

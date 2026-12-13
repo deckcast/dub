@@ -175,6 +175,7 @@ int rip_disc_image(dc::cd::Drive& drive, const dub::DiscInfo& disc, const dub::A
     dub::ImageSettings image;
     image.bin = bin.value();
     image.write_sub = o.image_sub;
+    image.read_offset = o.settings.rip.read_offset;
     image.min_equal_reads = o.settings.rip.min_reads;
     image.max_reads = o.settings.rip.max_reads;
     image.overwrite = o.settings.overwrite;
@@ -196,8 +197,17 @@ int rip_disc_image(dc::cd::Drive& drive, const dub::DiscInfo& disc, const dub::A
              (r.secure() ? std::string("secure")
                          : std::to_string(r.suspicious.size()) + " suspicious and " +
                                std::to_string(r.unreadable.size()) + " unreadable sectors"));
-        if (r.later_sessions_left_out) {
-            note("The image has the first session only. The later sessions are not in it.");
+        if (r.sessions.size() > 1) {
+            note("The image has " + std::to_string(r.sessions.size()) + " sessions.");
+        }
+        if (r.no_subchannel) {
+            note("The drive does not give the sub-channel, so the image has no SUB file.");
+        }
+        if (r.read_offset != 0) {
+            note("The audio has the read offset correction of " + std::to_string(r.read_offset) + " samples.");
+        }
+        if (!r.cdt.empty()) {
+            note("The CD-TEXT of the disc is in " + r.cdt.string() + ".");
         }
     }
     std::printf("%s\n%s\n", r.bin.string().c_str(), r.cue.string().c_str());

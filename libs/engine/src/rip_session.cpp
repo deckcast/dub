@@ -906,7 +906,8 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
             cue_files.push_back(std::move(c));
         }
         report.cue = folder / (base + ".cue");
-        const auto text = make_cue_sheet(album, cue_files, settings.gap_mode, disc.mcn, std::string(program_name()));
+        const auto text = make_cue_sheet(cue_text_album(disc, album), cue_files, settings.gap_mode, disc.mcn,
+                                         std::string(program_name()));
         if (auto ok = write_text(report.cue, text); !ok.ok()) {
             return ok.error();
         }

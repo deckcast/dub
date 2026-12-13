@@ -762,6 +762,7 @@ void MainWindow::start_image_rip(const RipSettings& settings) {
     image.bin = bin.value();
     image.min_equal_reads = settings.rip.min_reads;
     image.max_reads = settings.rip.max_reads;
+    image.read_offset = settings.rip.read_offset;
     image_report_.reset();
     report_.reset();
     show_notice(ui::NoticeKind::info, "", "");
@@ -805,8 +806,14 @@ void MainWindow::apply_image_report(Result<ImageReport> report) {
     progress_->set_done(true);
     progress_text_->set_text("Done");
     std::string files = "Files: " + path_to_utf8(r.cue) + ".";
-    if (r.later_sessions_left_out) {
-        files += " The image has the first session only.";
+    if (r.sessions.size() > 1) {
+        files += " The image has " + std::to_string(r.sessions.size()) + " sessions.";
+    }
+    if (r.no_subchannel) {
+        files += " The drive does not give the sub-channel, so there is no SUB file.";
+    }
+    if (!r.cdt.empty()) {
+        files += " The CD-TEXT is in the CDT file.";
     }
     if (r.secure()) {
         show_notice(ui::NoticeKind::success, "The disc image is secure", files);

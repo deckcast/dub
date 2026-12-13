@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/cdtext.hpp>
 #include "deckcast/dub/disc_image.hpp"
 #include "raw_disc.hpp"
 #include "test_dir.hpp"
@@ -14,6 +15,7 @@ namespace dc::dub {
 namespace {
 
 using test::RawDisc;
+using test::sector_byte;
 using test::TestDir;
 
 /// Gives the sync pattern and the header of a data sector with a mode.
@@ -183,13 +185,12 @@ TEST(DiscImage, OneReadMode) {
     settings.block_sectors = 25;
     auto report = rip_image(raw, cd_i_disc(100), {}, settings);
     ASSERT_TRUE(report.ok());
-    EXPECT_EQ(raw.reads(), 4);
+    EXPECT_EQ(raw.reads(), 5);  // The probe of the sub-channel, then four blocks.
     expect_image(report.value().bin, raw, 100);
 }
 
-/// Checks that an enhanced CD gives the first session only.
-TEST(DiscImage, LeavesOutLaterSessions) {
-    TestDir dir;
+/// Makes the disc facts of an enhanced CD: an audio track of 300 sectors, then a data track in session 2 at 12000.
+DiscInfo enhanced_disc() {
     DiscInfo disc;
     cd::TocTrack a1;
     a1.number = 1;
@@ -201,15 +202,168 @@ TEST(DiscImage, LeavesOutLaterSessions) {
     disc.toc.tracks = {a1, d2};
     disc.toc.leadout = 13000;
     disc.toc.session_leadouts = {300, 13000};
+    return disc;
+}
+
+/// Checks that an enhanced CD gives all sessions: the BIN holds them one after the other, and the CUE sheet gives
+/// the sessions and the gap between them.
+TEST(DiscImage, RipsAllSessions) {
+    TestDir dir;
     RawDisc raw(13000);
+    raw.set_header(12000, data_header(2));
     ImageSettings settings;
     settings.bin = dir.path() / "enhanced.bin";
     settings.write_sub = false;
-    auto report = rip_image(raw, disc, {}, settings);
-    ASSERT_TRUE(report.ok());
-    EXPECT_TRUE(report.value().later_sessions_left_out);
-    EXPECT_EQ(report.value().sectors, 300);
-    EXPECT_EQ(report.value().cue_text.find("TRACK 02"), std::string::npos);
+    auto report = rip_image(raw, enhanced_disc(), {}, settings);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const auto& r = report.value();
+    EXPECT_EQ(r.sectors, 1300);
+    EXPECT_EQ(r.sessions, (std::vector<std::pair<s32, s32>>{{0, 300}, {12000, 1000}}));
+    ASSERT_EQ(r.modes.size(), 2U);
+    EXPECT_EQ(r.modes[1], ImageTrackMode::mode2);
+    const auto bytes = test::read_file(r.bin);
+    ASSERT_EQ(bytes.size(), 1300U * cd::sector_bytes);
+    for (const auto& [lba, file] :
+         {std::pair{0, 0}, std::pair{299, 299}, std::pair{12000, 300}, std::pair{12999, 1299}}) {
+        const auto expected = raw.sector(lba);
+        EXPECT_EQ(
+            std::memcmp(bytes.data() + static_cast<usize>(file) * cd::sector_bytes, expected.data(), expected.size()),
+            0)
+            << "sector " << lba;
+    }
+    // The gap is 11700 sectors: the lead-out of 7050, the lead-in of 4500 and the pregap of 150.
+    EXPECT_EQ(r.cue_text,
+              "FILE \"enhanced.bin\" BINARY\r\n"
+              "REM SESSION 01\r\n"
+              "  TRACK 01 AUDIO\r\n"
+              "    INDEX 01 00:00:00\r\n"
+              "REM LEAD-OUT 01:34:00\r\n"
+              "REM SESSION 02\r\n"
+              "REM LEAD-IN 01:00:00\r\n"
+              "  TRACK 02 MODE2/2352\r\n"
+              "    PREGAP 00:02:00\r\n"
+              "    INDEX 01 00:04:00\r\n");
+}
+
+/// Checks that a drive that cannot read the sub-channel gives the image without the SUB file.
+TEST(DiscImage, NoSubchannel) {
+    TestDir dir;
+    RawDisc raw(50);
+    raw.refuse_raw_subchannel();
+    ImageSettings settings;
+    settings.bin = dir.path() / "plain.bin";
+    auto report = rip_image(raw, cd_i_disc(50), {}, settings);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_TRUE(report.value().no_subchannel);
+    EXPECT_TRUE(report.value().sub.empty());
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "plain.sub"));
+    expect_image(report.value().bin, raw, 50);
+}
+
+/// Checks the read offset correction: the audio moves by four bytes for each sample, with zeros at the edge, and
+/// the data track does not move.
+TEST(DiscImage, CorrectsTheReadOffset) {
+    for (const s32 offset : {6, -30}) {
+        TestDir dir;
+        DiscInfo disc;
+        cd::TocTrack a1;
+        a1.number = 1;
+        cd::TocTrack a2;
+        a2.number = 2;
+        a2.lba = 20;
+        cd::TocTrack d3;
+        d3.number = 3;
+        d3.audio = false;
+        d3.lba = 40;
+        disc.toc.tracks = {a1, a2, d3};
+        disc.toc.leadout = 50;
+        RawDisc raw(50);
+        ImageSettings settings;
+        settings.bin = dir.path() / "audio.bin";
+        settings.write_sub = false;
+        settings.read_offset = offset;
+        auto report = rip_image(raw, disc, {}, settings);
+        ASSERT_TRUE(report.ok()) << report.error().message;
+        EXPECT_EQ(report.value().read_offset, offset);
+        const auto bytes = test::read_file(report.value().bin);
+        ASSERT_EQ(bytes.size(), 50U * cd::sector_bytes);
+        const auto disc_byte = [&](s64 p) {
+            return sector_byte(static_cast<s32>(p / 2352), static_cast<usize>(p % 2352));
+        };
+        const s64 audio_end = s64{40} * cd::sector_bytes;
+        const s64 shift = s64{offset} * 4;
+        for (s64 p = 0; p < audio_end; ++p) {
+            const s64 src = p + shift;
+            const u8 expected = src >= 0 && src < audio_end ? disc_byte(src) : u8{0};
+            ASSERT_EQ(bytes[static_cast<usize>(p)], expected) << "offset " << offset << " byte " << p;
+        }
+        for (s64 p = audio_end; p < static_cast<s64>(bytes.size()); ++p) {
+            ASSERT_EQ(bytes[static_cast<usize>(p)], disc_byte(p)) << "offset " << offset << " byte " << p;
+        }
+    }
+}
+
+/// Checks the CD-TEXT of an image: the CDT file has the packs of the disc, and the CUE sheet has its text and a
+/// CDTEXTFILE line.
+TEST(DiscImage, KeepsTheCdText) {
+    TestDir dir;
+    DiscInfo disc;
+    cd::TocTrack a1;
+    a1.number = 1;
+    cd::TocTrack a2;
+    a2.number = 2;
+    a2.lba = 30;
+    disc.toc.tracks = {a1, a2};
+    disc.toc.leadout = 60;
+    cd::CdTextBlock block;
+    block.language = 0x09;
+    block.album.title = "Disc Title";
+    block.album.performer = "Ann";
+    cd::CdTextEntry t1;
+    t1.title = "One";
+    t1.performer = "Ann";
+    t1.songwriter = "Bo";
+    cd::CdTextEntry t2;
+    t2.title = "Two";
+    t2.performer = "Ann";
+    block.tracks = {t1, t2};
+    disc.cd_text = cd::CdText{};
+    disc.cd_text->blocks.push_back(block);
+    AlbumMetadata online = empty_album(1, 2);
+    online.title = "Online Title";
+    RawDisc raw(60);
+    ImageSettings settings;
+    settings.bin = dir.path() / "album.bin";
+    settings.write_sub = false;
+    auto report = rip_image(raw, disc, online, settings);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const auto& r = report.value();
+    EXPECT_EQ(r.cdt, dir.path() / "album.cdt");
+    EXPECT_EQ(r.cue_text,
+              "PERFORMER \"Ann\"\r\n"
+              "TITLE \"Disc Title\"\r\n"
+              "CDTEXTFILE \"album.cdt\"\r\n"
+              "FILE \"album.bin\" BINARY\r\n"
+              "  TRACK 01 AUDIO\r\n"
+              "    TITLE \"One\"\r\n"
+              "    SONGWRITER \"Bo\"\r\n"
+              "    INDEX 01 00:00:00\r\n"
+              "  TRACK 02 AUDIO\r\n"
+              "    TITLE \"Two\"\r\n"
+              "    INDEX 01 00:00:30\r\n");
+    const auto packs = test::read_file(r.cdt);
+    ASSERT_FALSE(packs.empty());
+    EXPECT_EQ(packs.size() % cd::cd_text_pack_size, 0U);
+    std::vector<u8> response(4, 0);
+    response[0] = static_cast<u8>((packs.size() + 2) >> 8U);
+    response[1] = static_cast<u8>((packs.size() + 2) & 0xFFU);
+    response.insert(response.end(), packs.begin(), packs.end());
+    const auto text = cd::parse_cd_text(response);
+    ASSERT_TRUE(text.ok());
+    ASSERT_EQ(text.value().blocks.size(), 1U);
+    EXPECT_EQ(text.value().blocks[0].album.title, "Disc Title");
+    EXPECT_EQ(text.value().blocks[0].tracks[0].songwriter, "Bo");
+    EXPECT_EQ(text.value().bad_packs, 0);
 }
 
 /// Checks that files that exist stop the rip, and that cancel removes the part files.

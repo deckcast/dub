@@ -322,6 +322,26 @@ void BM_RipImageMinute(benchmark::State& state) {
 }
 BENCHMARK(BM_RipImageMinute)->Unit(benchmark::kMillisecond);
 
+/// Measures a disc image of one minute of audio with one read of each sector and the read offset correction, which
+/// moves each byte of the BIN file once more.
+void BM_RipImageOffsetMinute(benchmark::State& state) {
+    BenchDir dir("dub_bench_image_offset");
+    dub::test::RawDisc disc(kMinute);
+    dub::DiscInfo info;
+    info.toc = minute_toc(true);
+    dub::ImageSettings settings;
+    settings.bin = dir.path() / "disc.bin";
+    settings.overwrite = true;
+    settings.write_sub = false;
+    settings.min_equal_reads = 1;
+    settings.read_offset = 667;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::rip_image(disc, info, {}, settings));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * kMinute * 2352);
+}
+BENCHMARK(BM_RipImageOffsetMinute)->Unit(benchmark::kMillisecond);
+
 /// Encodes a 16Base Photo CD picture (3072 x 2048 RGB, 18 MiB) as a PNG file in memory. The Photo CD copy does this
 /// for each picture at the largest size. The picture is a gradient with texture, as a scan has.
 void BM_PhotoCdPng16Base(benchmark::State& state) {
