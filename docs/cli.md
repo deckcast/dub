@@ -192,6 +192,20 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 
 BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast, CDR and DMG keep only the user data of the first data track. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
 
+### Files of a disc image
+
+`deckcast-dub-cli files IMAGE [PATH]` lists a folder of a disc image (default: the root folder). `deckcast-dub-cli extract IMAGE [PATH...]` writes files and folders of the image into the folder of `--out` (default: the current folder). Without a PATH, `extract` writes all files. The image can be each container that `convert` reads. The program does not change the image.
+
+The program opens the last session that has a data track, because that session also holds the files of the earlier sessions. On a UDF bridge volume it reads UDF. On an ISO 9660 volume it reads the Rock Ridge names, then the Joliet names, then the ISO 9660 names.
+
+| Option | Effect |
+| --- | --- |
+| `--session N` | Open the file system of session N |
+| `--iso` | Read ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF |
+| `--recursive`, `-r` | `files`: also list the folders below |
+
+`extract` writes a symbolic link (Rock Ridge) as a small text file that holds the target. A name that is not safe on the computer (for example `..` or a name with `/`, `\` or `:`) gets `_` in place of the bad characters. When a file cannot be read, the program names it and goes on; the exit status is then 2. For example: `deckcast-dub-cli extract game.cue /DATA --out ~/game`.
+
 ### Read a disc to an image
 
 `deckcast-dub-cli read OUTPUT` reads the disc in the drive to an image file (Read mode). The extension of OUTPUT selects the format, or use `--format`.

@@ -15,6 +15,7 @@
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -56,6 +57,8 @@ enum class Command {
     check_image,    ///< Give the checksums of each track of a disc image, and check them against DAT files.
     checksum,       ///< Write checksum files of files and folders, or check the files of checksum files.
     menus,          ///< Show, add or remove the "Checksums with DeckCast Dub" item of the file manager menus.
+    files,          ///< List the files of a disc image (the image browser).
+    extract,        ///< Extract files and folders of a disc image (the image browser).
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -159,7 +162,11 @@ struct Options {
     /// The settings of the convert-audio command: the inputs come from the arguments, the folder from --out, and the
     /// rest from --format, --rate, --bits, --dither, --bitrate, --dsd-rate, --no-tags and --overwrite.
     AudioConvertSettings audio_convert;
-    bool out_given{false};  ///< True when --out gives the output folder.
+    bool out_given{false};                  ///< True when --out gives the output folder.
+    std::filesystem::path browse_image;     ///< files and extract: the disc image.
+    std::vector<std::string> browse_paths;  ///< files and extract: the paths in the image. Empty: the root folder.
+    BrowseOptions browse;                   ///< files and extract: --session and --iso.
+    bool browse_recursive{false};           ///< files --recursive: list the folders below too.
 };
 
 /// Gives the usage text.

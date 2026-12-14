@@ -151,6 +151,9 @@ std::string usage() {
            "  read OUTPUT    Read the disc in the drive to an image file (Read mode). A CD gives BIN/CUE,\n"
            "                 CloneCD, Alcohol, Nero, ISO, Toast, CDR or DMG; a DVD or a BD gives an ISO file.\n"
            "                 The extension of OUTPUT selects the format. A log file is written next to it\n"
+           "  files IMAGE [PATH]  List a folder of a disc image (default: the root folder): UDF, ISO 9660,\n"
+           "                 Joliet or Rock Ridge, from the last data session\n"
+           "  extract IMAGE [PATH...]  Extract files and folders of a disc image (default: all) into --out\n"
            "  convert-audio FILE...  Convert audio files (also DSF and DSDIFF) to FLAC, ALAC, WAV, AIFF, MP3,\n"
            "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
            "  check-image IMAGE  Give the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image (or of\n"
@@ -253,6 +256,11 @@ std::string usage() {
            "                       smaller than 4 GiB (always done when it is 4 GiB or more)\n"
            "  --no-verify          Do not read each drive again after the write\n"
            "  --yes                Do not ask before the write\n"
+           "\n"
+           "Options of files and extract (extract also takes --out and --quiet):\n"
+           "  --session N          Open the file system of session N (default: the last data session)\n"
+           "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
+           "  --recursive, -r      files: also list the folders below\n"
            "\n"
            "Options of convert (with --overwrite and --quiet):\n"
            "  --format F           bin-cue, ccd, mds, nrg, iso, toast, cdr, dmg or dmg-raw (default: from the\n"
@@ -456,6 +464,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "check-image needs the disc image");
             }
             o.check_image = args[1];
+        } else if (c == "files" || c == "extract") {
+            o.command = c == "files" ? Command::files : Command::extract;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, c + " needs the disc image");
+            }
+            o.browse_image = args[1];
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -488,6 +502,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         if (o.command == Command::check_image) {
             i = 2;
+        }
+        if (o.command == Command::files || o.command == Command::extract) {
+            for (i = 2; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.browse_paths.push_back(args[i]);
+            }
+            if (o.command == Command::files && o.browse_paths.size() > 1) {
+                return fail(ErrorCode::invalid_argument, "files takes one path in the image");
+            }
         }
         if (o.command == Command::menus && args.size() >= 2 && !args[1].starts_with("-")) {
             i = 2;
@@ -1146,6 +1168,20 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.database = v.value();
         } else if (a == "--keep-wav") {
             o.settings.keep_wav = true;
+        } else if (a == "--session" && (o.command == Command::files || o.command == Command::extract)) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 1, 99);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--session needs a number from 1 to 99");
+            }
+            o.browse.session = *n;
+        } else if (a == "--iso" && (o.command == Command::files || o.command == Command::extract)) {
+            o.browse.prefer_iso = true;
+        } else if ((a == "--recursive" || a == "-r") && o.command == Command::files) {
+            o.browse_recursive = true;
         } else if (a == "--overwrite") {
             o.settings.overwrite = true;
             o.convert.overwrite = true;
