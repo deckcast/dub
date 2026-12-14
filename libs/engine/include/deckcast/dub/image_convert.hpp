@@ -51,17 +51,19 @@ enum class ImageOutput {
     vmdk,         ///< A sparse VMware disk (.vmdk) of the user data.
     vdi,          ///< A dynamic VirtualBox disk (.vdi) of the user data.
     qcow2,        ///< A QEMU disk (.qcow2, version 3) of the user data.
+    isobuster,    ///< IsoBuster: an IBP file and an IBQ file with all sessions and tracks.
 };
 
 /// The containers, in the order of the format list of the page. The page keeps the index of its choice, so new
 /// containers go at the end.
-inline constexpr std::array<ImageOutput, 24> kImageOutputs{
+inline constexpr std::array<ImageOutput, 25> kImageOutputs{
     ImageOutput::bin_cue,  ImageOutput::clonecd,     ImageOutput::alcohol,   ImageOutput::nero,
     ImageOutput::iso,      ImageOutput::toast,       ImageOutput::cdr,       ImageOutput::dmg,
     ImageOutput::dmg_raw,  ImageOutput::discjuggler, ImageOutput::dmg_bzip2, ImageOutput::dmg_lzfse,
     ImageOutput::dmg_lzma, ImageOutput::cso,         ImageOutput::zso,       ImageOutput::dax,
     ImageOutput::gzip,     ImageOutput::bzip2,       ImageOutput::zip,       ImageOutput::vhd,
-    ImageOutput::vhdx,     ImageOutput::vmdk,        ImageOutput::vdi,       ImageOutput::qcow2};
+    ImageOutput::vhdx,     ImageOutput::vmdk,        ImageOutput::vdi,       ImageOutput::qcow2,
+    ImageOutput::isobuster};
 
 /// Gives the name of a container for the command line: "bin-cue", "ccd", "mds", "nrg", "iso", "toast", "cdr", "dmg"
 /// or "dmg-raw".
@@ -79,8 +81,8 @@ inline constexpr std::array<ImageOutput, 24> kImageOutputs{
 /// Reads a name of image_output_key(). It fails with invalid_argument for another name.
 [[nodiscard]] Result<ImageOutput> parse_image_output(std::string_view key);
 
-/// Gives the container of an output file from its extension: .cue, .ccd, .mds, .nrg, .iso, .toast, .cdr or .dmg. Other
-/// extensions give no value.
+/// Gives the container of an output file from its extension, for example .cue, .ccd, .mds, .nrg, .ibp, .iso or .dmg.
+/// Other extensions give no value.
 [[nodiscard]] std::optional<ImageOutput> image_output_from_path(const std::filesystem::path& file);
 
 /// The settings of a conversion.

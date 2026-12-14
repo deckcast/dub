@@ -10,6 +10,7 @@
 #include <deckcast/fs/clonecd.hpp>
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/nero.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
@@ -33,7 +34,7 @@ struct OutputInfo {
 };
 
 /// The facts of all containers, in the order of the enumeration.
-constexpr std::array<OutputInfo, 24> kOutputs{{
+constexpr std::array<OutputInfo, 25> kOutputs{{
     {ImageOutput::bin_cue, "bin-cue", "BIN/CUE (BIN and CUE)", ".cue"},
     {ImageOutput::clonecd, "ccd", "CloneCD (CCD, IMG, SUB)", ".ccd"},
     {ImageOutput::alcohol, "mds", "Alcohol 120% (MDS, MDF)", ".mds"},
@@ -58,6 +59,7 @@ constexpr std::array<OutputInfo, 24> kOutputs{{
     {ImageOutput::vmdk, "vmdk", "VMware disk (VMDK)", ".vmdk"},
     {ImageOutput::vdi, "vdi", "VirtualBox disk (VDI)", ".vdi"},
     {ImageOutput::qcow2, "qcow2", "QEMU disk (QCOW2)", ".qcow2"},
+    {ImageOutput::isobuster, "ibp", "IsoBuster (IBP, IBQ)", ".ibp"},
 }};
 
 /// Gives the facts of a container.
@@ -91,7 +93,8 @@ bool user_data_only(ImageOutput output) noexcept {
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:
         case ImageOutput::nero:
-        case ImageOutput::discjuggler: return false;
+        case ImageOutput::discjuggler:
+        case ImageOutput::isobuster: return false;
     }
     return false;
 }
@@ -148,6 +151,7 @@ std::vector<std::filesystem::path> output_files(const std::filesystem::path& mai
             files.push_back(with(".sub"));
             break;
         case ImageOutput::alcohol: files.push_back(with(".mdf")); break;
+        case ImageOutput::isobuster: files.push_back(with(".ibq")); break;
         default: break;
     }
     return files;
@@ -285,6 +289,20 @@ std::vector<std::string> image_output_losses(const fs::DiscLayout& layout, bool 
         }
         if (!layout.cd_text.empty()) {
             out.emplace_back("The CD-TEXT is not kept: the CDI writer does not write it.");
+        }
+    }
+    if (format == ImageOutput::isobuster) {
+        if (subchannel) {
+            out.emplace_back("The sub-channel is not kept: the IBQ file has 2048 or 2352-byte sectors.");
+        }
+        if (!layout.catalog.empty()) {
+            out.emplace_back("The catalogue number is not kept: an IBP file has no place for it.");
+        }
+        if (isrc) {
+            out.emplace_back("The ISRC codes are not kept: an IBP file has no place for them.");
+        }
+        if (indexes) {
+            out.emplace_back("Index 2 and higher are not kept: an IBP file has no place for them.");
         }
     }
     if (format == ImageOutput::alcohol) {
@@ -517,6 +535,7 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
         case ImageOutput::toast:
         case ImageOutput::cdr: written = fs::write_user_data_image(main, image, step, cancel); break;
         case ImageOutput::discjuggler: written = fs::write_discjuggler(main, image, step, cancel); break;
+        case ImageOutput::isobuster: written = fs::write_ibp(main, image, {}, step, cancel); break;
         case ImageOutput::dmg:
         case ImageOutput::dmg_raw:
         case ImageOutput::dmg_bzip2:
