@@ -656,4 +656,40 @@ TEST(Options, Menus) {
     EXPECT_FALSE(parse_options({"menus", "add"}).ok());
 }
 
+/// Reads the forensic and forensic-verify commands and their options, and refuses bad values.
+TEST(Options, ForensicImages) {
+    auto o = parse_options({"forensic", "disc.cue", "case/disc.Ex01", "--compression", "best", "--segment", "650",
+                            "--case", "2026-77", "--evidence", "1", "--examiner", "Sam", "--description", "CD",
+                            "--notes", "Seized", "--quiet"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::forensic);
+    EXPECT_EQ(o.value().forensic_source, "disc.cue");
+    EXPECT_EQ(o.value().forensic_output, "case/disc.Ex01");
+    EXPECT_FALSE(o.value().forensic_format_given);
+    EXPECT_EQ(o.value().forensic.compression, fs::EwfCompression::best);
+    EXPECT_EQ(o.value().forensic.segment_bytes, 650ULL << 20U);
+    EXPECT_EQ(o.value().forensic.info.case_number, "2026-77");
+    EXPECT_EQ(o.value().forensic.info.evidence_number, "1");
+    EXPECT_EQ(o.value().forensic.info.examiner, "Sam");
+    EXPECT_EQ(o.value().forensic.info.description, "CD");
+    EXPECT_EQ(o.value().forensic.info.notes, "Seized");
+    EXPECT_TRUE(o.value().quiet);
+
+    auto l = parse_options({"forensic", "folder", "out", "--format", "L01"});
+    ASSERT_TRUE(l.ok()) << l.error().message;
+    EXPECT_TRUE(l.value().forensic_format_given);
+    EXPECT_EQ(l.value().forensic.format, ForensicFormat::l01);
+
+    auto v = parse_options({"forensic-verify", "case/disc.E01"});
+    ASSERT_TRUE(v.ok()) << v.error().message;
+    EXPECT_EQ(v.value().command, Command::forensic_verify);
+    EXPECT_EQ(v.value().forensic_output, "case/disc.E01");
+
+    EXPECT_FALSE(parse_options({"forensic", "only-one"}).ok());
+    EXPECT_FALSE(parse_options({"forensic-verify"}).ok());
+    EXPECT_FALSE(parse_options({"forensic", "a", "b", "--format", "vmdk"}).ok());
+    EXPECT_FALSE(parse_options({"forensic", "a", "b", "--compression", "max"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--examiner", "Sam"}).ok());
+}
+
 }  // namespace dc::dub::cli

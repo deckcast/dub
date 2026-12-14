@@ -152,7 +152,8 @@ std::string usage() {
            "                 CloneCD, Alcohol, Nero, ISO, Toast, CDR or DMG; a DVD or a BD gives an ISO file.\n"
            "                 The extension of OUTPUT selects the format. A log file is written next to it\n"
            "  files IMAGE [PATH]  List a folder of a disc image (default: the root folder): UDF, ISO 9660,\n"
-           "                 Joliet or Rock Ridge, from the last data session. --disc in the place of\n"
+           "                 Joliet, Rock Ridge or HFS, from the last data session, or the files of an\n"
+           "                 L01 or Lx01 forensic image. --disc in the place of\n"
            "                 IMAGE reads the disc in the drive (CD, DVD or BD)\n"
            "  extract IMAGE [PATH...]  Extract files and folders of a disc image or, with --disc, of the\n"
            "                 disc in the drive (default: all) into --out\n"
@@ -160,6 +161,10 @@ std::string usage() {
            "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
            "  check-image IMAGE  Give the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image (or of\n"
            "                 an ISO file), and check them against Redump, TOSEC or No-Intro DAT files\n"
+           "  forensic SOURCE OUTPUT  Write a forensic image: a disc image as E01 or Ex01, or a folder or a file\n"
+           "                 as L01. The extension of OUTPUT or --format selects the format\n"
+           "  forensic-verify IMAGE  Check an E01, Ex01, L01 or Lx01 image: each chunk, the stored MD5 and\n"
+           "                 SHA-1 digests and, for L01, the MD5 digest of each file\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -287,6 +292,12 @@ std::string usage() {
            "  --dat PATH           A DAT file (Logiqx XML or clrmamepro), or a folder of DAT files. Give it\n"
            "                       more than once for more DATs\n"
            "  --checksum LIST      Also give these checksums of each track (the names of convert --checksum)\n"
+           "\n"
+           "Options of forensic (with --quiet):\n"
+           "  --format F           e01 (default), ex01 or l01. Default: the extension of OUTPUT\n"
+           "  --compression C      none, fast (default) or best\n"
+           "  --segment MB         The largest segment file in MiB (default: 1500)\n"
+           "  --case, --evidence, --examiner, --description, --notes TEXT  The case facts\n"
            "\n"
            "Options of checksum (with --quiet):\n"
            "  --checksum LIST      The checksums to write (the names of convert --checksum; default: sha256)\n"
@@ -476,6 +487,19 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 o.browse_image = args[1];
             }
+        } else if (c == "forensic") {
+            o.command = Command::forensic;
+            if (args.size() < 3 || args[1].starts_with("-") || args[2].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "forensic needs the source and the output image");
+            }
+            o.forensic_source = args[1];
+            o.forensic_output = args[2];
+        } else if (c == "forensic-verify") {
+            o.command = Command::forensic_verify;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "forensic-verify needs the image (.E01, .Ex01 or .L01)");
+            }
+            o.forensic_output = args[1];
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -506,8 +530,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         if (o.command == Command::convert) {
             i = 3;
         }
-        if (o.command == Command::check_image) {
+        if (o.command == Command::check_image || o.command == Command::forensic_verify) {
             i = 2;
+        }
+        if (o.command == Command::forensic) {
+            i = 3;
         }
         if (o.command == Command::files || o.command == Command::extract) {
             for (i = 2; i < args.size() && !args[i].starts_with("-"); ++i) {
@@ -780,6 +807,51 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "--name needs a file name without a folder");
             }
             (o.command == Command::build ? o.data_build_name : o.photo_cd_name) = v.value();
+        } else if (a == "--format" && o.command == Command::forensic) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto format = forensic_format_from_name(v.value());
+            if (!format) {
+                return fail(ErrorCode::invalid_argument, "--format must be e01, ex01 or l01");
+            }
+            o.forensic.format = *format;
+            o.forensic_format_given = true;
+        } else if (a == "--compression" && o.command == Command::forensic) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() == "none") {
+                o.forensic.compression = fs::EwfCompression::none;
+            } else if (v.value() == "fast") {
+                o.forensic.compression = fs::EwfCompression::fast;
+            } else if (v.value() == "best") {
+                o.forensic.compression = fs::EwfCompression::best;
+            } else {
+                return fail(ErrorCode::invalid_argument, "--compression must be none, fast or best");
+            }
+        } else if (a == "--segment" && o.command == Command::forensic) {
+            auto n = number(a, 1, 1 << 20);
+            if (!n.ok()) {
+                return n.error();
+            }
+            o.forensic.segment_bytes = static_cast<u64>(n.value()) << 20U;
+        } else if ((a == "--case" || a == "--evidence" || a == "--examiner" || a == "--description" ||
+                    a == "--notes") &&
+                   o.command == Command::forensic) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto& info = o.forensic.info;
+            auto& field = a == "--case"          ? info.case_number
+                          : a == "--evidence"    ? info.evidence_number
+                          : a == "--examiner"    ? info.examiner
+                          : a == "--description" ? info.description
+                                                 : info.notes;
+            field = v.value();
         } else if (a == "--label" && o.command == Command::build) {
             auto v = value(a);
             if (!v.ok()) {

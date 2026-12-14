@@ -104,7 +104,8 @@ void ExploreFilesPage::build() {
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Files", ui::TextRole::heading);
-    image_field_ = &header.emplace<ui::TextField>("", "Disc image (.iso, .cue, .ccd, .mds, .nrg, .cdi, .toast, .dmg)");
+    image_field_ =
+        &header.emplace<ui::TextField>("", "Disc image (.iso, .cue, .ccd, .mds, .nrg, .cdi, .toast, .dmg, .E01, .L01)");
     image_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
@@ -529,6 +530,7 @@ void ExploreFilesPage::choose_image() {
     options.title = "Open a disc image";
     options.filters = {
         {"Disc images", {"*.iso", "*.cue", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.toast", "*.cdr", "*.dmg", "*.img"}},
+        {"Forensic images", {"*.E01", "*.e01", "*.Ex01", "*.ex01", "*.L01", "*.l01", "*.Lx01", "*.lx01"}},
         {"All files", {"*"}}};
     if (!image_.empty()) {
         options.folder = image_.parent_path();

@@ -9,6 +9,7 @@
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 
@@ -136,14 +137,18 @@ bool entry_before(const fs::Entry& a, const fs::Entry& b) {
 
 }  // namespace
 
-/// The open volume: ISO 9660 (with Joliet or Rock Ridge), UDF or HFS.
+/// The open volume: ISO 9660 (with Joliet or Rock Ridge), UDF, HFS or the files of logical evidence (L01).
 struct ImageBrowser::Volume {
-    std::optional<fs::IsoVolume> iso;  ///< The ISO 9660 volume, when the browser reads it.
-    std::optional<fs::UdfVolume> udf;  ///< The UDF volume, when the browser reads it.
-    std::optional<fs::HfsVolume> hfs;  ///< The HFS volume, when the browser reads it.
+    std::optional<fs::IsoVolume> iso;              ///< The ISO 9660 volume, when the browser reads it.
+    std::optional<fs::UdfVolume> udf;              ///< The UDF volume, when the browser reads it.
+    std::optional<fs::HfsVolume> hfs;              ///< The HFS volume, when the browser reads it.
+    std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
 
     /// Gives the root folder of the open volume.
     [[nodiscard]] fs::Entry root() const {
+        if (logical) {
+            return logical->root();
+        }
         if (iso) {
             return iso->root();
         }
@@ -151,6 +156,9 @@ struct ImageBrowser::Volume {
     }
     /// Lists a folder of the open volume.
     [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) {
+        if (logical) {
+            return logical->list(folder);
+        }
         if (iso) {
             return iso->list(folder);
         }
@@ -158,6 +166,9 @@ struct ImageBrowser::Volume {
     }
     /// Reads bytes of a file of the open volume.
     [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) {
+        if (logical) {
+            return logical->read(file, offset, out);
+        }
         if (iso) {
             return iso->read(file, offset, out);
         }
@@ -173,6 +184,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::rock_ridge: return "Rock Ridge";
         case BrowseFileSystem::udf: return "UDF";
         case BrowseFileSystem::hfs: return "HFS";
+        case BrowseFileSystem::logical: return "EnCase logical evidence";
     }
     return "ISO 9660";
 }
@@ -388,6 +400,10 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
     const auto format = fs::detect_image_format(image);
     auto disc = fs::open_disc_image(image);
     if (!disc.ok()) {
+        // Logical evidence (L01, Lx01) has files and no sectors: core gives no disc image for it.
+        if (format == fs::ImageFormat::ewf && disc.error().code == ErrorCode::unsupported) {
+            return ImageBrowser::open_logical_browser(image);
+        }
         return disc.error();
     }
     const auto& layout = disc.value()->layout();
@@ -434,6 +450,24 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
     if (auto opened = browser->open_volume(static_cast<u64>(t.start), options); !opened.ok()) {
         return opened.error();
     }
+    return browser;
+}
+
+/// Opens the files of logical evidence. The evidence has one "session" and no data track.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_logical_browser(const std::filesystem::path& image) {
+    auto evidence = fs::LogicalEvidence::open(image);
+    if (!evidence.ok()) {
+        return evidence.error();
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    auto& info = browser->info_;
+    const auto& ewf = evidence.value()->image().info();
+    info.format = fs::ImageFormat::ewf;
+    info.file_system = BrowseFileSystem::logical;
+    info.label = !ewf.info.description.empty() ? ewf.info.description : ewf.info.evidence_number;
+    info.track = 0;
+    info.blocks = (ewf.media_bytes + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    browser->volume_->logical = std::move(evidence.value());
     return browser;
 }
 
