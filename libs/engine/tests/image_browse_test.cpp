@@ -32,6 +32,7 @@
 #include "exfat_image.hpp"
 #include "hfs_image.hpp"
 #include "hfsplus_image.hpp"
+#include "stuffit_writer.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {
@@ -1040,6 +1041,42 @@ TEST(ImageBrowser, OpensTheFilesOfAnArchive) {
     EXPECT_TRUE(all.value().failed.empty());
     EXPECT_EQ(read_file(dir.path() / "all" / "Documents" / "Photos" / "beach.jpg"), files.photo);
     EXPECT_EQ(read_file(dir.path() / "all" / "README.TXT"), files.readme);
+}
+
+/// Opens a StuffIt archive with a folder and a file of method 13, and extracts it with the resource fork.
+TEST(ImageBrowser, OpensAStuffItArchive) {
+    TestDir dir;
+    std::vector<fs::test::SitItem> items(3);
+    items[0].name = "Game";
+    items[0].kind = 1;
+    items[1].name = "Sim Game";
+    items[1].type = "APPL";
+    items[1].creator = "MACS";
+    items[1].data.method = 13;
+    items[1].data.plain = pattern(20000, 6);
+    items[1].data.packed = fs::test::sit_method13(items[1].data.plain);
+    items[1].resource.plain = pattern(500, 7);
+    items[2].kind = 2;
+    const auto sit = fs::test::make_classic_sit(items);
+    std::ofstream(dir.path() / "game.sit", std::ios::binary)
+        .write(reinterpret_cast<const char*>(sit.data()), static_cast<std::streamsize>(sit.size()));
+    auto browser = open_image_browser(dir.path() / "game.sit");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::archive);
+    EXPECT_EQ(b.info().archive_format, "StuffIt");
+    auto game = b.list("/Game");
+    ASSERT_TRUE(game.ok()) << game.error().message;
+    ASSERT_EQ(game.value().size(), 2U);
+    EXPECT_EQ(game.value()[1].name, "Sim Game");
+    EXPECT_EQ(game.value()[1].size, items[1].data.plain.size());
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_TRUE(all.value().failed.empty());
+    EXPECT_EQ(read_file(dir.path() / "out" / "Game" / "Sim Game"), items[1].data.plain);
+    const auto twin = read_file(dir.path() / "out" / "Game" / "._Sim Game");
+    ASSERT_EQ(twin.size(), 82U + items[1].resource.plain.size());
+    EXPECT_TRUE(std::equal(items[1].resource.plain.begin(), items[1].resource.plain.end(), twin.begin() + 82));
 }
 
 /// Opens a MacBinary file: the data fork, and the resource fork as a hidden AppleDouble file "._name".
