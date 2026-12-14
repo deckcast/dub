@@ -10,6 +10,7 @@
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
@@ -261,6 +262,7 @@ struct ImageBrowser::Volume {
     std::optional<fs::FatVolume> fat;              ///< The FAT volume, when the browser reads it.
     std::optional<fs::NtfsVolume> ntfs;            ///< The NTFS volume, when the browser reads it.
     std::optional<fs::ExfatVolume> exfat;          ///< The exFAT volume, when the browser reads it.
+    std::optional<fs::EnsoniqVolume> ensoniq;      ///< The Ensoniq disk, when the browser reads it.
     std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
     std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
     /// The entries in each folder of the archive, by entry index. The last list is the root folder.
@@ -315,6 +317,9 @@ struct ImageBrowser::Volume {
         if (hfsplus) {
             return hfsplus->root();
         }
+        if (ensoniq) {
+            return ensoniq->root();
+        }
         return udf ? udf->root() : hfs->root();
     }
     /// Lists a folder of the open volume.
@@ -350,6 +355,9 @@ struct ImageBrowser::Volume {
         }
         if (hfsplus) {
             return hfsplus->list(folder);
+        }
+        if (ensoniq) {
+            return ensoniq->list(folder);
         }
         return udf ? udf->list(folder) : hfs->list(folder);
     }
@@ -395,6 +403,9 @@ struct ImageBrowser::Volume {
         if (hfsplus) {
             return hfsplus->read(file, offset, out);
         }
+        if (ensoniq) {
+            return ensoniq->read(file, offset, out);
+        }
         return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
     }
 };
@@ -414,6 +425,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::fat32: return "FAT32";
         case BrowseFileSystem::ntfs: return "NTFS";
         case BrowseFileSystem::exfat: return "exFAT";
+        case BrowseFileSystem::ensoniq: return "Ensoniq";
         case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
@@ -1086,13 +1098,13 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     return {};
 }
 
-/// Reads the partition table. With no table, opens FAT, NTFS or exFAT on the whole source (a floppy disk, a
-/// "superfloppy" or the image of one volume). With a
+/// Reads the partition table. With no table, opens FAT, NTFS, exFAT or an Ensoniq disk on the whole source (a floppy
+/// disk, a "superfloppy" or the image of one volume). With a
 /// table, lists the partitions and opens the partition of the options, or the first one that the browser reads.
 Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const Error& why) {
     auto table = fs::read_partitions(*source_);
     if (!table.ok() || table.value().scheme == fs::PartitionScheme::none) {
-        if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_)) {
+        if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_) || fs::has_ensoniq(*source_)) {
             return open_part_volume(nullptr);
         }
         return why;
@@ -1141,8 +1153,8 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     return open_part_volume(fs::partition_source(*source_, parts[*chosen]));
 }
 
-/// Keeps the partition source (or uses source_ when part is empty) and opens exFAT, NTFS, FAT, HFS+ or HFS on it, in
-/// this order.
+/// Keeps the partition source (or uses source_ when part is empty) and opens exFAT, NTFS, FAT, an Ensoniq disk, HFS+
+/// or HFS on it, in this order.
 Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> part) {
     part_ = std::move(part);
     auto& source = part_ ? *part_ : *source_;
@@ -1179,6 +1191,16 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.file_system = fat_file_system(fat.value().info().type);
         info_.label = fat.value().info().label;
         volume_->fat.emplace(std::move(fat.value()));
+        return {};
+    }
+    if (fs::has_ensoniq(source)) {
+        auto ensoniq = fs::open_ensoniq(source);
+        if (!ensoniq.ok()) {
+            return ensoniq.error();
+        }
+        info_.file_system = BrowseFileSystem::ensoniq;
+        info_.label = ensoniq.value().info().label;
+        volume_->ensoniq.emplace(std::move(ensoniq.value()));
         return {};
     }
     if (fs::has_hfsplus(source)) {
