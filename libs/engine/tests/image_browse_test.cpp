@@ -31,6 +31,7 @@
 #include "emulated_burner.hpp"
 #include "exfat_image.hpp"
 #include "hfs_image.hpp"
+#include "hfsplus_image.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {
@@ -605,6 +606,78 @@ TEST(ImageBrowser, OpensTheFatPartitionOfAHardDisk) {
         EXPECT_EQ(read_file(dir.path() / (std::string(name) + "-out") / "Documents" / "Photos" / "beach.jpg"),
                   files.photo);
     }
+}
+
+/// Gives the HFS+ test volume: a folder with a file, and a file with both forks in the root.
+std::vector<u8> hfsplus_volume() {
+    std::vector<fs::test::HfsPlusTestEntry> entries(3);
+    entries[0].id = 16;
+    entries[0].name = u"Projects";
+    entries[0].folder = true;
+    entries[1].parent = 16;
+    entries[1].id = 17;
+    entries[1].name = u"Mix notes";
+    entries[1].data = pattern(5000, 6);
+    entries[2].id = 18;
+    entries[2].name = u"Songé";
+    entries[2].data = pattern(1200, 7);
+    entries[2].resource = pattern(300, 8);
+    fs::test::HfsPlusTestOptions options;
+    options.label = u"Studio HD";
+    return fs::test::build_hfsplus(entries, options);
+}
+
+/// An image with only an HFS+ volume opens as HFS+, and a disk with HFS+ in an MBR partition opens that partition.
+TEST(ImageBrowser, OpensAnHfsPlusVolume) {
+    TestDir dir;
+    auto volume = hfsplus_volume();
+    auto image = volume;
+    image.resize((image.size() + 2047) / 2048 * 2048, 0);
+    write_bytes(dir.path() / "mac.iso", image);
+
+    auto browser = open_image_browser(dir.path() / "mac.iso");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::hfsplus);
+    EXPECT_STREQ(to_string(b.info().file_system), "HFS+");
+    EXPECT_EQ(b.info().label, "Studio HD");
+    EXPECT_TRUE(b.info().has_hfs);
+    auto root = b.list("/");
+    ASSERT_TRUE(root.ok()) << root.error().message;
+    ASSERT_EQ(root.value().size(), 2U);
+    EXPECT_EQ(root.value()[0].name, "Projects");
+    EXPECT_EQ(root.value()[1].name, "Song\xC3\xA9");
+    std::vector<u8> notes(5000);
+    auto n = b.read("/Projects/Mix notes", 0, notes);
+    ASSERT_TRUE(n.ok()) << n.error().message;
+    EXPECT_EQ(n.value(), notes.size());
+    EXPECT_EQ(notes, pattern(5000, 6));
+
+    // A disk with one partition of type AFh (Apple HFS+) at sector 2048, as a VHD.
+    std::vector<u8> disk(2048 * 512, 0);
+    const std::array<fs::MbrPartition, 1> parts{{{0xAF, false, 2048, static_cast<u32>(volume.size() / 512)}}};
+    auto sector = fs::make_mbr(parts, fs::no_bios_boot_code(), 0x2468ACE0);
+    ASSERT_TRUE(sector.ok());
+    std::copy(sector.value().begin(), sector.value().end(), disk.begin());
+    disk.insert(disk.end(), volume.begin(), volume.end());
+    disk.resize((disk.size() + 0xFFFFF) / 0x100000 * 0x100000, 0);
+    fs::MemorySource source(disk, 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "mac.vhd", source, vhd).ok());
+    auto on_disk = open_image_browser(dir.path() / "mac.vhd");
+    ASSERT_TRUE(on_disk.ok()) << on_disk.error().message;
+    const auto& info = on_disk.value()->info();
+    EXPECT_EQ(info.partition_scheme, "MBR");
+    EXPECT_EQ(info.partition, 1);
+    EXPECT_EQ(info.file_system, BrowseFileSystem::hfsplus);
+    ASSERT_EQ(info.partitions.size(), 1U);
+    EXPECT_EQ(info.partitions[0].file_system, "HFS+");
+    EXPECT_TRUE(info.partitions[0].readable);
+    std::vector<u8> song(1200);
+    auto m = on_disk.value()->read("/Song\xC3\xA9", 0, song);
+    ASSERT_TRUE(m.ok()) << m.error().message;
+    EXPECT_EQ(song, pattern(1200, 7));
 }
 
 /// Names the file system of a partition that the browser does not read, and a partition that is not there.
