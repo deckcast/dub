@@ -6,11 +6,13 @@
 /// The image browser: opens the file system of a disc image of each container that core reads (ISO, BIN/CUE,
 /// CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR, DMG and EnCase E01 and Ex01), lists its folders and extracts
 /// files and folders. It reads UDF, ISO 9660, Joliet, Rock Ridge, HFS and FAT, and the files of EnCase logical evidence
-/// (L01, Lx01). On a disc with more than one session it opens the last session that
-/// has a data track, because that session holds the files of the earlier sessions too. On a hard disk image (for
-/// example an E01 or VHD of a disk) it reads the partition table (MBR, GPT or Apple) and opens one partition. The
-/// browser never changes the image. Run the extract on a worker thread. open_drive_browser() does the same for the disc
-/// in a drive.
+/// (L01, Lx01). It also opens archives (ZIP, 7z, RAR, TAR, CAB, LZH, XAR, compressed files, MacBinary, BinHex,
+/// AppleSingle and AppleDouble): a Macintosh file with a resource fork shows a second, hidden file "._name" in the
+/// AppleDouble format, as macOS writes on volumes that have no forks. On a disc with more than one session it opens the
+/// last session that has a data track, because that session holds the files of the earlier sessions too. On a hard disk
+/// image (for example an E01 or VHD of a disk) it reads the partition table (MBR, GPT or Apple) and opens one
+/// partition. The browser never changes the image. Run the extract on a worker thread. open_drive_browser() does the
+/// same for the disc in a drive.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -52,6 +54,7 @@ enum class BrowseFileSystem {
     fat32,       ///< FAT32, as on a USB drive or a memory card.
     ntfs,        ///< NTFS, as on a Windows hard disk, with compressed and sparse files.
     exfat,       ///< exFAT, as on a large memory card or a USB drive.
+    archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 
 /// Gives the name of a file system, for example "Rock Ridge".
@@ -98,6 +101,10 @@ struct BrowseInfo {
     /// The track layout was made from the sectors of a container whose descriptor dc_fs does not read
     /// (fs::DiscLayout::estimated).
     bool estimated{false};
+    /// The format of an archive (BrowseFileSystem::archive) with its compression, for example "TAR · gzip", or empty.
+    std::string archive_format;
+    /// The archive has encrypted files and the browser has no password: it lists the files, but their reads fail.
+    bool needs_password{false};
 };
 
 /// The data track to open with open_source_browser(). The sector numbers are absolute (LBA).
@@ -184,6 +191,16 @@ private:
 
     /// Opens the files and folders of logical evidence (L01, Lx01). The browser has no source_ then.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_logical_browser(const std::filesystem::path& image);
+
+    /// Opens the file system of a disc or disk image (format from fs::detect_image_format()).
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_disc_browser(const std::filesystem::path& image,
+                                                                                 fs::ImageFormat format,
+                                                                                 const BrowseOptions& options);
+
+    /// Opens the files of an archive. The browser has no source_ then. A password that does not read the first
+    /// encrypted file fails with invalid_argument.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_archive_browser(const std::filesystem::path& file,
+                                                                                    const BrowseOptions& options);
 
     /// Opens the HFS volume of source_.
     [[nodiscard]] Result<void> open_hfs_volume();

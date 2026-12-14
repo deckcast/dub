@@ -11,6 +11,7 @@
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -827,6 +828,182 @@ TEST(ImageBrowser, OpensNtfsAndExfatVolumesWithoutPartitions) {
     ASSERT_FALSE(d.ok());
     EXPECT_EQ(d.error().code, ErrorCode::unsupported);
     EXPECT_NE(d.error().message.find("NTFS"), std::string::npos) << d.error().message;
+}
+
+/// Appends a little-endian value of n bytes.
+void push_le(std::vector<u8>& out, u64 value, usize n) {
+    for (usize i = 0; i < n; ++i) {
+        out.push_back(static_cast<u8>(value >> (8 * i)));
+    }
+}
+
+/// One file of a test archive.
+struct ArchiveFile {
+    std::string path;      ///< The path in the archive.
+    std::vector<u8> data;  ///< The contents.
+};
+
+/// Writes a ZIP file whose files are stored (not compressed).
+void write_stored_zip(const std::filesystem::path& file, const std::vector<ArchiveFile>& files) {
+    std::vector<u8> out;
+    std::vector<u8> central;
+    for (const auto& f : files) {
+        const u32 crc = fs::crc32_of(f.data);
+        const auto offset = out.size();
+        push_le(out, 0x04034B50, 4);
+        push_le(out, 20, 2);
+        push_le(out, 0, 2);       // flags
+        push_le(out, 0, 2);       // stored
+        push_le(out, 0, 2);       // time
+        push_le(out, 0x5D8E, 2);  // date: 2026-12-14
+        push_le(out, crc, 4);
+        push_le(out, f.data.size(), 4);
+        push_le(out, f.data.size(), 4);
+        push_le(out, f.path.size(), 2);
+        push_le(out, 0, 2);
+        out.insert(out.end(), f.path.begin(), f.path.end());
+        out.insert(out.end(), f.data.begin(), f.data.end());
+        push_le(central, 0x02014B50, 4);
+        push_le(central, 20, 2);
+        push_le(central, 20, 2);
+        push_le(central, 0, 2);
+        push_le(central, 0, 2);
+        push_le(central, 0, 2);
+        push_le(central, 0x5D8E, 2);
+        push_le(central, crc, 4);
+        push_le(central, f.data.size(), 4);
+        push_le(central, f.data.size(), 4);
+        push_le(central, f.path.size(), 2);
+        push_le(central, 0, 2);
+        push_le(central, 0, 2);
+        push_le(central, 0, 2);
+        push_le(central, 0, 2);
+        push_le(central, 0, 4);
+        push_le(central, offset, 4);
+        central.insert(central.end(), f.path.begin(), f.path.end());
+    }
+    const auto central_at = out.size();
+    out.insert(out.end(), central.begin(), central.end());
+    push_le(out, 0x06054B50, 4);
+    push_le(out, 0, 4);
+    push_le(out, files.size(), 2);
+    push_le(out, files.size(), 2);
+    push_le(out, central.size(), 4);
+    push_le(out, central_at, 4);
+    push_le(out, 0, 2);
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+}
+
+/// Writes a MacBinary II file with a data fork and a resource fork.
+void write_macbinary(const std::filesystem::path& file, const std::string& name, const std::vector<u8>& data,
+                     const std::vector<u8>& resource) {
+    std::vector<u8> h(128, 0);
+    h[1] = static_cast<u8>(name.size());
+    std::copy(name.begin(), name.end(), h.begin() + 2);
+    std::copy_n("APPLMACS", 8, h.begin() + 65);
+    /// Writes a big-endian 32-bit value.
+    const auto put32 = [&h](usize at, u64 v) {
+        for (usize i = 0; i < 4; ++i) {
+            h[at + i] = static_cast<u8>(v >> (24 - 8 * i));
+        }
+    };
+    put32(83, data.size());
+    put32(87, resource.size());
+    h[122] = 129;
+    h[123] = 129;
+    u16 crc = 0;
+    for (usize i = 0; i < 124; ++i) {
+        crc = static_cast<u16>(crc ^ (u16{h[i]} << 8));
+        for (int k = 0; k < 8; ++k) {
+            crc = static_cast<u16>((crc & 0x8000) != 0 ? (crc << 1) ^ 0x1021 : crc << 1);
+        }
+    }
+    h[124] = static_cast<u8>(crc >> 8);
+    h[125] = static_cast<u8>(crc);
+    std::vector<u8> out = h;
+    out.insert(out.end(), data.begin(), data.end());
+    out.resize((out.size() + 127) / 128 * 128);
+    out.insert(out.end(), resource.begin(), resource.end());
+    out.resize((out.size() + 127) / 128 * 128);
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+}
+
+/// Opens a ZIP file of documents (which core can also read as a compressed image) as an archive: the folders, the
+/// files and an extract.
+TEST(ImageBrowser, OpensTheFilesOfAnArchive) {
+    TestDir dir;
+    TestFiles files;
+    const auto zip = dir.path() / "docs.zip";
+    write_stored_zip(zip, {{"Documents/Quarterly report 2026.pdf", files.report},
+                           {"Documents/Photos/beach.jpg", files.photo},
+                           {"README.TXT", files.readme}});
+    auto browser = open_image_browser(zip);
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::archive);
+    EXPECT_EQ(b.info().archive_format, "ZIP");
+    EXPECT_EQ(b.info().label, "docs.zip");
+    EXPECT_FALSE(b.info().needs_password);
+    auto root = b.list("/");
+    ASSERT_TRUE(root.ok()) << root.error().message;
+    ASSERT_EQ(root.value().size(), 2U);
+    EXPECT_EQ(root.value()[0].name, "Documents");
+    EXPECT_TRUE(root.value()[0].folder);
+    EXPECT_EQ(root.value()[1].name, "README.TXT");
+    auto docs = b.list("/Documents");
+    ASSERT_TRUE(docs.ok());
+    ASSERT_EQ(docs.value().size(), 2U);
+    EXPECT_EQ(docs.value()[0].name, "Photos");
+    EXPECT_EQ(docs.value()[1].size, files.report.size());
+    std::vector<u8> head(100);
+    auto n = b.read("/Documents/Quarterly report 2026.pdf", 1000, head);
+    ASSERT_TRUE(n.ok());
+    EXPECT_TRUE(std::equal(head.begin(), head.end(), files.report.begin() + 1000));
+    auto all = b.extract("/", dir.path() / "all");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(all.value().files, 3U);
+    EXPECT_TRUE(all.value().failed.empty());
+    EXPECT_EQ(read_file(dir.path() / "all" / "Documents" / "Photos" / "beach.jpg"), files.photo);
+    EXPECT_EQ(read_file(dir.path() / "all" / "README.TXT"), files.readme);
+}
+
+/// Opens a MacBinary file: the data fork, and the resource fork as a hidden AppleDouble file "._name".
+TEST(ImageBrowser, OpensAMacintoshFileWithItsResourceFork) {
+    TestDir dir;
+    const auto data = pattern(3000, 4);
+    const auto resource = pattern(700, 5);
+    write_macbinary(dir.path() / "app.bin", "Sim Game", data, resource);
+    auto browser = open_image_browser(dir.path() / "app.bin");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::archive);
+    EXPECT_EQ(b.info().archive_format, "MacBinary");
+    auto root = b.list("/");
+    ASSERT_TRUE(root.ok());
+    ASSERT_EQ(root.value().size(), 2U);
+    EXPECT_EQ(root.value()[0].name, "._Sim Game");
+    EXPECT_TRUE(root.value()[0].hidden);
+    EXPECT_EQ(root.value()[0].size, 82U + resource.size());
+    EXPECT_EQ(root.value()[1].name, "Sim Game");
+    EXPECT_EQ(root.value()[1].size, data.size());
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(read_file(dir.path() / "out" / "Sim Game"), data);
+    const auto twin = read_file(dir.path() / "out" / "._Sim Game");
+    ASSERT_EQ(twin.size(), 82U + resource.size());
+    // The AppleDouble magic, the Finder type and creator, then the resource fork.
+    EXPECT_EQ(twin[0], 0x00);
+    EXPECT_EQ(twin[1], 0x05);
+    EXPECT_EQ(twin[2], 0x16);
+    EXPECT_EQ(twin[3], 0x07);
+    EXPECT_EQ(std::string(twin.begin() + 50, twin.begin() + 58), "APPLMACS");
+    EXPECT_TRUE(std::equal(resource.begin(), resource.end(), twin.begin() + 82));
+    // The AppleDouble file opens again as an archive with the same resource fork.
+    auto again = open_image_browser(dir.path() / "out" / "._Sim Game");
+    ASSERT_TRUE(again.ok()) << again.error().message;
+    EXPECT_EQ(again.value()->info().archive_format, "AppleDouble");
 }
 
 }  // namespace

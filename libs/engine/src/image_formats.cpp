@@ -3,6 +3,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/image_formats.hpp>
+#include <deckcast/fs/archive.hpp>
 
 #include <algorithm>
 #include <array>
@@ -42,6 +43,25 @@ std::vector<std::string> disc_image_patterns() {
     patterns.reserve(kExtensions.size());
     for (const char* e : kExtensions) {
         patterns.push_back(std::string("*") + e);
+    }
+    return patterns;
+}
+
+/// Compares the end of the lower-case name with each archive extension, so ".tar.gz" matches too.
+bool is_archive_file(const std::filesystem::path& file) {
+    std::string name = path_to_utf8(file.filename());
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto& extensions = fs::archive_extensions();
+    return std::any_of(extensions.begin(), extensions.end(),
+                       [&](const std::string& e) { return name.size() > e.size() && name.ends_with(e); });
+}
+
+/// "*" before each archive extension.
+std::vector<std::string> archive_patterns() {
+    std::vector<std::string> patterns;
+    for (const auto& e : fs::archive_extensions()) {
+        patterns.push_back("*" + e);
     }
     return patterns;
 }

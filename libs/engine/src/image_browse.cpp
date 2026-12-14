@@ -7,6 +7,7 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/ewf.hpp>
@@ -23,6 +24,7 @@
 #include <fstream>
 #include <system_error>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace dc::dub {
@@ -176,6 +178,53 @@ std::pair<std::string, bool> partition_file_system(fs::BlockSource& part) {
     return {"", false};
 }
 
+/// The node ID of the root folder of an archive.
+constexpr u64 kArchiveRoot = ~u64{0};
+/// The bit of the node ID of the AppleDouble file ("._name") of the resource fork of an archive entry.
+constexpr u64 kForkTwin = u64{1} << 32;
+/// The bytes of the AppleDouble header of a resource fork: the header, two entries and the Finder info.
+constexpr usize kAppleDoubleHeader = 26 + 2 * 12 + 32;
+
+/// Makes the AppleDouble header (version 2) of a Macintosh file: the Finder info, then the resource fork, which comes
+/// after the header.
+std::array<u8, kAppleDoubleHeader> apple_double_header(const fs::ArchiveEntry& e) {
+    std::array<u8, kAppleDoubleHeader> h{};
+    /// Writes a big-endian 32-bit value.
+    const auto put32 = [&h](usize at, u32 v) {
+        for (usize i = 0; i < 4; ++i) {
+            h[at + i] = static_cast<u8>(v >> (24 - 8 * i));
+        }
+    };
+    put32(0, 0x00051607);
+    put32(4, 0x00020000);
+    h[25] = 2;
+    put32(26, 9);  // Finder info
+    put32(30, 50);
+    put32(34, 32);
+    put32(38, 2);  // Resource fork
+    put32(42, static_cast<u32>(kAppleDoubleHeader));
+    put32(46, static_cast<u32>(e.resource_size));
+    std::copy_n(e.mac_type.begin(), std::min<usize>(4, e.mac_type.size()), h.begin() + 50);
+    std::copy_n(e.mac_creator.begin(), std::min<usize>(4, e.mac_creator.size()), h.begin() + 54);
+    h[58] = static_cast<u8>(e.finder_flags >> 8);
+    h[59] = static_cast<u8>(e.finder_flags);
+    return h;
+}
+
+/// Tells if the name of a file says that it is a TAR archive in a compressed file, which the browser opens as an
+/// archive and not as a compressed disc image.
+bool compressed_tar_name(const std::filesystem::path& file) {
+    std::string name = path_to_utf8(file.filename());
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c); });
+    for (const std::string_view ext : {".tgz", ".tbz2", ".tbz", ".txz", ".tlz", ".tzst"}) {
+        if (name.ends_with(ext)) {
+            return true;
+        }
+    }
+    return name.find(".tar.") != std::string::npos;
+}
+
 /// Orders entries: folders first, then by name.
 bool entry_before(const fs::Entry& a, const fs::Entry& b) {
     if (a.folder != b.folder) {
@@ -196,9 +245,41 @@ struct ImageBrowser::Volume {
     std::optional<fs::NtfsVolume> ntfs;            ///< The NTFS volume, when the browser reads it.
     std::optional<fs::ExfatVolume> exfat;          ///< The exFAT volume, when the browser reads it.
     std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
+    std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
+    /// The entries in each folder of the archive, by entry index. The last list is the root folder.
+    std::vector<std::vector<usize>> archive_children;
+
+    /// Gives the file system entry of an archive entry. twin gives the AppleDouble file of its resource fork.
+    [[nodiscard]] fs::Entry archive_entry(usize index, bool twin) const {
+        const fs::ArchiveEntry& a = archive->entries()[index];
+        fs::Entry e;
+        const auto slash = a.path.rfind('/');
+        e.name = slash == std::string::npos ? a.path : a.path.substr(slash + 1);
+        e.folder = a.folder;
+        e.hidden = (a.finder_flags & 0x4000) != 0;
+        e.size = a.size;
+        e.modified = a.modified;
+        e.link = a.link;
+        e.mode = a.mode;
+        e.id = index;
+        if (twin) {
+            e.name = "._" + e.name;
+            e.hidden = true;
+            e.size = kAppleDoubleHeader + a.resource_size;
+            e.link.clear();
+            e.id = index | kForkTwin;
+        }
+        return e;
+    }
 
     /// Gives the root folder of the open volume.
     [[nodiscard]] fs::Entry root() const {
+        if (archive) {
+            fs::Entry e;
+            e.folder = true;
+            e.id = kArchiveRoot;
+            return e;
+        }
         if (logical) {
             return logical->root();
         }
@@ -218,6 +299,20 @@ struct ImageBrowser::Volume {
     }
     /// Lists a folder of the open volume.
     [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) {
+        if (archive) {
+            const usize at = folder.id == kArchiveRoot ? archive_children.size() - 1 : static_cast<usize>(folder.id);
+            if (!folder.folder || at >= archive_children.size()) {
+                return fail(ErrorCode::invalid_argument, "The entry is not a folder of the archive");
+            }
+            std::vector<fs::Entry> out;
+            for (const usize i : archive_children[at]) {
+                out.push_back(archive_entry(i, false));
+                if (archive->entries()[i].resource_size > 0) {
+                    out.push_back(archive_entry(i, true));
+                }
+            }
+            return out;
+        }
         if (logical) {
             return logical->list(folder);
         }
@@ -237,6 +332,28 @@ struct ImageBrowser::Volume {
     }
     /// Reads bytes of a file of the open volume.
     [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) {
+        if (archive) {
+            const auto index = static_cast<usize>(file.id & (kForkTwin - 1));
+            if ((file.id & kForkTwin) == 0) {
+                return archive->read(index, offset, out);
+            }
+            // The AppleDouble file: the header, then the resource fork.
+            usize done = 0;
+            if (offset < kAppleDoubleHeader) {
+                const auto header = apple_double_header(archive->entries()[index]);
+                done = std::min<usize>(out.size(), kAppleDoubleHeader - static_cast<usize>(offset));
+                std::copy_n(header.begin() + static_cast<std::ptrdiff_t>(offset), done, out.begin());
+            }
+            if (done == out.size()) {
+                return done;
+            }
+            auto n =
+                archive->read(index, offset + done - kAppleDoubleHeader, out.subspan(done), fs::ArchiveFork::resource);
+            if (!n.ok()) {
+                return n.error();
+            }
+            return done + n.value();
+        }
         if (logical) {
             return logical->read(file, offset, out);
         }
@@ -270,6 +387,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::fat32: return "FAT32";
         case BrowseFileSystem::ntfs: return "NTFS";
         case BrowseFileSystem::exfat: return "exFAT";
+        case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
 }
@@ -480,10 +598,89 @@ Result<ExtractReport> ImageBrowser::extract(std::string_view path, const std::fi
     return report;
 }
 
-/// Opens the image, finds the data session and its file system.
+/// Opens an archive when the file is no disc image, or when its name says that it is a compressed TAR. Else it opens
+/// the image, and an archive when the image has no file system that the browser reads (for example a ZIP file of
+/// documents, which core can also read as a compressed image).
 Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
                                                          const BrowseOptions& options) {
     const auto format = fs::detect_image_format(image);
+    const bool archive = fs::looks_like_archive(image);
+    if (archive && (format == fs::ImageFormat::unknown || compressed_tar_name(image))) {
+        return ImageBrowser::open_archive_browser(image, options);
+    }
+    auto opened = ImageBrowser::open_disc_browser(image, format, options);
+    if (!opened.ok() && archive && opened.error().code != ErrorCode::invalid_argument) {
+        auto files = ImageBrowser::open_archive_browser(image, options);
+        if (files.ok()) {
+            return files;
+        }
+    }
+    return opened;
+}
+
+/// Opens the files of an archive and makes the list of each folder.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_archive_browser(const std::filesystem::path& file,
+                                                                         const BrowseOptions& options) {
+    fs::ArchiveOptions archive_options;
+    archive_options.password = options.password;
+    auto opened = fs::open_archive(file, archive_options);
+    if (!opened.ok()) {
+        return opened.error();
+    }
+    auto& archive = *opened.value();
+    const auto& entries = archive.entries();
+    // A password that does not read the first encrypted file is wrong.
+    if (!options.password.empty()) {
+        for (usize i = 0; i < entries.size(); ++i) {
+            if (entries[i].encrypted && !entries[i].folder && entries[i].size > 0) {
+                std::array<u8, 1> probe{};
+                if (auto n = archive.read(i, 0, probe); !n.ok()) {
+                    return n.error();
+                }
+                break;
+            }
+        }
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    auto& info = browser->info_;
+    info.format = fs::ImageFormat::unknown;
+    info.file_system = BrowseFileSystem::archive;
+    info.archive_format = fs::to_string(archive.info().format);
+    for (const auto& f : archive.info().filters) {
+        info.archive_format += " \xC2\xB7 " + f;
+    }
+    info.label = path_to_utf8(file.filename());
+    info.track = 0;
+    info.blocks = (archive.info().bytes + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    info.needs_password = archive.info().encrypted && options.password.empty();
+    // The folder of each entry: its path without the last part, or the root.
+    auto& children = browser->volume_->archive_children;
+    children.assign(entries.size() + 1, {});
+    std::unordered_map<std::string_view, usize> folders;
+    for (usize i = 0; i < entries.size(); ++i) {
+        if (entries[i].folder) {
+            folders.emplace(entries[i].path, i);
+        }
+    }
+    for (usize i = 0; i < entries.size(); ++i) {
+        const std::string_view path = entries[i].path;
+        const auto slash = path.rfind('/');
+        usize parent = entries.size();
+        if (slash != std::string_view::npos) {
+            if (const auto it = folders.find(path.substr(0, slash)); it != folders.end()) {
+                parent = it->second;
+            }
+        }
+        children[parent].push_back(i);
+    }
+    browser->volume_->archive = std::move(opened.value());
+    return browser;
+}
+
+/// Opens the image, finds the data session and its file system.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_disc_browser(const std::filesystem::path& image,
+                                                                      fs::ImageFormat format,
+                                                                      const BrowseOptions& options) {
     auto disc = fs::open_disc_image(image, {options.password});
     if (!disc.ok()) {
         // Logical evidence (L01, Lx01) has files and no sectors: core gives no disc image for it.
