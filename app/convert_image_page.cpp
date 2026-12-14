@@ -96,11 +96,15 @@ bool needs_data_track(ImageOutput output) noexcept {
         case ImageOutput::toast:
         case ImageOutput::cdr:
         case ImageOutput::dmg:
-        case ImageOutput::dmg_raw: return true;
+        case ImageOutput::dmg_raw:
+        case ImageOutput::dmg_bzip2:
+        case ImageOutput::dmg_lzfse:
+        case ImageOutput::dmg_lzma: return true;
         case ImageOutput::bin_cue:
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:
-        case ImageOutput::nero: break;
+        case ImageOutput::nero:
+        case ImageOutput::discjuggler: break;
     }
     return false;
 }
@@ -130,7 +134,8 @@ void ConvertImagePage::build() {
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Convert a disc image", ui::TextRole::heading);
-    image_field_ = &header.emplace<ui::TextField>("", "Disc image (.cue, .ccd, .mds, .nrg, .iso, .toast, .cdr, .dmg)");
+    image_field_ =
+        &header.emplace<ui::TextField>("", "Disc image (.cue, .ccd, .mds, .nrg, .cdi, .iso, .toast, .cdr, .dmg)");
     image_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
@@ -665,7 +670,7 @@ void ConvertImagePage::choose_image() {
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a disc image";
     options.filters = {
-        {"Disc images", {"*.cue", "*.ccd", "*.mds", "*.nrg", "*.iso", "*.toast", "*.cdr", "*.dmg", "*.img"}},
+        {"Disc images", {"*.cue", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.iso", "*.toast", "*.cdr", "*.dmg", "*.img"}},
         {"All files", {"*"}}};
     if (!image_.empty()) {
         options.folder = image_.parent_path();

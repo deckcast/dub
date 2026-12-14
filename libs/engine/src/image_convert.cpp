@@ -8,12 +8,14 @@
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/clonecd.hpp>
+#include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/nero.hpp>
 
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 namespace dc::dub {
@@ -29,7 +31,7 @@ struct OutputInfo {
 };
 
 /// The facts of all containers, in the order of the enumeration.
-constexpr std::array<OutputInfo, 9> kOutputs{{
+constexpr std::array<OutputInfo, 13> kOutputs{{
     {ImageOutput::bin_cue, "bin-cue", "BIN/CUE (BIN and CUE)", ".cue"},
     {ImageOutput::clonecd, "ccd", "CloneCD (CCD, IMG, SUB)", ".ccd"},
     {ImageOutput::alcohol, "mds", "Alcohol 120% (MDS, MDF)", ".mds"},
@@ -39,6 +41,10 @@ constexpr std::array<OutputInfo, 9> kOutputs{{
     {ImageOutput::cdr, "cdr", "Apple CD/DVD master (CDR)", ".cdr"},
     {ImageOutput::dmg, "dmg", "Apple disk image, compressed (DMG)", ".dmg"},
     {ImageOutput::dmg_raw, "dmg-raw", "Apple disk image, not compressed (DMG)", ".dmg"},
+    {ImageOutput::discjuggler, "cdi", "DiscJuggler (CDI)", ".cdi"},
+    {ImageOutput::dmg_bzip2, "dmg-bzip2", "Apple disk image, bzip2 (DMG)", ".dmg"},
+    {ImageOutput::dmg_lzfse, "dmg-lzfse", "Apple disk image, LZFSE (DMG, macOS 10.11+)", ".dmg"},
+    {ImageOutput::dmg_lzma, "dmg-lzma", "Apple disk image, LZMA (DMG, macOS 10.15+)", ".dmg"},
 }};
 
 /// Gives the facts of a container.
@@ -53,13 +59,29 @@ bool user_data_only(ImageOutput output) noexcept {
         case ImageOutput::toast:
         case ImageOutput::cdr:
         case ImageOutput::dmg:
-        case ImageOutput::dmg_raw: return true;
+        case ImageOutput::dmg_raw:
+        case ImageOutput::dmg_bzip2:
+        case ImageOutput::dmg_lzfse:
+        case ImageOutput::dmg_lzma: return true;
         case ImageOutput::bin_cue:
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:
-        case ImageOutput::nero: return false;
+        case ImageOutput::nero:
+        case ImageOutput::discjuggler: return false;
     }
     return false;
+}
+
+/// Gives the chunk compression of a DMG container, or nothing for another container.
+std::optional<fs::DmgCompression> dmg_compression_of(ImageOutput output) noexcept {
+    switch (output) {
+        case ImageOutput::dmg: return fs::DmgCompression::zlib;
+        case ImageOutput::dmg_raw: return fs::DmgCompression::raw;
+        case ImageOutput::dmg_bzip2: return fs::DmgCompression::bzip2;
+        case ImageOutput::dmg_lzfse: return fs::DmgCompression::lzfse;
+        case ImageOutput::dmg_lzma: return fs::DmgCompression::lzma;
+        default: return std::nullopt;
+    }
 }
 
 /// Gives the files that a conversion writes: the main file first.
@@ -134,6 +156,12 @@ const char* image_output_extension(ImageOutput output) noexcept {
     return info_of(output).extension;
 }
 
+/// Asks core for the DMG compressions; the other containers are always there.
+bool image_output_available(ImageOutput output) noexcept {
+    const auto compression = dmg_compression_of(output);
+    return !compression || fs::dmg_compression_available(*compression);
+}
+
 /// Compares the key with each key of the table.
 Result<ImageOutput> parse_image_output(std::string_view key) {
     for (const auto& o : kOutputs) {
@@ -142,7 +170,8 @@ Result<ImageOutput> parse_image_output(std::string_view key) {
         }
     }
     return fail(ErrorCode::invalid_argument, "Unknown image format \"" + std::string(key) +
-                                                 "\". Use bin-cue, ccd, mds, nrg, iso, toast, cdr, dmg or dmg-raw");
+                                                 "\". Use bin-cue, ccd, mds, nrg, cdi, iso, toast, cdr, dmg, dmg-raw, "
+                                                 "dmg-bzip2, dmg-lzfse or dmg-lzma");
 }
 
 /// Compares the extension, without regard to case, with the extensions of the table. .dmg gives the compressed DMG.
@@ -183,6 +212,23 @@ std::vector<std::string> image_output_losses(const fs::DiscLayout& layout, bool 
             out.emplace_back("The CD-TEXT is not kept: the CUE sheet has no place for its packs.");
         }
     }
+    if (format == ImageOutput::discjuggler) {
+        if (subchannel) {
+            out.emplace_back("The sub-channel is not kept: the CDI writer stores 2352-byte sectors.");
+        }
+        if (!layout.catalog.empty()) {
+            out.emplace_back("The catalogue number is not kept: a CDI file has no place for it.");
+        }
+        if (isrc) {
+            out.emplace_back("The ISRC codes are not kept: a CDI file has no place for them.");
+        }
+        if (indexes) {
+            out.emplace_back("Index 2 and higher are not kept: a CDI file has no place for them.");
+        }
+        if (!layout.cd_text.empty()) {
+            out.emplace_back("The CD-TEXT is not kept: the CDI writer does not write it.");
+        }
+    }
     if (format == ImageOutput::alcohol) {
         if (!layout.catalog.empty()) {
             out.emplace_back("The catalogue number is not kept: an MDS file has no place for it.");
@@ -215,6 +261,10 @@ Result<ImageConvertPlan> plan_image_convert(const std::filesystem::path& input, 
             plan.data_track = i;
             break;
         }
+    }
+    if (!image_output_available(format)) {
+        return fail(ErrorCode::unsupported,
+                    std::string(image_output_name(format)) + " is not in this build of Dub: its library is missing");
     }
     if (user_data_only(format) && !plan.data_track) {
         return fail(ErrorCode::unsupported, std::string("The image has no data track, so it cannot be written as ") +
@@ -367,7 +417,7 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
     ImageConvertReport report;
     report.plan = std::move(plan.value());
     report.files = output_files(settings.output, settings.format);
-    if (settings.format == ImageOutput::dmg_raw || settings.format == ImageOutput::dmg) {
+    if (dmg_compression_of(settings.format)) {
         report.files.front().replace_extension(".dmg");
     }
     for (const auto& out : report.files) {
@@ -398,11 +448,14 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
         case ImageOutput::iso:
         case ImageOutput::toast:
         case ImageOutput::cdr: written = fs::write_user_data_image(main, image, step, cancel); break;
+        case ImageOutput::discjuggler: written = fs::write_discjuggler(main, image, step, cancel); break;
         case ImageOutput::dmg:
-        case ImageOutput::dmg_raw: {
+        case ImageOutput::dmg_raw:
+        case ImageOutput::dmg_bzip2:
+        case ImageOutput::dmg_lzfse:
+        case ImageOutput::dmg_lzma: {
             fs::DmgOptions options;
-            options.compression =
-                settings.format == ImageOutput::dmg ? fs::DmgCompression::zlib : fs::DmgCompression::raw;
+            options.compression = *dmg_compression_of(settings.format);
             written = fs::write_dmg(main, image, options, step, cancel);
             break;
         }
