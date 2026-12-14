@@ -25,6 +25,8 @@
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
+#include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include "deckcast/dub/audio_convert.hpp"
 #include "deckcast/dub/cd_copy.hpp"
@@ -39,6 +41,7 @@
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
+#include "deckcast/dub/image_browse.hpp"
 #include "deckcast/dub/image_burn.hpp"
 #include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
@@ -651,6 +654,52 @@ void BM_BurnDiscImage16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{7200} * 2352);
 }
 BENCHMARK(BM_BurnDiscImage16MiB)->Unit(benchmark::kMillisecond);
+
+/// Extracts all files of a 16 MiB volume (one file of 16 MiB and 64 small files) with the image browser: from an ISO
+/// file (argument 0) and from a BIN/CUE copy with raw 2352-byte sectors (argument 1).
+void BM_ExtractImage16MiB(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_extract";
+    std::filesystem::create_directories(folder);
+    const std::vector<dc::u8> big(std::size_t{16} << 20, 'x');
+    const std::vector<dc::u8> small(3000, 's');
+    {
+        dc::fs::IsoBuilder builder;
+        const dc::fs::DateTime date{2026, 12, 14, 0, 0, 0, 0};
+        (void)builder.add_file("/big.bin", big.size(), date, dc::fs::bytes_reader(big));
+        for (int i = 0; i < 64; ++i) {
+            (void)builder.add_file("/small/file " + std::to_string(i) + ".txt", small.size(), date,
+                                   dc::fs::bytes_reader(small));
+        }
+        auto sink = dc::fs::FileSink::create(folder / "in.iso", 2048);
+        if (!sink.ok() || !builder.build(*sink.value(), {}).ok()) {
+            state.SkipWithError("The ISO build failed");
+            return;
+        }
+    }
+    auto image = folder / "in.iso";
+    if (state.range(0) == 1) {
+        dub::ImageConvertSettings settings;
+        settings.input = folder / "in.iso";
+        settings.output = folder / "copy.cue";
+        settings.overwrite = true;
+        if (!dub::convert_image(settings).ok()) {
+            state.SkipWithError("The BIN/CUE copy failed");
+            return;
+        }
+        image = folder / "copy.cue";
+    }
+    for (auto _ : state) {
+        auto browser = dub::open_image_browser(image);
+        if (!browser.ok() || !browser.value()->extract("/", folder / "out").ok()) {
+            state.SkipWithError("The extract failed");
+            break;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(big.size() + 64 * small.size()));
+}
+BENCHMARK(BM_ExtractImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 /// Writes a 16 MiB image file to two drives in memory and verifies them: the file read, the writes, the
 /// read back and the MD5 of each drive.

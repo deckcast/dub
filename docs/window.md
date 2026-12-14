@@ -178,6 +178,18 @@ The conversion does not change the input files. The command-line program does th
 
 The conversion does not change the input files. The command-line program does the same with `convert-audio`. See [cli.md](cli.md#convert-audio-files).
 
+## Explore the files of a disc image
+
+![Explore › Files with a Rock Ridge backup disc](images/explore-files-page-light.png)
+
+1. Click **Explore**, then **Files**.
+2. Type the image file, or click **Browse...**. Then click **Open**. The page reads each container that **Convert › Disc image** reads. It opens the last session that has a data track, and reads UDF, ISO 9660 with Rock Ridge, or ISO 9660 with Joliet. The line below the field shows the container, the session, the file system and the label.
+3. Double-click a folder to open it. **Up** shows the folder above. The table shows the name, the size, the date and the type of each entry. A Rock Ridge symbolic link shows its target.
+4. Type the destination folder in **Extract to**, or click **Browse...**. The page suggests a folder next to the image, with the name of the image.
+5. Click **Extract all** for all files, or select rows and click **Extract selected**. With no selected row, **Extract selected** writes the folder on the screen. The bar and the Jobs rail show the progress. **Cancel** stops the extract.
+
+The page does not change the image. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
+
 ## Checksums
 
 ![Explore › Checksums after a check that found a changed file](images/checksum-page-light.png)
@@ -229,6 +241,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
+| `--explore-image FILE` | Opens a disc image on **Explore › Files**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-image FILE` | Opens a disc image on **Convert › Disc image**. With `--screenshot`: draws that page in place of the rip |
 | `--checksums PATH...` | Adds all the arguments after it on **Explore › Checksums**. When all are checksum files, the page checks them at once. With `--screenshot`: draws that page after the job, in place of the rip |
 | `--convert PATH...` | Opens one disc image on **Convert › Disc image**, or adds audio files and folders on **Convert › Audio files**: all the arguments after it |
@@ -247,6 +260,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
 | `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |
 | `app/convert_image_page.cpp` | The page Convert › Disc image: the read of the image and the conversion on its own worker thread |
+| `app/explore_files_page.cpp` | The page Explore › Files: the open of the image and the extract on its own worker thread, and the folder list on the UI thread |
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
 | `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
 | `app/photo_cd_make_page.cpp` | The page Create › Photo CD: the list of pictures with the previews, and the make on its own worker thread |

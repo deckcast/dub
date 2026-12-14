@@ -23,6 +23,7 @@
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/folder_scan.hpp>
+#include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
@@ -1416,6 +1417,104 @@ int run_read(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Gives the text of a file system date, for example "2026-12-14 09:30", or 16 spaces when it is not set.
+std::string browse_date(const dc::fs::DateTime& d) {
+    if (!d.valid()) {
+        return std::string(16, ' ');
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
+    return text;
+}
+
+/// Writes the entries of a folder of the image, and of the folders below with recursive.
+bool print_folder(dub::ImageBrowser& browser, const std::string& path, bool recursive) {
+    auto items = browser.list(path);
+    if (!items.ok()) {
+        note("deckcast-dub-cli: " + items.error().message);
+        return false;
+    }
+    const std::string base = path == "/" ? std::string() : path;
+    if (recursive) {
+        std::printf("%s:\n", path.c_str());
+    }
+    for (const auto& e : items.value()) {
+        const auto size = e.folder ? std::string("<folder>") : std::to_string(e.size);
+        std::printf("%s  %14s  %s%s%s\n", browse_date(e.modified).c_str(), size.c_str(), e.name.c_str(),
+                    e.folder ? "/" : "", e.link.empty() ? "" : (" -> " + e.link).c_str());
+    }
+    bool ok = true;
+    if (recursive) {
+        for (const auto& e : items.value()) {
+            if (e.folder) {
+                std::printf("\n");
+                ok = print_folder(browser, base + "/" + e.name, true) && ok;
+            }
+        }
+    }
+    return ok;
+}
+
+/// Lists a folder of a disc image: the facts of the file system, then the entries.
+int run_files(const dub::cli::Options& o) {
+    auto browser = dub::open_image_browser(o.browse_image, o.browse);
+    if (!browser.ok()) {
+        note("deckcast-dub-cli: " + browser.error().message);
+        return 1;
+    }
+    const auto& info = browser.value()->info();
+    if (!o.quiet) {
+        note(std::string(dc::fs::to_string(info.format)) + ", session " + std::to_string(info.session) + " of " +
+             std::to_string(info.sessions) + ", track " + std::to_string(info.track) + ", " +
+             dub::to_string(info.file_system) + (info.label.empty() ? std::string() : ", label " + info.label));
+    }
+    const auto path = o.browse_paths.empty() ? std::string("/") : o.browse_paths.front();
+    return print_folder(*browser.value(), path, o.browse_recursive) ? 0 : 1;
+}
+
+/// Extracts files and folders of a disc image into the folder of --out (default: the current folder).
+int run_extract(const dub::cli::Options& o) {
+    auto browser = dub::open_image_browser(o.browse_image, o.browse);
+    if (!browser.ok()) {
+        note("deckcast-dub-cli: " + browser.error().message);
+        return 1;
+    }
+    const auto to = o.out_given ? o.settings.output_dir : std::filesystem::current_path();
+    const auto paths = o.browse_paths.empty() ? std::vector<std::string>{"/"} : o.browse_paths;
+    dub::ExtractProgress progress;
+    if (!o.quiet) {
+        progress = [](dc::u64 done, dc::u64 total, const std::string&) {
+            std::fprintf(stderr, "\rExtract: %3.0f%%",
+                         total == 0 ? 100.0 : static_cast<double>(done) * 100.0 / static_cast<double>(total));
+        };
+    }
+    std::signal(SIGINT, on_interrupt);
+    int status = 0;
+    for (const auto& path : paths) {
+        auto report = browser.value()->extract(path, to, progress, &g_cancel);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!report.ok()) {
+            note("deckcast-dub-cli: " + report.error().message);
+            return report.error().code == dc::ErrorCode::conflict ? 2 : 1;
+        }
+        const auto& r = report.value();
+        for (const auto& failed : r.failed) {
+            note("Not extracted: " + failed);
+        }
+        if (!o.quiet) {
+            note(path + ": " + std::to_string(r.files) + " files, " + std::to_string(r.folders) + " folders, " +
+                 std::to_string(r.bytes) + " bytes" +
+                 (r.links == 0 ? std::string() : ", " + std::to_string(r.links) + " links as text files"));
+        }
+        if (!r.failed.empty()) {
+            status = 2;
+        }
+    }
+    return status;
+}
+
 /// Gives the checksums of each track of a disc image (or of an ISO file) and checks them against the DAT files.
 /// The exit status is 0 when the disc is verified or no DAT is given, 2 when DAT files are given and the disc is not
 /// verified, and 1 on an error.
@@ -1659,6 +1758,8 @@ int main(int argc, char** argv) {
         case dub::cli::Command::convert: return run_convert(options.value());
         case dub::cli::Command::read: return run_read(options.value());
         case dub::cli::Command::check_image: return run_check_image(options.value());
+        case dub::cli::Command::files: return run_files(options.value());
+        case dub::cli::Command::extract: return run_extract(options.value());
         case dub::cli::Command::checksum: return run_checksum(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());

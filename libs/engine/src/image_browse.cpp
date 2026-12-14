@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/dub/image_browse.hpp>
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/udf_reader.hpp>
+
+#include <algorithm>
+#include <fstream>
+#include <system_error>
+#include <utility>
+
+namespace dc::dub {
+
+namespace {
+
+/// The sectors that one read of the image takes.
+constexpr u32 kRun = 32;
+
+/// The bytes of one read of a file during an extract.
+constexpr usize kExtractChunk = usize{1} << 20;
+
+/// A source of the 2048-byte user data of a disc image, where block N is sector (LBA) N. ISO 9660 and UDF give
+/// absolute sector numbers, so a volume of a later session must read through this source. A sector of an audio track
+/// or outside the tracks (the gap between two sessions) gives zeros.
+class DiscUserSource final : public fs::BlockSource {
+public:
+    /// Makes the source of the sectors 0 to count - 1 of an image.
+    DiscUserSource(fs::DiscImage& image, u64 count)
+        : image_(image), count_(count), raw_(usize{kRun} * fs::kRawSectorBytes) {}
+
+    /// Gives the size of one block: 2048 bytes.
+    [[nodiscard]] u32 block_size() const noexcept override { return fs::kUserSectorBytes; }
+
+    /// Gives the number of blocks.
+    [[nodiscard]] u64 block_count() const noexcept override { return count_; }
+
+    /// Reads the user data of count sectors from first.
+    Result<void> read(u64 first, u32 count, std::span<u8> out) override {
+        if (first + count > count_ || out.size() < usize{count} * fs::kUserSectorBytes) {
+            return fail(ErrorCode::invalid_argument, "The read is outside the image");
+        }
+        const auto& layout = image_.layout();
+        for (u32 done = 0; done < count;) {
+            const auto lba = static_cast<s32>(first + done);
+            const u32 n = std::min(kRun, count - done);
+            u8* dst = out.data() + usize{done} * fs::kUserSectorBytes;
+            const auto track = layout.track_at(lba);
+            const bool data = track && layout.tracks[*track].mode != fs::TrackMode::audio &&
+                              lba + static_cast<s32>(n) <= layout.tracks[*track].end;
+            if (!data) {
+                // One sector at a time where the run crosses a track or leaves the data tracks.
+                if (auto r = read_one(lba, dst); !r.ok()) {
+                    return r;
+                }
+                ++done;
+                continue;
+            }
+            if (auto r = image_.read_raw(lba, n, raw_); !r.ok()) {
+                return r;
+            }
+            const usize offset = layout.tracks[*track].mode == fs::TrackMode::mode1 ? 16 : 24;
+            for (u32 i = 0; i < n; ++i) {
+                std::copy_n(raw_.data() + usize{i} * fs::kRawSectorBytes + offset, fs::kUserSectorBytes,
+                            dst + usize{i} * fs::kUserSectorBytes);
+            }
+            done += n;
+        }
+        return {};
+    }
+
+private:
+    /// Reads the user data of one sector, or zeros for a sector that is not in a data track.
+    Result<void> read_one(s32 lba, u8* dst) {
+        const auto& layout = image_.layout();
+        const auto track = layout.track_at(lba);
+        if (!track || layout.tracks[*track].mode == fs::TrackMode::audio) {
+            std::fill_n(dst, fs::kUserSectorBytes, u8{0});
+            return {};
+        }
+        if (auto r = image_.read_raw(lba, 1, std::span<u8>(raw_.data(), fs::kRawSectorBytes)); !r.ok()) {
+            return r;
+        }
+        const usize offset = layout.tracks[*track].mode == fs::TrackMode::mode1 ? 16 : 24;
+        std::copy_n(raw_.data() + offset, fs::kUserSectorBytes, dst);
+        return {};
+    }
+
+    fs::DiscImage& image_;
+    u64 count_;
+    std::vector<u8> raw_;
+};
+
+/// Splits a path such as "/PHOTOS/2026" into its parts. Empty parts and "." are left out.
+std::vector<std::string> split_path(std::string_view path) {
+    std::vector<std::string> parts;
+    usize at = 0;
+    while (at <= path.size()) {
+        const usize end = std::min(path.find('/', at), path.size());
+        const auto part = path.substr(at, end - at);
+        if (!part.empty() && part != ".") {
+            parts.emplace_back(part);
+        }
+        at = end + 1;
+    }
+    return parts;
+}
+
+/// Makes the browser entry of a file system entry.
+BrowseEntry to_browse_entry(const fs::Entry& e) {
+    BrowseEntry b;
+    b.name = e.name;
+    b.folder = e.folder;
+    b.hidden = e.hidden;
+    b.size = e.folder ? 0 : e.size;
+    b.modified = e.modified;
+    b.link = e.link;
+    b.mode = e.mode;
+    return b;
+}
+
+/// Orders entries: folders first, then by name.
+bool entry_before(const fs::Entry& a, const fs::Entry& b) {
+    if (a.folder != b.folder) {
+        return a.folder;
+    }
+    return a.name < b.name;
+}
+
+}  // namespace
+
+/// The open volume: ISO 9660 (with Joliet or Rock Ridge) or UDF.
+struct ImageBrowser::Volume {
+    std::optional<fs::IsoVolume> iso;  ///< The ISO 9660 volume, when the browser reads it.
+    std::optional<fs::UdfVolume> udf;  ///< The UDF volume, when the browser reads it.
+};
+
+/// Gives the name of a file system.
+const char* to_string(BrowseFileSystem file_system) noexcept {
+    switch (file_system) {
+        case BrowseFileSystem::iso9660: return "ISO 9660";
+        case BrowseFileSystem::joliet: return "Joliet";
+        case BrowseFileSystem::rock_ridge: return "Rock Ridge";
+        case BrowseFileSystem::udf: return "UDF";
+    }
+    return "ISO 9660";
+}
+
+/// Replaces the parts of a name that are not safe in a path.
+std::string safe_file_name(std::string_view name) {
+    if (name.empty() || name == "." || name == "..") {
+        return "_";
+    }
+    std::string out(name);
+    for (char& c : out) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
+            c == '|') {
+            c = '_';
+        }
+    }
+    return out;
+}
+
+/// Makes an empty browser.
+ImageBrowser::ImageBrowser() : volume_(std::make_unique<Volume>()) {}
+
+/// Closes the volume, then the source, then the image.
+ImageBrowser::~ImageBrowser() {
+    volume_.reset();
+    source_.reset();
+    image_.reset();
+}
+
+/// Finds the entry of a path: "/" gives the root folder.
+Result<fs::Entry> ImageBrowser::find(std::string_view path) {
+    const auto parts = split_path(path);
+    fs::Entry at = volume_->iso ? volume_->iso->root() : volume_->udf->root();
+    for (const auto& part : parts) {
+        if (!at.folder) {
+            return fail(ErrorCode::not_found, std::string(path) + " is not in the image");
+        }
+        auto items = list_entry(at);
+        if (!items.ok()) {
+            return items.error();
+        }
+        const auto it = std::find_if(items.value().begin(), items.value().end(),
+                                     [&part](const fs::Entry& e) { return e.name == part; });
+        if (it == items.value().end()) {
+            return fail(ErrorCode::not_found, std::string(path) + " is not in the image");
+        }
+        at = *it;
+    }
+    return at;
+}
+
+/// Lists a folder entry through the open volume.
+Result<std::vector<fs::Entry>> ImageBrowser::list_entry(const fs::Entry& folder) {
+    return volume_->iso ? volume_->iso->list(folder) : volume_->udf->list(folder);
+}
+
+/// Reads a file entry through the open volume.
+Result<usize> ImageBrowser::read_entry(const fs::Entry& file, u64 offset, std::span<u8> out) {
+    return volume_->iso ? volume_->iso->read(file, offset, out) : volume_->udf->read(file, offset, out);
+}
+
+/// Lists a folder, folders first.
+Result<std::vector<BrowseEntry>> ImageBrowser::list(std::string_view path) {
+    auto folder = find(path);
+    if (!folder.ok()) {
+        return folder.error();
+    }
+    if (!folder.value().folder) {
+        return fail(ErrorCode::invalid_argument, std::string(path) + " is a file, not a folder");
+    }
+    auto items = list_entry(folder.value());
+    if (!items.ok()) {
+        return items.error();
+    }
+    std::sort(items.value().begin(), items.value().end(), entry_before);
+    std::vector<BrowseEntry> out;
+    out.reserve(items.value().size());
+    for (const auto& e : items.value()) {
+        out.push_back(to_browse_entry(e));
+    }
+    return out;
+}
+
+/// Gives the entry of a path.
+Result<BrowseEntry> ImageBrowser::stat(std::string_view path) {
+    auto e = find(path);
+    if (!e.ok()) {
+        return e.error();
+    }
+    return to_browse_entry(e.value());
+}
+
+/// Reads bytes of a file.
+Result<usize> ImageBrowser::read(std::string_view path, u64 offset, std::span<u8> out) {
+    auto e = find(path);
+    if (!e.ok()) {
+        return e.error();
+    }
+    if (e.value().folder) {
+        return fail(ErrorCode::invalid_argument, std::string(path) + " is a folder");
+    }
+    return read_entry(e.value(), offset, out);
+}
+
+/// Writes a file or a folder tree into a folder.
+Result<ExtractReport> ImageBrowser::extract(std::string_view path, const std::filesystem::path& to,
+                                            const ExtractProgress& progress, const std::atomic<bool>* cancel) {
+    auto top = find(path);
+    if (!top.ok()) {
+        return top.error();
+    }
+    // The work: each entry with its path in the image and its path below "to".
+    struct Item {
+        fs::Entry entry;
+        std::string image_path;
+        std::filesystem::path out;
+    };
+    const auto parts = split_path(path);
+    const std::string top_name = parts.empty() ? std::string() : parts.back();
+    std::vector<Item> items;
+    ExtractReport report;
+    u64 total = 0;
+    // The root folder writes its contents into "to"; another entry writes itself into "to".
+    const auto top_out = parts.empty() ? to : to / path_from_utf8(safe_file_name(top_name));
+    std::vector<Item> stack{{top.value(), parts.empty() ? std::string("/") : std::string(path), top_out}};
+    while (!stack.empty()) {
+        auto item = std::move(stack.back());
+        stack.pop_back();
+        if (item.entry.folder) {
+            auto children = list_entry(item.entry);
+            if (!children.ok()) {
+                report.failed.push_back(item.image_path + ": " + children.error().message);
+            } else {
+                std::sort(children.value().begin(), children.value().end(), entry_before);
+                for (auto it = children.value().rbegin(); it != children.value().rend(); ++it) {
+                    const auto base = item.image_path == "/" ? std::string() : item.image_path;
+                    stack.push_back({*it, base + "/" + it->name, item.out / path_from_utf8(safe_file_name(it->name))});
+                }
+            }
+        } else if (item.entry.link.empty()) {
+            total += item.entry.size;
+        }
+        items.push_back(std::move(item));
+    }
+
+    std::vector<u8> buffer(kExtractChunk);
+    u64 done = 0;
+    std::error_code ec;
+    for (const auto& item : items) {
+        if (cancel != nullptr && cancel->load()) {
+            return fail(ErrorCode::conflict, "The extract was cancelled");
+        }
+        if (item.entry.folder) {
+            std::filesystem::create_directories(item.out, ec);
+            if (ec) {
+                return fail(ErrorCode::io, "Cannot make the folder " + path_to_utf8(item.out) + ": " + ec.message());
+            }
+            ++report.folders;
+            continue;
+        }
+        std::filesystem::create_directories(item.out.parent_path(), ec);
+        std::ofstream file(item.out, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            return fail(ErrorCode::io, "Cannot write " + path_to_utf8(item.out));
+        }
+        if (!item.entry.link.empty()) {
+            file << item.entry.link;
+            ++report.links;
+            continue;
+        }
+        if (progress) {
+            progress(done, total, item.image_path);
+        }
+        bool failed = false;
+        for (u64 at = 0; at < item.entry.size;) {
+            if (cancel != nullptr && cancel->load()) {
+                file.close();
+                std::filesystem::remove(item.out, ec);
+                return fail(ErrorCode::conflict, "The extract was cancelled");
+            }
+            auto n = read_entry(item.entry, at, buffer);
+            if (!n.ok() || n.value() == 0) {
+                report.failed.push_back(item.image_path + ": " +
+                                        (n.ok() ? std::string("the file ends before its size") : n.error().message));
+                failed = true;
+                break;
+            }
+            file.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(n.value()));
+            if (!file) {
+                return fail(ErrorCode::io, "Cannot write " + path_to_utf8(item.out));
+            }
+            at += n.value();
+            done += n.value();
+            report.bytes += n.value();
+            if (progress) {
+                progress(done, total, item.image_path);
+            }
+        }
+        if (!failed) {
+            ++report.files;
+        }
+    }
+    if (progress) {
+        progress(total, total, {});
+    }
+    return report;
+}
+
+/// Opens the image, finds the data session and its file system.
+Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
+                                                         const BrowseOptions& options) {
+    const auto format = fs::detect_image_format(image);
+    auto disc = fs::open_disc_image(image);
+    if (!disc.ok()) {
+        return disc.error();
+    }
+    const auto& layout = disc.value()->layout();
+
+    // The session: the one asked for, or the last one with a data track.
+    std::optional<usize> track;
+    int session = 0;
+    for (const auto& s : layout.sessions) {
+        if (options.session && s.number != *options.session) {
+            continue;
+        }
+        for (usize i = 0; i < layout.tracks.size(); ++i) {
+            if (layout.tracks[i].session == s.number && layout.tracks[i].mode != fs::TrackMode::audio) {
+                track = i;
+                session = s.number;
+                break;
+            }
+        }
+    }
+    if (!track) {
+        return fail(ErrorCode::not_found, options.session
+                                              ? "Session " + std::to_string(*options.session) + " has no data track"
+                                              : std::string("The image has no data track"));
+    }
+    const auto& t = layout.tracks[*track];
+
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.format = format;
+    browser->info_.session = session;
+    browser->info_.sessions = static_cast<int>(layout.sessions.size());
+    browser->info_.track = t.number;
+
+    // A plain file of 2048-byte sectors reads directly; another container reads through its raw sectors.
+    if (format == fs::ImageFormat::iso || format == fs::ImageFormat::toast || format == fs::ImageFormat::cdr) {
+        auto file = fs::FileSource::open(image, fs::kUserSectorBytes);
+        if (!file.ok()) {
+            return file.error();
+        }
+        browser->source_ = std::move(file.value());
+    } else {
+        browser->source_ = std::make_unique<DiscUserSource>(*disc.value(), static_cast<u64>(t.end));
+    }
+    browser->image_ = std::move(disc.value());
+    auto& source = *browser->source_;
+
+    // UDF is at the start of the disc. ISO 9660 of a later session starts at its first data track.
+    const bool udf_here = t.start == 0 && fs::has_udf(source);
+    browser->info_.has_udf = udf_here;
+    fs::IsoOptions iso_options;
+    iso_options.session_start = static_cast<u64>(t.start);
+    auto iso = fs::open_iso9660(source, iso_options);
+    browser->info_.has_iso = iso.ok();
+    if (udf_here && (!options.prefer_iso || !iso.ok())) {
+        auto udf = fs::open_udf(source);
+        if (udf.ok()) {
+            browser->info_.file_system = BrowseFileSystem::udf;
+            browser->info_.label = udf.value().info().label;
+            browser->info_.blocks = source.block_count();
+            browser->volume_->udf.emplace(std::move(udf.value()));
+            return browser;
+        }
+        if (!iso.ok()) {
+            return udf.error();
+        }
+    }
+    if (!iso.ok()) {
+        return fail(ErrorCode::unsupported, "Track " + std::to_string(t.number) +
+                                                " has no file system that Dub reads (ISO 9660, Joliet, Rock Ridge "
+                                                "or UDF): " +
+                                                iso.error().message);
+    }
+    const auto& vi = iso.value().info();
+    browser->info_.file_system = vi.rock_ridge ? BrowseFileSystem::rock_ridge
+                                 : vi.joliet   ? BrowseFileSystem::joliet
+                                               : BrowseFileSystem::iso9660;
+    browser->info_.label = vi.label;
+    browser->info_.blocks = vi.block_count;
+    browser->volume_->iso.emplace(std::move(iso.value()));
+    return browser;
+}
+
+}  // namespace dc::dub

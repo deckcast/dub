@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#pragma once
+
+/// @file
+/// The Explore › Files page: open a disc image, go through its folders (UDF, ISO 9660, Joliet or Rock Ridge, from the
+/// last data session), and extract the selected files and folders, or all files, to a folder. The open and the
+/// extract run on a worker thread with dc::dub::open_image_browser() and ImageBrowser::extract(); their results come
+/// back to the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only
+/// the records of one folder.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/ui/ui.hpp>
+
+#include "app_settings.hpp"
+#include "sacd_page.hpp"
+#include "shell.hpp"
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace dc::dub::app {
+
+/// Gives the facts of an open file system in one line, for example "ISO · session 2 of 2 · Rock Ridge · LINUX_2026".
+[[nodiscard]] std::string describe_browse(const BrowseInfo& info);
+
+/// Gives a size in bytes as text for people, for example "512 bytes", "70.3 KB" or "4.2 GB" (1000-based units).
+[[nodiscard]] std::string format_size(u64 bytes);
+
+/// The widgets and the logic of the Explore › Files page.
+class ExploreFilesPage {
+public:
+    /// What the page does now.
+    enum class State {
+        empty,       ///< No image is open.
+        opening,     ///< The worker opens the image.
+        ready,       ///< An image is open.
+        extracting,  ///< The worker extracts files.
+    };
+
+    /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
+    /// page.
+    ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    /// Stops an extract and waits for the worker.
+    ~ExploreFilesPage();
+    ExploreFilesPage(const ExploreFilesPage&) = delete;
+    ExploreFilesPage& operator=(const ExploreFilesPage&) = delete;
+
+    /// Opens an image on the worker thread, then shows its root folder.
+    void open_image(const std::filesystem::path& image);
+    /// Shows a folder of the open image, for example "/PHOTOS".
+    void open_folder(const std::string& path);
+    /// Shows the folder above the current folder.
+    void go_up();
+    /// Opens the folder of a row, or does nothing for a file.
+    void activate_row(usize row);
+    /// Selects the rows of the table, as the user does with the mouse.
+    void select_rows(const std::vector<usize>& rows);
+    /// Sets the destination folder of the extract.
+    void set_destination(const std::filesystem::path& folder);
+    /// Extracts the selected rows (or the current folder when nothing is selected) on the worker thread.
+    void start_extract_selected();
+    /// Extracts all files of the image on the worker thread.
+    void start_extract_all();
+    /// Asks the extract to stop.
+    void cancel();
+    /// Waits until the worker thread stops. The tests use it.
+    void wait_for_worker();
+
+    /// Gives the state.
+    [[nodiscard]] State state() const noexcept { return state_; }
+    /// Gives the path of the folder on the screen.
+    [[nodiscard]] const std::string& folder() const noexcept { return folder_; }
+    /// Gives the entries of the folder on the screen, in the order of the rows.
+    [[nodiscard]] const std::vector<BrowseEntry>& entries() const noexcept { return entries_; }
+    /// Gives the facts of the open file system, if an image is open.
+    [[nodiscard]] std::optional<BrowseInfo> info() const;
+    /// Gives the report of the last extract, if there is one.
+    [[nodiscard]] const std::optional<ExtractReport>& last_report() const noexcept { return report_; }
+    /// Gives the model of the file table.
+    [[nodiscard]] const ui::TableModel& file_model() const noexcept { return *model_; }
+    /// Gives the destination folder.
+    [[nodiscard]] std::filesystem::path destination() const;
+    /// Gives the title and the detail of the notice on the screen, or an empty text.
+    [[nodiscard]] std::string notice_text() const;
+
+private:
+    /// Makes the widgets.
+    void build();
+    /// Runs a job on the worker thread. The previous job must be finished.
+    void run_worker(std::function<void()> job);
+    /// Keeps the browser that the worker opened and shows the root folder, or shows the error.
+    void apply_open(std::filesystem::path image, Result<std::unique_ptr<ImageBrowser>> browser);
+    /// Extracts paths of the image on the worker thread.
+    void start_extract(std::vector<std::string> paths);
+    /// Shows the result of an extract.
+    void apply_report(Result<ExtractReport> report);
+    /// Makes the rows of the file table again.
+    void update_rows();
+    /// Enables the controls that fit the state.
+    void set_state(State state);
+    /// Shows a message above the table. An empty title hides the messages.
+    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
+    /// Asks for an image with the file dialog, then opens it.
+    void choose_image();
+    /// Asks for the destination folder with the folder dialog.
+    void choose_destination();
+    /// Asks for a layout and a repaint.
+    void relayout();
+
+    ui::Root& root_;
+    Shell& shell_;
+    Poster post_;
+    AppSettings& settings_;
+    State state_{State::empty};
+    std::filesystem::path image_;
+    std::unique_ptr<ImageBrowser> browser_;
+    std::string folder_{"/"};
+    std::vector<BrowseEntry> entries_;
+    std::optional<ExtractReport> report_;
+    std::shared_ptr<ui::StringTableModel> model_;
+
+    std::thread worker_;
+    std::atomic<bool> cancel_{false};
+
+    ui::TextField* image_field_{nullptr};
+    ui::Button* browse_button_{nullptr};
+    ui::Button* open_button_{nullptr};
+    std::vector<ui::Notice*> notices_;
+    ui::Label* facts_{nullptr};
+    ui::Button* up_button_{nullptr};
+    ui::Label* path_label_{nullptr};
+    ui::Table* table_{nullptr};
+    ui::TextField* destination_field_{nullptr};
+    ui::Button* destination_button_{nullptr};
+    ui::Button* cancel_button_{nullptr};
+    ui::Button* extract_selected_button_{nullptr};
+    ui::Button* extract_all_button_{nullptr};
+    ui::ProgressBar* progress_{nullptr};
+    ui::Label* progress_text_{nullptr};
+};
+
+}  // namespace dc::dub::app

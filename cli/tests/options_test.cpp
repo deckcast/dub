@@ -525,6 +525,33 @@ TEST(Options, Convert) {
     EXPECT_FALSE(parse_options({"convert", "a.iso", "b.img", "--format", "vcd"}).ok());
 }
 
+/// Checks the files and extract commands: the image, the paths, --session, --iso, --recursive and the refusals.
+TEST(Options, FilesAndExtract) {
+    auto o = parse_options({"files", "disc.cue"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::files);
+    EXPECT_EQ(o.value().browse_image, "disc.cue");
+    EXPECT_TRUE(o.value().browse_paths.empty());
+    EXPECT_FALSE(o.value().browse.session.has_value());
+    o = parse_options({"files", "disc.iso", "/PHOTOS", "-r", "--session", "2", "--iso"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    ASSERT_EQ(o.value().browse_paths.size(), 1U);
+    EXPECT_EQ(o.value().browse_paths[0], "/PHOTOS");
+    EXPECT_TRUE(o.value().browse_recursive);
+    EXPECT_EQ(o.value().browse.session, 2);
+    EXPECT_TRUE(o.value().browse.prefer_iso);
+    o = parse_options({"extract", "disc.nrg", "/a.txt", "/Docs", "--out", "here"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::extract);
+    EXPECT_EQ(o.value().browse_paths.size(), 2U);
+    EXPECT_TRUE(o.value().out_given);
+    EXPECT_FALSE(parse_options({"files"}).ok());
+    EXPECT_FALSE(parse_options({"extract", "--out", "x"}).ok());
+    EXPECT_FALSE(parse_options({"files", "a.iso", "/x", "/y"}).ok());
+    EXPECT_FALSE(parse_options({"files", "a.iso", "--session", "0"}).ok());
+    EXPECT_FALSE(parse_options({"extract", "a.iso", "-r"}).ok());
+}
+
 /// Checks the read command: the output, the format from the extension, the retries and the refusals.
 TEST(Options, Read) {
     auto o = parse_options(
