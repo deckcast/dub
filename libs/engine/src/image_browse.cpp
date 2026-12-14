@@ -419,6 +419,7 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
     browser->info_.session = session;
     browser->info_.sessions = static_cast<int>(layout.sessions.size());
     browser->info_.track = t.number;
+    browser->info_.estimated = layout.estimated;
 
     // A plain file of 2048-byte sectors reads directly; another container reads through its raw sectors.
     if (format == fs::ImageFormat::iso || format == fs::ImageFormat::toast || format == fs::ImageFormat::cdr) {

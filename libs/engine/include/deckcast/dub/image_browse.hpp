@@ -68,6 +68,9 @@ struct BrowseInfo {
     bool has_iso{false};                                      ///< The volume has ISO 9660.
     bool has_hfs{false};                                      ///< The volume has HFS.
     bool disc{false};  ///< The file system is on a disc in a drive, not in an image file.
+    /// The track layout was made from the sectors of a container whose descriptor dc_fs does not read
+    /// (fs::DiscLayout::estimated).
+    bool estimated{false};
 };
 
 /// The data track to open with open_source_browser(). The sector numbers are absolute (LBA).
