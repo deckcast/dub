@@ -1,0 +1,503 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "explore_files_page.hpp"
+
+#include <deckcast/base/path.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <utility>
+
+namespace dc::dub::app {
+
+namespace {
+
+/// The columns of the file table.
+enum Col : usize { kName, kSize, kModified, kKind, kColumnCount };
+
+/// Gives the table columns.
+std::vector<ui::Column> file_columns() {
+    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
+        ui::Column c;
+        c.title = std::move(title);
+        c.width = width;
+        c.flex = flex;
+        c.numeric = numeric;
+        c.sortable = false;
+        return c;
+    };
+    return {col("Name", 320, 1, false), col("Size", 100, 0, true), col("Modified", 140, 0, false),
+            col("Type", 200, 0, false)};
+}
+
+/// Gives the text of a file system date, for example "2026-12-14 09:30", or an empty text.
+std::string date_text(const fs::DateTime& d) {
+    if (!d.valid()) {
+        return {};
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
+    return text;
+}
+
+/// Gives the path of a child of a folder of the image.
+std::string child_path(const std::string& folder, const std::string& name) {
+    return (folder == "/" ? std::string() : folder) + "/" + name;
+}
+
+}  // namespace
+
+/// Names the container, the session, the file system and the label.
+std::string describe_browse(const BrowseInfo& info) {
+    std::string text = fs::to_string(info.format);
+    text += " · session " + std::to_string(info.session) + " of " + std::to_string(info.sessions);
+    text += " · ";
+    text += to_string(info.file_system);
+    if (!info.label.empty()) {
+        text += " · " + info.label;
+    }
+    return text;
+}
+
+/// Uses bytes below 1000, else KB, MB, GB or TB with one decimal.
+std::string format_size(u64 bytes) {
+    if (bytes < 1000) {
+        return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
+    }
+    constexpr const char* kUnits[] = {"KB", "MB", "GB", "TB"};
+    auto value = static_cast<f64>(bytes) / 1000.0;
+    usize unit = 0;
+    while (value >= 1000.0 && unit + 1 < std::size(kUnits)) {
+        value /= 1000.0;
+        ++unit;
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.1f %s", value, kUnits[unit]);
+    return text;
+}
+
+/// Keeps the references, makes the widgets and shows the empty state.
+ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+    : root_(root),
+      shell_(shell),
+      post_(std::move(post)),
+      settings_(settings),
+      model_(std::make_shared<ui::StringTableModel>()) {
+    build();
+    set_state(State::empty);
+}
+
+/// Stops an extract and waits for the worker.
+ExploreFilesPage::~ExploreFilesPage() {
+    cancel_ = true;
+    wait_for_worker();
+}
+
+/// Lays out the page from the top: header, notices, facts, path row, table, destination row, progress.
+void ExploreFilesPage::build() {
+    auto& page = shell_.page(Page::explore_files);
+    page.set_gap(12.0f);
+
+    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    header.set_align(ui::Align::center);
+    header.emplace<ui::Label>("Files", ui::TextRole::heading);
+    image_field_ = &header.emplace<ui::TextField>("", "Disc image (.iso, .cue, .ccd, .mds, .nrg, .cdi, .toast, .dmg)");
+    image_field_->set_flex(1);
+    browse_button_ = &header.emplace<ui::Button>("Browse...");
+    browse_button_->on_click([this] { choose_image(); });
+    open_button_ = &header.emplace<ui::Button>("Open");
+    open_button_->on_click([this] {
+        if (!image_field_->text().empty()) {
+            open_image(path_from_utf8(image_field_->text()));
+        }
+    });
+
+    for (const auto kind :
+         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
+        auto& n = page.emplace<ui::Notice>(kind, "");
+        n.set_visible(false);
+        notices_.push_back(&n);
+    }
+
+    facts_ = &page.emplace<ui::Label>("No image is open.", ui::TextRole::body);
+
+    auto& path_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    path_row.set_align(ui::Align::center);
+    up_button_ = &path_row.emplace<ui::Button>("Up");
+    up_button_->set_tooltip("Show the folder above");
+    up_button_->on_click([this] { go_up(); });
+    path_label_ = &path_row.emplace<ui::Label>("/", ui::TextRole::value);
+    path_label_->set_flex(1);
+
+    table_ = &page.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::multiple);
+    table_->set_flex(1);
+    table_->set_grid_lines(ui::GridLines::horizontal);
+    table_->on_activate([this](usize row) { activate_row(row); });
+
+    auto& destination_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    destination_row.set_align(ui::Align::center);
+    destination_row.emplace<ui::Label>("Extract to", ui::TextRole::caption);
+    destination_field_ = &destination_row.emplace<ui::TextField>("", "Destination folder");
+    destination_field_->set_flex(1);
+    destination_field_->on_change([this](const std::string&) { set_state(state_); });
+    destination_button_ = &destination_row.emplace<ui::Button>("Browse...");
+    destination_button_->on_click([this] { choose_destination(); });
+    cancel_button_ = &destination_row.emplace<ui::Button>("Cancel");
+    cancel_button_->on_click([this] { cancel(); });
+    extract_selected_button_ = &destination_row.emplace<ui::Button>("Extract selected");
+    extract_selected_button_->set_tooltip(
+        "Extract the selected files and folders, or this folder when none is selected");
+    extract_selected_button_->on_click([this] { start_extract_selected(); });
+    extract_all_button_ = &destination_row.emplace<ui::Button>("Extract all", ui::ButtonKind::primary);
+    extract_all_button_->on_click([this] { start_extract_all(); });
+
+    auto& progress_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
+    progress_row.set_align(ui::Align::center);
+    progress_ = &progress_row.emplace<ui::ProgressBar>(0.0f);
+    progress_->set_flex(1);
+    progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
+    progress_text_->set_fixed_size({220, 0});
+}
+
+/// Starts a job on a new worker thread, after the previous one ended.
+void ExploreFilesPage::run_worker(std::function<void()> job) {
+    wait_for_worker();
+    cancel_ = false;
+    worker_ = std::thread(std::move(job));
+}
+
+/// Joins the worker thread.
+void ExploreFilesPage::wait_for_worker() {
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+/// Opens the image on the worker thread. An extract in progress keeps the image.
+void ExploreFilesPage::open_image(const std::filesystem::path& image) {
+    if (state_ == State::extracting || state_ == State::opening) {
+        return;
+    }
+    image_field_->set_text(path_to_utf8(image));
+    // The worker gets a new browser; the old one closes on the UI thread first.
+    browser_.reset();
+    entries_.clear();
+    update_rows();
+    set_state(State::opening);
+    show_notice(ui::NoticeKind::info, "Opening the image", "The sessions, the tracks and the file system");
+    run_worker([this, image] {
+        // The post function keeps copies, so the browser goes through a shared pointer.
+        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image));
+        post_([this, image, browser] { apply_open(image, std::move(*browser)); });
+    });
+}
+
+/// Keeps the browser, suggests a destination next to the image and shows the root folder.
+void ExploreFilesPage::apply_open(std::filesystem::path image, Result<std::unique_ptr<ImageBrowser>> browser) {
+    report_.reset();
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("");
+    if (!browser.ok()) {
+        image_.clear();
+        facts_->set_text("No image is open.");
+        set_state(State::empty);
+        const auto code = browser.error().code;
+        const char* title = code == ErrorCode::not_found     ? "The image has no data track"
+                            : code == ErrorCode::unsupported ? "Dub cannot read the file system of this image"
+                                                             : "The image could not be opened";
+        show_notice(ui::NoticeKind::error, title, browser.error().message);
+        return;
+    }
+    image_ = std::move(image);
+    browser_ = std::move(browser).value();
+    facts_->set_text(describe_browse(browser_->info()));
+    auto destination = image_.parent_path() / image_.stem();
+    destination_field_->set_text(path_to_utf8(destination));
+    show_notice(ui::NoticeKind::info, "", "");
+    set_state(State::ready);
+    open_folder("/");
+}
+
+/// Lists the folder and shows its entries, folders first.
+void ExploreFilesPage::open_folder(const std::string& path) {
+    if (state_ != State::ready || !browser_) {
+        return;
+    }
+    auto items = browser_->list(path);
+    if (!items.ok()) {
+        show_notice(ui::NoticeKind::error, "The folder could not be read", items.error().message);
+        return;
+    }
+    folder_ = path.empty() ? std::string("/") : path;
+    entries_ = std::move(items).value();
+    path_label_->set_text(folder_);
+    update_rows();
+    set_state(state_);
+}
+
+/// Cuts the last part of the path.
+void ExploreFilesPage::go_up() {
+    if (folder_ == "/") {
+        return;
+    }
+    const auto cut = folder_.find_last_of('/');
+    open_folder(cut == 0 || cut == std::string::npos ? std::string("/") : folder_.substr(0, cut));
+}
+
+/// Opens a folder row.
+void ExploreFilesPage::activate_row(usize row) {
+    if (row < entries_.size() && entries_[row].folder) {
+        open_folder(child_path(folder_, entries_[row].name));
+    }
+}
+
+/// Selects the rows in the table.
+void ExploreFilesPage::select_rows(const std::vector<usize>& rows) {
+    table_->rows_changed(root_.context());
+    bool first = true;
+    for (const usize row : rows) {
+        if (row >= entries_.size()) {
+            continue;
+        }
+        if (first) {
+            table_->select(root_.context(), row);
+            first = false;
+        } else {
+            table_->preselect(row);
+        }
+    }
+}
+
+/// Puts the folder in the field.
+void ExploreFilesPage::set_destination(const std::filesystem::path& folder) {
+    destination_field_->set_text(path_to_utf8(folder));
+    set_state(state_);
+}
+
+/// Gives the folder of the field.
+std::filesystem::path ExploreFilesPage::destination() const {
+    return path_from_utf8(destination_field_->text());
+}
+
+/// Gives the facts of the open file system.
+std::optional<BrowseInfo> ExploreFilesPage::info() const {
+    if (!browser_) {
+        return std::nullopt;
+    }
+    return browser_->info();
+}
+
+/// Extracts the selected entries, or the current folder.
+void ExploreFilesPage::start_extract_selected() {
+    std::vector<std::string> paths;
+    for (const usize row : table_->selected_rows()) {
+        if (row < entries_.size()) {
+            paths.push_back(child_path(folder_, entries_[row].name));
+        }
+    }
+    if (paths.empty()) {
+        paths.push_back(folder_);
+    }
+    start_extract(std::move(paths));
+}
+
+/// Extracts the root folder: all files.
+void ExploreFilesPage::start_extract_all() {
+    start_extract({"/"});
+}
+
+/// Runs the extract of each path on the worker thread, with the progress in the page and in the Jobs rail.
+void ExploreFilesPage::start_extract(std::vector<std::string> paths) {
+    if (state_ != State::ready || !browser_ || destination_field_->text().empty()) {
+        return;
+    }
+    const auto to = destination();
+    report_.reset();
+    set_state(State::extracting);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Extracting");
+    const std::string job = "Extract · " + path_to_utf8(image_.filename());
+    shell_.set_job(job, "Starting", 0.0f);
+    auto* browser = browser_.get();
+    run_worker([this, browser, paths = std::move(paths), to, job] {
+        ExtractReport total;
+        Result<ExtractReport> result = total;
+        for (const auto& path : paths) {
+            auto progress = [this, job](u64 done, u64 all, const std::string&) {
+                const f64 fraction = all == 0 ? 1.0 : static_cast<f64>(done) / static_cast<f64>(all);
+                post_([this, job, fraction] {
+                    if (state_ != State::extracting) {
+                        return;
+                    }
+                    progress_->set_progress(static_cast<f32>(fraction));
+                    progress_text_->set_text("Extracting " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+                    shell_.set_job(job, "Extracting", static_cast<f32>(fraction));
+                    root_.context().invalidate();
+                });
+            };
+            auto one = browser->extract(path, to, progress, &cancel_);
+            if (!one.ok()) {
+                result = one.error();
+                break;
+            }
+            total.files += one.value().files;
+            total.folders += one.value().folders;
+            total.links += one.value().links;
+            total.bytes += one.value().bytes;
+            total.failed.insert(total.failed.end(), one.value().failed.begin(), one.value().failed.end());
+            result = total;
+        }
+        post_([this, result = std::move(result)]() mutable { apply_report(std::move(result)); });
+    });
+}
+
+/// Shows what the extract wrote, the files that it could not read, or the error.
+void ExploreFilesPage::apply_report(Result<ExtractReport> report) {
+    shell_.set_job("", "", 0.0f);
+    set_state(State::ready);
+    if (!report.ok()) {
+        progress_text_->set_text("");
+        const bool cancelled = report.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The extract was stopped" : "The extract failed", report.error().message);
+        return;
+    }
+    report_ = std::move(report).value();
+    progress_->set_progress(1.0f);
+    progress_text_->set_text("Done");
+    std::string detail = std::to_string(report_->files) + (report_->files == 1 ? " file, " : " files, ") +
+                         format_size(report_->bytes) + " in " + path_to_utf8(destination());
+    if (report_->links != 0) {
+        detail += ". Symbolic links: " + std::to_string(report_->links) + ", as text files";
+    }
+    if (!report_->failed.empty()) {
+        std::string failed;
+        for (usize i = 0; i < report_->failed.size() && i < 5; ++i) {
+            failed += (i == 0 ? "" : "; ") + report_->failed[i];
+        }
+        if (report_->failed.size() > 5) {
+            failed += "; and " + std::to_string(report_->failed.size() - 5) + " more";
+        }
+        show_notice(ui::NoticeKind::warning, std::to_string(report_->failed.size()) + " entries could not be read",
+                    detail + ". " + failed);
+        return;
+    }
+    show_notice(ui::NoticeKind::success, "Extracted", detail);
+}
+
+/// Asks the worker to stop.
+void ExploreFilesPage::cancel() {
+    cancel_ = true;
+}
+
+/// Makes one row for each entry: the name, the size, the date and the type.
+void ExploreFilesPage::update_rows() {
+    std::vector<std::vector<std::string>> rows;
+    rows.reserve(entries_.size());
+    for (const auto& e : entries_) {
+        std::vector<std::string> row(kColumnCount);
+        row[kName] = e.name;
+        row[kSize] = e.folder || !e.link.empty() ? std::string() : format_size(e.size);
+        row[kModified] = date_text(e.modified);
+        row[kKind] = e.folder ? std::string("Folder") : e.link.empty() ? std::string("File") : "Link to " + e.link;
+        if (e.hidden) {
+            row[kKind] += " (hidden)";
+        }
+        rows.push_back(std::move(row));
+    }
+    model_->set_rows(std::move(rows));
+    table_->rows_changed(root_.context());
+    relayout();
+}
+
+/// Enables the controls of the state.
+void ExploreFilesPage::set_state(State state) {
+    state_ = state;
+    const bool busy = state == State::opening || state == State::extracting;
+    const bool ready = state == State::ready && browser_ != nullptr;
+    image_field_->set_enabled(!busy);
+    browse_button_->set_enabled(!busy);
+    open_button_->set_enabled(!busy);
+    up_button_->set_enabled(ready && folder_ != "/");
+    table_->set_enabled(ready);
+    destination_field_->set_enabled(!busy);
+    destination_button_->set_enabled(!busy);
+    const bool can_extract = ready && !destination_field_->text().empty();
+    extract_selected_button_->set_enabled(can_extract);
+    extract_all_button_->set_enabled(can_extract);
+    cancel_button_->set_enabled(state == State::extracting);
+    relayout();
+}
+
+/// Shows the notice of the kind with the text, and hides the others.
+void ExploreFilesPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+    for (auto* n : notices_) {
+        const bool show = !title.empty() && n->kind() == kind;
+        n->set_visible(show);
+        if (show) {
+            n->set_text(title, detail);
+        }
+    }
+    relayout();
+}
+
+/// Gives the accessible name of the visible notice: its title and detail.
+std::string ExploreFilesPage::notice_text() const {
+    for (const auto* n : notices_) {
+        if (n->visible()) {
+            return n->accessible_name();
+        }
+    }
+    return {};
+}
+
+/// Shows the file dialog for disc images, then opens the chosen file.
+void ExploreFilesPage::choose_image() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::open;
+    options.title = "Open a disc image";
+    options.filters = {
+        {"Disc images", {"*.iso", "*.cue", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.toast", "*.cdr", "*.dmg", "*.img"}},
+        {"All files", {"*"}}};
+    if (!image_.empty()) {
+        options.folder = image_.parent_path();
+    }
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        open_image(result.paths.front());
+    });
+}
+
+/// Shows the folder dialog, then puts the chosen folder in the field.
+void ExploreFilesPage::choose_destination() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::folder;
+    options.title = "Extract to";
+    if (!destination_field_->text().empty()) {
+        options.folder = destination().parent_path();
+    }
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The folder dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        set_destination(result.paths.front());
+    });
+}
+
+/// Asks the context for a layout and a repaint.
+void ExploreFilesPage::relayout() {
+    root_.context().invalidate_layout();
+    root_.context().invalidate();
+}
+
+}  // namespace dc::dub::app

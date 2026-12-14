@@ -13,6 +13,7 @@
 //   --photo-cd-pictures D  Add the pictures of a folder on the page Create › Photo CD.
 //   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
+//   --explore-image F   Open a disc image on the page Explore › Files.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
 //   --checksums P...    Add files and folders on the page Explore › Checksums: all the arguments after it. When
 //                       all are checksum files, the page checks them at once. The file manager menus use it.
@@ -66,6 +67,7 @@ struct Args {
     bool start_page{false};
     std::string sacd_image;
     std::string convert_image;
+    std::string explore_image;
     std::string convert_audio;
     std::string photo_cd_image;
     std::string photo_cd_pictures;
@@ -99,6 +101,8 @@ Args parse_args(int argc, char** argv) {
             a.burn_cue = argv[++i];
         } else if (std::strcmp(argv[i], "--convert-image") == 0 && i + 1 < argc) {
             a.convert_image = argv[++i];
+        } else if (std::strcmp(argv[i], "--explore-image") == 0 && i + 1 < argc) {
+            a.explore_image = argv[++i];
         } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
             a.convert_audio = argv[++i];
         } else if (std::strcmp(argv[i], "--checksums") == 0 || std::strcmp(argv[i], "--convert") == 0 ||
@@ -243,6 +247,11 @@ int screenshot(const Args& a) {
         window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
         window.burn_page().wait_for_worker();
         drain();
+    } else if (!a.explore_image.empty()) {
+        window.show_page(app::Page::explore_files);
+        window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
+        window.explore_files_page().wait_for_worker();
+        drain();
     } else if (!a.convert_image.empty()) {
         window.show_page(app::Page::convert_disc_image);
         window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
@@ -341,6 +350,9 @@ int main(int argc, char** argv) {
     } else if (!a.burn_cue.empty()) {
         main_window.show_page(app::Page::burn_disc);
         main_window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
+    } else if (!a.explore_image.empty()) {
+        main_window.show_page(app::Page::explore_files);
+        main_window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
     } else if (!a.convert_image.empty()) {
         main_window.show_page(app::Page::convert_disc_image);
         main_window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));

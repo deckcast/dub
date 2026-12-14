@@ -42,10 +42,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "drive, a Greaseweazle or a KryoFlux. Milestone 5 of the roadmap adds this page."},
     {Page::burn_disc, Tab::burn, "burn-disc", "Disc or floppy", ""},
     {Page::burn_usb, Tab::burn, "burn-usb", "USB drive", ""},
-    {Page::explore_files, Tab::explore, "explore-files", "Files",
-     "Open a disc, a drive or an image, and read or change it: live files, deleted files, and files that only an "
-     "earlier session has. Add, replace, rename and delete files, and keep their dates. Milestone 4 of the roadmap "
-     "adds this page."},
+    {Page::explore_files, Tab::explore, "explore-files", "Files", ""},
     {Page::explore_sessions, Tab::explore, "explore-sessions", "Sessions",
      "See a map of the sessions and tracks of a disc and the unreadable sectors. Add a session, close a session, "
      "finalize the disc, or blank a rewritable disc. Milestone 4 of the roadmap adds this page."},
