@@ -549,9 +549,8 @@ void ExploreFilesPage::choose_destination() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::folder;
     options.title = "Extract to";
-    if (!destination_field_->text().empty()) {
-        options.folder = destination().parent_path();
-    }
+    // The dialog starts above the destination, or in the output folder of the settings.
+    options.folder = destination_field_->text().empty() ? settings_.output_dir : destination().parent_path();
     ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
         if (result.status == ui::FileDialogStatus::failed) {
             show_notice(ui::NoticeKind::error, "The folder dialog failed", result.message);
