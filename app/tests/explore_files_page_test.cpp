@@ -220,6 +220,105 @@ TEST(ExploreFilesPage, OpensAnImageAndItsFolders) {
     EXPECT_EQ(page.folder(), "/");
 }
 
+/// Appends a little-endian value of n bytes.
+void push_le(std::vector<u8>& out, u64 value, usize n) {
+    for (usize i = 0; i < n; ++i) {
+        out.push_back(static_cast<u8>(value >> (8 * i)));
+    }
+}
+
+/// Makes a ZIP file whose files are stored (not compressed): a name and the contents of each file.
+std::vector<u8> make_zip(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::vector<u8> out;
+    std::vector<u8> central;
+    for (const auto& [name, text] : files) {
+        const std::vector<u8> data(text.begin(), text.end());
+        const u32 crc = fs::crc32_of(data);
+        const auto offset = out.size();
+        for (auto* part : {&out, &central}) {
+            const bool local = part == &out;
+            push_le(*part, local ? 0x04034B50 : 0x02014B50, 4);
+            if (!local) {
+                push_le(*part, 20, 2);
+            }
+            push_le(*part, 20, 2);
+            push_le(*part, 0, 6);  // flags, method (stored), time
+            push_le(*part, 0x5D8E, 2);
+            push_le(*part, crc, 4);
+            push_le(*part, data.size(), 4);
+            push_le(*part, data.size(), 4);
+            push_le(*part, name.size(), 2);
+            push_le(*part, 0, 2);
+            if (!local) {
+                push_le(*part, 0, 6);  // comment, disk, internal attributes
+                push_le(*part, 0, 4);  // external attributes
+                push_le(*part, offset, 4);
+            }
+            part->insert(part->end(), name.begin(), name.end());
+        }
+        out.insert(out.end(), data.begin(), data.end());
+    }
+    const auto central_at = out.size();
+    out.insert(out.end(), central.begin(), central.end());
+    push_le(out, 0x06054B50, 4);
+    push_le(out, 0, 4);
+    push_le(out, files.size(), 2);
+    push_le(out, files.size(), 2);
+    push_le(out, central.size(), 4);
+    push_le(out, central_at, 4);
+    push_le(out, 0, 2);
+    return out;
+}
+
+/// Opens an archive on an ISO file from its row, shows its folders, and goes back to the folder of the ISO file.
+TEST(ExploreFilesPage, OpensAnArchiveInAnImage) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    const auto zip = make_zip({{"Letters/hello.txt", "Hello from the archive"}, {"top.txt", "top"}});
+    {
+        fs::IsoBuilder builder;
+        ASSERT_TRUE(builder.add_file("/Backups/docs.zip", zip.size(), {}, fs::bytes_reader(zip)).ok());
+        fs::IsoBuildOptions options;
+        options.header.label = "OUTER";
+        auto sink = fs::FileSink::create(f.dir.path() / "outer.iso", 2048);
+        ASSERT_TRUE(sink.ok());
+        ASSERT_TRUE(builder.build(*sink.value(), options).ok());
+    }
+    f.open(page, f.dir.path() / "outer.iso");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    page.activate_row(0);
+    ASSERT_EQ(page.folder(), "/Backups");
+    ASSERT_EQ(page.file_model().row_count(), 1U);
+    EXPECT_EQ(page.file_model().cell(0, 0), "docs.zip");
+    page.activate_row(0);  // docs.zip
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_EQ(page.depth(), 1U) << page.notice_text();
+    ASSERT_TRUE(page.info().has_value());
+    EXPECT_EQ(describe_browse(*page.info()), "ZIP archive · docs.zip");
+    EXPECT_EQ(page.destination(), f.dir.path() / "outer" / "docs");
+    const auto& model = page.file_model();
+    ASSERT_EQ(model.row_count(), 2U);
+    EXPECT_EQ(model.cell(0, 0), "Letters");
+    EXPECT_EQ(model.cell(1, 0), "top.txt");
+    page.activate_row(0);
+    EXPECT_EQ(page.folder(), "/Letters");
+
+    page.start_extract_all();
+    f.finish(page);
+    EXPECT_EQ(read_all(f.dir.path() / "outer" / "docs" / "Letters" / "hello.txt").size(), 22U);
+
+    page.go_back();
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.depth(), 0U);
+    EXPECT_EQ(page.folder(), "/Backups");
+    EXPECT_EQ(page.destination(), f.dir.path() / "outer");
+    EXPECT_EQ(describe_browse(*page.info()), "ISO · session 1 of 1 · Joliet · OUTER");
+}
+
 /// Asks for the password of an encrypted DMG, refuses a wrong password, and opens the image with the right one.
 TEST(ExploreFilesPage, UnlocksAnEncryptedDmg) {
     if (!fs::dmg_encryption_available()) {

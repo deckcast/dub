@@ -56,9 +56,10 @@ public:
     ExploreFilesPage(const ExploreFilesPage&) = delete;
     ExploreFilesPage& operator=(const ExploreFilesPage&) = delete;
 
-    /// Opens an image on the worker thread, then shows its root folder. The password opens an encrypted DMG; without
-    /// it, the page asks for the password of such an image. On a hard disk image, the partition selects the partition
-    /// to open; without it, the browser opens the first partition that it reads.
+    /// Opens an image or an archive on the worker thread, then shows its root folder. It closes the archives and
+    /// images that were opened from files of others (go_back()). The password opens an encrypted DMG or archive;
+    /// without it, the page asks for the password of such an image. On a hard disk image, the partition selects the
+    /// partition to open; without it, the browser opens the first partition that it reads.
     void open_image(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
     /// Opens another partition (BrowsePartition::number) of the hard disk image that is open.
     void open_partition(int number);
@@ -74,8 +75,12 @@ public:
     void open_folder(const std::string& path);
     /// Shows the folder above the current folder.
     void go_up();
-    /// Opens the folder of a row, or does nothing for a file.
+    /// Opens the folder of a row. A file that is an archive or a disc image opens in the page, and go_back() shows
+    /// the file that holds it again. Other files do nothing.
     void activate_row(usize row);
+    /// Closes the archive or image that was opened from a file of another one, and shows that one again in the
+    /// folder where it was.
+    void go_back();
     /// Selects the rows of the table, as the user does with the mouse.
     void select_rows(const std::vector<usize>& rows);
     /// Sets the destination folder of the extract.
@@ -89,6 +94,8 @@ public:
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
 
+    /// Gives the number of archives and images that hold the one on the screen (0 for a file that the user opened).
+    [[nodiscard]] usize depth() const noexcept { return parents_.size(); }
     /// Gives the state.
     [[nodiscard]] State state() const noexcept { return state_; }
     /// Tells if the page asks for the password of the image.
@@ -117,6 +124,23 @@ private:
     void build();
     /// Runs a job on the worker thread. The previous job must be finished.
     void run_worker(std::function<void()> job);
+    /// The archive or image that holds the one on the screen, to show it again (go_back()).
+    struct Level {
+        std::filesystem::path image;        ///< The image file, or empty for the disc in a drive.
+        std::string drive;                  ///< The drive of a disc.
+        std::string password;               ///< The password that opened the image.
+        std::string folder;                 ///< The folder on the screen.
+        std::filesystem::path destination;  ///< The destination folder of the extract.
+    };
+
+    /// Opens an image as open_image() does, but keeps the archives and images that hold it.
+    void open_path(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
+    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it.
+    void open_disc_path(const std::string& drive);
+    /// Extracts a file of the open image to a temporary folder on the worker thread and opens it.
+    void open_inner(const std::string& path);
+    /// Forgets the archives and images that hold the one on the screen and removes their temporary files.
+    void clear_nesting();
     /// Keeps the browser that the worker opened and shows the root folder, or shows the error. An empty image is the
     /// disc in drive.
     void apply_open(std::filesystem::path image, std::string drive, Result<std::unique_ptr<ImageBrowser>> browser);
@@ -159,6 +183,10 @@ private:
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
+    std::vector<Level> parents_;                             // The archives and images that hold the open one.
+    std::filesystem::path nested_root_;                      // The temporary folder of the files opened from others.
+    std::string restore_folder_;                             // The folder to show after the next open.
+    std::optional<std::filesystem::path> next_destination_;  // The destination after the next open.
     std::shared_ptr<ui::StringTableModel> model_;
 
     std::thread worker_;
@@ -177,6 +205,7 @@ private:
     ui::Button* open_disc_button_{nullptr};
     std::vector<ui::Notice*> notices_;
     ui::Label* facts_{nullptr};
+    ui::Button* back_button_{nullptr};
     ui::Button* up_button_{nullptr};
     ui::Label* path_label_{nullptr};
     ui::Table* table_{nullptr};

@@ -7,8 +7,12 @@
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/fs/disc_image.hpp>
 
+#include <deckcast/fs/archive.hpp>
+
 #include <algorithm>
 #include <cstdio>
+#include <random>
+#include <system_error>
 #include <utility>
 
 namespace dc::dub::app {
@@ -50,8 +54,18 @@ std::string child_path(const std::string& folder, const std::string& name) {
 
 }  // namespace
 
-/// Names the container, the session, the file system and the label.
+/// Names the container, the session, the file system and the label. An archive gives its format and its name.
 std::string describe_browse(const BrowseInfo& info) {
+    if (info.file_system == BrowseFileSystem::archive) {
+        std::string text = info.archive_format + " archive";
+        if (!info.label.empty()) {
+            text += " · " + info.label;
+        }
+        if (info.needs_password) {
+            text += " · encrypted files";
+        }
+        return text;
+    }
     std::string text = info.disc ? "Disc" : fs::to_string(info.format);
     if (info.partition != 0) {
         text += " · partition " + std::to_string(info.partition) + " of " + std::to_string(info.partitions.size());
@@ -99,10 +113,15 @@ ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, Di
     set_state(State::empty);
 }
 
-/// Stops an extract and waits for the worker.
+/// Stops an extract, waits for the worker, closes the image and removes the temporary files.
 ExploreFilesPage::~ExploreFilesPage() {
     cancel_ = true;
     wait_for_worker();
+    browser_.reset();
+    if (!nested_root_.empty()) {
+        std::error_code ignored;
+        std::filesystem::remove_all(nested_root_, ignored);
+    }
 }
 
 /// Lays out the page from the top: header, drive row, notices, facts, path row, table, destination row, progress.
@@ -114,7 +133,7 @@ void ExploreFilesPage::build() {
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Files", ui::TextRole::heading);
     image_field_ = &header.emplace<ui::TextField>(
-        "", "Disc image (.iso, .cue, .ccd, .mds, .nrg, .cdi, .gdi, .b6t, .dmg and more)");
+        "", "Disc image or archive (.iso, .cue, .ccd, .mds, .nrg, .dmg, .zip, .7z, .rar, .tar.gz, .hqx and more)");
     image_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
@@ -178,6 +197,9 @@ void ExploreFilesPage::build() {
 
     auto& path_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     path_row.set_align(ui::Align::center);
+    back_button_ = &path_row.emplace<ui::Button>("Back");
+    back_button_->on_click([this] { go_back(); });
+    back_button_->set_visible(false);
     up_button_ = &path_row.emplace<ui::Button>("Up");
     up_button_->set_tooltip("Show the folder above");
     up_button_->on_click([this] { go_up(); });
@@ -228,9 +250,32 @@ void ExploreFilesPage::wait_for_worker() {
     }
 }
 
-/// Opens the image on the worker thread. An extract in progress keeps the image.
+/// Forgets the files that hold the image, then opens it.
 void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password,
                                   std::optional<int> partition) {
+    if (state_ == State::extracting || state_ == State::opening) {
+        return;
+    }
+    clear_nesting();
+    open_path(image, std::move(password), partition);
+}
+
+/// Closes the image and removes the temporary folder.
+void ExploreFilesPage::clear_nesting() {
+    parents_.clear();
+    restore_folder_.clear();
+    next_destination_.reset();
+    if (!nested_root_.empty()) {
+        browser_.reset();
+        std::error_code ignored;
+        std::filesystem::remove_all(nested_root_, ignored);
+        nested_root_.clear();
+    }
+}
+
+/// Opens the image on the worker thread. An extract in progress keeps the image.
+void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password,
+                                 std::optional<int> partition) {
     if (state_ == State::extracting || state_ == State::opening) {
         return;
     }
@@ -249,9 +294,10 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image, std::strin
         options.partition = partition;
         // The post function keeps copies, so the browser goes through a shared pointer.
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image, options));
-        // Ask for a password only when the image needs one: a wrong password and a missing one look the same.
-        const bool locked =
-            !browser->ok() && browser->error().code == ErrorCode::invalid_argument && fs::image_needs_password(image);
+        // Ask for a password only when the image or archive needs one: a wrong password and a missing one look the
+        // same.
+        const bool locked = !browser->ok() && browser->error().code == ErrorCode::invalid_argument &&
+                            (fs::image_needs_password(image) || fs::looks_like_archive(image));
         post_([this, image, browser, locked, wrong = !password.empty()] {
             if (locked) {
                 ask_password(image, wrong);
@@ -265,7 +311,7 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image, std::strin
 /// Opens the image of the field again with the same password and another partition.
 void ExploreFilesPage::open_partition(int number) {
     if (!image_field_->text().empty() && (!browser_ || browser_->info().partition != number)) {
-        open_image(path_from_utf8(image_field_->text()), password_, number);
+        open_path(path_from_utf8(image_field_->text()), password_, number);
     }
 }
 
@@ -307,7 +353,7 @@ void ExploreFilesPage::update_partitions() {
 /// Opens the image of the field with the password.
 void ExploreFilesPage::unlock(const std::string& password) {
     if (!image_field_->text().empty() && !password.empty()) {
-        open_image(path_from_utf8(image_field_->text()), password);
+        open_path(path_from_utf8(image_field_->text()), password);
     }
 }
 
@@ -322,8 +368,17 @@ void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wro
                 "Type the password of the image, then select Unlock.");
 }
 
-/// Opens the disc on the worker thread, as open_image() does for an image.
+/// Forgets the files that held the image on the screen, then opens the disc.
 void ExploreFilesPage::open_disc(const std::string& drive) {
+    if (state_ == State::extracting || state_ == State::opening) {
+        return;
+    }
+    clear_nesting();
+    open_disc_path(drive);
+}
+
+/// Opens the disc on the worker thread, as open_path() does for an image.
+void ExploreFilesPage::open_disc_path(const std::string& drive) {
     if (state_ == State::extracting || state_ == State::opening) {
         return;
     }
@@ -400,10 +455,33 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         // Each partition gets its own folder, so the files of two partitions do not mix.
         destination += path_from_utf8(" partition " + std::to_string(partition));
     }
+    if (next_destination_) {
+        destination = *next_destination_;
+        next_destination_.reset();
+    }
     destination_field_->set_text(path_to_utf8(destination));
-    show_notice(ui::NoticeKind::info, "", "");
+    if (!parents_.empty()) {
+        const auto& outer = parents_.back();
+        const std::string name = outer.image.empty() ? outer.drive : path_to_utf8(outer.image.filename());
+        facts_->set_text(describe_browse(browser_->info()) + " · inside " + name);
+        back_button_->set_tooltip("Close this file and show " + name + " again");
+    }
+    back_button_->set_visible(!parents_.empty());
+    if (browser_->info().needs_password) {
+        password_field_->set_text("");
+        password_row_->set_visible(true);
+        show_notice(ui::NoticeKind::warning, "Some files of this archive are encrypted",
+                    "The list shows all files. Type the password, then select Unlock to extract the encrypted files.");
+    } else {
+        show_notice(ui::NoticeKind::info, "", "");
+    }
     set_state(State::ready);
-    open_folder("/");
+    const std::string folder = restore_folder_.empty() ? std::string("/") : restore_folder_;
+    restore_folder_.clear();
+    open_folder(folder);
+    if (state_ == State::ready && folder_ != folder) {
+        open_folder("/");
+    }
 }
 
 /// Lists the folder and shows its entries, folders first.
@@ -432,10 +510,90 @@ void ExploreFilesPage::go_up() {
     open_folder(cut == 0 || cut == std::string::npos ? std::string("/") : folder_.substr(0, cut));
 }
 
-/// Opens a folder row.
+/// Opens a folder row, or an archive or image row.
 void ExploreFilesPage::activate_row(usize row) {
-    if (row < entries_.size() && entries_[row].folder) {
-        open_folder(child_path(folder_, entries_[row].name));
+    if (row >= entries_.size()) {
+        return;
+    }
+    const auto& entry = entries_[row];
+    const auto path = child_path(folder_, entry.name);
+    if (entry.folder) {
+        open_folder(path);
+    } else if (entry.link.empty() &&
+               (is_archive_file(path_from_utf8(entry.name)) || is_disc_image_file(path_from_utf8(entry.name)))) {
+        open_inner(path);
+    }
+}
+
+/// Extracts the file into a new folder below the temporary folder of the page, then opens it on the same worker. A
+/// file that does not open leaves the image on the screen as it was.
+void ExploreFilesPage::open_inner(const std::string& path) {
+    if (state_ != State::ready || !browser_) {
+        return;
+    }
+    if (nested_root_.empty()) {
+        std::random_device random;
+        nested_root_ = std::filesystem::temp_directory_path() / ("dub-explore-" + std::to_string(random()));
+    }
+    const auto folder = nested_root_ / std::to_string(parents_.size() + 1);
+    const auto cut = path.find_last_of('/');
+    const auto file = folder / path_from_utf8(safe_file_name(path.substr(cut + 1)));
+    set_state(State::opening);
+    show_notice(ui::NoticeKind::info, "Opening " + path.substr(cut + 1), "Dub copies the file out, then opens it");
+    auto* browser = browser_.get();
+    run_worker([this, browser, path, folder, file] {
+        std::error_code ignored;
+        std::filesystem::remove_all(folder, ignored);
+        auto copied = browser->extract(path, folder, {}, &cancel_);
+        Result<std::unique_ptr<ImageBrowser>> opened = fail(ErrorCode::io, "The file could not be copied out");
+        if (!copied.ok()) {
+            opened = copied.error();
+        } else if (!copied.value().failed.empty()) {
+            opened = fail(ErrorCode::io, copied.value().failed.front());
+        } else {
+            opened = open_image_browser(file);
+        }
+        const bool locked = !opened.ok() && opened.error().code == ErrorCode::invalid_argument &&
+                            (fs::image_needs_password(file) || fs::looks_like_archive(file));
+        auto result = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(std::move(opened));
+        post_([this, folder, file, result, locked] {
+            if (!result->ok() && !locked) {
+                std::error_code ec;
+                std::filesystem::remove_all(folder, ec);
+                set_state(State::ready);
+                show_notice(ui::NoticeKind::error, "The file could not be opened", result->error().message);
+                return;
+            }
+            parents_.push_back({image_, drive_, password_, folder_, destination()});
+            next_destination_ = destination() / file.stem();
+            if (locked) {
+                ask_password(file, false);
+                back_button_->set_visible(true);
+                set_state(state_);
+                return;
+            }
+            password_.clear();
+            apply_open(file, {}, std::move(*result));
+        });
+    });
+}
+
+/// Closes the file on the screen, removes its temporary folder and opens the file or disc that held it.
+void ExploreFilesPage::go_back() {
+    if (parents_.empty() || state_ == State::extracting || state_ == State::opening) {
+        return;
+    }
+    Level outer = std::move(parents_.back());
+    parents_.pop_back();
+    browser_.reset();
+    std::error_code ignored;
+    std::filesystem::remove_all(nested_root_ / std::to_string(parents_.size() + 1), ignored);
+    restore_folder_ = outer.folder;
+    next_destination_ = outer.destination;
+    if (outer.image.empty()) {
+        open_disc_path(outer.drive);
+    } else {
+        open_path(outer.image, outer.password);
     }
 }
 
@@ -613,6 +771,7 @@ void ExploreFilesPage::set_state(State state) {
     refresh_button_->set_enabled(!busy);
     open_disc_button_->set_enabled(!busy && !drives_.empty());
     up_button_->set_enabled(ready && folder_ != "/");
+    back_button_->set_enabled(!busy && !parents_.empty());
     table_->set_enabled(ready);
     destination_field_->set_enabled(!busy);
     destination_button_->set_enabled(!busy);
@@ -649,9 +808,10 @@ std::string ExploreFilesPage::notice_text() const {
 void ExploreFilesPage::choose_image() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
-    options.title = "Open a disc image";
+    options.title = "Open a disc image or an archive";
     options.filters = {
         {"Disc images", disc_image_patterns()},
+        {"Archives", archive_patterns()},
         {"Forensic images", {"*.E01", "*.e01", "*.Ex01", "*.ex01", "*.L01", "*.l01", "*.Lx01", "*.lx01"}},
         {"All files", {"*"}}};
     if (!image_.empty()) {
