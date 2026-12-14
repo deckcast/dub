@@ -28,10 +28,13 @@
 #include <string>
 #include <vector>
 
+#include "arj_writer.hpp"
+#include "chm_writer.hpp"
 #include "emulated_burner.hpp"
 #include "exfat_image.hpp"
 #include "hfs_image.hpp"
 #include "hfsplus_image.hpp"
+#include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
 #include "test_dir.hpp"
 
@@ -1077,6 +1080,69 @@ TEST(ImageBrowser, OpensAStuffItArchive) {
     const auto twin = read_file(dir.path() / "out" / "Game" / "._Sim Game");
     ASSERT_EQ(twin.size(), 82U + items[1].resource.plain.size());
     EXPECT_TRUE(std::equal(items[1].resource.plain.begin(), items[1].resource.plain.end(), twin.begin() + 82));
+}
+
+/// Opens a SquashFS image with a folder, a file and a symbolic link, and extracts the file.
+TEST(ImageBrowser, OpensASquashFsImage) {
+    TestDir dir;
+    std::vector<fs::test::SquashItem> items;
+    items.push_back({"etc", 1, {}});
+    items.push_back({"etc/config.txt", 0, pattern(300000, 8)});
+    items.push_back({"link", 2, {'e', 't', 'c'}});
+    write_bytes(dir.path() / "root.sqfs", fs::test::make_squashfs(items));
+    auto browser = open_image_browser(dir.path() / "root.sqfs");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::archive);
+    EXPECT_EQ(b.info().archive_format, "SquashFS \xC2\xB7 LZ4");
+    auto etc = b.list("/etc");
+    ASSERT_TRUE(etc.ok()) << etc.error().message;
+    ASSERT_EQ(etc.value().size(), 1U);
+    EXPECT_EQ(etc.value()[0].size, items[1].data.size());
+    auto all = b.extract("/etc", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_TRUE(all.value().failed.empty());
+    EXPECT_EQ(read_file(dir.path() / "out" / "etc" / "config.txt"), items[1].data);
+}
+
+/// Opens a CHM help file with LZX-compressed pages, and extracts a page.
+TEST(ImageBrowser, OpensAChmHelpFile) {
+    TestDir dir;
+    std::vector<fs::test::ChmItem> items;
+    items.push_back({"index.html", pattern(5000, 9)});
+    items.push_back({"pages", {}, true, true});
+    items.push_back({"pages/topic.html", pattern(100000, 10)});
+    write_bytes(dir.path() / "help.chm", fs::test::make_chm(items));
+    auto browser = open_image_browser(dir.path() / "help.chm");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().archive_format, "CHM \xC2\xB7 LZX");
+    auto pages = b.list("/pages");
+    ASSERT_TRUE(pages.ok()) << pages.error().message;
+    ASSERT_EQ(pages.value().size(), 1U);
+    EXPECT_EQ(pages.value()[0].name, "topic.html");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_TRUE(all.value().failed.empty());
+    EXPECT_EQ(read_file(dir.path() / "out" / "pages" / "topic.html"), items[2].data);
+}
+
+/// Opens an ARJ archive with files of methods 1 and 4, and extracts them.
+TEST(ImageBrowser, OpensAnArjArchive) {
+    TestDir dir;
+    std::vector<fs::test::ArjItem> items;
+    items.push_back({"GAME.EXE", pattern(60000, 11), 1});
+    items.push_back({"DATA\\LEVEL1.DAT", pattern(20000, 12), 4, 0, 0});
+    write_bytes(dir.path() / "game.arj", fs::test::make_arj(items));
+    auto browser = open_image_browser(dir.path() / "game.arj");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().archive_format, "ARJ");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_TRUE(all.value().failed.empty());
+    EXPECT_EQ(read_file(dir.path() / "out" / "GAME.EXE"), items[0].data);
+    EXPECT_EQ(read_file(dir.path() / "out" / "DATA" / "LEVEL1.DAT"), items[1].data);
 }
 
 /// Opens a MacBinary file: the data fork, and the resource fork as a hidden AppleDouble file "._name".
