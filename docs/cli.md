@@ -237,6 +237,7 @@ A sector that no read gives does not stop the read. It is zeros in the image. Th
 | --- | --- |
 | `--dat PATH` | A DAT file, or a folder with DAT files (`.dat` and `.xml`, also in subfolders). Give it more than once for more DATs. The program reads the Logiqx XML form (Redump, No-Intro and most TOSEC DATs) and the older clrmamepro text form |
 | `--checksum LIST` | Also give these checksums of each track. LIST has the names of `convert --checksum` |
+| `--password PW` | The password of an encrypted DMG. Without it, the program asks for the password when the image needs one |
 
 With DAT files, the program finds each track by its SHA-1, or by its size and CRC-32 when the DAT has no SHA-1. Each checksum that the DAT and the track both have must agree. Then it takes the game with the most matching tracks, and writes one of these results:
 

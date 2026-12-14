@@ -579,7 +579,7 @@ DatVerdict verify_items(const DatIndex& index, const std::vector<ItemDigests>& i
 /// Hashes the file of an ISO image, and the tracks of the other images.
 Result<DiscCheck> check_disc_image(const std::filesystem::path& image, const ChecksumKinds& kinds,
                                    const DatIndex& index, const std::function<void(f64)>& progress,
-                                   const std::atomic<bool>* cancel) {
+                                   const std::atomic<bool>* cancel, std::string_view password) {
     ChecksumKinds all = kinds;
     all.mask |= dat_checksums().mask;
     DiscCheck check;
@@ -605,7 +605,7 @@ Result<DiscCheck> check_disc_image(const std::filesystem::path& image, const Che
         item.hex = d.value().hex;
         check.items.push_back(std::move(item));
     } else {
-        auto opened = fs::open_disc_image(image);
+        auto opened = fs::open_disc_image(image, {std::string(password)});
         if (!opened.ok()) {
             return opened.error();
         }

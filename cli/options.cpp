@@ -272,8 +272,8 @@ std::string usage() {
            "  --session N          Open the file system of session N (default: the last data session)\n"
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
            "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
-           "  --password PW        The password of an encrypted DMG image (also for convert). Without it,\n"
-           "                       Dub asks for the password when the image needs one\n"
+           "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
+           "                       Without it, Dub asks for the password when the image needs one\n"
            "  --recursive, -r      files: also list the folders below\n"
            "\n"
            "Options of convert (with --overwrite and --quiet):\n"
@@ -1269,8 +1269,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
-        } else if (a == "--password" &&
-                   (o.command == Command::files || o.command == Command::extract || o.command == Command::convert)) {
+        } else if (a == "--password" && (o.command == Command::files || o.command == Command::extract ||
+                                         o.command == Command::convert || o.command == Command::check_image)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();

@@ -152,9 +152,10 @@ struct DiscCheck {
 
 /// Calculates the checksums of a disc image (each track, or the file of an ISO image) with the kinds and the
 /// checksums of dat_checksums(), and checks them against the DAT files. The progress gives 0 to 1. It fails with
-/// the error of the image, and with conflict when cancel becomes true.
+/// the error of the image, and with conflict when cancel becomes true. The password opens an encrypted DMG.
 [[nodiscard]] Result<DiscCheck> check_disc_image(const std::filesystem::path& image, const ChecksumKinds& kinds,
                                                  const DatIndex& index, const std::function<void(f64)>& progress = {},
-                                                 const std::atomic<bool>* cancel = nullptr);
+                                                 const std::atomic<bool>* cancel = nullptr,
+                                                 std::string_view password = {});
 
 }  // namespace dc::dub

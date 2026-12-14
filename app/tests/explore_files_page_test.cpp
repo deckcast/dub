@@ -3,7 +3,10 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/image_convert.hpp>
 #include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 
 #include <gtest/gtest.h>
@@ -141,6 +144,41 @@ TEST(ExploreFilesPage, OpensAnImageAndItsFolders) {
     page.go_up();
     page.go_up();
     EXPECT_EQ(page.folder(), "/");
+}
+
+/// Asks for the password of an encrypted DMG, refuses a wrong password, and opens the image with the right one.
+TEST(ExploreFilesPage, UnlocksAnEncryptedDmg) {
+    if (!fs::dmg_encryption_available()) {
+        GTEST_SKIP() << "This build has no AES";
+    }
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    make_iso(f.dir.path() / "disc.iso");
+    ImageConvertSettings convert;
+    convert.input = f.dir.path() / "disc.iso";
+    convert.output = f.dir.path() / "secret.dmg";
+    convert.format = ImageOutput::dmg;
+    convert.output_password = "open sesame";
+    auto written = convert_image(convert);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    ASSERT_TRUE(fs::image_needs_password(convert.output));
+
+    f.open(page, convert.output);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
+    EXPECT_TRUE(page.asks_password());
+    EXPECT_NE(page.notice_text().find("encrypted"), std::string::npos) << page.notice_text();
+
+    page.unlock("wrong");
+    f.finish(page);
+    EXPECT_TRUE(page.asks_password());
+    EXPECT_NE(page.notice_text().find("wrong"), std::string::npos) << page.notice_text();
+
+    page.unlock("open sesame");
+    f.finish(page);
+    EXPECT_FALSE(page.asks_password());
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_EQ(page.file_model().row_count(), 2U);
+    EXPECT_EQ(page.file_model().cell(1, 0), "readme.txt");
 }
 
 /// Extracts the selected rows, then all files, and shows the result.

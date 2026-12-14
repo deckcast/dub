@@ -1617,7 +1617,8 @@ int run_check_image(const dub::cli::Options& o) {
         progress = [](f64 f) { std::fprintf(stderr, "\rChecksums %3.0f%%", f * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto check = dub::check_disc_image(o.check_image, o.check_kinds, index, progress, &g_cancel);
+    const auto password = password_of(o.check_image, o.browse.password);
+    auto check = dub::check_disc_image(o.check_image, o.check_kinds, index, progress, &g_cancel, password);
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
