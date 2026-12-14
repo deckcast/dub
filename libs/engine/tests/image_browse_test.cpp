@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "emulated_burner.hpp"
+#include "hfs_image.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {
@@ -173,6 +174,85 @@ TEST(ImageBrowser, OpensUdfOrIsoOfABridgeVolume) {
     auto iso = open_image_browser(dir.path() / "bridge.iso", prefer_iso);
     ASSERT_TRUE(iso.ok());
     EXPECT_EQ(iso.value()->info().file_system, BrowseFileSystem::joliet);
+}
+
+/// Gives the files of the HFS test volume: a folder with a text file, and a file in the root.
+std::vector<fs::test::HfsTestEntry> hfs_entries() {
+    return {{2, 16, "Read Me", false, pattern(3000, 4)},
+            {2, 17, "Mac Stuff", true, {}},
+            {17, 18, "Notes/2026", false, pattern(700, 5)}};
+}
+
+/// Writes bytes to a file.
+void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
+    std::ofstream out(file, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+/// An image with only an HFS volume opens as HFS. A "/" in a Mac name shows as ":", which extract() writes as "_".
+TEST(ImageBrowser, OpensAnHfsVolume) {
+    TestDir dir;
+    auto image = fs::test::build_hfs("Mac Disc", hfs_entries());
+    image.resize((image.size() + 2047) / 2048 * 2048, 0);
+    write_bytes(dir.path() / "mac.iso", image);
+
+    auto browser = open_image_browser(dir.path() / "mac.iso");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::hfs);
+    EXPECT_STREQ(to_string(b.info().file_system), "HFS");
+    EXPECT_EQ(b.info().label, "Mac Disc");
+    EXPECT_TRUE(b.info().has_hfs);
+    EXPECT_FALSE(b.info().has_iso);
+    auto root = b.list("/");
+    ASSERT_TRUE(root.ok()) << root.error().message;
+    ASSERT_EQ(root.value().size(), 2U);
+    EXPECT_EQ(root.value()[0].name, "Mac Stuff");
+    EXPECT_TRUE(root.value()[0].folder);
+    EXPECT_EQ(root.value()[1].name, "Read Me");
+    auto stuff = b.list("/Mac Stuff");
+    ASSERT_TRUE(stuff.ok()) << stuff.error().message;
+    ASSERT_EQ(stuff.value().size(), 1U);
+    EXPECT_EQ(stuff.value()[0].name, "Notes:2026");
+    ASSERT_TRUE(b.extract("/Mac Stuff", dir.path() / "out").ok());
+    EXPECT_EQ(read_file(dir.path() / "out" / "Mac Stuff" / "Notes_2026"), pattern(700, 5));
+}
+
+/// A hybrid disc (ISO 9660 and HFS in an Apple partition map) opens as ISO 9660, or as HFS when the options ask.
+TEST(ImageBrowser, OpensTheHfsSideOfAHybridDisc) {
+    TestDir dir;
+    TestFiles files;
+    write_iso(dir.path() / "hybrid.iso", files);
+    auto image = read_file(dir.path() / "hybrid.iso");
+    const auto hfs = fs::test::build_hfs("Mac Side", hfs_entries());
+    const usize at = image.size();
+    image.resize((at + hfs.size() + 2047) / 2048 * 2048, 0);
+    std::copy(hfs.begin(), hfs.end(), image.begin() + static_cast<std::ptrdiff_t>(at));
+    // The Apple partition map in the system area: the driver descriptor and one partition entry.
+    fs::test::hfs_put16(image, 0, 0x4552);
+    fs::test::hfs_put16(image, 2, 512);
+    fs::test::hfs_put16(image, 512, 0x504D);
+    fs::test::hfs_put32(image, 512 + 4, 1);
+    fs::test::hfs_put32(image, 512 + 8, static_cast<u32>(at / 512));
+    fs::test::hfs_put32(image, 512 + 12, static_cast<u32>(hfs.size() / 512));
+    const std::string type = "Apple_HFS";
+    std::copy(type.begin(), type.end(), image.begin() + 512 + 48);
+    write_bytes(dir.path() / "hybrid.iso", image);
+
+    auto iso = open_image_browser(dir.path() / "hybrid.iso");
+    ASSERT_TRUE(iso.ok()) << iso.error().message;
+    EXPECT_EQ(iso.value()->info().file_system, BrowseFileSystem::joliet);
+    EXPECT_TRUE(iso.value()->info().has_hfs);
+
+    BrowseOptions prefer_hfs;
+    prefer_hfs.prefer_hfs = true;
+    auto mac = open_image_browser(dir.path() / "hybrid.iso", prefer_hfs);
+    ASSERT_TRUE(mac.ok()) << mac.error().message;
+    EXPECT_EQ(mac.value()->info().file_system, BrowseFileSystem::hfs);
+    EXPECT_EQ(mac.value()->info().label, "Mac Side");
+    EXPECT_TRUE(mac.value()->info().has_iso);
+    ASSERT_TRUE(mac.value()->extract("/Read Me", dir.path() / "m").ok());
+    EXPECT_EQ(read_file(dir.path() / "m" / "Read Me"), pattern(3000, 4));
 }
 
 /// A BIN/CUE copy of the volume (raw 2352-byte sectors) gives the same files.

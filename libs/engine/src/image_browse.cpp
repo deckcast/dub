@@ -9,6 +9,7 @@
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 
 #include <algorithm>
@@ -135,10 +136,33 @@ bool entry_before(const fs::Entry& a, const fs::Entry& b) {
 
 }  // namespace
 
-/// The open volume: ISO 9660 (with Joliet or Rock Ridge) or UDF.
+/// The open volume: ISO 9660 (with Joliet or Rock Ridge), UDF or HFS.
 struct ImageBrowser::Volume {
     std::optional<fs::IsoVolume> iso;  ///< The ISO 9660 volume, when the browser reads it.
     std::optional<fs::UdfVolume> udf;  ///< The UDF volume, when the browser reads it.
+    std::optional<fs::HfsVolume> hfs;  ///< The HFS volume, when the browser reads it.
+
+    /// Gives the root folder of the open volume.
+    [[nodiscard]] fs::Entry root() const {
+        if (iso) {
+            return iso->root();
+        }
+        return udf ? udf->root() : hfs->root();
+    }
+    /// Lists a folder of the open volume.
+    [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) {
+        if (iso) {
+            return iso->list(folder);
+        }
+        return udf ? udf->list(folder) : hfs->list(folder);
+    }
+    /// Reads bytes of a file of the open volume.
+    [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) {
+        if (iso) {
+            return iso->read(file, offset, out);
+        }
+        return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
+    }
 };
 
 /// Gives the name of a file system.
@@ -148,6 +172,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::joliet: return "Joliet";
         case BrowseFileSystem::rock_ridge: return "Rock Ridge";
         case BrowseFileSystem::udf: return "UDF";
+        case BrowseFileSystem::hfs: return "HFS";
     }
     return "ISO 9660";
 }
@@ -181,7 +206,7 @@ ImageBrowser::~ImageBrowser() {
 /// Finds the entry of a path: "/" gives the root folder.
 Result<fs::Entry> ImageBrowser::find(std::string_view path) {
     const auto parts = split_path(path);
-    fs::Entry at = volume_->iso ? volume_->iso->root() : volume_->udf->root();
+    fs::Entry at = volume_->root();
     for (const auto& part : parts) {
         if (!at.folder) {
             return fail(ErrorCode::not_found, std::string(path) + " is not in the image");
@@ -202,12 +227,12 @@ Result<fs::Entry> ImageBrowser::find(std::string_view path) {
 
 /// Lists a folder entry through the open volume.
 Result<std::vector<fs::Entry>> ImageBrowser::list_entry(const fs::Entry& folder) {
-    return volume_->iso ? volume_->iso->list(folder) : volume_->udf->list(folder);
+    return volume_->list(folder);
 }
 
 /// Reads a file entry through the open volume.
 Result<usize> ImageBrowser::read_entry(const fs::Entry& file, u64 offset, std::span<u8> out) {
-    return volume_->iso ? volume_->iso->read(file, offset, out) : volume_->udf->read(file, offset, out);
+    return volume_->read(file, offset, out);
 }
 
 /// Lists a folder, folders first.
@@ -412,16 +437,38 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
     return browser;
 }
 
-/// Opens UDF when the track starts at sector 0 and has it, else ISO 9660 of the session.
+/// Opens the HFS volume of the source.
+Result<void> ImageBrowser::open_hfs_volume() {
+    auto hfs = fs::open_hfs(*source_);
+    if (!hfs.ok()) {
+        return hfs.error();
+    }
+    info_.file_system = BrowseFileSystem::hfs;
+    info_.label = hfs.value().info().label;
+    info_.blocks = source_->block_count();
+    volume_->hfs.emplace(std::move(hfs.value()));
+    return {};
+}
+
+/// Opens UDF when the track starts at sector 0 and has it, else ISO 9660 of the session, else HFS. HFS comes first
+/// when the options prefer it.
 Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) {
     auto& source = *source_;
-    // UDF is at the start of the disc. ISO 9660 of a later session starts at its first data track.
+    // UDF and HFS are at the start of the disc. ISO 9660 of a later session starts at its first data track.
     const bool udf_here = start == 0 && fs::has_udf(source);
+    const bool hfs_here = start == 0 && fs::has_hfs(source);
     info_.has_udf = udf_here;
+    info_.has_hfs = hfs_here;
     fs::IsoOptions iso_options;
     iso_options.session_start = start;
     auto iso = fs::open_iso9660(source, iso_options);
     info_.has_iso = iso.ok();
+    if (hfs_here && (options.prefer_hfs || (!iso.ok() && !udf_here))) {
+        auto opened = open_hfs_volume();
+        if (opened.ok() || (!iso.ok() && !udf_here)) {
+            return opened;
+        }
+    }
     if (udf_here && (!options.prefer_iso || !iso.ok())) {
         auto udf = fs::open_udf(source);
         if (udf.ok()) {
@@ -437,8 +484,8 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     }
     if (!iso.ok()) {
         return fail(ErrorCode::unsupported, "Track " + std::to_string(info_.track) +
-                                                " has no file system that Dub reads (ISO 9660, Joliet, Rock Ridge "
-                                                "or UDF): " +
+                                                " has no file system that Dub reads (ISO 9660, Joliet, Rock Ridge, "
+                                                "UDF or HFS): " +
                                                 iso.error().message);
     }
     const auto& vi = iso.value().info();

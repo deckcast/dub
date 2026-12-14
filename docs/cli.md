@@ -198,12 +198,13 @@ BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast
 
 Put `--disc` in the place of IMAGE to read the disc in the drive (CD, DVD or BD). `--drive` selects the drive. For example: `deckcast-dub-cli files --disc /DOCS --drive /dev/sr1`. The program reads the full TOC to find the sessions. When the drive does not give the full TOC, the program reads the session information and opens only the last session.
 
-The program opens the last session that has a data track, because that session also holds the files of the earlier sessions. On a UDF bridge volume it reads UDF. On an ISO 9660 volume it reads the Rock Ridge names, then the Joliet names, then the ISO 9660 names.
+The program opens the last session that has a data track, because that session also holds the files of the earlier sessions. On a UDF bridge volume it reads UDF. On an ISO 9660 volume it reads the Rock Ridge names, then the Joliet names, then the ISO 9660 names. A Mac disc with only HFS (Mac OS Standard) opens as HFS. A hybrid Mac and PC disc (ISO 9660 and HFS in an Apple partition map) opens as ISO 9660, or as HFS with `--hfs`. An HFS name that has `/` shows `:` in its place, as the Finder shows it. `extract` writes the data fork of each HFS file; it does not write the resource fork or the Finder type and creator. HFS+ is not read yet.
 
 | Option | Effect |
 | --- | --- |
 | `--session N` | Open the file system of session N |
 | `--iso` | Read ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF |
+| `--hfs` | Read HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc) |
 | `--recursive`, `-r` | `files`: also list the folders below |
 
 `extract` writes a symbolic link (Rock Ridge) as a small text file that holds the target. A name that is not safe on the computer (for example `..` or a name with `/`, `\` or `:`) gets `_` in place of the bad characters. When a file cannot be read, the program names it and goes on; the exit status is then 2. For example: `deckcast-dub-cli extract game.cue /DATA --out ~/game`.

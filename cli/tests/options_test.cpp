@@ -540,6 +540,10 @@ TEST(Options, FilesAndExtract) {
     EXPECT_TRUE(o.value().browse_recursive);
     EXPECT_EQ(o.value().browse.session, 2);
     EXPECT_TRUE(o.value().browse.prefer_iso);
+    EXPECT_FALSE(o.value().browse.prefer_hfs);
+    o = parse_options({"files", "mac.iso", "--hfs"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().browse.prefer_hfs);
     o = parse_options({"extract", "disc.nrg", "/a.txt", "/Docs", "--out", "here"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_EQ(o.value().command, Command::extract);

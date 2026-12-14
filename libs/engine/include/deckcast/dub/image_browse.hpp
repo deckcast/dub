@@ -42,6 +42,7 @@ enum class BrowseFileSystem {
     joliet,      ///< The Joliet names (Unicode, up to 64 characters) of an ISO 9660 volume.
     rock_ridge,  ///< The Rock Ridge names, modes and symbolic links of an ISO 9660 volume.
     udf,         ///< UDF 1.02 to 2.60.
+    hfs,         ///< HFS (Mac OS Standard), alone or on a hybrid Mac and PC disc.
 };
 
 /// Gives the name of a file system, for example "Rock Ridge".
@@ -51,6 +52,7 @@ enum class BrowseFileSystem {
 struct BrowseOptions {
     std::optional<int> session;  ///< The session to open (1 for the first). Empty opens the last data session.
     bool prefer_iso{false};      ///< Open ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF.
+    bool prefer_hfs{false};      ///< Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc).
 };
 
 /// The facts of an open file system.
@@ -64,6 +66,7 @@ struct BrowseInfo {
     u64 blocks{0};                                            ///< The size of the volume in 2048-byte blocks.
     bool has_udf{false};                                      ///< The volume has UDF.
     bool has_iso{false};                                      ///< The volume has ISO 9660.
+    bool has_hfs{false};                                      ///< The volume has HFS.
     bool disc{false};  ///< The file system is on a disc in a drive, not in an image file.
 };
 
@@ -146,8 +149,11 @@ private:
     /// Makes an empty browser; the open functions fill it.
     ImageBrowser();
 
-    /// Opens UDF or ISO 9660 on source_ for the data track that starts at sector start (absolute).
+    /// Opens UDF, ISO 9660 or HFS on source_ for the data track that starts at sector start (absolute).
     [[nodiscard]] Result<void> open_volume(u64 start, const BrowseOptions& options);
+
+    /// Opens the HFS volume of source_.
+    [[nodiscard]] Result<void> open_hfs_volume();
 
     /// Finds the entry of a path in the open volume.
     [[nodiscard]] Result<fs::Entry> find(std::string_view path);

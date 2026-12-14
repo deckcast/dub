@@ -183,7 +183,7 @@ The conversion does not change the input files. The command-line program does th
 ![Explore › Files with a Rock Ridge backup disc](images/explore-files-page-light.png)
 
 1. Click **Explore**, then **Files**.
-2. Type the image file, or click **Browse...**. Then click **Open**. The page reads each container that **Convert › Disc image** reads. It opens the last session that has a data track, and reads UDF, ISO 9660 with Rock Ridge, or ISO 9660 with Joliet. The line below the field shows the container, the session, the file system and the label.
+2. Type the image file, or click **Browse...**. Then click **Open**. The page reads each container that **Convert › Disc image** reads. It opens the last session that has a data track, and reads UDF, ISO 9660 with Rock Ridge, ISO 9660 with Joliet, or HFS (a Mac disc without ISO 9660). The line below the field shows the container, the session, the file system and the label.
 3. Double-click a folder to open it. **Up** shows the folder above. The table shows the name, the size, the date and the type of each entry. A Rock Ridge symbolic link shows its target.
    To read a disc, select the drive in **Or the disc in**, then click **Open disc**. The line below the field shows "Disc" in the place of the container. **Refresh** lists the drives again.
 4. Type the destination folder in **Extract to**, or click **Browse...**. The page suggests a folder next to the image, with the name of the image. For a disc, the page suggests a folder with the label of the disc in the output folder of the settings.
