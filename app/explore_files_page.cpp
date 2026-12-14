@@ -243,7 +243,7 @@ void ExploreFilesPage::build() {
     close.set_tooltip("Close the preview");
     close.on_click([this] { close_preview(); });
     preview_facts_ = &preview_pane_->emplace<ui::Label>("", ui::TextRole::caption);
-    preview_image_ = &preview_pane_->emplace<ui::ImageView>(340, 260);
+    preview_image_ = &preview_pane_->emplace<ui::ImageView>(340.0f, 260.0f);
     preview_image_->set_fit(ui::ImageFit::contain);
     play_row_ = &preview_pane_->emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     play_button_ = &play_row_->emplace<ui::Button>("Play", ui::ButtonKind::primary);
