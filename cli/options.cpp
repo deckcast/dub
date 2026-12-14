@@ -262,6 +262,7 @@ std::string usage() {
            "Options of files and extract (extract also takes --out and --quiet):\n"
            "  --session N          Open the file system of session N (default: the last data session)\n"
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
+           "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
            "  --recursive, -r      files: also list the folders below\n"
            "\n"
            "Options of convert (with --overwrite and --quiet):\n"
@@ -1185,6 +1186,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.session = *n;
         } else if (a == "--iso" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_iso = true;
+        } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
+            o.browse.prefer_hfs = true;
         } else if ((a == "--recursive" || a == "-r") && o.command == Command::files) {
             o.browse_recursive = true;
         } else if (a == "--overwrite") {
