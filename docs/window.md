@@ -190,7 +190,8 @@ The conversion does not change the input files. The command-line program does th
    To read a disc, select the drive in **Or the disc in**, then click **Open disc**. The line below the field shows "Disc" in the place of the container. **Refresh** lists the drives again.
 4. Type the destination folder in **Extract to**, or click **Browse...**. The page suggests a folder next to the image, with the name of the image (and the number of the partition, for a partition of a hard disk). For a disc, the page suggests a folder with the label of the disc in the output folder of the settings.
 5. Click **Extract all** for all files, or select rows and click **Extract selected**. With no selected row, **Extract selected** writes the folder on the screen. The bar and the Jobs rail show the progress. **Cancel** stops the extract.
-6. To find deleted files, click **Find deleted files**. To also search the free space for files by their headers (lost files), select **Also search free space** first. The table then shows:
+6. To look at a file before you extract it, select it and click **Preview**. The pane on the right plays an audio file (WAV, AIFF, FLAC, MP3, Ogg, M4A and the other formats that FFmpeg reads) with **Play** and **Stop**, shows a JPEG or PNG picture, shows the start of a text file, or shows the first 4 KB of another file as bytes. **Close** hides the pane. The preview works for the files of a folder and for recovered files.
+7. To find deleted files, click **Find deleted files**. To also search the free space for files by their headers (lost files), select **Also search free space** first. The table then shows:
    - The deleted files and folders of a FAT, exFAT or NTFS volume.
    - The files of an earlier session of a disc that a later session deleted or replaced. "Session 1, deleted later" is a file that the last session does not show.
    - The lost files, named with their byte offset, for example `lost_00400000.png`.

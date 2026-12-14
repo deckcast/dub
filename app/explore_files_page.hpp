@@ -11,10 +11,14 @@
 /// back to the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only the
 /// records of one folder. "Find deleted files" runs the forensic scans (ImageBrowser::find_recoverable()) on the worker
 /// and shows the deleted files, the files of earlier sessions and, when asked, the lost files in the table, where they
-/// can be extracted.
+/// can be extracted. "Preview" shows the selected file before an extract: it plays an audio file through dc_audio,
+/// shows a JPEG or PNG picture, or shows the text or the bytes of the file (dub/file_preview.hpp).
 
+#include <deckcast/audio/output.hpp>
+#include <deckcast/audio/player.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -49,6 +53,7 @@ public:
         ready,       ///< An image is open.
         extracting,  ///< The worker extracts files.
         scanning,    ///< The worker searches for deleted, lost and earlier-session files.
+        previewing,  ///< The worker reads a file for the preview.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
@@ -97,6 +102,19 @@ public:
     void start_recover_scan(bool lost);
     /// Shows the folders of the image again in the place of the recovered files.
     void show_files();
+    /// Reads the file of a row (a file of the folder, or a recovered file) on the worker thread and shows it in the
+    /// preview pane. A folder row does nothing.
+    void start_preview(usize row);
+    /// Shows the first selected row in the preview pane.
+    void preview_selected();
+    /// Plays the audio of the preview from its start. It shows an error when no audio device opens.
+    void play_preview();
+    /// Stops the audio of the preview.
+    void stop_preview();
+    /// Closes the preview pane and stops its audio.
+    void close_preview();
+    /// Selects the audio API of the preview. The tests use audio::Backend::null.
+    void set_audio_backend(audio::Backend backend) noexcept { audio_backend_ = backend; }
     /// Asks the extract or the scan to stop.
     void cancel();
     /// Waits until the worker thread stops. The tests use it.
@@ -116,6 +134,14 @@ public:
     [[nodiscard]] bool recovering() const noexcept { return recovering_; }
     /// Gives the recovered files of the last scan, in the order of the rows when recovering() is true.
     [[nodiscard]] const std::vector<RecoveredEntry>& recovered() const noexcept { return recovered_; }
+    /// Gives the bytes of the file in the preview pane, if it shows one.
+    [[nodiscard]] const std::optional<PreviewData>& preview() const noexcept { return preview_; }
+    /// Gives the text of the text or byte view of the preview pane.
+    [[nodiscard]] std::string preview_view_text() const;
+    /// Tells if the preview pane shows a picture.
+    [[nodiscard]] bool preview_shows_picture() const noexcept;
+    /// Tells if the audio of the preview plays.
+    [[nodiscard]] bool preview_playing() const noexcept { return player_ && player_->playing(); }
     /// Gives the partitions of the hard disk image in the partition list, or an empty list.
     [[nodiscard]] const std::vector<BrowsePartition>& partitions() const noexcept { return partitions_; }
     /// Tells if the page shows the partition list.
@@ -166,6 +192,16 @@ private:
     void start_extract(std::vector<std::string> paths);
     /// Shows the result of an extract.
     void apply_report(Result<ExtractReport> report);
+    /// What the worker read and decoded for the preview.
+    struct PreviewResult {
+        std::string name;                            ///< The name or the path of the file.
+        Result<PreviewData> data{PreviewData{}};     ///< The bytes, or the read error.
+        std::optional<ui::Image> image;              ///< The decoded picture.
+        std::unique_ptr<audio::FrameReader> reader;  ///< The decoded audio, at the rate of the player.
+        std::string problem;                         ///< Why the picture or the audio could not be decoded.
+    };
+    /// Shows what the worker read for the preview.
+    void apply_preview(std::shared_ptr<PreviewResult> result);
     /// Shows the result of a forensic scan.
     void apply_recover(Result<RecoverReport> report);
     /// Extracts recovered files (indexes into recovered_) on the worker thread.
@@ -199,8 +235,12 @@ private:
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
-    bool recovering_{false};                                 // The table shows recovered_, not entries_.
-    std::vector<RecoveredEntry> recovered_;                  // The files of the last forensic scan.
+    bool recovering_{false};                 // The table shows recovered_, not entries_.
+    std::vector<RecoveredEntry> recovered_;  // The files of the last forensic scan.
+    std::optional<PreviewData> preview_;     // The file in the preview pane.
+    audio::Backend audio_backend_{audio::Backend::automatic};
+    std::unique_ptr<audio::Player> player_;  // Before output_: the output renders the player.
+    std::unique_ptr<audio::AudioOutput> output_;
     std::vector<Level> parents_;                             // The archives and images that hold the open one.
     std::filesystem::path nested_root_;                      // The temporary folder of the files opened from others.
     std::string restore_folder_;                             // The folder to show after the next open.
@@ -230,6 +270,15 @@ private:
     ui::Button* recover_button_{nullptr};
     ui::CheckBox* lost_box_{nullptr};
     ui::Button* files_button_{nullptr};
+    ui::Button* preview_button_{nullptr};
+    ui::Stack* preview_pane_{nullptr};
+    ui::Label* preview_title_{nullptr};
+    ui::Label* preview_facts_{nullptr};
+    ui::ImageView* preview_image_{nullptr};
+    ui::TextArea* preview_text_{nullptr};
+    ui::Stack* play_row_{nullptr};
+    ui::Button* play_button_{nullptr};
+    ui::Button* stop_button_{nullptr};
     ui::TextField* destination_field_{nullptr};
     ui::Button* destination_button_{nullptr};
     ui::Button* cancel_button_{nullptr};

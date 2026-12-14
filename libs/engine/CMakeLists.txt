@@ -15,6 +15,7 @@ dub_add_library(engine
     src/cue_burn.cpp
     src/data_build.cpp
     src/data_burn.cpp
+    src/file_preview.cpp
     src/image_browse.cpp
     src/image_formats.cpp
     src/image_burn.cpp
@@ -76,6 +77,7 @@ dub_add_library(engine
     tests/cue_burn_test.cpp
     tests/data_build_test.cpp
     tests/data_burn_test.cpp
+    tests/file_preview_test.cpp
     tests/image_browse_test.cpp
     tests/recover_browse_test.cpp
     tests/forensic_image_test.cpp
