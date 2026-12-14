@@ -37,6 +37,7 @@
 #include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
+#include <deckcast/fs/disc_image.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/net/musicbrainz.hpp>
 
@@ -46,7 +47,9 @@
 #include <cctype>
 #include <csignal>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -55,6 +58,19 @@
 
 #include "about_info.hpp"
 #include "options.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
 
 using dc::f64;
 using dc::s32;
@@ -71,6 +87,53 @@ std::atomic<bool> g_cancel{false};
 /// Asks the rip to stop.
 extern "C" void on_interrupt(int /*signal*/) {
     g_cancel = true;
+}
+
+/// Reads the password of an image from standard input. A terminal does not show the typed characters. It gives an
+/// empty string at the end of the input.
+std::string ask_password(const std::filesystem::path& image) {
+    std::fprintf(stderr, "Password of %s: ", dc::path_to_utf8(image.filename()).c_str());
+    std::fflush(stderr);
+#ifdef _WIN32
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    const bool console = GetConsoleMode(input, &mode) != 0;
+    if (console) {
+        SetConsoleMode(input, mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT));
+    }
+#else
+    termios old{};
+    const bool terminal = isatty(STDIN_FILENO) != 0 && tcgetattr(STDIN_FILENO, &old) == 0;
+    if (terminal) {
+        termios quiet = old;
+        quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+        tcsetattr(STDIN_FILENO, TCSANOW, &quiet);
+    }
+#endif
+    std::string password;
+    std::getline(std::cin, password);
+#ifdef _WIN32
+    if (console) {
+        SetConsoleMode(input, mode);
+    }
+#else
+    if (terminal) {
+        tcsetattr(STDIN_FILENO, TCSANOW, &old);
+    }
+#endif
+    std::fprintf(stderr, "\n");
+    if (!password.empty() && password.back() == '\r') {
+        password.pop_back();
+    }
+    return password;
+}
+
+/// Gives the password of an image: the given one, else the one that the user types when the image needs one.
+std::string password_of(const std::filesystem::path& image, const std::string& given) {
+    if (!given.empty() || !dc::fs::image_needs_password(image)) {
+        return given;
+    }
+    return ask_password(image);
 }
 
 /// Writes a line to the standard error stream.
@@ -1221,8 +1284,9 @@ int run_scan(const dub::cli::Options& o) {
 /// Converts a disc image: writes the tracks of the input and what the output does not keep, then converts it and
 /// writes the output files and their digests.
 int run_convert(const dub::cli::Options& o) {
-    const auto& settings = o.convert;
-    auto plan = dub::plan_image_convert(settings.input, settings.format);
+    auto settings = o.convert;
+    settings.password = password_of(settings.input, settings.password);
+    auto plan = dub::plan_image_convert(settings.input, settings.format, settings.password);
     if (!plan.ok()) {
         note("deckcast-dub-cli: " + plan.error().message);
         return 1;
@@ -1459,7 +1523,9 @@ bool print_folder(dub::ImageBrowser& browser, const std::string& path, bool recu
 /// Opens the file system of the image, or with --disc, of the disc in the drive.
 dc::Result<std::unique_ptr<dub::ImageBrowser>> open_browser(const dub::cli::Options& o) {
     if (!o.browse_disc) {
-        return dub::open_image_browser(o.browse_image, o.browse);
+        auto options = o.browse;
+        options.password = password_of(o.browse_image, options.password);
+        return dub::open_image_browser(o.browse_image, options);
     }
     auto device = pick_drive(o);
     if (!device.ok()) {

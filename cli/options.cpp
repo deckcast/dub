@@ -272,6 +272,8 @@ std::string usage() {
            "  --session N          Open the file system of session N (default: the last data session)\n"
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
            "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
+           "  --password PW        The password of an encrypted DMG image (also for convert). Without it,\n"
+           "                       Dub asks for the password when the image needs one\n"
            "  --recursive, -r      files: also list the folders below\n"
            "\n"
            "Options of convert (with --overwrite and --quiet):\n"
@@ -285,6 +287,8 @@ std::string usage() {
            "                       extension\n"
            "  --md5, --sha1, --sha256  The same as --checksum md5, sha1 or sha256\n"
            "  --checksums          Write all twenty checksum files\n"
+           "  --new-password PW    Encrypt a DMG output with this password (AES-256; AES-128 with --aes 128)\n"
+           "  --aes N              The AES key of an encrypted DMG output: 128 or 256 bits (default: 256)\n"
            "\n"
            "Options of read (with --drive, --format, --checksum, --min-reads, --max-reads, --no-sub, --speed,\n"
            "--offset, --no-log, --overwrite and --quiet):\n"
@@ -1265,6 +1269,32 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
+        } else if (a == "--password" &&
+                   (o.command == Command::files || o.command == Command::extract || o.command == Command::convert)) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.browse.password = v.value();
+            o.convert.password = v.value();
+        } else if (a == "--new-password" && o.command == Command::convert) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value().empty()) {
+                return fail(ErrorCode::invalid_argument, "--new-password needs a password that is not empty");
+            }
+            o.convert.output_password = v.value();
+        } else if (a == "--aes" && o.command == Command::convert) {
+            auto n = number(a, 128, 256);
+            if (!n.ok()) {
+                return n.error();
+            }
+            if (n.value() != 128 && n.value() != 256) {
+                return fail(ErrorCode::invalid_argument, "--aes needs 128 or 256");
+            }
+            o.convert.output_key_bits = static_cast<u32>(n.value());
         } else if ((a == "--recursive" || a == "-r") && o.command == Command::files) {
             o.browse_recursive = true;
         } else if (a == "--overwrite") {

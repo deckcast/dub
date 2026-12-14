@@ -55,6 +55,7 @@ struct BrowseOptions {
     std::optional<int> session;  ///< The session to open (1 for the first). Empty opens the last data session.
     bool prefer_iso{false};      ///< Open ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF.
     bool prefer_hfs{false};      ///< Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc).
+    std::string password;        ///< The password of an encrypted image (DMG). Empty for other images.
 };
 
 /// The facts of an open file system.

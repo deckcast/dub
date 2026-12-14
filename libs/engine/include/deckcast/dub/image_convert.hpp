@@ -77,6 +77,9 @@ struct ImageConvertSettings {
     ImageOutput format{ImageOutput::bin_cue};  ///< The output container.
     ChecksumKinds checksums;                   ///< The checksum files to write next to the output.
     bool overwrite{false};                     ///< Replace output files that exist.
+    std::string password;         ///< The password of an encrypted input image (DMG). Empty for other images.
+    std::string output_password;  ///< Not empty: encrypt a DMG output with this password (AES, PBKDF2 key).
+    u32 output_key_bits{256};     ///< The AES key of an encrypted DMG output: 128 or 256 bits.
 };
 
 /// The facts of an input image and what an output container keeps of it.
@@ -89,9 +92,11 @@ struct ImageConvertPlan {
                                       ///< output gets: the first data track.
 };
 
-/// Opens an input image and tells what a container keeps of it. It fails with the errors of
-/// dc::fs::open_disc_image(), and with unsupported when the output needs a data track and the image has none.
-[[nodiscard]] Result<ImageConvertPlan> plan_image_convert(const std::filesystem::path& input, ImageOutput format);
+/// Opens an input image and tells what a container keeps of it. The password opens an encrypted image. It fails
+/// with the errors of dc::fs::open_disc_image() (invalid_argument for a missing or wrong password), and with
+/// unsupported when the output needs a data track and the image has none.
+[[nodiscard]] Result<ImageConvertPlan> plan_image_convert(const std::filesystem::path& input, ImageOutput format,
+                                                          std::string_view password = {});
 
 /// Gives the sentences of what a container does not keep of an image.
 [[nodiscard]] std::vector<std::string> image_output_losses(const fs::DiscLayout& layout, bool subchannel,
