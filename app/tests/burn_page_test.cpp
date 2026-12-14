@@ -259,6 +259,57 @@ TEST(BurnPage, WritesDataImage) {
     EXPECT_NE(page.notice_text().find("cannot write"), std::string::npos) << page.notice_text();
 }
 
+/// Opens a two-session CUE sheet with data tracks as a disc image, shows its tracks and writes it with Verify.
+TEST(BurnPage, WritesDiscImage) {
+    Fixture f;
+    BurnPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    {
+        std::ofstream data(f.dir.path() / "s1.bin", std::ios::binary);
+        std::string sector(2352, 'x');
+        sector[15] = 1;
+        for (int i = 0; i < 600; ++i) {
+            data << sector;
+        }
+        std::ofstream more(f.dir.path() / "s2.bin", std::ios::binary);
+        for (int i = 0; i < 300; ++i) {
+            more << sector;
+        }
+    }
+    const auto cue = f.dir.path() / "mixed.cue";
+    std::ofstream(cue) << "FILE \"s1.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+                          "  TRACK 02 AUDIO\n    INDEX 01 00:04:00\n"
+                          "REM SESSION 02\nFILE \"s2.bin\" BINARY\n  TRACK 03 MODE1/2352\n    INDEX 01 00:00:00\n";
+    page.open_cue(cue);
+    f.settle(page);
+    ASSERT_TRUE(page.disc_image().has_value()) << page.notice_text();
+    EXPECT_FALSE(page.plan().has_value());
+    EXPECT_FALSE(page.data_image().has_value());
+    EXPECT_TRUE(page.can_burn());
+    ASSERT_EQ(page.track_model().row_count(), 3U);
+    EXPECT_EQ(page.track_model().cell(0, 1), "Mode 1, session 1");
+    EXPECT_EQ(page.track_model().cell(1, 1), "Audio, session 1");
+    EXPECT_EQ(page.track_model().cell(2, 1), "Mode 1, session 2");
+
+    page.set_verify(true);
+    page.start_burn();
+    EXPECT_EQ(page.state(), BurnPage::State::writing);
+    f.settle(page);
+    f.settle(page);
+    EXPECT_EQ(page.state(), BurnPage::State::idle);
+    EXPECT_EQ(page.copies_written(), 1);
+    EXPECT_NE(page.notice_text().find("CUE sheet, 2 sessions, 3 tracks"), std::string::npos) << page.notice_text();
+    EXPECT_NE(page.notice_text().find("found no difference"), std::string::npos) << page.notice_text();
+
+    // A file that is not an image is refused.
+    const auto text = f.dir.path() / "notes.txt";
+    std::ofstream(text) << "text";
+    page.open_cue(text);
+    f.settle(page);
+    EXPECT_FALSE(page.disc_image().has_value());
+    EXPECT_FALSE(page.can_burn());
+    EXPECT_NE(page.notice_text().find("cannot write"), std::string::npos) << page.notice_text();
+}
+
 /// Adds a session to the demo disc: a first session from Create › Data disc settings, left open, then a second
 /// session with a new file and a changed file. The demo disc keeps the files of the first session.
 TEST(BurnPage, AddsASession) {

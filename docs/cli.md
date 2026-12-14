@@ -19,6 +19,7 @@
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `build PATH...` | Makes a data image (`.iso` or `.udf`) from files and folders, with ISO 9660, Joliet and UDF. See [Data images](#data-images) |
 | `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
+| `burn IMAGE` | Writes a disc image (CloneCD, Alcohol 120%, Nero, DiscJuggler, DMG, Toast, CDR, or a CUE sheet with data tracks) to a CD, with all its sessions and tracks. See [Disc images to a CD](#disc-images-to-a-cd) |
 | `copy` | Copies an audio CD: reads it to an image in the temporary folder, then writes the copies. See [Copy an audio CD](#copy-an-audio-cd) |
 | `verify CUE` | Compares the disc in the drive with a CUE sheet, sector by sector, and gives the MD5 of the image and of the disc. See [Verify a disc](#verify-a-disc) |
 | `media` | Shows the writable disc in the drive: blank, appendable or closed, CD-R or CD-RW, the sessions, the tracks, and the used or free space. See [Erase a CD-RW](#erase-a-cd-rw) |
@@ -318,6 +319,21 @@ After each disc, the program shows the media, the size, the first sector, the st
 The new session needs `--fs iso` or `--fs iso+joliet`: UDF and `--hybrid` are refused. An empty `--label` keeps the label of the last session. A blank disc, a closed disc, and a disc whose last session has no ISO 9660 volume are refused. It uses `--drive`, `--write-speed`, `--test`, `--verify`, `--keep-open` (to add another session later) and `--write-mode`.
 
 For example: `deckcast-dub-cli build Photos --append --fs iso+joliet --drive /dev/sr0 --keep-open`.
+
+### Disc images to a CD
+
+`deckcast-dub-cli burn disc.ccd` writes a disc image to the blank CD-R or CD-RW in the drive of `--drive`, with all its sessions and tracks: audio, Mode 1 and Mode 2 (CD-ROM XA and CD-i). The image can be a CloneCD (`.ccd`), Alcohol 120% (`.mds`), Nero (`.nrg`), DiscJuggler (`.cdi`), Apple (`.dmg`, `.cdr`) or Toast (`.toast`) image, or a CUE sheet with a data track or with more than one session (`REM SESSION`). A CUE sheet with audio tracks only goes to [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet), which also writes CD-TEXT, CD+G and the write offset. An `.iso` or `.udf` file goes to [Data discs](#data-discs).
+
+Dub writes each session at once (SAO), in order:
+
+1. The drive gets the layout of the session (the cue sheet) and the session type: CD-DA or CD-ROM, CD-i, or CD-ROM XA.
+2. Dub sends each sector of the image as 2352 bytes. The drive makes the sync, the header and the error correction of each data sector, and the P and Q sub-channel.
+3. Each session except the last one stays open for the next one. `--keep-open` also leaves the last session open.
+4. Before each next session, Dub asks the drive where it starts. It must start where the image has it, because the data of the image points to its own sectors. Another address stops the write with an error.
+
+The write does not keep the CD-TEXT and the R-W sub-channel of an image: Dub tells you when the image has them. `--verify` reads the data tracks of each disc again (Mode 1 and Mode 2 Form 1 sectors, with READ (10)) and compares the user data with the image. Audio tracks are not compared. `burn` uses `--drive`, `--copies`, `--write-speed`, `--test`, `--eject`, `--verify`, `--keep-open` and `--quiet` for an image.
+
+For example: `deckcast-dub-cli burn game.cdi --drive /dev/sr0 --verify`.
 
 ### Copy an audio CD
 
