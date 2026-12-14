@@ -60,6 +60,8 @@ TEST(ImageFormats, KnowsTheExtensions) {
     EXPECT_TRUE(is_disc_image_file("disc.b6t"));
     EXPECT_TRUE(is_disc_image_file("disc.2448"));
     EXPECT_TRUE(is_disc_image_file("disc.cue"));
+    EXPECT_TRUE(is_disc_image_file("disc.CSO"));
+    EXPECT_TRUE(is_disc_image_file("disk.qcow2"));
     EXPECT_FALSE(is_disc_image_file("notes.txt"));
     const auto patterns = disc_image_patterns();
     EXPECT_EQ(patterns.size(), disc_image_extensions().size());
