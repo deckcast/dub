@@ -11,8 +11,11 @@
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/ewf.hpp>
+#include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/packed_image.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
 #include <atomic>
@@ -503,6 +506,140 @@ TEST(ImageBrowser, OpensASource) {
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     EXPECT_FALSE(browser.value()->info().disc);
     EXPECT_EQ(browser.value()->info().label, "BROWSE_TEST");
+}
+
+/// The first sector of the FAT32 partition of the test disk.
+constexpr u32 kFatStart = 2048 + 16384;
+
+/// Makes a hard disk of 64 MiB: partition 1 (8 MiB, type 07h) has an NTFS boot sector, partition 2 (the rest, type
+/// 0Ch) has a FAT32 volume with the test files. Without an MBR, the disk is one FAT32 volume ("superfloppy").
+fs::MemoryDrive make_disk(const TestFiles& files, bool mbr) {
+    fs::MemoryDrive drive(u64{64} << 20U);
+    const auto reader = [](const std::vector<u8>& data) {
+        /// Copies bytes of the file.
+        return [&data](u64 offset, std::span<u8> out) -> Result<void> {
+            std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+            return {};
+        };
+    };
+    std::vector<fs::FatNode> nodes{
+        {"Documents/Quarterly report 2026.pdf", false, files.report.size(), {}, reader(files.report)},
+        {"Documents/Photos/beach.jpg", false, files.photo.size(), {}, reader(files.photo)},
+        {"README.TXT", false, files.readme.size(), {}, reader(files.readme)},
+    };
+    fs::Fat32Options options;
+    options.label = "DISK TEST";
+    const u64 start = mbr ? u64{kFatStart} * 512 : 0;
+    options.hidden_sectors = mbr ? kFatStart : 0;
+    EXPECT_TRUE(fs::write_fat32(drive, start, drive.size() - start, nodes, options).ok());
+    if (mbr) {
+        const std::array<fs::MbrPartition, 2> parts{{
+            {0x07, false, 2048, 16384},
+            {0x0C, false, kFatStart, static_cast<u32>(drive.size() / 512) - kFatStart},
+        }};
+        auto sector = fs::make_mbr(parts, fs::no_bios_boot_code(), 0x12345678);
+        EXPECT_TRUE(sector.ok());
+        std::copy(sector.value().begin(), sector.value().end(), drive.bytes().begin());
+        const std::string ntfs = "\xEB\x52\x90NTFS    ";
+        std::copy(ntfs.begin(), ntfs.end(), drive.bytes().begin() + 2048 * 512);
+    }
+    return drive;
+}
+
+/// Opens the FAT32 partition of a VHD and an E01 of a hard disk, and lists the partitions.
+TEST(ImageBrowser, OpensTheFatPartitionOfAHardDisk) {
+    TestDir dir;
+    const TestFiles files;
+    auto drive = make_disk(files, true);
+    fs::MemorySource disk(drive.bytes(), 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "disk.vhd", disk, vhd).ok());
+    ASSERT_TRUE(fs::write_ewf(dir.path() / "disk.E01", disk).ok());
+
+    for (const char* name : {"disk.vhd", "disk.E01"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        const auto& info = b.info();
+        EXPECT_EQ(info.partition_scheme, "MBR") << name;
+        EXPECT_EQ(info.partition, 2) << name;
+        EXPECT_EQ(info.file_system, BrowseFileSystem::fat32) << name;
+        EXPECT_EQ(info.label, "DISK TEST") << name;
+        ASSERT_EQ(info.partitions.size(), 2U) << name;
+        EXPECT_EQ(info.partitions[0].file_system, "NTFS");
+        EXPECT_FALSE(info.partitions[0].readable);
+        EXPECT_EQ(info.partitions[0].offset, u64{2048} * 512);
+        EXPECT_EQ(info.partitions[1].file_system, "FAT32");
+        EXPECT_TRUE(info.partitions[1].readable);
+        EXPECT_EQ(info.partitions[1].offset, u64{kFatStart} * 512);
+
+        auto root = b.list("/");
+        ASSERT_TRUE(root.ok()) << root.error().message;
+        ASSERT_EQ(root.value().size(), 2U);
+        EXPECT_EQ(root.value()[0].name, "Documents");
+        EXPECT_EQ(root.value()[1].name, "README.TXT");
+        std::vector<u8> report(files.report.size());
+        auto n = b.read("/Documents/Quarterly report 2026.pdf", 0, report);
+        ASSERT_TRUE(n.ok()) << n.error().message;
+        EXPECT_EQ(n.value(), files.report.size());
+        EXPECT_EQ(report, files.report);
+
+        auto out = b.extract("/Documents", dir.path() / (std::string(name) + "-out"));
+        ASSERT_TRUE(out.ok()) << out.error().message;
+        EXPECT_EQ(out.value().files, 2U);
+        EXPECT_EQ(read_file(dir.path() / (std::string(name) + "-out") / "Documents" / "Photos" / "beach.jpg"),
+                  files.photo);
+    }
+}
+
+/// Names the file system of a partition that the browser does not read, and a partition that is not there.
+TEST(ImageBrowser, TellsWhichPartitionsItCannotOpen) {
+    TestDir dir;
+    const TestFiles files;
+    auto drive = make_disk(files, true);
+    fs::MemorySource disk(drive.bytes(), 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "disk.vhd", disk, vhd).ok());
+
+    BrowseOptions options;
+    options.partition = 1;
+    auto ntfs = open_image_browser(dir.path() / "disk.vhd", options);
+    ASSERT_FALSE(ntfs.ok());
+    EXPECT_EQ(ntfs.error().code, ErrorCode::unsupported);
+    EXPECT_NE(ntfs.error().message.find("NTFS"), std::string::npos) << ntfs.error().message;
+
+    options.partition = 9;
+    auto missing = open_image_browser(dir.path() / "disk.vhd", options);
+    ASSERT_FALSE(missing.ok());
+    EXPECT_EQ(missing.error().code, ErrorCode::not_found);
+
+    options.partition = 2;
+    auto fat = open_image_browser(dir.path() / "disk.vhd", options);
+    ASSERT_TRUE(fat.ok()) << fat.error().message;
+    EXPECT_EQ(fat.value()->info().partition, 2);
+}
+
+/// Opens a disk with one FAT32 volume and no partition table.
+TEST(ImageBrowser, OpensAFatVolumeWithoutPartitions) {
+    TestDir dir;
+    const TestFiles files;
+    auto drive = make_disk(files, false);
+    fs::MemorySource disk(drive.bytes(), 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "volume.vhd", disk, vhd).ok());
+    auto browser = open_image_browser(dir.path() / "volume.vhd");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    const auto& info = browser.value()->info();
+    EXPECT_TRUE(info.partition_scheme.empty());
+    EXPECT_EQ(info.partition, 0);
+    EXPECT_TRUE(info.partitions.empty());
+    EXPECT_EQ(info.file_system, BrowseFileSystem::fat32);
+    auto readme = browser.value()->stat("/README.TXT");
+    ASSERT_TRUE(readme.ok()) << readme.error().message;
+    EXPECT_EQ(readme.value().size, files.readme.size());
 }
 
 }  // namespace

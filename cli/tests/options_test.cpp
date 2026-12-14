@@ -535,7 +535,8 @@ TEST(Options, Convert) {
     EXPECT_FALSE(parse_options({"convert", "a.iso", "b.img", "--format", "vcd"}).ok());
 }
 
-/// Checks the files and extract commands: the image, the paths, --session, --iso, --recursive and the refusals.
+/// Checks the files and extract commands: the image, the paths, --session, --iso, --partition, --recursive and the
+/// refusals.
 TEST(Options, FilesAndExtract) {
     auto o = parse_options({"files", "disc.cue"});
     ASSERT_TRUE(o.ok()) << o.error().message;
@@ -554,6 +555,12 @@ TEST(Options, FilesAndExtract) {
     o = parse_options({"files", "mac.iso", "--hfs"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_TRUE(o.value().browse.prefer_hfs);
+    EXPECT_FALSE(o.value().browse.partition.has_value());
+    o = parse_options({"extract", "disk.E01", "--partition", "3"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().browse.partition, 3);
+    EXPECT_FALSE(parse_options({"files", "disk.vhd", "--partition", "0"}).ok());
+    EXPECT_FALSE(parse_options({"convert", "disk.vhd", "out.iso", "--partition", "1"}).ok());
     o = parse_options({"extract", "disc.nrg", "/a.txt", "/Docs", "--out", "here"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_EQ(o.value().command, Command::extract);

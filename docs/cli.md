@@ -203,11 +203,14 @@ Put `--disc` in the place of IMAGE to read the disc in the drive (CD, DVD or BD)
 
 The program opens the last session that has a data track, because that session also holds the files of the earlier sessions. On a UDF bridge volume it reads UDF. On an ISO 9660 volume it reads the Rock Ridge names, then the Joliet names, then the ISO 9660 names. A Mac disc with only HFS (Mac OS Standard) opens as HFS. A hybrid Mac and PC disc (ISO 9660 and HFS in an Apple partition map) opens as ISO 9660, or as HFS with `--hfs`. An HFS name that has `/` shows `:` in its place, as the Finder shows it. `extract` writes the data fork of each HFS file; it does not write the resource fork or the Finder type and creator. HFS+ is not read yet.
 
+A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partition table (MBR, GPT or Apple partition map). The program opens the first partition with FAT12, FAT16, FAT32 or HFS, or the partition of `--partition`. `files` names each partition with its type, its file system and its size. A disk with one FAT volume and no partition table (for example a floppy disk) opens as that volume. NTFS, exFAT and HFS+ partitions are not read yet.
+
 | Option | Effect |
 | --- | --- |
 | `--session N` | Open the file system of session N |
 | `--iso` | Read ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF |
 | `--hfs` | Read HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc) |
+| `--partition N` | Open partition N of a hard disk image |
 | `--password PW` | The password of an encrypted DMG. Without it, the program asks for the password |
 | `--recursive`, `-r` | `files`: also list the folders below |
 

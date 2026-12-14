@@ -5,11 +5,11 @@
 
 /// @file
 /// The Explore › Files page: open a disc image or the disc in a drive, go through its folders (UDF, ISO 9660, Joliet or
-/// Rock Ridge, from the last data session), and extract the selected files and folders, or all files, to a folder. The
-/// open and the extract run on a worker thread with dc::dub::open_image_browser() (or DiscSource::browse_disc()) and
-/// ImageBrowser::extract(); their results come
-/// back to the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only
-/// the records of one folder.
+/// Rock Ridge, from the last data session; FAT or HFS from a partition of a hard disk image), and extract the selected
+/// files and folders, or all files, to a folder. The open and the extract run on a worker thread with
+/// dc::dub::open_image_browser() (or DiscSource::browse_disc()) and ImageBrowser::extract(); their results come back to
+/// the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only the records
+/// of one folder.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -57,8 +57,11 @@ public:
     ExploreFilesPage& operator=(const ExploreFilesPage&) = delete;
 
     /// Opens an image on the worker thread, then shows its root folder. The password opens an encrypted DMG; without
-    /// it, the page asks for the password of such an image.
-    void open_image(const std::filesystem::path& image, std::string password = {});
+    /// it, the page asks for the password of such an image. On a hard disk image, the partition selects the partition
+    /// to open; without it, the browser opens the first partition that it reads.
+    void open_image(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
+    /// Opens another partition (BrowsePartition::number) of the hard disk image that is open.
+    void open_partition(int number);
     /// Opens the image of the image field again with the password.
     void unlock(const std::string& password);
     /// Opens the disc in a drive on the worker thread, then shows its root folder.
@@ -94,6 +97,10 @@ public:
     [[nodiscard]] const std::string& folder() const noexcept { return folder_; }
     /// Gives the entries of the folder on the screen, in the order of the rows.
     [[nodiscard]] const std::vector<BrowseEntry>& entries() const noexcept { return entries_; }
+    /// Gives the partitions of the hard disk image in the partition list, or an empty list.
+    [[nodiscard]] const std::vector<BrowsePartition>& partitions() const noexcept { return partitions_; }
+    /// Tells if the page shows the partition list.
+    [[nodiscard]] bool shows_partitions() const noexcept { return partition_row_->visible(); }
     /// Gives the facts of the open file system, if an image is open.
     [[nodiscard]] std::optional<BrowseInfo> info() const;
     /// Gives the report of the last extract, if there is one.
@@ -113,6 +120,8 @@ private:
     /// Keeps the browser that the worker opened and shows the root folder, or shows the error. An empty image is the
     /// disc in drive.
     void apply_open(std::filesystem::path image, std::string drive, Result<std::unique_ptr<ImageBrowser>> browser);
+    /// Fills the partition list from the open browser, or hides it when the image has no partitions.
+    void update_partitions();
     /// Closes the image, shows the password row and tells if the given password was wrong.
     void ask_password(const std::filesystem::path& image, bool wrong);
     /// Gives the name of the open image or disc for the job line: the file name, or the label of the disc.
@@ -144,6 +153,9 @@ private:
     std::string drive_;
     std::vector<std::string> drives_;
     std::unique_ptr<ImageBrowser> browser_;
+    std::string password_;                     // The password that opened the image, for another partition.
+    bool partition_open_{false};               // The open job is for another partition of the same disk.
+    std::vector<BrowsePartition> partitions_;  // The partitions of the partition list.
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
@@ -158,6 +170,8 @@ private:
     ui::Stack* password_row_{nullptr};
     ui::TextField* password_field_{nullptr};
     ui::Button* unlock_button_{nullptr};
+    ui::Stack* partition_row_{nullptr};
+    ui::Dropdown* partition_list_{nullptr};
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* refresh_button_{nullptr};
     ui::Button* open_disc_button_{nullptr};
