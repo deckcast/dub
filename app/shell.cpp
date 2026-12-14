@@ -50,6 +50,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "Search free space and damaged areas for files by their headers, and recover them to another drive. Milestone 4 "
      "of the roadmap adds this page."},
     {Page::explore_checksums, Tab::explore, "explore-checksums", "Checksums", ""},
+    {Page::explore_forensic, Tab::explore, "explore-forensic", "Forensic image", ""},
     {Page::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
     {Page::convert_audio, Tab::convert, "convert-audio", "Audio files", ""},
     {Page::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",

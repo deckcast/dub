@@ -12,13 +12,13 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 | --- | --- |
 | Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
-| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
+| Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -201,6 +201,18 @@ The page does not change the image or the disc. A symbolic link becomes a small 
 4. Click **Write checksum files**. The Digest column shows the first selected kind.
 
 When you add only checksum files, the page checks them. The table shows each line of the checksum files. Click **Check files**. The Status column shows OK, FAILED, MISSING or UNREADABLE for each file. **Cancel** stops the job.
+
+## Forensic image
+
+1. Click **Explore**, then **Forensic image**.
+2. Type the source, or click **Browse...** for a disc image or a file, or **Folder...** for a folder. A disc image gives an E01 or Ex01 image of its first data track. A folder or a file gives an L01 image. A folder selects **L01**; a disc image selects **E01** when **L01** was selected.
+3. Select the format (**E01**, **Ex01** or **L01**) and the compression (**Fast**, **Best** or **None**).
+4. Type the case facts: **Case number**, **Evidence**, **Examiner**, **Description** and **Notes**. The image keeps them. The acquisition date is the time now.
+5. The image file is next to the source, with the name of the source and the extension of the format. Type another file, or click **Browse...**. A large image gets more segment files (.E02, .E03 and on).
+6. Click **Make image**. The bar and the Jobs rail show the progress. **Cancel** stops the job. The table shows the segment files, the size of the media data, and the MD5 and SHA-1 digests that the image keeps.
+7. To check an image, type it in **Verify**, or click **Browse...**. After **Make image**, the field has the new image. Click **Verify image**. The page reads each chunk and compares the MD5 and SHA-1 digests with the stored digests. For an L01 or Lx01 image, it also compares each file with its stored MD5 digest. The table shows the case facts, the chunks, the digests, and the files that do not agree. The notice tells **Verified**, **Not verified** or **No stored digest**.
+
+The page does not change the source. The command-line program does the same with `forensic` and `forensic-verify` (see `deckcast-dub-cli help`).
 
 ## File manager menus
 
