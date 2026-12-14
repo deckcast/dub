@@ -4,6 +4,7 @@
 #include "explore_files_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/image_formats.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -57,6 +58,9 @@ std::string describe_browse(const BrowseInfo& info) {
     if (!info.label.empty()) {
         text += " · " + info.label;
     }
+    if (info.estimated) {
+        text += " · track layout estimated from the sectors";
+    }
     return text;
 }
 
@@ -104,8 +108,8 @@ void ExploreFilesPage::build() {
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Files", ui::TextRole::heading);
-    image_field_ =
-        &header.emplace<ui::TextField>("", "Disc image (.iso, .cue, .ccd, .mds, .nrg, .cdi, .toast, .dmg, .E01, .L01)");
+    image_field_ = &header.emplace<ui::TextField>(
+        "", "Disc image (.iso, .cue, .ccd, .mds, .nrg, .cdi, .gdi, .b6t, .dmg and more)");
     image_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
@@ -529,7 +533,7 @@ void ExploreFilesPage::choose_image() {
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a disc image";
     options.filters = {
-        {"Disc images", {"*.iso", "*.cue", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.toast", "*.cdr", "*.dmg", "*.img"}},
+        {"Disc images", disc_image_patterns()},
         {"Forensic images", {"*.E01", "*.e01", "*.Ex01", "*.ex01", "*.L01", "*.l01", "*.Lx01", "*.lx01"}},
         {"All files", {"*"}}};
     if (!image_.empty()) {
