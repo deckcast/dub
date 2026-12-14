@@ -41,6 +41,7 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/ui/image.hpp>
 #include <deckcast/ui/surface.hpp>
@@ -130,17 +131,7 @@ std::vector<std::filesystem::path> menu_items(const Args& a) {
 
 /// Tells if a file name has the extension of a disc image that Convert › Disc image opens.
 bool is_disc_image_name(const std::filesystem::path& file) {
-    std::string ext = dc::path_to_utf8(file.extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* e :
-         {".cue", ".ccd", ".mds", ".nrg", ".cdi", ".iso", ".toast", ".cdr",  ".dmg",  ".img", ".cso",   ".zso",
-          ".jso", ".dax", ".isz", ".gz",  ".bz2", ".zip", ".vhd",   ".vhdx", ".vmdk", ".vdi", ".qcow2", ".qcow"}) {
-        if (ext == e) {
-            return true;
-        }
-    }
-    return false;
+    return dc::dub::is_disc_image_file(file);
 }
 
 /// Shows the page of a menu item with its items: Explore › Checksums for "checksums"; for "convert", Convert › Disc

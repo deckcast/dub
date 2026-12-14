@@ -4,6 +4,7 @@
 #include "burn_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/time_format.hpp>
 
 #include <algorithm>
@@ -1461,9 +1462,9 @@ void BurnPage::choose_cue() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a CUE sheet or a disc image";
-    options.filters = {{"CUE sheets and disc images",
-                        {"*.cue", "*.iso", "*.udf", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.dmg", "*.toast", "*.cdr"}},
-                       {"All files", {"*"}}};
+    auto patterns = disc_image_patterns();
+    patterns.emplace_back("*.udf");
+    options.filters = {{"CUE sheets and disc images", std::move(patterns)}, {"All files", {"*"}}};
     ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
         if (result.status == ui::FileDialogStatus::failed) {
             show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
