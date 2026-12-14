@@ -10,7 +10,10 @@
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/packed_image.hpp>
+#include <deckcast/fs/virtual_disk.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -109,6 +112,69 @@ TEST(ImageBrowser, ListsAJolietIsoFile) {
     EXPECT_EQ(b.list("/Nothing").error().code, ErrorCode::not_found);
     EXPECT_EQ(b.list("/README.TXT").error().code, ErrorCode::invalid_argument);
     EXPECT_TRUE(b.stat("/Documents/Photos/beach.jpg").ok());
+}
+
+/// Opens the files of a volume in compressed ISO files and virtual disks, and converts each one back to an ISO file.
+TEST(ImageBrowser, OpensCompressedIsosAndVirtualDisks) {
+    TestDir dir;
+    TestFiles files;
+    write_iso(dir.path() / "in.iso", files);
+    const auto iso = read_file(dir.path() / "in.iso");
+    auto disc = fs::open_disc_image(dir.path() / "in.iso");
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+
+    struct Case {
+        const char* name;
+        fs::ImageFormat format;
+    };
+    const std::vector<Case> cases{
+        {"a.cso", fs::ImageFormat::cso},   {"b.zso", fs::ImageFormat::zso}, {"c.gz", fs::ImageFormat::gzip},
+        {"d.zip", fs::ImageFormat::zip},   {"e.vhd", fs::ImageFormat::vhd}, {"f.vhdx", fs::ImageFormat::vhdx},
+        {"g.vmdk", fs::ImageFormat::vmdk}, {"h.vdi", fs::ImageFormat::vdi}, {"i.qcow2", fs::ImageFormat::qcow}};
+    const auto packed = [](fs::PackedFormat f) {
+        fs::PackOptions o;
+        o.format = f;
+        return o;
+    };
+    const auto disk = [](fs::VirtualDiskFormat f) {
+        fs::VirtualDiskOptions o;
+        o.format = f;
+        return o;
+    };
+    ASSERT_TRUE(fs::write_packed_image(dir.path() / "a.cso", *disc.value(), packed(fs::PackedFormat::cso)).ok());
+    ASSERT_TRUE(fs::write_packed_image(dir.path() / "b.zso", *disc.value(), packed(fs::PackedFormat::zso)).ok());
+    ASSERT_TRUE(fs::write_packed_image(dir.path() / "c.gz", *disc.value(), packed(fs::PackedFormat::gzip)).ok());
+    ASSERT_TRUE(fs::write_packed_image(dir.path() / "d.zip", *disc.value(), packed(fs::PackedFormat::zip)).ok());
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "e.vhd", *disc.value(), disk(fs::VirtualDiskFormat::vhd)).ok());
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "f.vhdx", *disc.value(), disk(fs::VirtualDiskFormat::vhdx)).ok());
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "g.vmdk", *disc.value(), disk(fs::VirtualDiskFormat::vmdk)).ok());
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "h.vdi", *disc.value(), disk(fs::VirtualDiskFormat::vdi)).ok());
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "i.qcow2", *disc.value(), disk(fs::VirtualDiskFormat::qcow2)).ok());
+
+    for (const auto& c : cases) {
+        const auto file = dir.path() / c.name;
+        auto browser = open_image_browser(file);
+        ASSERT_TRUE(browser.ok()) << c.name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().format, c.format) << c.name;
+        EXPECT_EQ(b.info().label, "BROWSE_TEST") << c.name;
+        std::vector<u8> head(100);
+        auto n = b.read("/Documents/Quarterly report 2026.pdf", 1000, head);
+        ASSERT_TRUE(n.ok()) << c.name;
+        EXPECT_TRUE(std::equal(head.begin(), head.end(), files.report.begin() + 1000)) << c.name;
+
+        ImageConvertSettings settings;
+        settings.input = file;
+        settings.output = dir.path() / (std::string(c.name) + ".iso");
+        settings.format = ImageOutput::iso;
+        auto converted = convert_image(settings);
+        ASSERT_TRUE(converted.ok()) << c.name << ": " << converted.error().message;
+        auto back = read_file(settings.output);
+        // A virtual disk rounds the size up to whole sectors of 512 bytes or blocks; the start is the ISO file.
+        ASSERT_GE(back.size(), iso.size()) << c.name;
+        back.resize(iso.size());
+        EXPECT_EQ(back, iso) << c.name;
+    }
 }
 
 /// Extracts the root folder and one folder; the files are the same as the source.

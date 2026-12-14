@@ -133,7 +133,9 @@ bool is_disc_image_name(const std::filesystem::path& file) {
     std::string ext = dc::path_to_utf8(file.extension());
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* e : {".cue", ".ccd", ".mds", ".nrg", ".cdi", ".iso", ".toast", ".cdr", ".dmg", ".img"}) {
+    for (const char* e :
+         {".cue", ".ccd", ".mds", ".nrg", ".cdi", ".iso", ".toast", ".cdr",  ".dmg",  ".img", ".cso",   ".zso",
+          ".jso", ".dax", ".isz", ".gz",  ".bz2", ".zip", ".vhd",   ".vhdx", ".vmdk", ".vdi", ".qcow2", ".qcow"}) {
         if (ext == e) {
             return true;
         }
