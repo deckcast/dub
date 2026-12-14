@@ -100,11 +100,15 @@ bool needs_data_track(ImageOutput output) noexcept {
         case ImageOutput::toast:
         case ImageOutput::cdr:
         case ImageOutput::dmg:
-        case ImageOutput::dmg_raw: return true;
+        case ImageOutput::dmg_raw:
+        case ImageOutput::dmg_bzip2:
+        case ImageOutput::dmg_lzfse:
+        case ImageOutput::dmg_lzma: return true;
         case ImageOutput::bin_cue:
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:
-        case ImageOutput::nero: break;
+        case ImageOutput::nero:
+        case ImageOutput::discjuggler: break;
     }
     return false;
 }

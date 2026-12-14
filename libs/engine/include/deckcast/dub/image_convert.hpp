@@ -27,21 +27,28 @@ namespace dc::dub {
 
 /// The containers that a conversion writes.
 enum class ImageOutput {
-    bin_cue,  ///< A BIN file of raw 2352-byte sectors and a CUE sheet.
-    clonecd,  ///< CloneCD: CCD, IMG and SUB files.
-    alcohol,  ///< Alcohol 120%: MDS and MDF files.
-    nero,     ///< Nero: one NRG file.
-    iso,      ///< An ISO file: the 2048-byte user data of the first data track.
-    toast,    ///< A Roxio Toast file (.toast): as an ISO file.
-    cdr,      ///< An Apple CD/DVD master (.cdr): as an ISO file.
-    dmg,      ///< An Apple disk image with zlib chunks (UDZO): the user data of the first data track.
-    dmg_raw,  ///< An Apple disk image without compression (UDRO).
+    bin_cue,      ///< A BIN file of raw 2352-byte sectors and a CUE sheet.
+    clonecd,      ///< CloneCD: CCD, IMG and SUB files.
+    alcohol,      ///< Alcohol 120%: MDS and MDF files.
+    nero,         ///< Nero: one NRG file.
+    iso,          ///< An ISO file: the 2048-byte user data of the first data track.
+    toast,        ///< A Roxio Toast file (.toast): as an ISO file.
+    cdr,          ///< An Apple CD/DVD master (.cdr): as an ISO file.
+    dmg,          ///< An Apple disk image with zlib chunks (UDZO): the user data of the first data track.
+    dmg_raw,      ///< An Apple disk image without compression (UDRO).
+    discjuggler,  ///< DiscJuggler: one CDI file (version 3.5) with all sessions and tracks.
+    dmg_bzip2,    ///< An Apple disk image with bzip2 chunks (UDBZ).
+    dmg_lzfse,    ///< An Apple disk image with LZFSE chunks (ULFO, macOS 10.11 and later).
+    dmg_lzma,     ///< An Apple disk image with LZMA chunks (ULMO, macOS 10.15 and later).
 };
 
-/// The containers, in the order of the format list of the page.
-inline constexpr std::array<ImageOutput, 9> kImageOutputs{
-    ImageOutput::bin_cue, ImageOutput::clonecd, ImageOutput::alcohol, ImageOutput::nero,   ImageOutput::iso,
-    ImageOutput::toast,   ImageOutput::cdr,     ImageOutput::dmg,     ImageOutput::dmg_raw};
+/// The containers, in the order of the format list of the page. The page keeps the index of its choice, so new
+/// containers go at the end.
+inline constexpr std::array<ImageOutput, 13> kImageOutputs{
+    ImageOutput::bin_cue, ImageOutput::clonecd,     ImageOutput::alcohol,   ImageOutput::nero,
+    ImageOutput::iso,     ImageOutput::toast,       ImageOutput::cdr,       ImageOutput::dmg,
+    ImageOutput::dmg_raw, ImageOutput::discjuggler, ImageOutput::dmg_bzip2, ImageOutput::dmg_lzfse,
+    ImageOutput::dmg_lzma};
 
 /// Gives the name of a container for the command line: "bin-cue", "ccd", "mds", "nrg", "iso", "toast", "cdr", "dmg"
 /// or "dmg-raw".
@@ -52,6 +59,9 @@ inline constexpr std::array<ImageOutput, 9> kImageOutputs{
 
 /// Gives the extension of the main output file, for example ".ccd". The output file that a user selects has it.
 [[nodiscard]] const char* image_output_extension(ImageOutput output) noexcept;
+
+/// Tells if this build can write a container. A DMG with bzip2, LZFSE or LZMA chunks needs its library.
+[[nodiscard]] bool image_output_available(ImageOutput output) noexcept;
 
 /// Reads a name of image_output_key(). It fails with invalid_argument for another name.
 [[nodiscard]] Result<ImageOutput> parse_image_output(std::string_view key);

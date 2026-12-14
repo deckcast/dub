@@ -86,7 +86,8 @@ void expect_disc_sectors(fs::DiscImage& image) {
 TEST(ImageConvert, KeepsTheTracksInEachContainer) {
     const TestDir dir;
     const auto cue = make_disc(dir.path());
-    for (const auto format : {ImageOutput::bin_cue, ImageOutput::clonecd, ImageOutput::alcohol, ImageOutput::nero}) {
+    for (const auto format : {ImageOutput::bin_cue, ImageOutput::clonecd, ImageOutput::alcohol, ImageOutput::nero,
+                              ImageOutput::discjuggler}) {
         SCOPED_TRACE(image_output_key(format));
         ImageConvertSettings settings;
         settings.input = cue;
@@ -110,6 +111,11 @@ TEST(ImageConvert, KeepsTheTracksInEachContainer) {
         EXPECT_EQ(l.tracks[1].pregap, 300);
         EXPECT_EQ(l.tracks[1].start, 450);
         EXPECT_EQ(l.tracks[1].end, 850);
+        if (format == ImageOutput::discjuggler) {
+            // A CDI file keeps no control bits, ISRC codes, catalogue number or index 2.
+            expect_disc_sectors(*image.value());
+            continue;
+        }
         EXPECT_EQ(l.tracks[1].control & fs::kControlCopy, fs::kControlCopy);
         if (format != ImageOutput::alcohol) {
             EXPECT_EQ(l.catalog, "0123456789012");
@@ -149,6 +155,24 @@ TEST(ImageConvert, WritesTheDataTrack) {
     std::vector<u8> raw(fs::kRawSectorBytes);
     ASSERT_TRUE(dmg.value()->read_raw(7, 1, raw).ok());
     EXPECT_EQ(raw, s7);
+
+    // The other chunk compressions, when the build has their libraries.
+    for (const auto format : {ImageOutput::dmg_bzip2, ImageOutput::dmg_lzfse, ImageOutput::dmg_lzma}) {
+        SCOPED_TRACE(image_output_key(format));
+        settings.output = dir.path() / (std::string("out-") + image_output_key(format) + ".dmg");
+        settings.format = format;
+        auto written = convert_image(settings);
+        if (!image_output_available(format)) {
+            ASSERT_FALSE(written.ok());
+            EXPECT_EQ(written.error().code, ErrorCode::unsupported);
+            continue;
+        }
+        ASSERT_TRUE(written.ok()) << written.error().message;
+        auto other = fs::open_disc_image(settings.output);
+        ASSERT_TRUE(other.ok()) << other.error().message;
+        ASSERT_TRUE(other.value()->read_raw(7, 1, raw).ok());
+        EXPECT_EQ(raw, s7);
+    }
 }
 
 /// Tells what each container does not keep.
@@ -168,6 +192,7 @@ TEST(ImageConvert, TellsTheLosses) {
     EXPECT_EQ(image_output_losses(l, true, ImageOutput::bin_cue).size(), 2U);
     EXPECT_TRUE(image_output_losses(l, true, ImageOutput::clonecd).empty());
     EXPECT_TRUE(image_output_losses(l, true, ImageOutput::nero).empty());
+    EXPECT_EQ(image_output_losses(l, true, ImageOutput::discjuggler).size(), 5U);
     EXPECT_TRUE(image_output_losses(l, true, ImageOutput::iso).empty());  // One track: nothing more to lose.
 }
 
@@ -260,6 +285,10 @@ TEST(ImageConvert, Refusals) {
     EXPECT_EQ(parse_image_output("vcd").error().code, ErrorCode::invalid_argument);
     EXPECT_EQ(parse_image_output("mds").value(), ImageOutput::alcohol);
     EXPECT_EQ(image_output_from_path("X.NRG"), std::optional<ImageOutput>{ImageOutput::nero});
+    EXPECT_EQ(parse_image_output("cdi").value(), ImageOutput::discjuggler);
+    EXPECT_EQ(parse_image_output("dmg-lzma").value(), ImageOutput::dmg_lzma);
+    EXPECT_EQ(image_output_from_path("x.cdi"), std::optional<ImageOutput>{ImageOutput::discjuggler});
+    EXPECT_EQ(image_output_from_path("x.dmg"), std::optional<ImageOutput>{ImageOutput::dmg});
     EXPECT_FALSE(image_output_from_path("x.txt").has_value());
 }
 

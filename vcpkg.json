@@ -11,7 +11,13 @@
     "gtest",
     "miniaudio",
     "libebur128",
+    "liblzma",
+    {
+      "name": "lzfse",
+      "platform": "!arm"
+    },
     "pffft",
+    "bzip2",
     "curl",
     {
       "name": "sqlite3",
