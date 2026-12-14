@@ -4,6 +4,9 @@
 #include <deckcast/dub/image_browse.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/cd/drive.hpp>
+#include <deckcast/dub/data_session.hpp>
+#include <deckcast/dub/media_state.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/udf_reader.hpp>
@@ -403,41 +406,137 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
         browser->source_ = std::make_unique<DiscUserSource>(*disc.value(), static_cast<u64>(t.end));
     }
     browser->image_ = std::move(disc.value());
-    auto& source = *browser->source_;
+    if (auto opened = browser->open_volume(static_cast<u64>(t.start), options); !opened.ok()) {
+        return opened.error();
+    }
+    return browser;
+}
 
+/// Opens UDF when the track starts at sector 0 and has it, else ISO 9660 of the session.
+Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) {
+    auto& source = *source_;
     // UDF is at the start of the disc. ISO 9660 of a later session starts at its first data track.
-    const bool udf_here = t.start == 0 && fs::has_udf(source);
-    browser->info_.has_udf = udf_here;
+    const bool udf_here = start == 0 && fs::has_udf(source);
+    info_.has_udf = udf_here;
     fs::IsoOptions iso_options;
-    iso_options.session_start = static_cast<u64>(t.start);
+    iso_options.session_start = start;
     auto iso = fs::open_iso9660(source, iso_options);
-    browser->info_.has_iso = iso.ok();
+    info_.has_iso = iso.ok();
     if (udf_here && (!options.prefer_iso || !iso.ok())) {
         auto udf = fs::open_udf(source);
         if (udf.ok()) {
-            browser->info_.file_system = BrowseFileSystem::udf;
-            browser->info_.label = udf.value().info().label;
-            browser->info_.blocks = source.block_count();
-            browser->volume_->udf.emplace(std::move(udf.value()));
-            return browser;
+            info_.file_system = BrowseFileSystem::udf;
+            info_.label = udf.value().info().label;
+            info_.blocks = source.block_count();
+            volume_->udf.emplace(std::move(udf.value()));
+            return {};
         }
         if (!iso.ok()) {
             return udf.error();
         }
     }
     if (!iso.ok()) {
-        return fail(ErrorCode::unsupported, "Track " + std::to_string(t.number) +
+        return fail(ErrorCode::unsupported, "Track " + std::to_string(info_.track) +
                                                 " has no file system that Dub reads (ISO 9660, Joliet, Rock Ridge "
                                                 "or UDF): " +
                                                 iso.error().message);
     }
     const auto& vi = iso.value().info();
-    browser->info_.file_system = vi.rock_ridge ? BrowseFileSystem::rock_ridge
-                                 : vi.joliet   ? BrowseFileSystem::joliet
-                                               : BrowseFileSystem::iso9660;
-    browser->info_.label = vi.label;
-    browser->info_.blocks = vi.block_count;
-    browser->volume_->iso.emplace(std::move(iso.value()));
+    info_.file_system = vi.rock_ridge ? BrowseFileSystem::rock_ridge
+                        : vi.joliet   ? BrowseFileSystem::joliet
+                                      : BrowseFileSystem::iso9660;
+    info_.label = vi.label;
+    info_.blocks = vi.block_count;
+    volume_->iso.emplace(std::move(iso.value()));
+    return {};
+}
+
+/// Keeps the source and opens the volume of the track.
+Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::BlockSource> source,
+                                                          const BrowseTrack& track, const BrowseOptions& options) {
+    if (!source || track.end <= track.start || track.end > source->block_count()) {
+        return fail(ErrorCode::invalid_argument, "The track is outside the source");
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.session = track.session;
+    browser->info_.sessions = track.sessions;
+    browser->info_.track = track.track;
+    browser->info_.disc = track.disc;
+    browser->source_ = std::move(source);
+    if (auto opened = browser->open_volume(track.start, options); !opened.ok()) {
+        return opened.error();
+    }
+    return browser;
+}
+
+/// Finds the data track in the TOC (full TOC first, then the session information) and opens it.
+Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
+                                                         const BrowseOptions& options) {
+    if (!drive) {
+        return fail(ErrorCode::invalid_argument, "No drive");
+    }
+    auto state = read_media_state(*drive);
+    if (!state.ok()) {
+        return state.error();
+    }
+    if (state.value().status == cd::DiscStatus::empty || state.value().used <= 0) {
+        return fail(ErrorCode::not_found, "The disc is blank");
+    }
+    BrowseTrack track;
+    track.end = static_cast<u64>(state.value().used);
+    bool found = false;
+    if (auto toc = drive->read_best_toc(); toc.ok() && toc.value().valid()) {
+        const auto& t = toc.value();
+        int sessions = 0;
+        for (usize i = 0; i < t.tracks.size(); ++i) {
+            sessions = std::max(sessions, t.tracks[i].session);
+            if (t.tracks[i].audio || (options.session && t.tracks[i].session != *options.session)) {
+                continue;
+            }
+            // The first data track of each session; a later session takes the place of an earlier one.
+            if (!found || t.tracks[i].session != track.session) {
+                track.session = t.tracks[i].session;
+                track.track = t.tracks[i].number;
+                track.start = static_cast<u64>(std::max(t.tracks[i].lba, 0));
+                track.end = static_cast<u64>(std::max(t.track_end(i), t.tracks[i].lba));
+                found = true;
+            }
+        }
+        track.sessions = std::max(sessions, 1);
+        if (!found) {
+            return fail(ErrorCode::not_found, options.session
+                                                  ? "Session " + std::to_string(*options.session) + " has no data track"
+                                                  : std::string("The disc has no data track"));
+        }
+    } else {
+        auto info = drive->read_session_info();
+        if (!info.ok()) {
+            return info.error();
+        }
+        const int last = std::max(info.value().last_session, 1);
+        if (options.session && *options.session != last) {
+            return fail(ErrorCode::unsupported,
+                        "The drive gives only the last session (" + std::to_string(last) + ") of the disc");
+        }
+        if (!info.value().data) {
+            return fail(ErrorCode::not_found, "The last session of the disc has no data track");
+        }
+        track.session = last;
+        track.sessions = last;
+        track.track = info.value().first_track;
+        track.start = static_cast<u64>(std::max(info.value().start, 0));
+    }
+    if (track.end <= track.start) {
+        return fail(ErrorCode::not_found, "The data track of the disc is empty");
+    }
+    track.disc = true;
+    // The volume of a later session also points to files of earlier sessions, so the source starts at sector 0.
+    auto source = std::make_unique<DriveBlockSource>(*drive, track.end);
+    auto browser = open_source_browser(std::move(source), track, options);
+    if (!browser.ok()) {
+        return browser.error();
+    }
+    browser.value()->drive_ = std::move(drive);
     return browser;
 }
 

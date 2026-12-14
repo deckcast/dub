@@ -4,9 +4,10 @@
 #pragma once
 
 /// @file
-/// The Explore › Files page: open a disc image, go through its folders (UDF, ISO 9660, Joliet or Rock Ridge, from the
-/// last data session), and extract the selected files and folders, or all files, to a folder. The open and the
-/// extract run on a worker thread with dc::dub::open_image_browser() and ImageBrowser::extract(); their results come
+/// The Explore › Files page: open a disc image or the disc in a drive, go through its folders (UDF, ISO 9660, Joliet or
+/// Rock Ridge, from the last data session), and extract the selected files and folders, or all files, to a folder. The
+/// open and the extract run on a worker thread with dc::dub::open_image_browser() (or DiscSource::browse_disc()) and
+/// ImageBrowser::extract(); their results come
 /// back to the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only
 /// the records of one folder.
 
@@ -16,6 +17,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "disc_source.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -48,7 +50,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings);
     /// Stops an extract and waits for the worker.
     ~ExploreFilesPage();
     ExploreFilesPage(const ExploreFilesPage&) = delete;
@@ -56,6 +58,12 @@ public:
 
     /// Opens an image on the worker thread, then shows its root folder.
     void open_image(const std::filesystem::path& image);
+    /// Opens the disc in a drive on the worker thread, then shows its root folder.
+    void open_disc(const std::string& drive);
+    /// Lists the drives of the source again.
+    void refresh_drives();
+    /// Gives the drive of the drive list, or an empty text when the list has no drive.
+    [[nodiscard]] std::string selected_drive() const;
     /// Shows a folder of the open image, for example "/PHOTOS".
     void open_folder(const std::string& path);
     /// Shows the folder above the current folder.
@@ -97,8 +105,11 @@ private:
     void build();
     /// Runs a job on the worker thread. The previous job must be finished.
     void run_worker(std::function<void()> job);
-    /// Keeps the browser that the worker opened and shows the root folder, or shows the error.
-    void apply_open(std::filesystem::path image, Result<std::unique_ptr<ImageBrowser>> browser);
+    /// Keeps the browser that the worker opened and shows the root folder, or shows the error. An empty image is the
+    /// disc in drive.
+    void apply_open(std::filesystem::path image, std::string drive, Result<std::unique_ptr<ImageBrowser>> browser);
+    /// Gives the name of the open image or disc for the job line: the file name, or the label of the disc.
+    [[nodiscard]] std::string source_name() const;
     /// Extracts paths of the image on the worker thread.
     void start_extract(std::vector<std::string> paths);
     /// Shows the result of an extract.
@@ -119,9 +130,12 @@ private:
     ui::Root& root_;
     Shell& shell_;
     Poster post_;
+    DiscSource& source_;
     AppSettings& settings_;
     State state_{State::empty};
     std::filesystem::path image_;
+    std::string drive_;
+    std::vector<std::string> drives_;
     std::unique_ptr<ImageBrowser> browser_;
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
@@ -134,6 +148,9 @@ private:
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::Button* open_button_{nullptr};
+    ui::Dropdown* drive_list_{nullptr};
+    ui::Button* refresh_button_{nullptr};
+    ui::Button* open_disc_button_{nullptr};
     std::vector<ui::Notice*> notices_;
     ui::Label* facts_{nullptr};
     ui::Button* up_button_{nullptr};

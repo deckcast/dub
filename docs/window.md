@@ -178,17 +178,18 @@ The conversion does not change the input files. The command-line program does th
 
 The conversion does not change the input files. The command-line program does the same with `convert-audio`. See [cli.md](cli.md#convert-audio-files).
 
-## Explore the files of a disc image
+## Explore the files of a disc image or a disc
 
 ![Explore › Files with a Rock Ridge backup disc](images/explore-files-page-light.png)
 
 1. Click **Explore**, then **Files**.
 2. Type the image file, or click **Browse...**. Then click **Open**. The page reads each container that **Convert › Disc image** reads. It opens the last session that has a data track, and reads UDF, ISO 9660 with Rock Ridge, or ISO 9660 with Joliet. The line below the field shows the container, the session, the file system and the label.
 3. Double-click a folder to open it. **Up** shows the folder above. The table shows the name, the size, the date and the type of each entry. A Rock Ridge symbolic link shows its target.
-4. Type the destination folder in **Extract to**, or click **Browse...**. The page suggests a folder next to the image, with the name of the image.
+   To read a disc, select the drive in **Or the disc in**, then click **Open disc**. The line below the field shows "Disc" in the place of the container. **Refresh** lists the drives again.
+4. Type the destination folder in **Extract to**, or click **Browse...**. The page suggests a folder next to the image, with the name of the image. For a disc, the page suggests a folder with the label of the disc in the output folder of the settings.
 5. Click **Extract all** for all files, or select rows and click **Extract selected**. With no selected row, **Extract selected** writes the folder on the screen. The bar and the Jobs rail show the progress. **Cancel** stops the extract.
 
-The page does not change the image. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
+The page does not change the image or the disc. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
 
 ## Checksums
 

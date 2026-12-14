@@ -1455,18 +1455,35 @@ bool print_folder(dub::ImageBrowser& browser, const std::string& path, bool recu
     return ok;
 }
 
+/// Opens the file system of the image, or with --disc, of the disc in the drive.
+dc::Result<std::unique_ptr<dub::ImageBrowser>> open_browser(const dub::cli::Options& o) {
+    if (!o.browse_disc) {
+        return dub::open_image_browser(o.browse_image, o.browse);
+    }
+    auto device = pick_drive(o);
+    if (!device.ok()) {
+        return device.error();
+    }
+    auto opened = dc::cd::Drive::open(device.value());
+    if (!opened.ok()) {
+        return dc::Error{opened.error().code, device.value() + ": " + opened.error().message};
+    }
+    return dub::open_drive_browser(std::make_unique<dc::cd::Drive>(std::move(opened.value())), o.browse);
+}
+
 /// Lists a folder of a disc image: the facts of the file system, then the entries.
 int run_files(const dub::cli::Options& o) {
-    auto browser = dub::open_image_browser(o.browse_image, o.browse);
+    auto browser = open_browser(o);
     if (!browser.ok()) {
         note("deckcast-dub-cli: " + browser.error().message);
         return 1;
     }
     const auto& info = browser.value()->info();
     if (!o.quiet) {
-        note(std::string(dc::fs::to_string(info.format)) + ", session " + std::to_string(info.session) + " of " +
-             std::to_string(info.sessions) + ", track " + std::to_string(info.track) + ", " +
-             dub::to_string(info.file_system) + (info.label.empty() ? std::string() : ", label " + info.label));
+        note(std::string(info.disc ? "Disc" : dc::fs::to_string(info.format)) + ", session " +
+             std::to_string(info.session) + " of " + std::to_string(info.sessions) + ", track " +
+             std::to_string(info.track) + ", " + dub::to_string(info.file_system) +
+             (info.label.empty() ? std::string() : ", label " + info.label));
     }
     const auto path = o.browse_paths.empty() ? std::string("/") : o.browse_paths.front();
     return print_folder(*browser.value(), path, o.browse_recursive) ? 0 : 1;
@@ -1474,7 +1491,7 @@ int run_files(const dub::cli::Options& o) {
 
 /// Extracts files and folders of a disc image into the folder of --out (default: the current folder).
 int run_extract(const dub::cli::Options& o) {
-    auto browser = dub::open_image_browser(o.browse_image, o.browse);
+    auto browser = open_browser(o);
     if (!browser.ok()) {
         note("deckcast-dub-cli: " + browser.error().message);
         return 1;

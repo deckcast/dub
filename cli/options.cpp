@@ -152,8 +152,10 @@ std::string usage() {
            "                 CloneCD, Alcohol, Nero, ISO, Toast, CDR or DMG; a DVD or a BD gives an ISO file.\n"
            "                 The extension of OUTPUT selects the format. A log file is written next to it\n"
            "  files IMAGE [PATH]  List a folder of a disc image (default: the root folder): UDF, ISO 9660,\n"
-           "                 Joliet or Rock Ridge, from the last data session\n"
-           "  extract IMAGE [PATH...]  Extract files and folders of a disc image (default: all) into --out\n"
+           "                 Joliet or Rock Ridge, from the last data session. --disc in the place of\n"
+           "                 IMAGE reads the disc in the drive (CD, DVD or BD)\n"
+           "  extract IMAGE [PATH...]  Extract files and folders of a disc image or, with --disc, of the\n"
+           "                 disc in the drive (default: all) into --out\n"
            "  convert-audio FILE...  Convert audio files (also DSF and DSDIFF) to FLAC, ALAC, WAV, AIFF, MP3,\n"
            "                 AAC, Opus, Vorbis, DSF or DSDIFF. The tags and the pictures stay\n"
            "  check-image IMAGE  Give the CRC-32, MD5, SHA-1 and SHA-256 of each track of a disc image (or of\n"
@@ -466,10 +468,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.check_image = args[1];
         } else if (c == "files" || c == "extract") {
             o.command = c == "files" ? Command::files : Command::extract;
-            if (args.size() < 2 || args[1].starts_with("-")) {
-                return fail(ErrorCode::invalid_argument, c + " needs the disc image");
+            if (args.size() >= 2 && args[1] == "--disc") {
+                o.browse_disc = true;
+            } else if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, c + " needs the disc image or --disc");
+            } else {
+                o.browse_image = args[1];
             }
-            o.browse_image = args[1];
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
