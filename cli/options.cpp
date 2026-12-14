@@ -272,6 +272,8 @@ std::string usage() {
            "  --session N          Open the file system of session N (default: the last data session)\n"
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
            "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
+           "  --partition N        Open partition N of a hard disk image (default: the first partition with\n"
+           "                       FAT or HFS)\n"
            "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
            "                       Without it, Dub asks for the password when the image needs one\n"
            "  --recursive, -r      files: also list the folders below\n"
@@ -1270,6 +1272,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
+        } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract)) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 1, 256);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--partition needs a number from 1 to 256");
+            }
+            o.browse.partition = *n;
         } else if (a == "--password" && (o.command == Command::files || o.command == Command::extract ||
                                          o.command == Command::convert || o.command == Command::check_image)) {
             auto v = value(a);

@@ -7,10 +7,14 @@
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
+#include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/virtual_disk.hpp>
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -111,6 +115,76 @@ struct Fixture {
         posts.drain();
     }
 };
+
+/// Writes a VHD of a hard disk with three partitions: 1 (1 MiB) has an NTFS boot sector, 2 and 3 (40 MiB each) have
+/// FAT32 volumes "ONE" and "TWO" with the file "/hello.txt".
+void make_disk(const std::filesystem::path& file) {
+    constexpr u32 kPart = 40 * 2048;  // The sectors of a FAT32 partition.
+    fs::MemoryDrive drive(u64{2048 + 2048 + 2 * kPart} * 512);
+    const std::string hello = "hello";
+    /// Copies the bytes of the file.
+    const fs::FatReader read = [&hello](u64, std::span<u8> out) {
+        std::copy_n(hello.begin(), out.size(), out.begin());
+        return Result<void>{};
+    };
+    std::vector<fs::FatNode> nodes{{"hello.txt", false, hello.size(), {}, read}};
+    const std::array<fs::MbrPartition, 3> parts{{
+        {0x07, false, 2048, 2048},
+        {0x0C, false, 4096, kPart},
+        {0x0C, false, 4096 + kPart, kPart},
+    }};
+    for (usize i = 1; i < parts.size(); ++i) {
+        fs::Fat32Options options;
+        options.label = i == 1 ? "ONE" : "TWO";
+        options.hidden_sectors = parts[i].first;
+        ASSERT_TRUE(fs::write_fat32(drive, u64{parts[i].first} * 512, u64{kPart} * 512, nodes, options).ok());
+    }
+    auto mbr = fs::make_mbr(parts, fs::no_bios_boot_code(), 0x2026);
+    ASSERT_TRUE(mbr.ok());
+    std::copy(mbr.value().begin(), mbr.value().end(), drive.bytes().begin());
+    const std::string ntfs = "\xEB\x52\x90NTFS    ";
+    std::copy(ntfs.begin(), ntfs.end(), drive.bytes().begin() + 2048 * 512);
+    fs::MemorySource source(drive.bytes(), 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(file, source, vhd).ok());
+}
+
+/// Lists the partitions of a hard disk image, opens the first FAT partition, then another one, and tells that it
+/// cannot read the NTFS partition.
+TEST(ExploreFilesPage, OpensThePartitionsOfAHardDisk) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    make_disk(f.dir.path() / "disk.vhd");
+    EXPECT_FALSE(page.shows_partitions());
+    f.open(page, f.dir.path() / "disk.vhd");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_TRUE(page.shows_partitions());
+    ASSERT_EQ(page.partitions().size(), 3U);
+    EXPECT_EQ(page.partitions()[0].file_system, "NTFS");
+    EXPECT_FALSE(page.partitions()[0].readable);
+    EXPECT_EQ(describe_browse(*page.info()), "VHD · partition 2 of 3 · FAT32 · ONE");
+    EXPECT_EQ(page.destination(), f.dir.path() / "disk partition 2");
+    ASSERT_EQ(page.file_model().row_count(), 1U);
+    EXPECT_EQ(page.file_model().cell(0, 0), "hello.txt");
+
+    page.open_partition(3);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.info()->label, "TWO");
+    EXPECT_EQ(page.info()->partition, 3);
+
+    page.open_partition(1);
+    f.finish(page);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
+    EXPECT_NE(page.notice_text().find("NTFS"), std::string::npos) << page.notice_text();
+    EXPECT_TRUE(page.shows_partitions());
+
+    page.open_partition(2);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.info()->label, "ONE");
+}
 
 /// Opens an ISO file, goes into a folder and back, and shows the rows.
 TEST(ExploreFilesPage, OpensAnImageAndItsFolders) {

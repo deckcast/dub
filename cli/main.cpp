@@ -1549,8 +1549,17 @@ int run_files(const dub::cli::Options& o) {
     if (!o.quiet) {
         note(std::string(info.disc ? "Disc" : dc::fs::to_string(info.format)) + ", session " +
              std::to_string(info.session) + " of " + std::to_string(info.sessions) + ", track " +
-             std::to_string(info.track) + ", " + dub::to_string(info.file_system) +
-             (info.label.empty() ? std::string() : ", label " + info.label));
+             std::to_string(info.track) +
+             (info.partition != 0 ? ", " + info.partition_scheme + " partition " + std::to_string(info.partition) +
+                                        " of " + std::to_string(info.partitions.size())
+                                  : std::string()) +
+             ", " + dub::to_string(info.file_system) + (info.label.empty() ? std::string() : ", label " + info.label));
+        for (const auto& p : info.partitions) {
+            note("  Partition " + std::to_string(p.number) + ": " + p.type +
+                 (p.file_system.empty() ? std::string() : ", " + p.file_system) +
+                 (p.name.empty() ? std::string() : ", " + p.name) + ", " + dub::format_size(p.bytes) +
+                 (p.number == info.partition ? " (open)" : ""));
+        }
     }
     const auto path = o.browse_paths.empty() ? std::string("/") : o.browse_paths.front();
     return print_folder(*browser.value(), path, o.browse_recursive) ? 0 : 1;

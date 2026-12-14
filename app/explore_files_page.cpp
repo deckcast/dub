@@ -53,7 +53,11 @@ std::string child_path(const std::string& folder, const std::string& name) {
 /// Names the container, the session, the file system and the label.
 std::string describe_browse(const BrowseInfo& info) {
     std::string text = info.disc ? "Disc" : fs::to_string(info.format);
-    text += " · session " + std::to_string(info.session) + " of " + std::to_string(info.sessions);
+    if (info.partition != 0) {
+        text += " · partition " + std::to_string(info.partition) + " of " + std::to_string(info.partitions.size());
+    } else {
+        text += " · session " + std::to_string(info.session) + " of " + std::to_string(info.sessions);
+    }
     text += " · ";
     text += to_string(info.file_system);
     if (!info.label.empty()) {
@@ -133,6 +137,20 @@ void ExploreFilesPage::build() {
     unlock_button_->on_click([this] { unlock(password_field_->text()); });
     password_row_->set_visible(false);
 
+    // The partitions of a hard disk image (E01, VHD and others). The row shows when the image has a partition table.
+    partition_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    partition_row_->set_align(ui::Align::center);
+    partition_row_->emplace<ui::Label>("Partition", ui::TextRole::caption);
+    partition_list_ = &partition_row_->emplace<ui::Dropdown>(std::vector<std::string>{});
+    partition_list_->set_fixed_size({480, 0});
+    partition_list_->set_tooltip("Open the file system of another partition of the disk");
+    partition_list_->on_change([this](usize i) {
+        if (i < partitions_.size()) {
+            open_partition(partitions_[i].number);
+        }
+    });
+    partition_row_->set_visible(false);
+
     auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     drive_row.set_align(ui::Align::center);
     drive_row.emplace<ui::Label>("Or the disc in", ui::TextRole::caption);
@@ -211,10 +229,13 @@ void ExploreFilesPage::wait_for_worker() {
 }
 
 /// Opens the image on the worker thread. An extract in progress keeps the image.
-void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password) {
+void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password,
+                                  std::optional<int> partition) {
     if (state_ == State::extracting || state_ == State::opening) {
         return;
     }
+    partition_open_ = partition.has_value();
+    password_ = password;
     image_field_->set_text(path_to_utf8(image));
     // The worker gets a new browser; the old one closes on the UI thread first.
     browser_.reset();
@@ -222,9 +243,10 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image, std::strin
     update_rows();
     set_state(State::opening);
     show_notice(ui::NoticeKind::info, "Opening the image", "The sessions, the tracks and the file system");
-    run_worker([this, image, password = std::move(password)] {
+    run_worker([this, image, password = std::move(password), partition] {
         BrowseOptions options;
         options.password = password;
+        options.partition = partition;
         // The post function keeps copies, so the browser goes through a shared pointer.
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image, options));
         // Ask for a password only when the image needs one: a wrong password and a missing one look the same.
@@ -238,6 +260,48 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image, std::strin
             apply_open(image, {}, std::move(*browser));
         });
     });
+}
+
+/// Opens the image of the field again with the same password and another partition.
+void ExploreFilesPage::open_partition(int number) {
+    if (!image_field_->text().empty() && (!browser_ || browser_->info().partition != number)) {
+        open_image(path_from_utf8(image_field_->text()), password_, number);
+    }
+}
+
+/// Shows the partitions of the open disk: the number, the type, the file system, the name and the size. A partition
+/// that Dub cannot read yet says so.
+void ExploreFilesPage::update_partitions() {
+    if (browser_) {
+        partitions_ = browser_->info().partitions;
+    } else if (!partition_open_) {
+        partitions_.clear();
+    }
+    std::vector<std::string> options;
+    usize selected = 0;
+    for (usize i = 0; i < partitions_.size(); ++i) {
+        const auto& p = partitions_[i];
+        std::string text = std::to_string(p.number) + " · " + p.type;
+        if (!p.file_system.empty()) {
+            text += " · " + p.file_system;
+        }
+        if (!p.name.empty()) {
+            text += " · " + p.name;
+        }
+        text += " · " + format_size(p.bytes);
+        if (!p.readable) {
+            text += " (Dub cannot read it yet)";
+        }
+        options.push_back(std::move(text));
+        if (browser_ && p.number == browser_->info().partition) {
+            selected = i;
+        }
+    }
+    partition_list_->set_options(std::move(options));
+    if (!partitions_.empty()) {
+        partition_list_->set_selected(selected);
+    }
+    partition_row_->set_visible(!partitions_.empty());
 }
 
 /// Opens the image of the field with the password.
@@ -263,6 +327,8 @@ void ExploreFilesPage::open_disc(const std::string& drive) {
     if (state_ == State::extracting || state_ == State::opening) {
         return;
     }
+    partition_open_ = false;
+    password_.clear();
     browser_.reset();
     entries_.clear();
     update_rows();
@@ -311,6 +377,7 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         image_.clear();
         drive_.clear();
         facts_->set_text("No image is open.");
+        update_partitions();
         set_state(State::empty);
         const auto code = browser.error().code;
         const char* title =
@@ -326,8 +393,13 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
     drive_ = std::move(drive);
     browser_ = std::move(browser).value();
     facts_->set_text(describe_browse(browser_->info()));
+    update_partitions();
     auto destination =
         disc ? settings_.output_dir / safe_file_name(source_name()) : image_.parent_path() / image_.stem();
+    if (const int partition = browser_->info().partition; partition != 0) {
+        // Each partition gets its own folder, so the files of two partitions do not mix.
+        destination += path_from_utf8(" partition " + std::to_string(partition));
+    }
     destination_field_->set_text(path_to_utf8(destination));
     show_notice(ui::NoticeKind::info, "", "");
     set_state(State::ready);

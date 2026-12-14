@@ -5,10 +5,12 @@
 /// @file
 /// The image browser: opens the file system of a disc image of each container that core reads (ISO, BIN/CUE,
 /// CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR, DMG and EnCase E01 and Ex01), lists its folders and extracts
-/// files and folders. It reads UDF, ISO 9660, Joliet, Rock Ridge and HFS, and the files of EnCase logical evidence
+/// files and folders. It reads UDF, ISO 9660, Joliet, Rock Ridge, HFS and FAT, and the files of EnCase logical evidence
 /// (L01, Lx01). On a disc with more than one session it opens the last session that
-/// has a data track, because that session holds the files of the earlier sessions too. The browser never changes the
-/// image. Run the extract on a worker thread. open_drive_browser() does the same for the disc in a drive.
+/// has a data track, because that session holds the files of the earlier sessions too. On a hard disk image (for
+/// example an E01 or VHD of a disk) it reads the partition table (MBR, GPT or Apple) and opens one partition. The
+/// browser never changes the image. Run the extract on a worker thread. open_drive_browser() does the same for the disc
+/// in a drive.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -45,6 +47,9 @@ enum class BrowseFileSystem {
     udf,         ///< UDF 1.02 to 2.60.
     hfs,         ///< HFS (Mac OS Standard), alone or on a hybrid Mac and PC disc.
     logical,     ///< The files and folders of EnCase logical evidence (L01, Lx01).
+    fat12,       ///< FAT12, as on a floppy disk.
+    fat16,       ///< FAT16.
+    fat32,       ///< FAT32, as on a USB drive or a memory card.
 };
 
 /// Gives the name of a file system, for example "Rock Ridge".
@@ -56,6 +61,20 @@ struct BrowseOptions {
     bool prefer_iso{false};      ///< Open ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF.
     bool prefer_hfs{false};      ///< Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc).
     std::string password;        ///< The password of an encrypted image (DMG). Empty for other images.
+    /// The partition to open on a hard disk image (BrowsePartition::number). Empty opens the first partition with a
+    /// file system that the browser reads.
+    std::optional<int> partition;
+};
+
+/// One partition of a hard disk image.
+struct BrowsePartition {
+    int number{0};            ///< The number of the partition (1 for the first). Logical MBR partitions start at 5.
+    u64 offset{0};            ///< The first byte of the partition in the disk.
+    u64 bytes{0};             ///< The size of the partition in bytes.
+    std::string type;         ///< The type of the partition table, for example "FAT32 (LBA)" or "EFI system".
+    std::string name;         ///< The name in the partition table (GPT and Apple), or empty.
+    std::string file_system;  ///< The file system that the browser found, for example "FAT32" or "NTFS", or empty.
+    bool readable{false};     ///< The browser can open the file system of the partition.
 };
 
 /// The facts of an open file system.
@@ -70,7 +89,10 @@ struct BrowseInfo {
     bool has_udf{false};                                      ///< The volume has UDF.
     bool has_iso{false};                                      ///< The volume has ISO 9660.
     bool has_hfs{false};                                      ///< The volume has HFS.
-    bool disc{false};  ///< The file system is on a disc in a drive, not in an image file.
+    bool disc{false};                         ///< The file system is on a disc in a drive, not in an image file.
+    std::string partition_scheme;             ///< "MBR", "GPT" or "Apple partition map" on a hard disk, else empty.
+    int partition{0};                         ///< The open partition (BrowsePartition::number), or 0 for none.
+    std::vector<BrowsePartition> partitions;  ///< The partitions of a hard disk image, in the order of the table.
     /// The track layout was made from the sectors of a container whose descriptor dc_fs does not read
     /// (fs::DiscLayout::estimated).
     bool estimated{false};
@@ -164,6 +186,13 @@ private:
     /// Opens the HFS volume of source_.
     [[nodiscard]] Result<void> open_hfs_volume();
 
+    /// Opens a partition of a hard disk on source_, or a FAT volume on all of source_ when it has no partition table.
+    /// The volume on the disc failed with why.
+    [[nodiscard]] Result<void> open_disk_volume(const BrowseOptions& options, const Error& why);
+
+    /// Opens the FAT or HFS volume of a source that the browser keeps in part_.
+    [[nodiscard]] Result<void> open_part_volume(std::unique_ptr<fs::BlockSource> part);
+
     /// Finds the entry of a path in the open volume.
     [[nodiscard]] Result<fs::Entry> find(std::string_view path);
 
@@ -177,6 +206,7 @@ private:
     std::unique_ptr<cd::Drive> drive_;  // Before source_: a drive source reads through it until the end.
     std::unique_ptr<fs::DiscImage> image_;
     std::unique_ptr<fs::BlockSource> source_;
+    std::unique_ptr<fs::BlockSource> part_;  // After source_: the open partition reads through source_.
     std::unique_ptr<Volume> volume_;
 };
 
