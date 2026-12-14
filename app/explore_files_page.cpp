@@ -290,7 +290,7 @@ void ExploreFilesPage::update_partitions() {
         }
         text += " · " + format_size(p.bytes);
         if (!p.readable) {
-            text += " (Dub cannot read it yet)";
+            text += " (Dub cannot read it)";
         }
         options.push_back(std::move(text));
         if (browser_ && p.number == browser_->info().partition) {

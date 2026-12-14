@@ -50,6 +50,8 @@ enum class BrowseFileSystem {
     fat12,       ///< FAT12, as on a floppy disk.
     fat16,       ///< FAT16.
     fat32,       ///< FAT32, as on a USB drive or a memory card.
+    ntfs,        ///< NTFS, as on a Windows hard disk, with compressed and sparse files.
+    exfat,       ///< exFAT, as on a large memory card or a USB drive.
 };
 
 /// Gives the name of a file system, for example "Rock Ridge".
@@ -190,7 +192,7 @@ private:
     /// The volume on the disc failed with why.
     [[nodiscard]] Result<void> open_disk_volume(const BrowseOptions& options, const Error& why);
 
-    /// Opens the FAT or HFS volume of a source that the browser keeps in part_.
+    /// Opens the exFAT, NTFS, FAT or HFS volume of a source that the browser keeps in part_.
     [[nodiscard]] Result<void> open_part_volume(std::unique_ptr<fs::BlockSource> part);
 
     /// Finds the entry of a path in the open volume.
