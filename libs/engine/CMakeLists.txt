@@ -21,6 +21,7 @@ dub_add_library(engine
     src/data_session.cpp
     src/drive_tools.cpp
     src/folder_scan.cpp
+    src/forensic_image.cpp
     src/usb_write.cpp
     src/cue_sheet.cpp
     src/demo_disc.cpp
@@ -76,6 +77,7 @@ dub_add_library(engine
     tests/data_build_test.cpp
     tests/data_burn_test.cpp
     tests/image_browse_test.cpp
+    tests/forensic_image_test.cpp
     tests/image_formats_test.cpp
     tests/image_burn_test.cpp
     tests/data_session_test.cpp

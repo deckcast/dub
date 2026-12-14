@@ -15,6 +15,7 @@
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
@@ -59,6 +60,9 @@ enum class Command {
     menus,          ///< Show, add or remove the "Checksums with DeckCast Dub" item of the file manager menus.
     files,          ///< List the files of a disc image (the image browser).
     extract,        ///< Extract files and folders of a disc image (the image browser).
+    forensic,       ///< Write a disc image or files as a forensic image (E01, Ex01 or L01).
+    /// Check a forensic image against its stored MD5 and SHA-1 digests.
+    forensic_verify,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -168,6 +172,11 @@ struct Options {
     std::vector<std::string> browse_paths;  ///< files and extract: the paths in the image. Empty: the root folder.
     BrowseOptions browse;                   ///< files and extract: --session and --iso.
     bool browse_recursive{false};           ///< files --recursive: list the folders below too.
+    std::filesystem::path forensic_source;  ///< forensic: the disc image, folder or file to write.
+    std::filesystem::path forensic_output;  ///< forensic and forensic-verify: the image to write or to check.
+    bool forensic_format_given{false};      ///< True when --format sets the kind of forensic image.
+    /// forensic: the format (--format or the extension of OUTPUT), --compression, --segment and the case facts.
+    ForensicMakeOptions forensic;
 };
 
 /// Gives the usage text.

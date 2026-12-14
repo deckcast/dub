@@ -532,7 +532,10 @@ void ExploreFilesPage::choose_image() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a disc image";
-    options.filters = {{"Disc images", disc_image_patterns()}, {"All files", {"*"}}};
+    options.filters = {
+        {"Disc images", disc_image_patterns()},
+        {"Forensic images", {"*.E01", "*.e01", "*.Ex01", "*.ex01", "*.L01", "*.l01", "*.Lx01", "*.lx01"}},
+        {"All files", {"*"}}};
     if (!image_.empty()) {
         options.folder = image_.parent_path();
     }

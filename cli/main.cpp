@@ -23,6 +23,7 @@
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/folder_scan.hpp>
+#include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/image_convert.hpp>
@@ -1591,6 +1592,101 @@ int run_check_image(const dub::cli::Options& o) {
     return v.status == dub::DatVerdict::Status::verified ? 0 : 2;
 }
 
+/// Writes a disc image, a folder or a file as a forensic image (E01, Ex01 or L01) and writes the segment files and
+/// the digests. The exit status is 0 on success and 1 on an error.
+int run_forensic(const dub::cli::Options& o) {
+    auto options = o.forensic;
+    if (!o.forensic_format_given) {
+        options.format = dub::forensic_format_of(o.forensic_output).value_or(dub::ForensicFormat::e01);
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 f) { std::fprintf(stderr, "\rWrite %3.0f%%", f * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto made = dub::make_forensic_image(o.forensic_source, o.forensic_output, options, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!made.ok()) {
+        note("deckcast-dub-cli: " + made.error().message);
+        return 1;
+    }
+    const auto& r = made.value();
+    for (const auto& file : r.files) {
+        std::printf("%s\n", dc::path_to_utf8(file).c_str());
+    }
+    std::printf("Format  %s\n", dub::to_string(r.format));
+    if (r.format == dub::ForensicFormat::l01) {
+        std::printf("Entries %llu\n", static_cast<unsigned long long>(r.entries));
+    }
+    std::printf("Bytes   %llu\nMD5     %s\nSHA-1   %s\n", static_cast<unsigned long long>(r.media_bytes), r.md5.c_str(),
+                r.sha1.c_str());
+    return 0;
+}
+
+/// Gives "agrees", "DOES NOT AGREE" or "not stored" for the result of a digest compare.
+const char* digest_verdict(const std::optional<bool>& match) {
+    if (!match) {
+        return "not stored";
+    }
+    return *match ? "agrees" : "DOES NOT AGREE";
+}
+
+/// Checks a forensic image against its stored digests and writes the result. The exit status is 0 when the image is
+/// good, 2 when a chunk, a digest or a file is bad, and 1 on an error.
+int run_forensic_verify(const dub::cli::Options& o) {
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 f) { std::fprintf(stderr, "\rVerify %3.0f%%", f * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    auto checked = dub::verify_forensic_image(o.forensic_output, progress, &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!checked.ok()) {
+        note("deckcast-dub-cli: " + checked.error().message);
+        return 1;
+    }
+    const auto& r = checked.value();
+    const auto& info = r.info;
+    std::printf("Format    %s%s\n", info.logical ? "L" : "E", info.version == 2 ? "x01" : "01");
+    std::printf("Segments  %zu\n", info.segments);
+    std::printf("Bytes     %llu\n", static_cast<unsigned long long>(info.media_bytes));
+    if (!info.info.case_number.empty()) {
+        std::printf("Case      %s\n", info.info.case_number.c_str());
+    }
+    if (!info.info.evidence_number.empty()) {
+        std::printf("Evidence  %s\n", info.info.evidence_number.c_str());
+    }
+    if (!info.info.examiner.empty()) {
+        std::printf("Examiner  %s\n", info.info.examiner.c_str());
+    }
+    std::printf("Chunks    %llu, bad %llu\n", static_cast<unsigned long long>(r.chunks),
+                static_cast<unsigned long long>(r.bad_chunks));
+    if (r.bad_chunks != 0) {
+        std::printf("First bad chunk %llu\n", static_cast<unsigned long long>(r.first_bad_chunk));
+    }
+    std::printf("MD5       %s  %s\n", r.md5.c_str(), digest_verdict(r.md5_match));
+    std::printf("SHA-1     %s  %s\n", r.sha1.c_str(), digest_verdict(r.sha1_match));
+    if (info.logical) {
+        std::printf("Files     %llu, checked %llu\n", static_cast<unsigned long long>(r.files),
+                    static_cast<unsigned long long>(r.files_checked));
+        for (const auto& path : r.mismatch) {
+            std::printf("MISMATCH  %s\n", path.c_str());
+        }
+        for (const auto& path : r.failed) {
+            std::printf("FAILED    %s\n", path.c_str());
+        }
+    }
+    if (!r.has_stored_digest()) {
+        std::printf("The image keeps no digest of its data: only the chunk checksums were checked\n");
+    }
+    std::printf("%s\n", r.ok() ? "Verified" : "NOT VERIFIED");
+    return r.ok() ? 0 : 2;
+}
+
 /// Writes the checksum files of the items, or checks the files of the checksum files. A check writes "name: OK" or
 /// "name: FAILED" for each line, as md5sum -c does. The exit status is 0 when all is well, 2 when a file failed or is
 /// missing, and 1 on an error.
@@ -1778,6 +1874,8 @@ int main(int argc, char** argv) {
         case dub::cli::Command::files: return run_files(options.value());
         case dub::cli::Command::extract: return run_extract(options.value());
         case dub::cli::Command::checksum: return run_checksum(options.value());
+        case dub::cli::Command::forensic: return run_forensic(options.value());
+        case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:
