@@ -63,6 +63,9 @@ TEST(ImageFormats, KnowsTheExtensions) {
     EXPECT_TRUE(is_disc_image_file("disc.CSO"));
     EXPECT_TRUE(is_disc_image_file("disk.qcow2"));
     EXPECT_TRUE(is_disc_image_file("disc.FCD"));
+    EXPECT_TRUE(is_disc_image_file("disc.ibp"));
+    EXPECT_TRUE(is_disc_image_file("disc.IBQ"));
+    EXPECT_TRUE(is_disc_image_file("drive.ibdat"));
     EXPECT_TRUE(is_disc_image_file("disc.gcd"));
     EXPECT_TRUE(is_disc_image_file("disc.rmg"));
     EXPECT_FALSE(is_disc_image_file("notes.txt"));

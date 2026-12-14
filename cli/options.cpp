@@ -279,10 +279,11 @@ std::string usage() {
            "  --recursive, -r      files: also list the folders below\n"
            "\n"
            "Options of convert (with --overwrite and --quiet):\n"
-           "  --format F           bin-cue, ccd, mds, nrg, cdi, iso, toast, cdr, dmg, dmg-raw, dmg-bzip2,\n"
-           "                       dmg-lzfse, dmg-lzma, cso, zso, dax, gz, bz2, zip, vhd, vhdx, vmdk, vdi or\n"
-           "                       qcow2 (default: from the extension of OUTPUT). bin-cue, ccd, mds, nrg and\n"
-           "                       cdi keep all tracks; the other formats keep the first data track only\n"
+           "  --format F           bin-cue, ccd, mds, nrg, cdi, ibp, iso, toast, cdr, dmg, dmg-raw,\n"
+           "                       dmg-bzip2, dmg-lzfse, dmg-lzma, cso, zso, dax, gz, bz2, zip, vhd, vhdx,\n"
+           "                       vmdk, vdi or qcow2 (default: from the extension of OUTPUT). bin-cue, ccd,\n"
+           "                       mds, nrg, cdi and ibp keep all tracks; the other formats keep the first\n"
+           "                       data track only\n"
            "  --checksum LIST      Also write checksum files of the output files, for example crc32,sha256,blake3:\n"
            "                       crc16, crc32 (an SFV file), crc32c, crc64, adler32, xxh3, xxh128, md5,\n"
            "                       ed2k, sha1, sha224, sha256, sha384, sha512, sha512-256, sha3-256,\n"
@@ -1407,10 +1408,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
     if ((o.command == Command::convert || o.command == Command::read) && !o.convert_format_given) {
         const auto format = image_output_from_path(o.convert.output);
         if (!format) {
-            return fail(ErrorCode::invalid_argument,
-                        "The extension of the output file does not give a format: use .cue, .ccd, .mds, .nrg, .cdi, "
-                        ".iso, .toast, .cdr, .dmg, .cso, .zso, .dax, .gz, .bz2, .zip, .vhd, .vhdx, .vmdk, .vdi or "
-                        ".qcow2, or --format");
+            return fail(
+                ErrorCode::invalid_argument,
+                "The extension of the output file does not give a format: use .cue, .ccd, .mds, .nrg, .cdi, .ibp, "
+                ".iso, .toast, .cdr, .dmg, .cso, .zso, .dax, .gz, .bz2, .zip, .vhd, .vhdx, .vmdk, .vdi or "
+                ".qcow2, or --format");
         }
         o.convert.format = *format;
     }

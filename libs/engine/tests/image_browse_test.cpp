@@ -14,6 +14,7 @@
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/removable_drive.hpp>
@@ -119,7 +120,8 @@ TEST(ImageBrowser, ListsAJolietIsoFile) {
     EXPECT_TRUE(b.stat("/Documents/Photos/beach.jpg").ok());
 }
 
-/// Opens the files of a volume in compressed ISO files and virtual disks, and converts each one back to an ISO file.
+/// Opens the files of a volume in compressed ISO files, virtual disks and IsoBuster images, and converts each one back
+/// to an ISO file.
 TEST(ImageBrowser, OpensCompressedIsosAndVirtualDisks) {
     TestDir dir;
     TestFiles files;
@@ -132,10 +134,17 @@ TEST(ImageBrowser, OpensCompressedIsosAndVirtualDisks) {
         const char* name;
         fs::ImageFormat format;
     };
-    const std::vector<Case> cases{
-        {"a.cso", fs::ImageFormat::cso},   {"b.zso", fs::ImageFormat::zso}, {"c.gz", fs::ImageFormat::gzip},
-        {"d.zip", fs::ImageFormat::zip},   {"e.vhd", fs::ImageFormat::vhd}, {"f.vhdx", fs::ImageFormat::vhdx},
-        {"g.vmdk", fs::ImageFormat::vmdk}, {"h.vdi", fs::ImageFormat::vdi}, {"i.qcow2", fs::ImageFormat::qcow}};
+    const std::vector<Case> cases{{"a.cso", fs::ImageFormat::cso},
+                                  {"b.zso", fs::ImageFormat::zso},
+                                  {"c.gz", fs::ImageFormat::gzip},
+                                  {"d.zip", fs::ImageFormat::zip},
+                                  {"e.vhd", fs::ImageFormat::vhd},
+                                  {"f.vhdx", fs::ImageFormat::vhdx},
+                                  {"g.vmdk", fs::ImageFormat::vmdk},
+                                  {"h.vdi", fs::ImageFormat::vdi},
+                                  {"i.qcow2", fs::ImageFormat::qcow},
+                                  {"j.ibp", fs::ImageFormat::isobuster},
+                                  {"k.ibdat", fs::ImageFormat::isobuster_dump}};
     const auto packed = [](fs::PackedFormat f) {
         fs::PackOptions o;
         o.format = f;
@@ -155,6 +164,8 @@ TEST(ImageBrowser, OpensCompressedIsosAndVirtualDisks) {
     ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "g.vmdk", *disc.value(), disk(fs::VirtualDiskFormat::vmdk)).ok());
     ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "h.vdi", *disc.value(), disk(fs::VirtualDiskFormat::vdi)).ok());
     ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "i.qcow2", *disc.value(), disk(fs::VirtualDiskFormat::qcow2)).ok());
+    ASSERT_TRUE(fs::write_ibp(dir.path() / "j.ibp", *disc.value()).ok());
+    ASSERT_TRUE(fs::write_ib_dump(dir.path() / "k.ibdat", *disc.value()).ok());
 
     for (const auto& c : cases) {
         const auto file = dir.path() / c.name;

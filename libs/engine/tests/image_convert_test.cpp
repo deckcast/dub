@@ -89,7 +89,7 @@ TEST(ImageConvert, KeepsTheTracksInEachContainer) {
     const TestDir dir;
     const auto cue = make_disc(dir.path());
     for (const auto format : {ImageOutput::bin_cue, ImageOutput::clonecd, ImageOutput::alcohol, ImageOutput::nero,
-                              ImageOutput::discjuggler}) {
+                              ImageOutput::discjuggler, ImageOutput::isobuster}) {
         SCOPED_TRACE(image_output_key(format));
         ImageConvertSettings settings;
         settings.input = cue;
@@ -119,7 +119,11 @@ TEST(ImageConvert, KeepsTheTracksInEachContainer) {
             continue;
         }
         EXPECT_EQ(l.tracks[1].control & fs::kControlCopy, fs::kControlCopy);
-        if (format != ImageOutput::alcohol) {
+        if (format == ImageOutput::isobuster) {
+            // The IBQ file is next to the IBP file; the IBP file keeps no ISRC codes, catalogue number or index 2.
+            EXPECT_EQ(report.value().files.size(), 2U);
+            EXPECT_EQ(report.value().files[1].extension(), ".ibq");
+        } else if (format != ImageOutput::alcohol) {
             EXPECT_EQ(l.catalog, "0123456789012");
             EXPECT_EQ(l.tracks[1].isrc, "USABC2600001");
             EXPECT_EQ(l.tracks[1].indexes, std::vector<s32>{600});
@@ -271,6 +275,8 @@ TEST(ImageConvert, TellsTheLosses) {
     EXPECT_TRUE(image_output_losses(l, true, ImageOutput::clonecd).empty());
     EXPECT_TRUE(image_output_losses(l, true, ImageOutput::nero).empty());
     EXPECT_EQ(image_output_losses(l, true, ImageOutput::discjuggler).size(), 5U);
+    EXPECT_EQ(image_output_losses(l, true, ImageOutput::isobuster).size(), 4U);
+    EXPECT_EQ(image_output_losses(l, false, ImageOutput::isobuster).size(), 3U);
     EXPECT_TRUE(image_output_losses(l, true, ImageOutput::iso).empty());  // One track: nothing more to lose.
 }
 
@@ -366,6 +372,8 @@ TEST(ImageConvert, Refusals) {
     EXPECT_EQ(parse_image_output("cdi").value(), ImageOutput::discjuggler);
     EXPECT_EQ(parse_image_output("dmg-lzma").value(), ImageOutput::dmg_lzma);
     EXPECT_EQ(image_output_from_path("x.cdi"), std::optional<ImageOutput>{ImageOutput::discjuggler});
+    EXPECT_EQ(image_output_from_path("X.IBP"), std::optional<ImageOutput>{ImageOutput::isobuster});
+    EXPECT_EQ(parse_image_output("ibp").value(), ImageOutput::isobuster);
     EXPECT_EQ(image_output_from_path("x.dmg"), std::optional<ImageOutput>{ImageOutput::dmg});
     EXPECT_FALSE(image_output_from_path("x.txt").has_value());
 }

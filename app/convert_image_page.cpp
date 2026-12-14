@@ -127,7 +127,8 @@ bool needs_data_track(ImageOutput output) noexcept {
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:
         case ImageOutput::nero:
-        case ImageOutput::discjuggler: break;
+        case ImageOutput::discjuggler:
+        case ImageOutput::isobuster: break;
     }
     return false;
 }
