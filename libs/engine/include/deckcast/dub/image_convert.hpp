@@ -40,15 +40,28 @@ enum class ImageOutput {
     dmg_bzip2,    ///< An Apple disk image with bzip2 chunks (UDBZ).
     dmg_lzfse,    ///< An Apple disk image with LZFSE chunks (ULFO, macOS 10.11 and later).
     dmg_lzma,     ///< An Apple disk image with LZMA chunks (ULMO, macOS 10.15 and later).
+    cso,          ///< A CISO file (.cso, version 1): deflate blocks of the user data of the first data track.
+    zso,          ///< A ZISO file (.zso): LZ4 blocks of the user data.
+    dax,          ///< A DAX file (.dax): zlib frames of the user data.
+    gzip,         ///< A gzip file (.gz) of the user data.
+    bzip2,        ///< A bzip2 file (.bz2) of the user data.
+    zip,          ///< A ZIP archive (.zip) with an ISO file of the user data.
+    vhd,          ///< A dynamic Virtual PC disk (.vhd) of the user data.
+    vhdx,         ///< A dynamic Hyper-V disk (.vhdx) of the user data.
+    vmdk,         ///< A sparse VMware disk (.vmdk) of the user data.
+    vdi,          ///< A dynamic VirtualBox disk (.vdi) of the user data.
+    qcow2,        ///< A QEMU disk (.qcow2, version 3) of the user data.
 };
 
 /// The containers, in the order of the format list of the page. The page keeps the index of its choice, so new
 /// containers go at the end.
-inline constexpr std::array<ImageOutput, 13> kImageOutputs{
-    ImageOutput::bin_cue, ImageOutput::clonecd,     ImageOutput::alcohol,   ImageOutput::nero,
-    ImageOutput::iso,     ImageOutput::toast,       ImageOutput::cdr,       ImageOutput::dmg,
-    ImageOutput::dmg_raw, ImageOutput::discjuggler, ImageOutput::dmg_bzip2, ImageOutput::dmg_lzfse,
-    ImageOutput::dmg_lzma};
+inline constexpr std::array<ImageOutput, 24> kImageOutputs{
+    ImageOutput::bin_cue,  ImageOutput::clonecd,     ImageOutput::alcohol,   ImageOutput::nero,
+    ImageOutput::iso,      ImageOutput::toast,       ImageOutput::cdr,       ImageOutput::dmg,
+    ImageOutput::dmg_raw,  ImageOutput::discjuggler, ImageOutput::dmg_bzip2, ImageOutput::dmg_lzfse,
+    ImageOutput::dmg_lzma, ImageOutput::cso,         ImageOutput::zso,       ImageOutput::dax,
+    ImageOutput::gzip,     ImageOutput::bzip2,       ImageOutput::zip,       ImageOutput::vhd,
+    ImageOutput::vhdx,     ImageOutput::vmdk,        ImageOutput::vdi,       ImageOutput::qcow2};
 
 /// Gives the name of a container for the command line: "bin-cue", "ccd", "mds", "nrg", "iso", "toast", "cdr", "dmg"
 /// or "dmg-raw".

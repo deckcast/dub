@@ -220,6 +220,39 @@ TEST(ImageConvert, EncryptsAndOpensDmg) {
     EXPECT_EQ(convert_image(settings).error().code, ErrorCode::invalid_argument);
 }
 
+/// Writes the data track as each compressed ISO and virtual disk, and reads each one back with the extension that
+/// the table gives.
+TEST(ImageConvert, WritesCompressedIsosAndVirtualDisks) {
+    const TestDir dir;
+    const auto cue = make_disc(dir.path());
+    const auto s7 = data_sector(7);
+    std::vector<u8> raw(fs::kRawSectorBytes);
+    for (const auto format :
+         {ImageOutput::cso, ImageOutput::zso, ImageOutput::dax, ImageOutput::gzip, ImageOutput::bzip2, ImageOutput::zip,
+          ImageOutput::vhd, ImageOutput::vhdx, ImageOutput::vmdk, ImageOutput::vdi, ImageOutput::qcow2}) {
+        SCOPED_TRACE(image_output_key(format));
+        ImageConvertSettings settings;
+        settings.input = cue;
+        settings.output = dir.path() / (std::string("out") + image_output_extension(format));
+        EXPECT_EQ(image_output_from_path(settings.output), std::optional<ImageOutput>{format});
+        EXPECT_EQ(parse_image_output(image_output_key(format)).value(), format);
+        settings.format = format;
+        auto plan = plan_image_convert(cue, format);
+        ASSERT_TRUE(plan.ok());
+        EXPECT_EQ(plan.value().losses.size(), 1U);  // Only the data track is kept.
+        auto written = convert_image(settings);
+        if (!image_output_available(format)) {
+            ASSERT_FALSE(written.ok());
+            continue;
+        }
+        ASSERT_TRUE(written.ok()) << written.error().message;
+        auto back = fs::open_disc_image(settings.output);
+        ASSERT_TRUE(back.ok()) << back.error().message;
+        ASSERT_TRUE(back.value()->read_raw(7, 1, raw).ok());
+        EXPECT_EQ(raw, s7);
+    }
+}
+
 /// Tells what each container does not keep.
 TEST(ImageConvert, TellsTheLosses) {
     fs::DiscLayout l;
