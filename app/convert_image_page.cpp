@@ -93,7 +93,7 @@ std::string describe_image(const ImageConvertPlan& plan) {
     return text;
 }
 
-/// ISO, Toast, CDR and DMG files hold 2048-byte user data only.
+/// ISO, Toast, CDR, DMG, compressed ISO and virtual disk files hold 2048-byte user data only.
 bool needs_data_track(ImageOutput output) noexcept {
     switch (output) {
         case ImageOutput::iso:
@@ -103,7 +103,18 @@ bool needs_data_track(ImageOutput output) noexcept {
         case ImageOutput::dmg_raw:
         case ImageOutput::dmg_bzip2:
         case ImageOutput::dmg_lzfse:
-        case ImageOutput::dmg_lzma: return true;
+        case ImageOutput::dmg_lzma:
+        case ImageOutput::cso:
+        case ImageOutput::zso:
+        case ImageOutput::dax:
+        case ImageOutput::gzip:
+        case ImageOutput::bzip2:
+        case ImageOutput::zip:
+        case ImageOutput::vhd:
+        case ImageOutput::vhdx:
+        case ImageOutput::vmdk:
+        case ImageOutput::vdi:
+        case ImageOutput::qcow2: return true;
         case ImageOutput::bin_cue:
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:

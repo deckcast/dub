@@ -11,6 +11,8 @@
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/packed_image.hpp>
+#include <deckcast/fs/virtual_disk.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -31,7 +33,7 @@ struct OutputInfo {
 };
 
 /// The facts of all containers, in the order of the enumeration.
-constexpr std::array<OutputInfo, 13> kOutputs{{
+constexpr std::array<OutputInfo, 24> kOutputs{{
     {ImageOutput::bin_cue, "bin-cue", "BIN/CUE (BIN and CUE)", ".cue"},
     {ImageOutput::clonecd, "ccd", "CloneCD (CCD, IMG, SUB)", ".ccd"},
     {ImageOutput::alcohol, "mds", "Alcohol 120% (MDS, MDF)", ".mds"},
@@ -45,6 +47,17 @@ constexpr std::array<OutputInfo, 13> kOutputs{{
     {ImageOutput::dmg_bzip2, "dmg-bzip2", "Apple disk image, bzip2 (DMG)", ".dmg"},
     {ImageOutput::dmg_lzfse, "dmg-lzfse", "Apple disk image, LZFSE (DMG, macOS 10.11+)", ".dmg"},
     {ImageOutput::dmg_lzma, "dmg-lzma", "Apple disk image, LZMA (DMG, macOS 10.15+)", ".dmg"},
+    {ImageOutput::cso, "cso", "Compressed ISO (CSO)", ".cso"},
+    {ImageOutput::zso, "zso", "Compressed ISO, LZ4 (ZSO)", ".zso"},
+    {ImageOutput::dax, "dax", "Compressed ISO (DAX)", ".dax"},
+    {ImageOutput::gzip, "gz", "ISO in gzip (GZ)", ".gz"},
+    {ImageOutput::bzip2, "bz2", "ISO in bzip2 (BZ2)", ".bz2"},
+    {ImageOutput::zip, "zip", "ISO in a ZIP archive (ZIP)", ".zip"},
+    {ImageOutput::vhd, "vhd", "Virtual PC disk (VHD)", ".vhd"},
+    {ImageOutput::vhdx, "vhdx", "Hyper-V disk (VHDX)", ".vhdx"},
+    {ImageOutput::vmdk, "vmdk", "VMware disk (VMDK)", ".vmdk"},
+    {ImageOutput::vdi, "vdi", "VirtualBox disk (VDI)", ".vdi"},
+    {ImageOutput::qcow2, "qcow2", "QEMU disk (QCOW2)", ".qcow2"},
 }};
 
 /// Gives the facts of a container.
@@ -62,7 +75,18 @@ bool user_data_only(ImageOutput output) noexcept {
         case ImageOutput::dmg_raw:
         case ImageOutput::dmg_bzip2:
         case ImageOutput::dmg_lzfse:
-        case ImageOutput::dmg_lzma: return true;
+        case ImageOutput::dmg_lzma:
+        case ImageOutput::cso:
+        case ImageOutput::zso:
+        case ImageOutput::dax:
+        case ImageOutput::gzip:
+        case ImageOutput::bzip2:
+        case ImageOutput::zip:
+        case ImageOutput::vhd:
+        case ImageOutput::vhdx:
+        case ImageOutput::vmdk:
+        case ImageOutput::vdi:
+        case ImageOutput::qcow2: return true;
         case ImageOutput::bin_cue:
         case ImageOutput::clonecd:
         case ImageOutput::alcohol:
@@ -80,6 +104,31 @@ std::optional<fs::DmgCompression> dmg_compression_of(ImageOutput output) noexcep
         case ImageOutput::dmg_bzip2: return fs::DmgCompression::bzip2;
         case ImageOutput::dmg_lzfse: return fs::DmgCompression::lzfse;
         case ImageOutput::dmg_lzma: return fs::DmgCompression::lzma;
+        default: return std::nullopt;
+    }
+}
+
+/// Gives the compressed ISO format of a container, or nothing for another container.
+std::optional<fs::PackedFormat> packed_format_of(ImageOutput output) noexcept {
+    switch (output) {
+        case ImageOutput::cso: return fs::PackedFormat::cso;
+        case ImageOutput::zso: return fs::PackedFormat::zso;
+        case ImageOutput::dax: return fs::PackedFormat::dax;
+        case ImageOutput::gzip: return fs::PackedFormat::gzip;
+        case ImageOutput::bzip2: return fs::PackedFormat::bzip2;
+        case ImageOutput::zip: return fs::PackedFormat::zip;
+        default: return std::nullopt;
+    }
+}
+
+/// Gives the virtual disk format of a container, or nothing for another container.
+std::optional<fs::VirtualDiskFormat> disk_format_of(ImageOutput output) noexcept {
+    switch (output) {
+        case ImageOutput::vhd: return fs::VirtualDiskFormat::vhd;
+        case ImageOutput::vhdx: return fs::VirtualDiskFormat::vhdx;
+        case ImageOutput::vmdk: return fs::VirtualDiskFormat::vmdk;
+        case ImageOutput::vdi: return fs::VirtualDiskFormat::vdi;
+        case ImageOutput::qcow2: return fs::VirtualDiskFormat::qcow2;
         default: return std::nullopt;
     }
 }
@@ -156,8 +205,16 @@ const char* image_output_extension(ImageOutput output) noexcept {
     return info_of(output).extension;
 }
 
-/// Asks core for the DMG compressions; the other containers are always there.
+/// Asks core for the DMG compressions. The compressed ISOs use the same zlib and bzip2 libraries of dc_fs as DMG;
+/// ZSO (LZ4 in dc_fs) and the other containers are always there.
 bool image_output_available(ImageOutput output) noexcept {
+    if (const auto packed = packed_format_of(output)) {
+        if (*packed == fs::PackedFormat::zso) {
+            return true;
+        }
+        return fs::dmg_compression_available(*packed == fs::PackedFormat::bzip2 ? fs::DmgCompression::bzip2
+                                                                                : fs::DmgCompression::zlib);
+    }
     const auto compression = dmg_compression_of(output);
     return !compression || fs::dmg_compression_available(*compression);
 }
@@ -171,7 +228,8 @@ Result<ImageOutput> parse_image_output(std::string_view key) {
     }
     return fail(ErrorCode::invalid_argument, "Unknown image format \"" + std::string(key) +
                                                  "\". Use bin-cue, ccd, mds, nrg, cdi, iso, toast, cdr, dmg, dmg-raw, "
-                                                 "dmg-bzip2, dmg-lzfse or dmg-lzma");
+                                                 "dmg-bzip2, dmg-lzfse, dmg-lzma, cso, zso, dax, gz, bz2, zip, vhd, "
+                                                 "vhdx, vmdk, vdi or qcow2");
 }
 
 /// Compares the extension, without regard to case, with the extensions of the table. .dmg gives the compressed DMG.
@@ -457,6 +515,27 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
             fs::DmgOptions options;
             options.compression = *dmg_compression_of(settings.format);
             written = fs::write_dmg(main, image, options, step, cancel);
+            break;
+        }
+        case ImageOutput::cso:
+        case ImageOutput::zso:
+        case ImageOutput::dax:
+        case ImageOutput::gzip:
+        case ImageOutput::bzip2:
+        case ImageOutput::zip: {
+            fs::PackOptions options;
+            options.format = *packed_format_of(settings.format);
+            written = fs::write_packed_image(main, image, options, step, cancel);
+            break;
+        }
+        case ImageOutput::vhd:
+        case ImageOutput::vhdx:
+        case ImageOutput::vmdk:
+        case ImageOutput::vdi:
+        case ImageOutput::qcow2: {
+            fs::VirtualDiskOptions options;
+            options.format = *disk_format_of(settings.format);
+            written = fs::write_virtual_disk(main, image, options, step, cancel);
             break;
         }
     }
