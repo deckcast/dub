@@ -9,7 +9,9 @@
 /// extract the selected files and folders, or all files, to a folder. The open and the extract run on a worker thread
 /// with dc::dub::open_image_browser() (or DiscSource::browse_disc()) and ImageBrowser::extract(); their results come
 /// back to the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only the
-/// records of one folder.
+/// records of one folder. "Find deleted files" runs the forensic scans (ImageBrowser::find_recoverable()) on the worker
+/// and shows the deleted files, the files of earlier sessions and, when asked, the lost files in the table, where they
+/// can be extracted.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -46,6 +48,7 @@ public:
         opening,     ///< The worker opens the image.
         ready,       ///< An image is open.
         extracting,  ///< The worker extracts files.
+        scanning,    ///< The worker searches for deleted, lost and earlier-session files.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
@@ -89,7 +92,12 @@ public:
     void start_extract_selected();
     /// Extracts all files of the image on the worker thread.
     void start_extract_all();
-    /// Asks the extract to stop.
+    /// Searches the open volume for deleted files and files of earlier sessions on the worker thread, and for lost
+    /// files when lost is true, then shows them in the table (recovering() becomes true).
+    void start_recover_scan(bool lost);
+    /// Shows the folders of the image again in the place of the recovered files.
+    void show_files();
+    /// Asks the extract or the scan to stop.
     void cancel();
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
@@ -104,6 +112,10 @@ public:
     [[nodiscard]] const std::string& folder() const noexcept { return folder_; }
     /// Gives the entries of the folder on the screen, in the order of the rows.
     [[nodiscard]] const std::vector<BrowseEntry>& entries() const noexcept { return entries_; }
+    /// Tells if the table shows the recovered files of the last scan, not a folder.
+    [[nodiscard]] bool recovering() const noexcept { return recovering_; }
+    /// Gives the recovered files of the last scan, in the order of the rows when recovering() is true.
+    [[nodiscard]] const std::vector<RecoveredEntry>& recovered() const noexcept { return recovered_; }
     /// Gives the partitions of the hard disk image in the partition list, or an empty list.
     [[nodiscard]] const std::vector<BrowsePartition>& partitions() const noexcept { return partitions_; }
     /// Tells if the page shows the partition list.
@@ -154,6 +166,10 @@ private:
     void start_extract(std::vector<std::string> paths);
     /// Shows the result of an extract.
     void apply_report(Result<ExtractReport> report);
+    /// Shows the result of a forensic scan.
+    void apply_recover(Result<RecoverReport> report);
+    /// Extracts recovered files (indexes into recovered_) on the worker thread.
+    void start_extract_recovered(std::vector<usize> indexes);
     /// Makes the rows of the file table again.
     void update_rows();
     /// Enables the controls that fit the state.
@@ -183,6 +199,8 @@ private:
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
+    bool recovering_{false};                                 // The table shows recovered_, not entries_.
+    std::vector<RecoveredEntry> recovered_;                  // The files of the last forensic scan.
     std::vector<Level> parents_;                             // The archives and images that hold the open one.
     std::filesystem::path nested_root_;                      // The temporary folder of the files opened from others.
     std::string restore_folder_;                             // The folder to show after the next open.
@@ -209,6 +227,9 @@ private:
     ui::Button* up_button_{nullptr};
     ui::Label* path_label_{nullptr};
     ui::Table* table_{nullptr};
+    ui::Button* recover_button_{nullptr};
+    ui::CheckBox* lost_box_{nullptr};
+    ui::Button* files_button_{nullptr};
     ui::TextField* destination_field_{nullptr};
     ui::Button* destination_button_{nullptr};
     ui::Button* cancel_button_{nullptr};

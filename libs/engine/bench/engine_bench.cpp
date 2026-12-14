@@ -28,6 +28,7 @@
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/session_scan.hpp>
 #include "deckcast/dub/audio_convert.hpp"
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
@@ -353,6 +354,61 @@ void BM_RipImageOffsetMinute(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * kMinute * 2352);
 }
 BENCHMARK(BM_RipImageOffsetMinute)->Unit(benchmark::kMillisecond);
+
+/// Measures the session scan of Explore › Files on a disc of two sessions: session 1 has 400 files of 4 KiB, and
+/// session 2 keeps 200 of them. The scan finds the volumes and lists the 200 files that session 2 deleted.
+void BM_FindEarlierSessionFiles(benchmark::State& state) {
+    namespace fs = dc::fs;
+    fs::IsoBuilder first;
+    for (int i = 0; i < 400; ++i) {
+        (void)first.add_file("/D" + std::to_string(i / 40) + "/F" + std::to_string(i) + ".BIN", 4096, {},
+                             fs::bytes_reader(std::vector<u8>(4096, static_cast<u8>(i))));
+    }
+    fs::MemorySink sink1(2048);
+    auto r1 = first.build(sink1, {});
+    std::vector<u8> disc = sink1.take();
+    fs::IsoBuilder second;
+    {
+        fs::MemorySource old_source(disc, 2048);
+        auto old = fs::open_iso9660(old_source);
+        for (int i = 0; old.ok() && i < 400; i += 2) {
+            const std::string path = "/D" + std::to_string(i / 40) + "/F" + std::to_string(i) + ".BIN";
+            if (auto e = old.value().find(path); e.ok()) {
+                (void)second.add_existing_file(path, e.value().size, {}, e.value().extents);
+            }
+        }
+    }
+    fs::IsoBuildOptions o;
+    o.session_start = (r1.ok() ? r1.value().blocks : 0) + fs::kSessionGap;
+    fs::MemorySink sink2(2048);
+    (void)second.build(sink2, o);
+    disc.resize(static_cast<usize>(o.session_start) * 2048, 0);
+    const std::vector<u8> s2 = sink2.take();
+    disc.insert(disc.end(), s2.begin(), s2.end());
+    dub::BrowseTrack track;
+    track.start = o.session_start;
+    track.end = disc.size() / 2048;
+    track.session_starts = std::vector<dc::u64>{0, o.session_start};
+    auto browser = dub::open_source_browser(std::make_unique<fs::MemorySource>(std::move(disc), 2048), track);
+    if (!browser.ok()) {
+        state.SkipWithError("open_source_browser failed");
+        return;
+    }
+    dub::RecoverScan scan;
+    scan.deleted = false;
+    usize files = 0;
+    for (auto _ : state) {
+        auto found = browser.value()->find_recoverable(scan);
+        if (!found.ok()) {
+            state.SkipWithError("find_recoverable failed");
+            break;
+        }
+        files = found.value().entries.size();
+        benchmark::DoNotOptimize(found);
+    }
+    state.counters["files"] = static_cast<double>(files);
+}
+BENCHMARK(BM_FindEarlierSessionFiles)->Unit(benchmark::kMillisecond);
 
 /// Encodes a 16Base Photo CD picture (3072 x 2048 RGB, 18 MiB) as a PNG file in memory. The Photo CD copy does this
 /// for each picture at the largest size. The picture is a gradient with texture, as a scan has.
