@@ -342,6 +342,7 @@ bool ForensicPage::can_verify() const noexcept {
 /// Gives a function that posts the fraction of the job to the bar and the Jobs rail.
 std::function<void(f64)> ForensicPage::progress_function(const std::string& job) {
     return [this, job](f64 fraction) {
+        /// Shows the fraction on the UI thread, while the job runs.
         post_([this, job, fraction] {
             if (state_ == State::idle) {
                 return;
