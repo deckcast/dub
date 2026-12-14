@@ -14,6 +14,7 @@
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
+#include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/udf_reader.hpp>
@@ -146,9 +147,18 @@ BrowseFileSystem fat_file_system(fs::FatType type) noexcept {
     return BrowseFileSystem::fat32;
 }
 
-/// Finds the file system at the start of a partition from its boot sector and its HFS master directory block: exFAT,
-/// NTFS, FAT and HFS (which the browser reads when they open), or HFS+ (which it does not read yet). Gives an empty
-/// name when no file system is known.
+/// Tells if a source has an HFS+ or HFSX volume header at byte 1024. A volume in a GPT or MBR partition is not at the
+/// start: the browser lists the partitions for it.
+bool hfsplus_at_start(fs::BlockSource& source) {
+    std::array<u8, 2> signature{};
+    if (source.block_count() * source.block_size() < 1536 || !source.read_bytes(1024, signature).ok()) {
+        return false;
+    }
+    return signature[0] == 'H' && (signature[1] == '+' || signature[1] == 'X');
+}
+
+/// Finds the file system at the start of a partition from its boot sector and its HFS volume header: exFAT, NTFS, FAT,
+/// HFS, HFS+ and HFSX. The flag tells if the browser opens it. Gives an empty name when no file system is known.
 std::pair<std::string, bool> partition_file_system(fs::BlockSource& part) {
     std::array<u8, 1536> head{};
     const u64 size = part.block_count() * part.block_size();
@@ -168,11 +178,15 @@ std::pair<std::string, bool> partition_file_system(fs::BlockSource& part) {
         }
     }
     if (size >= head.size()) {
-        if (head[1024] == 'B' && head[1025] == 'D') {
-            return {"HFS", fs::has_hfs(part)};
-        }
         if (head[1024] == 'H' && (head[1025] == '+' || head[1025] == 'X')) {
-            return {"HFS+", false};
+            return {head[1025] == 'X' ? "HFSX" : "HFS+", fs::open_hfsplus(part).ok()};
+        }
+        if (head[1024] == 'B' && head[1025] == 'D') {
+            // An HFS volume can wrap an HFS+ volume (TN1150 "HFS Wrapper").
+            if (fs::has_hfsplus(part)) {
+                return {"HFS+", fs::open_hfsplus(part).ok()};
+            }
+            return {"HFS", fs::has_hfs(part)};
         }
     }
     return {"", false};
@@ -235,12 +249,13 @@ bool entry_before(const fs::Entry& a, const fs::Entry& b) {
 
 }  // namespace
 
-/// The open volume: ISO 9660 (with Joliet or Rock Ridge), UDF, HFS, FAT, NTFS, exFAT or the files of logical evidence
-/// (L01).
+/// The open volume: ISO 9660 (with Joliet or Rock Ridge), UDF, HFS, HFS+, FAT, NTFS, exFAT, the files of logical
+/// evidence (L01) or the files of an archive.
 struct ImageBrowser::Volume {
     std::optional<fs::IsoVolume> iso;              ///< The ISO 9660 volume, when the browser reads it.
     std::optional<fs::UdfVolume> udf;              ///< The UDF volume, when the browser reads it.
     std::optional<fs::HfsVolume> hfs;              ///< The HFS volume, when the browser reads it.
+    std::optional<fs::HfsPlusVolume> hfsplus;      ///< The HFS+ volume, when the browser reads it.
     std::optional<fs::FatVolume> fat;              ///< The FAT volume, when the browser reads it.
     std::optional<fs::NtfsVolume> ntfs;            ///< The NTFS volume, when the browser reads it.
     std::optional<fs::ExfatVolume> exfat;          ///< The exFAT volume, when the browser reads it.
@@ -295,6 +310,9 @@ struct ImageBrowser::Volume {
         if (exfat) {
             return exfat->root();
         }
+        if (hfsplus) {
+            return hfsplus->root();
+        }
         return udf ? udf->root() : hfs->root();
     }
     /// Lists a folder of the open volume.
@@ -327,6 +345,9 @@ struct ImageBrowser::Volume {
         }
         if (exfat) {
             return exfat->list(folder);
+        }
+        if (hfsplus) {
+            return hfsplus->list(folder);
         }
         return udf ? udf->list(folder) : hfs->list(folder);
     }
@@ -369,6 +390,9 @@ struct ImageBrowser::Volume {
         if (exfat) {
             return exfat->read(file, offset, out);
         }
+        if (hfsplus) {
+            return hfsplus->read(file, offset, out);
+        }
         return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
     }
 };
@@ -381,6 +405,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::rock_ridge: return "Rock Ridge";
         case BrowseFileSystem::udf: return "UDF";
         case BrowseFileSystem::hfs: return "HFS";
+        case BrowseFileSystem::hfsplus: return "HFS+";
         case BrowseFileSystem::logical: return "EnCase logical evidence";
         case BrowseFileSystem::fat12: return "FAT12";
         case BrowseFileSystem::fat16: return "FAT16";
@@ -755,8 +780,19 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_logical_browser(const s
     return browser;
 }
 
-/// Opens the HFS volume of the source.
+/// Opens the HFS+ volume of the source (also inside an HFS wrapper or a partition), else the HFS volume.
 Result<void> ImageBrowser::open_hfs_volume() {
+    if (fs::has_hfsplus(*source_)) {
+        auto plus = fs::open_hfsplus(*source_);
+        if (!plus.ok()) {
+            return plus.error();
+        }
+        info_.file_system = BrowseFileSystem::hfsplus;
+        info_.label = plus.value().info().label;
+        info_.blocks = source_->block_count();
+        volume_->hfsplus.emplace(std::move(plus.value()));
+        return {};
+    }
     auto hfs = fs::open_hfs(*source_);
     if (!hfs.ok()) {
         return hfs.error();
@@ -774,13 +810,15 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     auto& source = *source_;
     // UDF and HFS are at the start of the disc. ISO 9660 of a later session starts at its first data track.
     const bool udf_here = start == 0 && fs::has_udf(source);
-    const bool hfs_here = start == 0 && fs::has_hfs(source);
-    info_.has_udf = udf_here;
-    info_.has_hfs = hfs_here;
     fs::IsoOptions iso_options;
     iso_options.session_start = start;
     auto iso = fs::open_iso9660(source, iso_options);
     info_.has_iso = iso.ok();
+    // HFS+ in a partition of a hybrid disc counts here too. Without ISO 9660, open_disk_volume() lists the partitions.
+    const bool hfs_here = start == 0 && (fs::has_hfs(source) || hfsplus_at_start(source) ||
+                                         ((iso.ok() || udf_here) && fs::has_hfsplus(source)));
+    info_.has_udf = udf_here;
+    info_.has_hfs = hfs_here;
     if (hfs_here && (options.prefer_hfs || (!iso.ok() && !udf_here))) {
         auto opened = open_hfs_volume();
         if (opened.ok() || (!iso.ok() && !udf_here)) {
@@ -803,7 +841,7 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     if (!iso.ok()) {
         const Error why{ErrorCode::unsupported, "Track " + std::to_string(info_.track) +
                                                     " has no file system that Dub reads (ISO 9660, Joliet, Rock Ridge, "
-                                                    "UDF, HFS, FAT, NTFS or exFAT): " +
+                                                    "UDF, HFS, HFS+, FAT, NTFS or exFAT): " +
                                                     iso.error().message};
         // A hard disk image has a partition table or one FAT volume at its start, not a disc file system.
         return start == 0 ? open_disk_volume(options, why) : Result<void>(why);
@@ -860,7 +898,7 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
         }
         return fail(ErrorCode::unsupported,
                     "No partition of the " + info_.partition_scheme +
-                        " disk has a file system that Dub reads (FAT, NTFS, exFAT or HFS). The partitions: " +
+                        " disk has a file system that Dub reads (FAT, NTFS, exFAT, HFS or HFS+). The partitions: " +
                         (found.empty() ? std::string("none") : found));
     }
     const auto& p = info_.partitions[*chosen];
@@ -873,8 +911,8 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     return open_part_volume(fs::partition_source(*source_, parts[*chosen]));
 }
 
-/// Keeps the partition source (or uses source_ when part is empty) and opens exFAT, NTFS, FAT or HFS on it, in this
-/// order.
+/// Keeps the partition source (or uses source_ when part is empty) and opens exFAT, NTFS, FAT, HFS+ or HFS on it, in
+/// this order.
 Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> part) {
     part_ = std::move(part);
     auto& source = part_ ? *part_ : *source_;
@@ -882,7 +920,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
     info_.blocks = (bytes + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     info_.has_udf = false;
     info_.has_iso = false;
-    info_.has_hfs = fs::has_hfs(source);
+    info_.has_hfs = fs::has_hfs(source) || hfsplus_at_start(source);
     if (fs::has_exfat(source)) {
         auto exfat = fs::open_exfat(source);
         if (!exfat.ok()) {
@@ -911,6 +949,16 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.file_system = fat_file_system(fat.value().info().type);
         info_.label = fat.value().info().label;
         volume_->fat.emplace(std::move(fat.value()));
+        return {};
+    }
+    if (fs::has_hfsplus(source)) {
+        auto plus = fs::open_hfsplus(source);
+        if (!plus.ok()) {
+            return plus.error();
+        }
+        info_.file_system = BrowseFileSystem::hfsplus;
+        info_.label = plus.value().info().label;
+        volume_->hfsplus.emplace(std::move(plus.value()));
         return {};
     }
     auto hfs = fs::open_hfs(source);

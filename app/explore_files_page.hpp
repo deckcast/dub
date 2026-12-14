@@ -5,7 +5,7 @@
 
 /// @file
 /// The Explore › Files page: open a disc image or the disc in a drive, go through its folders (UDF, ISO 9660, Joliet or
-/// Rock Ridge, from the last data session; FAT, NTFS, exFAT or HFS from a partition of a hard disk image), and extract
+/// Rock Ridge, from the last data session; FAT, NTFS, exFAT, HFS or HFS+ from a partition of a hard disk image), and extract
 /// the selected files and folders, or all files, to a folder. The open and the extract run on a worker thread with
 /// dc::dub::open_image_browser() (or DiscSource::browse_disc()) and ImageBrowser::extract(); their results come back to
 /// the UI thread through the post function. A list of a folder runs on the UI thread, because it reads only the records

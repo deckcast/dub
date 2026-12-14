@@ -5,14 +5,14 @@
 /// @file
 /// The image browser: opens the file system of a disc image of each container that core reads (ISO, BIN/CUE,
 /// CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR, DMG and EnCase E01 and Ex01), lists its folders and extracts
-/// files and folders. It reads UDF, ISO 9660, Joliet, Rock Ridge, HFS and FAT, and the files of EnCase logical evidence
-/// (L01, Lx01). It also opens archives (ZIP, 7z, RAR, TAR, CAB, LZH, XAR, compressed files, MacBinary, BinHex,
-/// AppleSingle and AppleDouble): a Macintosh file with a resource fork shows a second, hidden file "._name" in the
-/// AppleDouble format, as macOS writes on volumes that have no forks. On a disc with more than one session it opens the
-/// last session that has a data track, because that session holds the files of the earlier sessions too. On a hard disk
-/// image (for example an E01 or VHD of a disk) it reads the partition table (MBR, GPT or Apple) and opens one
-/// partition. The browser never changes the image. Run the extract on a worker thread. open_drive_browser() does the
-/// same for the disc in a drive.
+/// files and folders. It reads UDF, ISO 9660, Joliet, Rock Ridge, HFS, HFS+, FAT, NTFS and exFAT, and the files of
+/// EnCase logical evidence (L01, Lx01). It also opens archives (ZIP, 7z, RAR, TAR, CAB, LZH, XAR, compressed files,
+/// MacBinary, BinHex, AppleSingle and AppleDouble): a Macintosh file with a resource fork shows a second, hidden file
+/// "._name" in the AppleDouble format, as macOS writes on volumes that have no forks. On a disc with more than one
+/// session it opens the last session that has a data track, because that session holds the files of the earlier
+/// sessions too. On a hard disk image (for example an E01 or VHD of a disk) it reads the partition table (MBR, GPT or
+/// Apple) and opens one partition. The browser never changes the image. Run the extract on a worker thread.
+/// open_drive_browser() does the same for the disc in a drive.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -48,6 +48,7 @@ enum class BrowseFileSystem {
     rock_ridge,  ///< The Rock Ridge names, modes and symbolic links of an ISO 9660 volume.
     udf,         ///< UDF 1.02 to 2.60.
     hfs,         ///< HFS (Mac OS Standard), alone or on a hybrid Mac and PC disc.
+    hfsplus,     ///< HFS+ or HFSX (Mac OS Extended), as on a Mac hard disk, a DMG or a Mac OS X disc.
     logical,     ///< The files and folders of EnCase logical evidence (L01, Lx01).
     fat12,       ///< FAT12, as on a floppy disk.
     fat16,       ///< FAT16.
@@ -64,7 +65,7 @@ enum class BrowseFileSystem {
 struct BrowseOptions {
     std::optional<int> session;  ///< The session to open (1 for the first). Empty opens the last data session.
     bool prefer_iso{false};      ///< Open ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF.
-    bool prefer_hfs{false};      ///< Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc).
+    bool prefer_hfs{false};      ///< Open HFS or HFS+ when the volume also has ISO 9660 or UDF (a hybrid disc).
     std::string password;        ///< The password of an encrypted image (DMG). Empty for other images.
     /// The partition to open on a hard disk image (BrowsePartition::number). Empty opens the first partition with a
     /// file system that the browser reads.
@@ -93,7 +94,7 @@ struct BrowseInfo {
     u64 blocks{0};                                            ///< The size of the volume in 2048-byte blocks.
     bool has_udf{false};                                      ///< The volume has UDF.
     bool has_iso{false};                                      ///< The volume has ISO 9660.
-    bool has_hfs{false};                                      ///< The volume has HFS.
+    bool has_hfs{false};                                      ///< The volume has HFS or HFS+.
     bool disc{false};                         ///< The file system is on a disc in a drive, not in an image file.
     std::string partition_scheme;             ///< "MBR", "GPT" or "Apple partition map" on a hard disk, else empty.
     int partition{0};                         ///< The open partition (BrowsePartition::number), or 0 for none.
@@ -202,14 +203,14 @@ private:
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_archive_browser(const std::filesystem::path& file,
                                                                                     const BrowseOptions& options);
 
-    /// Opens the HFS volume of source_.
+    /// Opens the HFS+ volume of source_ (also inside an HFS wrapper or an Apple partition map), else the HFS volume.
     [[nodiscard]] Result<void> open_hfs_volume();
 
     /// Opens a partition of a hard disk on source_, or a FAT volume on all of source_ when it has no partition table.
     /// The volume on the disc failed with why.
     [[nodiscard]] Result<void> open_disk_volume(const BrowseOptions& options, const Error& why);
 
-    /// Opens the exFAT, NTFS, FAT or HFS volume of a source that the browser keeps in part_.
+    /// Opens the exFAT, NTFS, FAT, HFS+ or HFS volume of a source that the browser keeps in part_.
     [[nodiscard]] Result<void> open_part_volume(std::unique_ptr<fs::BlockSource> part);
 
     /// Finds the entry of a path in the open volume.
@@ -230,7 +231,7 @@ private:
 };
 
 /// Opens the file system of a disc image. It fails with not_found when the image has no data track, and with
-/// unsupported when the data track has no file system that the browser reads (for example HFS).
+/// unsupported when the data track has no file system that the browser reads (for example APFS).
 [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
                                                                        const BrowseOptions& options = {});
 
