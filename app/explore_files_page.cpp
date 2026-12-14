@@ -132,9 +132,9 @@ void ExploreFilesPage::build() {
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Files", ui::TextRole::heading);
-    image_field_ = &header.emplace<ui::TextField>(
-        "",
-        "Disc image or archive (.iso, .cue, .ccd, .mds, .nrg, .dmg, .zip, .7z, .rar, .tar.gz, .sit, .chm, .arj and more)");
+    image_field_ = &header.emplace<ui::TextField>("",
+                                                  "Disc image or archive (.iso, .cue, .ccd, .mds, .nrg, .dmg, .zip, "
+                                                  ".7z, .rar, .tar.gz, .sit, .chm, .arj and more)");
     image_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
