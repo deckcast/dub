@@ -164,6 +164,7 @@ struct Options {
     AudioConvertSettings audio_convert;
     bool out_given{false};                  ///< True when --out gives the output folder.
     std::filesystem::path browse_image;     ///< files and extract: the disc image.
+    bool browse_disc{false};                ///< files and extract --disc: the disc in the drive, not an image.
     std::vector<std::string> browse_paths;  ///< files and extract: the paths in the image. Empty: the root folder.
     BrowseOptions browse;                   ///< files and extract: --session and --iso.
     bool browse_recursive{false};           ///< files --recursive: list the folders below too.

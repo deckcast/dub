@@ -295,6 +295,15 @@ public:
         return verify_cue(opened.value(), cue, settings, CueBurnPlanOptions{}, progress, cancel);
     }
 
+    /// Opens the drive and the file system of its disc. The browser keeps the drive.
+    Result<std::unique_ptr<ImageBrowser>> browse_disc(const std::string& drive, const BrowseOptions& options) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return open_drive_browser(std::make_unique<cd::Drive>(std::move(opened.value())), options);
+    }
+
     /// Opens the drive and reads the state of its disc.
     Result<MediaState> media_state(const std::string& drive) override {
         auto opened = cd::Drive::open(drive);
@@ -810,6 +819,32 @@ public:
     /// Does nothing.
     Result<void> eject(const std::string& /*drive*/) override { return {}; }
 
+    /// Opens the last data session that the demo wrote. The demo disc keeps only that session, so the files of an
+    /// earlier session do not read.
+    Result<std::unique_ptr<ImageBrowser>> browse_disc(const std::string& /*drive*/,
+                                                      const BrowseOptions& options) override {
+        if (last_session_.empty()) {
+            return fail(ErrorCode::not_found, "The demo disc has no data session. Write a data disc first.");
+        }
+        if (options.session && *options.session != std::max(media_.sessions, 1)) {
+            return fail(ErrorCode::unsupported, "The demo disc keeps only its last session");
+        }
+        auto file = fs::FileSource::open(last_session_, 2048);
+        if (!file.ok()) {
+            return file.error();
+        }
+        auto source = std::make_unique<OwnedOffsetSource>(std::move(file.value()), static_cast<u64>(last_start_));
+        BrowseTrack track;
+        track.session = std::max(media_.sessions, 1);
+        track.sessions = track.session;
+        track.track = std::max(media_.tracks, 1);
+        track.start = static_cast<u64>(last_start_);
+        track.end = source->block_count();
+        track.disc = true;
+        auto browser = open_source_browser(std::move(source), track, options);
+        return browser;
+    }
+
     /// Runs a tool on the demo writer: it has a tray with a lock, DVD region 2 with 4 changes, and the data of
     /// the last data session as its sectors. It has no BD-RE and no raw CD sectors.
     Result<std::vector<std::string>> drive_tool(const std::string& /*drive*/,
@@ -931,6 +966,24 @@ private:
     private:
         fs::BlockSource& file_;
         u64 offset_;
+    };
+
+    /// An OffsetSource that keeps its file.
+    class OwnedOffsetSource final : public fs::BlockSource {
+    public:
+        /// Keeps the file and puts its block 0 at block offset.
+        OwnedOffsetSource(std::unique_ptr<fs::BlockSource> file, u64 offset)
+            : file_(std::move(file)), inner_(*file_, offset) {}
+        /// Gives the block size of the file.
+        [[nodiscard]] u32 block_size() const noexcept override { return inner_.block_size(); }
+        /// Gives the blocks up to the end of the file.
+        [[nodiscard]] u64 block_count() const noexcept override { return inner_.block_count(); }
+        /// Reads the blocks of the file. See OffsetSource::read().
+        Result<void> read(u64 first, u32 count, std::span<u8> out) override { return inner_.read(first, count, out); }
+
+    private:
+        std::unique_ptr<fs::BlockSource> file_;
+        OffsetSource inner_;
     };
 
     /// Gives a sector of the demo disc: the data of the last data session, and zeros where the disc has no data.

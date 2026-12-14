@@ -550,6 +550,15 @@ TEST(Options, FilesAndExtract) {
     EXPECT_FALSE(parse_options({"files", "a.iso", "/x", "/y"}).ok());
     EXPECT_FALSE(parse_options({"files", "a.iso", "--session", "0"}).ok());
     EXPECT_FALSE(parse_options({"extract", "a.iso", "-r"}).ok());
+    o = parse_options({"extract", "--disc", "/DOCS", "--drive", "/dev/sr1", "--session", "1"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_TRUE(o.value().browse_disc);
+    EXPECT_TRUE(o.value().browse_image.empty());
+    ASSERT_EQ(o.value().browse_paths.size(), 1U);
+    EXPECT_EQ(o.value().browse_paths[0], "/DOCS");
+    EXPECT_EQ(o.value().drive, "/dev/sr1");
+    EXPECT_EQ(o.value().browse.session, 1);
+    EXPECT_FALSE(parse_options({"files", "a.iso"}).value().browse_disc);
 }
 
 /// Checks the read command: the output, the format from the extension, the retries and the refusals.

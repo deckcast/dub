@@ -196,6 +196,8 @@ BIN/CUE, CloneCD, Alcohol 120% and Nero keep all sessions and tracks. ISO, Toast
 
 `deckcast-dub-cli files IMAGE [PATH]` lists a folder of a disc image (default: the root folder). `deckcast-dub-cli extract IMAGE [PATH...]` writes files and folders of the image into the folder of `--out` (default: the current folder). Without a PATH, `extract` writes all files. The image can be each container that `convert` reads. The program does not change the image.
 
+Put `--disc` in the place of IMAGE to read the disc in the drive (CD, DVD or BD). `--drive` selects the drive. For example: `deckcast-dub-cli files --disc /DOCS --drive /dev/sr1`. The program reads the full TOC to find the sessions. When the drive does not give the full TOC, the program reads the session information and opens only the last session.
+
 The program opens the last session that has a data track, because that session also holds the files of the earlier sessions. On a UDF bridge volume it reads UDF. On an ISO 9660 volume it reads the Rock Ridge names, then the Joliet names, then the ISO 9660 names.
 
 | Option | Effect |

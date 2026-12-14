@@ -13,11 +13,13 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "app_settings.hpp"
+#include "disc_source.hpp"
 #include "explore_files_page.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
@@ -91,6 +93,7 @@ struct Fixture {
     Shell shell{root, {}, true};
     PostQueue posts;
     AppSettings settings;
+    std::unique_ptr<DiscSource> source{make_demo_source(0)};
 
     /// Opens an image in the page and waits for the worker.
     void open(ExploreFilesPage& page, const std::filesystem::path& image) {
@@ -109,7 +112,7 @@ struct Fixture {
 /// Opens an ISO file, goes into a folder and back, and shows the rows.
 TEST(ExploreFilesPage, OpensAnImageAndItsFolders) {
     Fixture f;
-    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
     EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
     make_iso(f.dir.path() / "disc.iso");
     f.open(page, f.dir.path() / "disc.iso");
@@ -143,7 +146,7 @@ TEST(ExploreFilesPage, OpensAnImageAndItsFolders) {
 /// Extracts the selected rows, then all files, and shows the result.
 TEST(ExploreFilesPage, ExtractsSelectedAndAllFiles) {
     Fixture f;
-    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
     make_iso(f.dir.path() / "disc.iso");
     f.open(page, f.dir.path() / "disc.iso");
     ASSERT_EQ(page.state(), ExploreFilesPage::State::ready);
@@ -174,7 +177,7 @@ TEST(ExploreFilesPage, ExtractsSelectedAndAllFiles) {
 /// A file that is not a disc image shows an error, and the page stays empty.
 TEST(ExploreFilesPage, ShowsAnErrorForABadImage) {
     Fixture f;
-    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
     {
         std::ofstream blank(f.dir.path() / "blank.iso", std::ios::binary);
         const std::vector<char> zeros(2048 * 40, 0);
@@ -193,6 +196,35 @@ TEST(ExploreFilesPage, FormatsSizes) {
     EXPECT_EQ(format_size(999), "999 bytes");
     EXPECT_EQ(format_size(70300), "70.3 KB");
     EXPECT_EQ(format_size(4200000000ULL), "4.2 GB");
+}
+
+/// Opens the disc in the demo drive: first blank, then with a data disc that the demo wrote.
+TEST(ExploreFilesPage, OpensTheDiscInADrive) {
+    Fixture f;
+    f.settings.output_dir = f.dir.path() / "out";
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    EXPECT_EQ(page.selected_drive(), "Demo drive");
+    page.open_disc(page.selected_drive());
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
+    EXPECT_NE(page.notice_text().find("The disc has no data track"), std::string::npos) << page.notice_text();
+
+    make_iso(f.dir.path() / "disc.iso");
+    DataBurnSettings burn;
+    auto burned = f.source->burn_data("Demo drive", f.dir.path() / "disc.iso", burn, {}, nullptr);
+    ASSERT_TRUE(burned.ok()) << burned.error().message;
+    page.open_disc("Demo drive");
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(describe_browse(*page.info()), "Disc · session 1 of 1 · Joliet · EXPLORE");
+    EXPECT_EQ(page.destination(), f.dir.path() / "out" / "EXPLORE");
+    EXPECT_EQ(page.file_model().row_count(), 2U);
+    page.start_extract_all();
+    f.finish(page);
+    ASSERT_TRUE(page.last_report().has_value());
+    EXPECT_EQ(test::read_file(f.dir.path() / "out" / "EXPLORE" / "readme.txt").size(), 3U);
 }
 
 }  // namespace

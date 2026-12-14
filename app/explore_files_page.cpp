@@ -50,7 +50,7 @@ std::string child_path(const std::string& folder, const std::string& name) {
 
 /// Names the container, the session, the file system and the label.
 std::string describe_browse(const BrowseInfo& info) {
-    std::string text = fs::to_string(info.format);
+    std::string text = info.disc ? "Disc" : fs::to_string(info.format);
     text += " · session " + std::to_string(info.session) + " of " + std::to_string(info.sessions);
     text += " · ";
     text += to_string(info.file_system);
@@ -78,13 +78,15 @@ std::string format_size(u64 bytes) {
 }
 
 /// Keeps the references, makes the widgets and shows the empty state.
-ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
     : root_(root),
       shell_(shell),
       post_(std::move(post)),
+      source_(source),
       settings_(settings),
       model_(std::make_shared<ui::StringTableModel>()) {
     build();
+    refresh_drives();
     set_state(State::empty);
 }
 
@@ -94,7 +96,7 @@ ExploreFilesPage::~ExploreFilesPage() {
     wait_for_worker();
 }
 
-/// Lays out the page from the top: header, notices, facts, path row, table, destination row, progress.
+/// Lays out the page from the top: header, drive row, notices, facts, path row, table, destination row, progress.
 void ExploreFilesPage::build() {
     auto& page = shell_.page(Page::explore_files);
     page.set_gap(12.0f);
@@ -110,6 +112,22 @@ void ExploreFilesPage::build() {
     open_button_->on_click([this] {
         if (!image_field_->text().empty()) {
             open_image(path_from_utf8(image_field_->text()));
+        }
+    });
+
+    auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    drive_row.set_align(ui::Align::center);
+    drive_row.emplace<ui::Label>("Or the disc in", ui::TextRole::caption);
+    drive_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
+    drive_list_->set_fixed_size({260, 0});
+    refresh_button_ = &drive_row.emplace<ui::Button>("Refresh");
+    refresh_button_->set_tooltip("List the drives again");
+    refresh_button_->on_click([this] { refresh_drives(); });
+    open_disc_button_ = &drive_row.emplace<ui::Button>("Open disc");
+    open_disc_button_->set_tooltip("Show the files of the CD, DVD or BD in the drive");
+    open_disc_button_->on_click([this] {
+        if (const auto drive = selected_drive(); !drive.empty()) {
+            open_disc(drive);
         }
     });
 
@@ -189,30 +207,78 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image) {
     run_worker([this, image] {
         // The post function keeps copies, so the browser goes through a shared pointer.
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image));
-        post_([this, image, browser] { apply_open(image, std::move(*browser)); });
+        post_([this, image, browser] { apply_open(image, {}, std::move(*browser)); });
     });
 }
 
-/// Keeps the browser, suggests a destination next to the image and shows the root folder.
-void ExploreFilesPage::apply_open(std::filesystem::path image, Result<std::unique_ptr<ImageBrowser>> browser) {
+/// Opens the disc on the worker thread, as open_image() does for an image.
+void ExploreFilesPage::open_disc(const std::string& drive) {
+    if (state_ == State::extracting || state_ == State::opening) {
+        return;
+    }
+    browser_.reset();
+    entries_.clear();
+    update_rows();
+    set_state(State::opening);
+    show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
+    run_worker([this, drive] {
+        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(source_.browse_disc(drive, {}));
+        post_([this, drive, browser] { apply_open({}, drive, std::move(*browser)); });
+    });
+}
+
+/// Fills the drive list from the source.
+void ExploreFilesPage::refresh_drives() {
+    drives_ = source_.drives();
+    drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
+    set_state(state_);
+}
+
+/// Gives the drive of the list, or an empty text when the list has no drive.
+std::string ExploreFilesPage::selected_drive() const {
+    const auto i = drive_list_->selected();
+    return i < drives_.size() ? drives_[i] : std::string{};
+}
+
+/// Gives the file name of the image, or the label (else the drive) of the disc.
+std::string ExploreFilesPage::source_name() const {
+    if (!image_.empty()) {
+        return path_to_utf8(image_.filename());
+    }
+    if (browser_ && !browser_->info().label.empty()) {
+        return browser_->info().label;
+    }
+    return drive_;
+}
+
+/// Keeps the browser, suggests a destination next to the image (or in the output folder for a disc) and shows the
+/// root folder.
+void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive,
+                                  Result<std::unique_ptr<ImageBrowser>> browser) {
     report_.reset();
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
+    const bool disc = image.empty();
     if (!browser.ok()) {
         image_.clear();
+        drive_.clear();
         facts_->set_text("No image is open.");
         set_state(State::empty);
         const auto code = browser.error().code;
-        const char* title = code == ErrorCode::not_found     ? "The image has no data track"
-                            : code == ErrorCode::unsupported ? "Dub cannot read the file system of this image"
-                                                             : "The image could not be opened";
+        const char* title =
+            code == ErrorCode::not_found     ? (disc ? "The disc has no data track" : "The image has no data track")
+            : code == ErrorCode::unsupported ? (disc ? "Dub cannot read the file system of this disc"
+                                                     : "Dub cannot read the file system of this image")
+                                             : (disc ? "The disc could not be read" : "The image could not be opened");
         show_notice(ui::NoticeKind::error, title, browser.error().message);
         return;
     }
     image_ = std::move(image);
+    drive_ = std::move(drive);
     browser_ = std::move(browser).value();
     facts_->set_text(describe_browse(browser_->info()));
-    auto destination = image_.parent_path() / image_.stem();
+    auto destination =
+        disc ? settings_.output_dir / safe_file_name(source_name()) : image_.parent_path() / image_.stem();
     destination_field_->set_text(path_to_utf8(destination));
     show_notice(ui::NoticeKind::info, "", "");
     set_state(State::ready);
@@ -318,7 +384,7 @@ void ExploreFilesPage::start_extract(std::vector<std::string> paths) {
     show_notice(ui::NoticeKind::info, "", "");
     progress_->set_progress(0.0f);
     progress_text_->set_text("Extracting");
-    const std::string job = "Extract · " + path_to_utf8(image_.filename());
+    const std::string job = "Extract · " + source_name();
     shell_.set_job(job, "Starting", 0.0f);
     auto* browser = browser_.get();
     run_worker([this, browser, paths = std::move(paths), to, job] {
@@ -420,6 +486,9 @@ void ExploreFilesPage::set_state(State state) {
     image_field_->set_enabled(!busy);
     browse_button_->set_enabled(!busy);
     open_button_->set_enabled(!busy);
+    drive_list_->set_enabled(!busy && !drives_.empty());
+    refresh_button_->set_enabled(!busy);
+    open_disc_button_->set_enabled(!busy && !drives_.empty());
     up_button_->set_enabled(ready && folder_ != "/");
     table_->set_enabled(ready);
     destination_field_->set_enabled(!busy);

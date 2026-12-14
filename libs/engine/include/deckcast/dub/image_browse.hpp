@@ -7,7 +7,7 @@
 /// CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR and DMG), lists its folders and extracts files and folders. It
 /// reads UDF, ISO 9660, Joliet and Rock Ridge. On a disc with more than one session it opens the last session that
 /// has a data track, because that session holds the files of the earlier sessions too. The browser never changes the
-/// image. Run the extract on a worker thread.
+/// image. Run the extract on a worker thread. open_drive_browser() does the same for the disc in a drive.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -23,6 +23,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace dc::cd {
+class Drive;
+}  // namespace dc::cd
 
 namespace dc::fs {
 class BlockSource;
@@ -60,6 +64,17 @@ struct BrowseInfo {
     u64 blocks{0};                                            ///< The size of the volume in 2048-byte blocks.
     bool has_udf{false};                                      ///< The volume has UDF.
     bool has_iso{false};                                      ///< The volume has ISO 9660.
+    bool disc{false};  ///< The file system is on a disc in a drive, not in an image file.
+};
+
+/// The data track to open with open_source_browser(). The sector numbers are absolute (LBA).
+struct BrowseTrack {
+    int session{1};    ///< The session of the track.
+    int sessions{1};   ///< The sessions of the disc.
+    int track{1};      ///< The number of the track.
+    u64 start{0};      ///< The first sector of the track.
+    u64 end{0};        ///< The sector after the last sector that the volume can use.
+    bool disc{false};  ///< The source is a disc in a drive (BrowseInfo::disc).
 };
 
 /// One entry of a folder.
@@ -119,10 +134,20 @@ private:
     /// Lets open_image_browser() fill the browser.
     friend Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
                                                                     const BrowseOptions& options);
+    /// Lets open_source_browser() fill the browser.
+    friend Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::BlockSource> source,
+                                                                     const BrowseTrack& track,
+                                                                     const BrowseOptions& options);
+    /// Lets open_drive_browser() fill the browser.
+    friend Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
+                                                                    const BrowseOptions& options);
     struct Volume;
 
-    /// Makes an empty browser; open_image_browser() fills it.
+    /// Makes an empty browser; the open functions fill it.
     ImageBrowser();
+
+    /// Opens UDF or ISO 9660 on source_ for the data track that starts at sector start (absolute).
+    [[nodiscard]] Result<void> open_volume(u64 start, const BrowseOptions& options);
 
     /// Finds the entry of a path in the open volume.
     [[nodiscard]] Result<fs::Entry> find(std::string_view path);
@@ -134,6 +159,7 @@ private:
     [[nodiscard]] Result<usize> read_entry(const fs::Entry& file, u64 offset, std::span<u8> out);
 
     BrowseInfo info_;
+    std::unique_ptr<cd::Drive> drive_;  // Before source_: a drive source reads through it until the end.
     std::unique_ptr<fs::DiscImage> image_;
     std::unique_ptr<fs::BlockSource> source_;
     std::unique_ptr<Volume> volume_;
@@ -142,6 +168,19 @@ private:
 /// Opens the file system of a disc image. It fails with not_found when the image has no data track, and with
 /// unsupported when the data track has no file system that the browser reads (for example HFS).
 [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
+                                                                       const BrowseOptions& options = {});
+
+/// Opens the file system of a data track on a source of 2048-byte sectors, where block N is sector (LBA) N. The
+/// browser keeps the source. The tests and the demo drive of the window use it.
+[[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::BlockSource> source,
+                                                                        const BrowseTrack& track,
+                                                                        const BrowseOptions& options = {});
+
+/// Opens the file system of the disc in a drive (CD, DVD or BD). The browser keeps the drive. It reads the full TOC
+/// when the drive gives it (all sessions); otherwise it reads the session information (READ TOC format 1) and opens
+/// the last session. It fails with not_found for a blank disc or a disc with no data track, and with unsupported for
+/// a session other than the last when the drive gives no full TOC.
+[[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                                        const BrowseOptions& options = {});
 
 /// Gives a name of an image that is safe as one part of a path on this system: "." and ".." and an empty name become

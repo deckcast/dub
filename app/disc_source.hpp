@@ -20,6 +20,7 @@
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
@@ -140,6 +141,9 @@ public:
     [[nodiscard]] virtual Result<void> erase(const std::string& drive, bool full) = 0;
     /// Opens the tray of a drive.
     [[nodiscard]] virtual Result<void> eject(const std::string& drive) = 0;
+    /// Opens the file system of the disc in a drive for Explore › Files. See open_drive_browser().
+    [[nodiscard]] virtual Result<std::unique_ptr<ImageBrowser>> browse_disc(const std::string& drive,
+                                                                            const BrowseOptions& options) = 0;
     /// Runs one drive tool on a drive and gives the lines of its result. See run_drive_tool().
     [[nodiscard]] virtual Result<std::vector<std::string>> drive_tool(const std::string& drive,
                                                                       const DriveToolRequest& request) = 0;
