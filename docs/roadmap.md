@@ -146,6 +146,9 @@ Step 8 is in progress: forensic images are done. Core reads and writes EnCase im
 | 6 | Batch jobs: read many floppies, one after the other, with names from a pattern |
 | 7 | Lists of the files as text, HTML or XML |
 | 8 | Core: the floppy file systems of other computers, to read and write in their images: Amiga OFS and FFS (ADF), Atari ST, Apple ProDOS and DOS 3.3, Commodore 1541 (D64), CP/M, Acorn ADFS, and the PC-98 floppy formats |
+| 9 | Core: the floppy and disk formats of sampling keyboards, to read their images and extract the samples as WAV files: Ensoniq EPS, EPS-16 Plus and ASR (also the Giebler EDE, EDA and EDT images), Akai S900, S1000, S2000 and S3000, E-mu Emax, Emax II and Emulator III, and Roland S-series. The Kurzweil and Yamaha samplers use FAT, which core reads already. Read the disks with a floppy drive when it reads their sector layout, else through Greaseweazle or KryoFlux (steps 4 and 4a) |
+
+Step 9 comes from public format descriptions only: the Akai S-series format notes, the Ensoniq disk notes of the user community, and the Giebler image header. E-mu has no public description of its floppy format; its formats need a black-box study of disks that the user owns. The source of other sampler disk tools is not read.
 
 ## Milestone 6: CD mastering (reference design: `dub-re-cda`)
 
