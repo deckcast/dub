@@ -4,8 +4,9 @@
 
 /// @file
 /// The image browser: opens the file system of a disc image of each container that core reads (ISO, BIN/CUE,
-/// CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR and DMG), lists its folders and extracts files and folders. It
-/// reads UDF, ISO 9660, Joliet and Rock Ridge. On a disc with more than one session it opens the last session that
+/// CloneCD, Alcohol, Nero, DiscJuggler, Toast, CDR, DMG and EnCase E01 and Ex01), lists its folders and extracts
+/// files and folders. It reads UDF, ISO 9660, Joliet, Rock Ridge and HFS, and the files of EnCase logical evidence
+/// (L01, Lx01). On a disc with more than one session it opens the last session that
 /// has a data track, because that session holds the files of the earlier sessions too. The browser never changes the
 /// image. Run the extract on a worker thread. open_drive_browser() does the same for the disc in a drive.
 
@@ -43,6 +44,7 @@ enum class BrowseFileSystem {
     rock_ridge,  ///< The Rock Ridge names, modes and symbolic links of an ISO 9660 volume.
     udf,         ///< UDF 1.02 to 2.60.
     hfs,         ///< HFS (Mac OS Standard), alone or on a hybrid Mac and PC disc.
+    logical,     ///< The files and folders of EnCase logical evidence (L01, Lx01).
 };
 
 /// Gives the name of a file system, for example "Rock Ridge".
@@ -68,6 +70,9 @@ struct BrowseInfo {
     bool has_iso{false};                                      ///< The volume has ISO 9660.
     bool has_hfs{false};                                      ///< The volume has HFS.
     bool disc{false};  ///< The file system is on a disc in a drive, not in an image file.
+    /// The track layout was made from the sectors of a container whose descriptor dc_fs does not read
+    /// (fs::DiscLayout::estimated).
+    bool estimated{false};
 };
 
 /// The data track to open with open_source_browser(). The sector numbers are absolute (LBA).
@@ -151,6 +156,9 @@ private:
 
     /// Opens UDF, ISO 9660 or HFS on source_ for the data track that starts at sector start (absolute).
     [[nodiscard]] Result<void> open_volume(u64 start, const BrowseOptions& options);
+
+    /// Opens the files and folders of logical evidence (L01, Lx01). The browser has no source_ then.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_logical_browser(const std::filesystem::path& image);
 
     /// Opens the HFS volume of source_.
     [[nodiscard]] Result<void> open_hfs_volume();

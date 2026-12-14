@@ -4,6 +4,7 @@
 #include "convert_image_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/image_formats.hpp>
 
 #include <algorithm>
 #include <array>
@@ -86,6 +87,9 @@ std::string describe_image(const ImageConvertPlan& plan) {
     if (!plan.layout.cd_text.empty()) {
         text += " · CD-TEXT";
     }
+    if (const auto note = layout_note(plan.layout); !note.empty()) {
+        text += " · " + note;
+    }
     return text;
 }
 
@@ -135,7 +139,7 @@ void ConvertImagePage::build() {
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Convert a disc image", ui::TextRole::heading);
     image_field_ =
-        &header.emplace<ui::TextField>("", "Disc image (.cue, .ccd, .mds, .nrg, .cdi, .iso, .toast, .cdr, .dmg)");
+        &header.emplace<ui::TextField>("", "Disc image (.cue, .ccd, .mds, .nrg, .gdi, .b6t, .iso, .dmg and more)");
     image_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
@@ -669,9 +673,7 @@ void ConvertImagePage::choose_image() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a disc image";
-    options.filters = {
-        {"Disc images", {"*.cue", "*.ccd", "*.mds", "*.nrg", "*.cdi", "*.iso", "*.toast", "*.cdr", "*.dmg", "*.img"}},
-        {"All files", {"*"}}};
+    options.filters = {{"Disc images", disc_image_patterns()}, {"All files", {"*"}}};
     if (!image_.empty()) {
         options.folder = image_.parent_path();
     }
