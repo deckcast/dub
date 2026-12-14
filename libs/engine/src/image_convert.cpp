@@ -305,8 +305,9 @@ std::vector<std::string> image_output_losses(const fs::DiscLayout& layout, bool 
 }
 
 /// Opens the image, then finds the losses and the data track.
-Result<ImageConvertPlan> plan_image_convert(const std::filesystem::path& input, ImageOutput format) {
-    auto image = fs::open_disc_image(input);
+Result<ImageConvertPlan> plan_image_convert(const std::filesystem::path& input, ImageOutput format,
+                                            std::string_view password) {
+    auto image = fs::open_disc_image(input, {std::string(password)});
     if (!image.ok()) {
         return image.error();
     }
@@ -463,12 +464,21 @@ Result<void> write_bin_cue(const std::filesystem::path& cue, fs::DiscImage& imag
 /// Checks the paths, writes the container, then calculates the digests and writes the checksum files.
 Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, const ImageConvertProgress& progress,
                                          const std::atomic<bool>* cancel) {
-    auto opened = fs::open_disc_image(settings.input);
+    if (!settings.output_password.empty() && !dmg_compression_of(settings.format)) {
+        return fail(ErrorCode::invalid_argument, "Only a DMG output can be encrypted");
+    }
+    if (!settings.output_password.empty() && settings.output_key_bits != 128 && settings.output_key_bits != 256) {
+        return fail(ErrorCode::invalid_argument, "The AES key of an encrypted DMG has 128 or 256 bits");
+    }
+    if (!settings.output_password.empty() && !fs::dmg_encryption_available()) {
+        return fail(ErrorCode::unsupported, "This build of Dub cannot encrypt a DMG image");
+    }
+    auto opened = fs::open_disc_image(settings.input, {settings.password});
     if (!opened.ok()) {
         return opened.error();
     }
     auto& image = *opened.value();
-    auto plan = plan_image_convert(settings.input, settings.format);
+    auto plan = plan_image_convert(settings.input, settings.format, settings.password);
     if (!plan.ok()) {
         return plan.error();
     }
@@ -514,6 +524,8 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
         case ImageOutput::dmg_lzma: {
             fs::DmgOptions options;
             options.compression = *dmg_compression_of(settings.format);
+            options.password = settings.output_password;
+            options.key_bits = settings.output_key_bits;
             written = fs::write_dmg(main, image, options, step, cancel);
             break;
         }

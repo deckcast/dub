@@ -189,6 +189,9 @@ For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf
 | `--checksum LIST` | Also write checksum files of the output files. LIST has names with commas, or `all`: `crc16` (CRC-16/ARC), `crc32` (an SFV file), `crc32c` (CRC-32C), `crc64` (CRC-64/XZ), `adler32`, `xxh3` (XXH3-64, as `xxhsum -H3`), `xxh128` (XXH3-128, as `xxhsum -H2`), `md5`, `ed2k` (eDonkey and eMule), `sha1`, `sha224`, `sha256`, `sha384`, `sha512`, `sha512-256`, `sha3-256`, `sha3-512`, `blake2s`, `blake2b` (as `b2sum`) and `blake3` (as `b3sum`). Each file is OUTPUT with the extension of its kind: `.crc16`, `.sfv`, `.crc32c`, `.crc64`, `.adler32`, `.xxh3`, `.xxh128`, `.md5`, `.ed2k`, `.sha1`, `.sha224`, `.sha256`, `.sha384`, `.sha512`, `.sha512-256`, `.sha3-256`, `.sha3-512`, `.b2s`, `.b2` and `.b3` |
 | `--md5`, `--sha1`, `--sha256` | The same as `--checksum md5`, `sha1` or `sha256` |
 | `--checksums` | Write all twenty checksum files |
+| `--password PW` | The password of an encrypted input DMG (also a sparse image or a sparse bundle). Without it, the program asks for the password and does not show the typed characters |
+| `--new-password PW` | Encrypt a DMG output with this password: AES-256, or AES-128 with `--aes 128`. hdiutil opens these images |
+| `--aes N` | The AES key of an encrypted DMG output: `128` or `256` (default) |
 
 BIN/CUE, CloneCD, Alcohol 120%, Nero and DiscJuggler keep all sessions and tracks. DiscJuggler does not keep the sub-channel, the ISRC codes, the catalogue number, index 2 and higher, or CD-TEXT. ISO, Toast, CDR, DMG, the compressed ISOs and the virtual disks keep only the user data of the first data track. The virtual disks are dynamic: the blocks of zeros are not stored. Before the conversion, the program tells what the output does not keep, for example the sub-channel, CD-TEXT or the other tracks. For example: `deckcast-dub-cli convert game.nrg game.cue --checksum crc32,sha256,blake3`. One read of each output file gives all the selected digests.
 
@@ -205,6 +208,7 @@ The program opens the last session that has a data track, because that session a
 | `--session N` | Open the file system of session N |
 | `--iso` | Read ISO 9660 (with Joliet or Rock Ridge) when the volume also has UDF |
 | `--hfs` | Read HFS when the volume also has ISO 9660 or UDF (a hybrid Mac and PC disc) |
+| `--password PW` | The password of an encrypted DMG. Without it, the program asks for the password |
 | `--recursive`, `-r` | `files`: also list the folders below |
 
 `extract` writes a symbolic link (Rock Ridge) as a small text file that holds the target. A name that is not safe on the computer (for example `..` or a name with `/`, `\` or `:`) gets `_` in place of the bad characters. When a file cannot be read, the program names it and goes on; the exit status is then 2. For example: `deckcast-dub-cli extract game.cue /DATA --out ~/game`.
@@ -233,6 +237,7 @@ A sector that no read gives does not stop the read. It is zeros in the image. Th
 | --- | --- |
 | `--dat PATH` | A DAT file, or a folder with DAT files (`.dat` and `.xml`, also in subfolders). Give it more than once for more DATs. The program reads the Logiqx XML form (Redump, No-Intro and most TOSEC DATs) and the older clrmamepro text form |
 | `--checksum LIST` | Also give these checksums of each track. LIST has the names of `convert --checksum` |
+| `--password PW` | The password of an encrypted DMG. Without it, the program asks for the password when the image needs one |
 
 With DAT files, the program finds each track by its SHA-1, or by its size and CRC-32 when the DAT has no SHA-1. Each checksum that the DAT and the track both have must agree. Then it takes the game with the most matching tracks, and writes one of these results:
 

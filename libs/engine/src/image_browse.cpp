@@ -398,7 +398,7 @@ Result<ExtractReport> ImageBrowser::extract(std::string_view path, const std::fi
 Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
                                                          const BrowseOptions& options) {
     const auto format = fs::detect_image_format(image);
-    auto disc = fs::open_disc_image(image);
+    auto disc = fs::open_disc_image(image, {options.password});
     if (!disc.ok()) {
         // Logical evidence (L01, Lx01) has files and no sectors: core gives no disc image for it.
         if (format == fs::ImageFormat::ewf && disc.error().code == ErrorCode::unsupported) {

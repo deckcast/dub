@@ -56,8 +56,11 @@ public:
     ExploreFilesPage(const ExploreFilesPage&) = delete;
     ExploreFilesPage& operator=(const ExploreFilesPage&) = delete;
 
-    /// Opens an image on the worker thread, then shows its root folder.
-    void open_image(const std::filesystem::path& image);
+    /// Opens an image on the worker thread, then shows its root folder. The password opens an encrypted DMG; without
+    /// it, the page asks for the password of such an image.
+    void open_image(const std::filesystem::path& image, std::string password = {});
+    /// Opens the image of the image field again with the password.
+    void unlock(const std::string& password);
     /// Opens the disc in a drive on the worker thread, then shows its root folder.
     void open_disc(const std::string& drive);
     /// Lists the drives of the source again.
@@ -85,6 +88,8 @@ public:
 
     /// Gives the state.
     [[nodiscard]] State state() const noexcept { return state_; }
+    /// Tells if the page asks for the password of the image.
+    [[nodiscard]] bool asks_password() const noexcept { return password_row_->visible(); }
     /// Gives the path of the folder on the screen.
     [[nodiscard]] const std::string& folder() const noexcept { return folder_; }
     /// Gives the entries of the folder on the screen, in the order of the rows.
@@ -108,6 +113,8 @@ private:
     /// Keeps the browser that the worker opened and shows the root folder, or shows the error. An empty image is the
     /// disc in drive.
     void apply_open(std::filesystem::path image, std::string drive, Result<std::unique_ptr<ImageBrowser>> browser);
+    /// Closes the image, shows the password row and tells if the given password was wrong.
+    void ask_password(const std::filesystem::path& image, bool wrong);
     /// Gives the name of the open image or disc for the job line: the file name, or the label of the disc.
     [[nodiscard]] std::string source_name() const;
     /// Extracts paths of the image on the worker thread.
@@ -148,6 +155,9 @@ private:
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::Button* open_button_{nullptr};
+    ui::Stack* password_row_{nullptr};
+    ui::TextField* password_field_{nullptr};
+    ui::Button* unlock_button_{nullptr};
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* refresh_button_{nullptr};
     ui::Button* open_disc_button_{nullptr};

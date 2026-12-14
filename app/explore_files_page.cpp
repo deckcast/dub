@@ -5,6 +5,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/image_formats.hpp>
+#include <deckcast/fs/disc_image.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -120,6 +121,18 @@ void ExploreFilesPage::build() {
         }
     });
 
+    // The password of an encrypted DMG. The row shows when an image needs one.
+    password_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    password_row_->set_align(ui::Align::center);
+    password_row_->emplace<ui::Label>("Password", ui::TextRole::caption);
+    password_field_ = &password_row_->emplace<ui::TextField>("", "The password of the encrypted image");
+    password_field_->set_masked(true);
+    password_field_->set_flex(1);
+    password_field_->on_submit([this](const std::string& text) { unlock(text); });
+    unlock_button_ = &password_row_->emplace<ui::Button>("Unlock", ui::ButtonKind::primary);
+    unlock_button_->on_click([this] { unlock(password_field_->text()); });
+    password_row_->set_visible(false);
+
     auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     drive_row.set_align(ui::Align::center);
     drive_row.emplace<ui::Label>("Or the disc in", ui::TextRole::caption);
@@ -198,7 +211,7 @@ void ExploreFilesPage::wait_for_worker() {
 }
 
 /// Opens the image on the worker thread. An extract in progress keeps the image.
-void ExploreFilesPage::open_image(const std::filesystem::path& image) {
+void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password) {
     if (state_ == State::extracting || state_ == State::opening) {
         return;
     }
@@ -209,11 +222,40 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image) {
     update_rows();
     set_state(State::opening);
     show_notice(ui::NoticeKind::info, "Opening the image", "The sessions, the tracks and the file system");
-    run_worker([this, image] {
+    run_worker([this, image, password = std::move(password)] {
+        BrowseOptions options;
+        options.password = password;
         // The post function keeps copies, so the browser goes through a shared pointer.
-        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image));
-        post_([this, image, browser] { apply_open(image, {}, std::move(*browser)); });
+        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image, options));
+        // Ask for a password only when the image needs one: a wrong password and a missing one look the same.
+        const bool locked =
+            !browser->ok() && browser->error().code == ErrorCode::invalid_argument && fs::image_needs_password(image);
+        post_([this, image, browser, locked, wrong = !password.empty()] {
+            if (locked) {
+                ask_password(image, wrong);
+                return;
+            }
+            apply_open(image, {}, std::move(*browser));
+        });
     });
+}
+
+/// Opens the image of the field with the password.
+void ExploreFilesPage::unlock(const std::string& password) {
+    if (!image_field_->text().empty() && !password.empty()) {
+        open_image(path_from_utf8(image_field_->text()), password);
+    }
+}
+
+/// Closes the image and shows the password row.
+void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wrong) {
+    apply_open(image, {}, fail(ErrorCode::invalid_argument, "The image is encrypted"));
+    image_field_->set_text(path_to_utf8(image));
+    password_field_->set_text("");
+    password_row_->set_visible(true);
+    root_.set_focus(password_field_);
+    show_notice(ui::NoticeKind::warning, wrong ? "The password is wrong" : "This image is encrypted",
+                "Type the password of the image, then select Unlock.");
 }
 
 /// Opens the disc on the worker thread, as open_image() does for an image.
@@ -265,6 +307,7 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
     progress_text_->set_text("");
     const bool disc = image.empty();
     if (!browser.ok()) {
+        password_row_->set_visible(false);
         image_.clear();
         drive_.clear();
         facts_->set_text("No image is open.");
@@ -278,6 +321,7 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         show_notice(ui::NoticeKind::error, title, browser.error().message);
         return;
     }
+    password_row_->set_visible(false);
     image_ = std::move(image);
     drive_ = std::move(drive);
     browser_ = std::move(browser).value();
@@ -491,6 +535,8 @@ void ExploreFilesPage::set_state(State state) {
     image_field_->set_enabled(!busy);
     browse_button_->set_enabled(!busy);
     open_button_->set_enabled(!busy);
+    password_field_->set_enabled(!busy);
+    unlock_button_->set_enabled(!busy);
     drive_list_->set_enabled(!busy && !drives_.empty());
     refresh_button_->set_enabled(!busy);
     open_disc_button_->set_enabled(!busy && !drives_.empty());

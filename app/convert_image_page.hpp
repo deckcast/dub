@@ -37,6 +37,9 @@ namespace dc::dub::app {
 /// Gives the facts of an image in one line, for example "Nero · 2 sessions · 3 tracks · 12:04:30 · sub-channel".
 [[nodiscard]] std::string describe_image(const ImageConvertPlan& plan);
 
+/// Tells if the output is a DMG file, which can be encrypted.
+[[nodiscard]] bool is_dmg_output(ImageOutput output) noexcept;
+
 /// Tells if the output container keeps only the user data of the first data track (ISO, Toast, CDR and DMG).
 [[nodiscard]] bool needs_data_track(ImageOutput output) noexcept;
 
@@ -60,8 +63,15 @@ public:
     ConvertImagePage(const ConvertImagePage&) = delete;
     ConvertImagePage& operator=(const ConvertImagePage&) = delete;
 
-    /// Reads an image on the worker thread, then shows its sessions and tracks.
-    void open_image(const std::filesystem::path& image);
+    /// Reads an image on the worker thread, then shows its sessions and tracks. The password opens an encrypted DMG;
+    /// without it, the page asks for the password of such an image.
+    void open_image(const std::filesystem::path& image, std::string password = {});
+    /// Opens the image of the image field again with the password.
+    void unlock(const std::string& password);
+    /// Sets the password that encrypts a DMG output. Empty: the output is not encrypted.
+    void set_output_password(const std::string& password);
+    /// Tells if the page asks for the password of the image.
+    [[nodiscard]] bool asks_password() const noexcept { return password_row_->visible(); }
     /// Converts the open image on the worker thread.
     void start_convert();
     /// Calculates the checksums of each track on the worker thread, and checks them against the DAT files.
@@ -112,6 +122,8 @@ private:
     void run_worker(std::function<void()> job);
     /// Shows the image that the worker read, or the error.
     void apply_plan(std::filesystem::path image, Result<ImageConvertPlan> plan);
+    /// Closes the image, shows the password row and tells if the given password was wrong.
+    void ask_password(const std::filesystem::path& image, bool wrong);
     /// Shows the checksums of the tracks and the result of the check, or the error.
     void apply_check(Result<DiscCheck> check);
     /// Asks for a DAT file with the file dialog, and adds it to the DAT files.
@@ -139,6 +151,7 @@ private:
     AppSettings& settings_;
     State state_{State::empty};
     std::filesystem::path image_;
+    std::string password_;  ///< The password of the open image, or empty.
     std::optional<ImageConvertPlan> plan_;
     std::optional<ImageConvertReport> report_;
     std::optional<DiscCheck> check_;
@@ -148,6 +161,11 @@ private:
     std::atomic<bool> cancel_{false};
 
     ui::TextField* image_field_{nullptr};
+    ui::Stack* password_row_{nullptr};
+    ui::TextField* password_field_{nullptr};
+    ui::Button* unlock_button_{nullptr};
+    ui::Stack* encrypt_row_{nullptr};
+    ui::TextField* encrypt_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::Button* read_button_{nullptr};
     ui::TextField* dat_field_{nullptr};

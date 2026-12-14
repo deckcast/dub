@@ -5,9 +5,12 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/image_formats.hpp>
+#include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 
 #include <algorithm>
 #include <array>
+#include <string_view>
 #include <utility>
 
 namespace dc::dub::app {
@@ -93,6 +96,11 @@ std::string describe_image(const ImageConvertPlan& plan) {
     return text;
 }
 
+/// The DMG outputs are the ones with the .dmg extension.
+bool is_dmg_output(ImageOutput output) noexcept {
+    return std::string_view(image_output_extension(output)) == ".dmg";
+}
+
 /// ISO, Toast, CDR, DMG, compressed ISO and virtual disk files hold 2048-byte user data only.
 bool needs_data_track(ImageOutput output) noexcept {
     switch (output) {
@@ -161,6 +169,19 @@ void ConvertImagePage::build() {
         }
     });
 
+    // The password of an encrypted DMG. The row shows when an image needs one.
+    password_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    password_row_->set_align(ui::Align::center);
+    auto& password_caption = password_row_->emplace<ui::Label>("Password", ui::TextRole::caption);
+    password_caption.set_fixed_size({96, 0});
+    password_field_ = &password_row_->emplace<ui::TextField>("", "The password of the encrypted image");
+    password_field_->set_masked(true);
+    password_field_->set_flex(1);
+    password_field_->on_submit([this](const std::string& text) { unlock(text); });
+    unlock_button_ = &password_row_->emplace<ui::Button>("Unlock", ui::ButtonKind::primary);
+    unlock_button_->on_click([this] { unlock(password_field_->text()); });
+    password_row_->set_visible(false);
+
     auto& dat_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     dat_row.set_align(ui::Align::center);
     auto& dat_caption = dat_row.emplace<ui::Label>("DAT files", ui::TextRole::caption);
@@ -219,6 +240,16 @@ void ConvertImagePage::build() {
     losses_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
     losses_->set_wrap(true);
 
+    // A DMG output can be encrypted with AES-256. The row shows for the DMG outputs.
+    encrypt_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    encrypt_row_->set_align(ui::Align::center);
+    auto& encrypt_caption = encrypt_row_->emplace<ui::Label>("Encrypt", ui::TextRole::caption);
+    encrypt_caption.set_fixed_size({96, 0});
+    encrypt_field_ =
+        &encrypt_row_->emplace<ui::TextField>("", "A password encrypts the DMG with AES-256 (empty: none)");
+    encrypt_field_->set_masked(true);
+    encrypt_field_->set_flex(1);
+
     auto& output_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     output_row.set_align(ui::Align::center);
     output_field_ = &output_row.emplace<ui::TextField>("", "Output file");
@@ -254,7 +285,7 @@ void ConvertImagePage::wait_for_worker() {
 }
 
 /// Reads the image on the worker thread. A conversion in progress keeps the image.
-void ConvertImagePage::open_image(const std::filesystem::path& image) {
+void ConvertImagePage::open_image(const std::filesystem::path& image, std::string password) {
     if (state_ == State::converting || state_ == State::reading) {
         return;
     }
@@ -262,10 +293,43 @@ void ConvertImagePage::open_image(const std::filesystem::path& image) {
     set_state(State::reading);
     show_notice(ui::NoticeKind::info, "Reading the image", "The sessions, the tracks and the files");
     // The plan for a BIN/CUE output keeps all tracks, so an image without a data track opens too.
-    run_worker([this, image] {
-        auto plan = plan_image_convert(image, ImageOutput::bin_cue);
-        post_([this, image, plan = std::move(plan)]() mutable { apply_plan(image, std::move(plan)); });
+    run_worker([this, image, password = std::move(password)] {
+        auto plan = plan_image_convert(image, ImageOutput::bin_cue, password);
+        // Ask for a password only when the image needs one: a wrong password and a missing one look the same.
+        const bool locked =
+            !plan.ok() && plan.error().code == ErrorCode::invalid_argument && fs::image_needs_password(image);
+        post_([this, image, password, locked, plan = std::move(plan)]() mutable {
+            if (locked) {
+                ask_password(image, !password.empty());
+                return;
+            }
+            password_ = plan.ok() ? password : std::string();
+            apply_plan(image, std::move(plan));
+        });
     });
+}
+
+/// Opens the image of the field with the password.
+void ConvertImagePage::unlock(const std::string& password) {
+    if (!image_field_->text().empty() && !password.empty()) {
+        open_image(path_from_utf8(image_field_->text()), password);
+    }
+}
+
+/// Keeps the password of the output.
+void ConvertImagePage::set_output_password(const std::string& password) {
+    encrypt_field_->set_text(password);
+}
+
+/// Closes the image and shows the password row.
+void ConvertImagePage::ask_password(const std::filesystem::path& image, bool wrong) {
+    apply_plan(image, fail(ErrorCode::invalid_argument, "The image is encrypted"));
+    image_field_->set_text(path_to_utf8(image));
+    password_field_->set_text("");
+    password_row_->set_visible(true);
+    root_.set_focus(password_field_);
+    show_notice(ui::NoticeKind::warning, wrong ? "The password is wrong" : "This image is encrypted",
+                "Type the password of the image, then select Unlock.");
 }
 
 /// Keeps the image, fills the table, suggests an output file next to the input, and shows the losses.
@@ -275,6 +339,7 @@ void ConvertImagePage::apply_plan(std::filesystem::path image, Result<ImageConve
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
     if (!plan.ok()) {
+        password_row_->set_visible(false);
         plan_.reset();
         image_.clear();
         facts_->set_text("No image is open.");
@@ -286,6 +351,7 @@ void ConvertImagePage::apply_plan(std::filesystem::path image, Result<ImageConve
                     plan.error().message);
         return;
     }
+    password_row_->set_visible(false);
     image_ = std::move(image);
     plan_ = std::move(plan).value();
     facts_->set_text(describe_image(*plan_));
@@ -376,6 +442,10 @@ void ConvertImagePage::start_convert() {
     settings.format = output();
     settings.checksums = checksums();
     settings.overwrite = overwrite_box_->checked();
+    settings.password = password_;
+    if (is_dmg_output(settings.format)) {
+        settings.output_password = encrypt_field_->text();
+    }
     if (!image_output_from_path(settings.output).has_value()) {
         settings.output.replace_extension(image_output_extension(settings.format));
         output_field_->set_text(path_to_utf8(settings.output));
@@ -457,14 +527,14 @@ void ConvertImagePage::start_check() {
             root_.context().invalidate();
         });
     };
-    run_worker([this, image = image_, dats = split_paths(dat_field_->text()), progress] {
+    run_worker([this, image = image_, password = password_, dats = split_paths(dat_field_->text()), progress] {
         auto check = [&]() -> Result<DiscCheck> {
             auto read = read_dats(dats);
             if (!read.ok()) {
                 return read.error();
             }
             const DatIndex index(std::move(read.value()));
-            return check_disc_image(image, {}, index, progress, &cancel_);
+            return check_disc_image(image, {}, index, progress, &cancel_, password);
         }();
         post_([this, check = std::move(check), had_dats = !dats.empty()]() mutable {
             apply_check(std::move(check));
@@ -652,6 +722,10 @@ void ConvertImagePage::set_state(State state) {
     overwrite_box_->set_enabled(idle);
     output_field_->set_enabled(idle);
     output_button_->set_enabled(idle);
+    password_field_->set_enabled(idle);
+    unlock_button_->set_enabled(idle);
+    encrypt_field_->set_enabled(idle && fs::dmg_encryption_available());
+    encrypt_row_->set_visible(is_dmg_output(output()));
     cancel_button_->set_enabled(state == State::converting || state == State::checking);
     convert_button_->set_enabled(can_convert());
     relayout();

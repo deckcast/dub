@@ -5,6 +5,8 @@
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 
 #include <gtest/gtest.h>
 
@@ -173,6 +175,49 @@ TEST(ImageConvert, WritesTheDataTrack) {
         ASSERT_TRUE(other.value()->read_raw(7, 1, raw).ok());
         EXPECT_EQ(raw, s7);
     }
+}
+
+/// Writes an encrypted DMG, opens it only with the password, and converts it back to an ISO file with the password.
+TEST(ImageConvert, EncryptsAndOpensDmg) {
+    if (!fs::dmg_encryption_available()) {
+        GTEST_SKIP() << "This build has no AES";
+    }
+    const TestDir dir;
+    const auto cue = make_disc(dir.path());
+    ImageConvertSettings settings;
+    settings.input = cue;
+    settings.output = dir.path() / "secret.dmg";
+    settings.format = ImageOutput::dmg;
+    settings.output_password = "open sesame";
+    settings.output_key_bits = 128;
+    auto written = convert_image(settings);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    EXPECT_TRUE(fs::image_needs_password(settings.output));
+
+    auto refused = plan_image_convert(settings.output, ImageOutput::iso);
+    ASSERT_FALSE(refused.ok());
+    EXPECT_EQ(refused.error().code, ErrorCode::invalid_argument);
+    EXPECT_FALSE(plan_image_convert(settings.output, ImageOutput::iso, "wrong").ok());
+
+    ImageConvertSettings back;
+    back.input = settings.output;
+    back.output = dir.path() / "back.iso";
+    back.format = ImageOutput::iso;
+    back.password = "open sesame";
+    auto iso = convert_image(back);
+    ASSERT_TRUE(iso.ok()) << iso.error().message;
+    const auto bytes = read_file(back.output);
+    const auto s7 = data_sector(7);
+    ASSERT_GE(bytes.size(), usize{8} * 2048);
+    EXPECT_TRUE(std::equal(s7.begin() + 16, s7.begin() + 16 + 2048, bytes.begin() + 7 * 2048));
+
+    // Only a DMG output can be encrypted, with a key of 128 or 256 bits.
+    back.output = dir.path() / "back2.iso";
+    back.output_password = "pw";
+    EXPECT_EQ(convert_image(back).error().code, ErrorCode::invalid_argument);
+    settings.output = dir.path() / "secret2.dmg";
+    settings.output_key_bits = 192;
+    EXPECT_EQ(convert_image(settings).error().code, ErrorCode::invalid_argument);
 }
 
 /// Writes the data track as each compressed ISO and virtual disk, and reads each one back with the extension that

@@ -4,6 +4,8 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/dmg.hpp>
 
 #include <gtest/gtest.h>
 
@@ -219,6 +221,48 @@ TEST(ConvertImagePage, ChecksTheTracksAgainstADat) {
     EXPECT_FALSE(page.last_check().has_value());
     EXPECT_NE(page.notice_text().find("The check failed"), std::string::npos) << page.notice_text();
     EXPECT_EQ(page.state(), ConvertImagePage::State::ready);
+}
+
+/// Checks that the page writes an encrypted DMG, asks for the password when it opens it, refuses a wrong password,
+/// and opens the image with the right one.
+TEST(ConvertImagePage, EncryptsAndUnlocksADmg) {
+    if (!fs::dmg_encryption_available()) {
+        GTEST_SKIP() << "This build has no AES";
+    }
+    Fixture f;
+    ConvertImagePage page(f.root, f.shell, f.posts.poster(), f.settings);
+    f.open(page, make_disc(f.dir.path(), true));
+    ASSERT_EQ(page.state(), ConvertImagePage::State::ready) << page.notice_text();
+    page.choose_output(ImageOutput::dmg);
+    page.set_output_password("open sesame");
+    ASSERT_TRUE(page.can_convert());
+    f.convert(page);
+    ASSERT_TRUE(page.last_report().has_value()) << page.notice_text();
+    const auto dmg = page.last_report()->files.front();
+    EXPECT_TRUE(fs::image_needs_password(dmg));
+
+    f.open(page, dmg);
+    EXPECT_EQ(page.state(), ConvertImagePage::State::empty);
+    EXPECT_TRUE(page.asks_password());
+    EXPECT_NE(page.notice_text().find("encrypted"), std::string::npos) << page.notice_text();
+
+    page.unlock("wrong");
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_TRUE(page.asks_password());
+    EXPECT_NE(page.notice_text().find("wrong"), std::string::npos) << page.notice_text();
+
+    page.unlock("open sesame");
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_FALSE(page.asks_password());
+    ASSERT_EQ(page.state(), ConvertImagePage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.track_model().row_count(), 1U);
+
+    // The open password goes to the conversion of the encrypted image.
+    page.choose_output(ImageOutput::iso);
+    f.convert(page);
+    EXPECT_TRUE(page.last_report().has_value()) << page.notice_text();
 }
 
 /// Checks that an image without a data track cannot go to an ISO file, and that a file that is not an image gives a

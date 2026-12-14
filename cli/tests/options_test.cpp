@@ -516,6 +516,16 @@ TEST(Options, Convert) {
     EXPECT_TRUE(o.value().convert.checksums.has(ChecksumKind::md5));
     EXPECT_TRUE(o.value().convert.checksums.has(ChecksumKind::sha1));
     EXPECT_FALSE(o.value().convert.checksums.has(ChecksumKind::sha256));
+    o = parse_options({"convert", "a.dmg", "b.dmg", "--password", "old", "--new-password", "new", "--aes", "128"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().convert.password, "old");
+    EXPECT_EQ(o.value().convert.output_password, "new");
+    EXPECT_EQ(o.value().convert.output_key_bits, 128U);
+    EXPECT_FALSE(parse_options({"convert", "a.iso", "b.dmg", "--aes", "192"}).ok());
+    EXPECT_FALSE(parse_options({"convert", "a.iso", "b.dmg", "--new-password", ""}).ok());
+    o = parse_options({"files", "a.dmg", "--password", "pw"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().browse.password, "pw");
     o = parse_options({"convert", "a.iso", "b.DMG", "--checksums"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_EQ(o.value().convert.format, ImageOutput::dmg);
