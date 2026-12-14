@@ -8,7 +8,7 @@ When a database is connected, Dub adds the files after a rip to the music librar
 
 | Data | Where | Contents |
 | --- | --- | --- |
-| Tracks | The library tables of core (`dc_library`) | One track for each output file, with the tags of the file. A second rip of the same files reads the tags again and keeps the rating, the colour and the plays |
+| Tracks | The library tables of core (`dc_library`) | One track for each output file, with the tags of the file. A second rip of the same files reads the tags again and keeps the rating, the colour and the play statistics of each program |
 | Rips | The table `dub_rip` | One row for each rip: the time, the MusicBrainz disc ID, the AccurateRip disc identity, the release, the album, the drive, the read offset, the gap mode, the CUE sheet, the log and the result |
 | Rip tracks | The table `dub_rip_track` | One row for each track of a rip: the library track, the file, the copy CRC, the file CRC, the AccurateRip checksums and confidence, the suspicious sectors, the extra reads, the peak, the encode error, the HDCD summary (empty when the track has no HDCD) and the decoded 24-bit file |
 | Changes | The change log of core (`dc_change`) | A change for each library track and for each rip, with the origin `dub` |
