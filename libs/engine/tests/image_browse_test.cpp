@@ -14,6 +14,7 @@
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
+#include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
@@ -26,6 +27,7 @@
 #include <vector>
 
 #include "emulated_burner.hpp"
+#include "exfat_image.hpp"
 #include "hfs_image.hpp"
 #include "test_dir.hpp"
 
@@ -640,6 +642,180 @@ TEST(ImageBrowser, OpensAFatVolumeWithoutPartitions) {
     auto readme = browser.value()->stat("/README.TXT");
     ASSERT_TRUE(readme.ok()) << readme.error().message;
     EXPECT_EQ(readme.value().size, files.readme.size());
+}
+
+/// The first sector of the NTFS partition and of the exFAT partition of the second test disk, and their sectors.
+constexpr u32 kNtfsStart = 2048;
+constexpr u32 kNtfsSectors = 32768;
+constexpr u32 kExfatStart = kNtfsStart + kNtfsSectors;
+constexpr u32 kExfatSectors = 16384;
+
+/// Writes the test files to an NTFS volume with the label "NTFS TEST" at a byte offset of the drive.
+void write_ntfs_files(fs::RawDrive& drive, u64 offset, u64 bytes, const TestFiles& files, u32 hidden_sectors) {
+    /// Gives the reader of a file.
+    const auto reader = [](const std::vector<u8>& data) {
+        /// Copies bytes of the file.
+        return [&data](u64 at, std::span<u8> out) -> Result<void> {
+            std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(at), out.size(), out.begin());
+            return {};
+        };
+    };
+    std::vector<fs::FatNode> nodes{
+        {"Documents/Quarterly report 2026.pdf", false, files.report.size(), {}, reader(files.report)},
+        {"Documents/Photos/beach.jpg", false, files.photo.size(), {}, reader(files.photo)},
+        {"README.TXT", false, files.readme.size(), {}, reader(files.readme)},
+    };
+    fs::NtfsOptions options;
+    options.label = "NTFS TEST";
+    options.hidden_sectors = hidden_sectors;
+    auto written = fs::write_ntfs(drive, offset, bytes, nodes, options);
+    EXPECT_TRUE(written.ok()) << written.error().message;
+}
+
+/// Makes an exFAT volume of 8 MiB with the label "EXFAT TEST", the folder Documents with the report, and README.TXT.
+std::vector<u8> make_exfat(const TestFiles& files) {
+    fs::test::ExfatImage img(kExfatSectors);
+    std::vector<u8> root(32, 0);
+    root[0] = 0x83;
+    const std::u16string label = u"EXFAT TEST";
+    root[1] = static_cast<u8>(label.size());
+    for (usize i = 0; i < label.size(); ++i) {
+        root[2 + 2 * i] = static_cast<u8>(label[i]);
+    }
+    constexpr u32 kCluster = fs::test::ExfatImage::kCluster;
+    const auto report_clusters = static_cast<u32>((files.report.size() + kCluster - 1) / kCluster);
+    const u32 report_at = img.allocate(report_clusters, false);
+    img.write_data(report_at, files.report, false);
+    const auto report = fs::test::ExfatImage::entry_set(u"Quarterly report 2026.pdf", 0x20, report_at,
+                                                        files.report.size(), files.report.size(), true);
+    const u32 documents_at = img.allocate(1, false);
+    img.write_data(documents_at, report, false);
+    const auto documents = fs::test::ExfatImage::entry_set(u"Documents", 0x10, documents_at, kCluster, kCluster, true);
+    root.insert(root.end(), documents.begin(), documents.end());
+    const u32 readme_at = img.allocate(1, false);
+    img.write_data(readme_at, files.readme, false);
+    const auto readme =
+        fs::test::ExfatImage::entry_set(u"README.TXT", 0x20, readme_at, files.readme.size(), files.readme.size(), true);
+    root.insert(root.end(), readme.begin(), readme.end());
+    std::copy(root.begin(), root.end(), img.bytes.begin() + static_cast<std::ptrdiff_t>(img.cluster_at(4)));
+    return img.bytes;
+}
+
+/// Makes a hard disk with an MBR: partition 1 (16 MiB, type 07h) has NTFS, partition 2 (8 MiB, type 07h) has exFAT.
+fs::MemoryDrive make_ntfs_exfat_disk(const TestFiles& files) {
+    fs::MemoryDrive drive(u64{kExfatStart + kExfatSectors + 2048} * 512);
+    write_ntfs_files(drive, u64{kNtfsStart} * 512, u64{kNtfsSectors} * 512, files, kNtfsStart);
+    const auto exfat = make_exfat(files);
+    std::copy(exfat.begin(), exfat.end(), drive.bytes().begin() + std::ptrdiff_t{kExfatStart} * 512);
+    const std::array<fs::MbrPartition, 2> parts{{
+        {0x07, false, kNtfsStart, kNtfsSectors},
+        {0x07, false, kExfatStart, kExfatSectors},
+    }};
+    auto sector = fs::make_mbr(parts, fs::no_bios_boot_code(), 0x2026);
+    EXPECT_TRUE(sector.ok());
+    std::copy(sector.value().begin(), sector.value().end(), drive.bytes().begin());
+    return drive;
+}
+
+/// Checks the files of an open browser: Documents with the report, and README.TXT (and the label).
+void expect_test_files(ImageBrowser& b, const TestFiles& files, const std::string& label, const std::string& name) {
+    EXPECT_EQ(b.info().label, label) << name;
+    auto root = b.list("/");
+    ASSERT_TRUE(root.ok()) << name << ": " << root.error().message;
+    ASSERT_EQ(root.value().size(), 2U) << name;
+    EXPECT_EQ(root.value()[0].name, "Documents") << name;
+    EXPECT_TRUE(root.value()[0].folder) << name;
+    EXPECT_EQ(root.value()[1].name, "README.TXT") << name;
+    EXPECT_EQ(root.value()[1].size, files.readme.size()) << name;
+    std::vector<u8> report(files.report.size());
+    auto n = b.read("/Documents/Quarterly report 2026.pdf", 0, report);
+    ASSERT_TRUE(n.ok()) << name << ": " << n.error().message;
+    EXPECT_EQ(n.value(), files.report.size()) << name;
+    EXPECT_EQ(report, files.report) << name;
+}
+
+/// Opens the NTFS and the exFAT partition of a VHD and an E01 of a hard disk, and extracts their files.
+TEST(ImageBrowser, OpensTheNtfsAndExfatPartitionsOfAHardDisk) {
+    TestDir dir;
+    const TestFiles files;
+    auto drive = make_ntfs_exfat_disk(files);
+    fs::MemorySource disk(drive.bytes(), 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "disk.vhd", disk, vhd).ok());
+    ASSERT_TRUE(fs::write_ewf(dir.path() / "disk.E01", disk).ok());
+
+    for (const char* name : {"disk.vhd", "disk.E01"}) {
+        auto first = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(first.ok()) << name << ": " << first.error().message;
+        const auto& info = first.value()->info();
+        EXPECT_EQ(info.partition, 1) << name;
+        EXPECT_EQ(info.file_system, BrowseFileSystem::ntfs) << name;
+        ASSERT_EQ(info.partitions.size(), 2U) << name;
+        EXPECT_EQ(info.partitions[0].file_system, "NTFS") << name;
+        EXPECT_TRUE(info.partitions[0].readable) << name;
+        EXPECT_EQ(info.partitions[1].file_system, "exFAT") << name;
+        EXPECT_TRUE(info.partitions[1].readable) << name;
+        expect_test_files(*first.value(), files, "NTFS TEST", name);
+
+        BrowseOptions options;
+        options.partition = 2;
+        auto second = open_image_browser(dir.path() / name, options);
+        ASSERT_TRUE(second.ok()) << name << ": " << second.error().message;
+        EXPECT_EQ(second.value()->info().partition, 2) << name;
+        EXPECT_EQ(second.value()->info().file_system, BrowseFileSystem::exfat) << name;
+        EXPECT_STREQ(to_string(second.value()->info().file_system), "exFAT");
+        expect_test_files(*second.value(), files, "EXFAT TEST", name);
+
+        const auto out = dir.path() / (std::string(name) + "-out");
+        auto extracted = first.value()->extract("/", out);
+        ASSERT_TRUE(extracted.ok()) << extracted.error().message;
+        EXPECT_EQ(extracted.value().files, 3U) << name;
+        EXPECT_EQ(read_file(out / "Documents" / "Photos" / "beach.jpg"), files.photo) << name;
+    }
+}
+
+/// Opens an NTFS volume and an exFAT volume without a partition table, and names a damaged NTFS partition.
+TEST(ImageBrowser, OpensNtfsAndExfatVolumesWithoutPartitions) {
+    TestDir dir;
+    const TestFiles files;
+    fs::MemoryDrive ntfs(u64{kNtfsSectors} * 512);
+    write_ntfs_files(ntfs, 0, ntfs.size(), files, 0);
+    const auto exfat = make_exfat(files);
+    fs::MemorySource ntfs_source(ntfs.bytes(), 512);
+    fs::MemorySource exfat_source(exfat, 512);
+    fs::VirtualDiskOptions vhd;
+    vhd.format = fs::VirtualDiskFormat::vhd;
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "ntfs.vhd", ntfs_source, vhd).ok());
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "exfat.vhd", exfat_source, vhd).ok());
+
+    auto a = open_image_browser(dir.path() / "ntfs.vhd");
+    ASSERT_TRUE(a.ok()) << a.error().message;
+    EXPECT_TRUE(a.value()->info().partitions.empty());
+    EXPECT_EQ(a.value()->info().file_system, BrowseFileSystem::ntfs);
+    expect_test_files(*a.value(), files, "NTFS TEST", "ntfs.vhd");
+    auto b = open_image_browser(dir.path() / "exfat.vhd");
+    ASSERT_TRUE(b.ok()) << b.error().message;
+    EXPECT_TRUE(b.value()->info().partitions.empty());
+    EXPECT_EQ(b.value()->info().file_system, BrowseFileSystem::exfat);
+    expect_test_files(*b.value(), files, "EXFAT TEST", "exfat.vhd");
+
+    // A disk whose NTFS boot sector has no cluster size: the list names NTFS, and the exFAT partition opens first.
+    auto disk = make_ntfs_exfat_disk(files);
+    disk.bytes()[usize{kNtfsStart} * 512 + 13] = 0;
+    fs::MemorySource damaged(disk.bytes(), 512);
+    ASSERT_TRUE(fs::write_virtual_disk(dir.path() / "damaged.vhd", damaged, vhd).ok());
+    auto c = open_image_browser(dir.path() / "damaged.vhd");
+    ASSERT_TRUE(c.ok()) << c.error().message;
+    EXPECT_EQ(c.value()->info().partition, 2);
+    EXPECT_EQ(c.value()->info().partitions[0].file_system, "NTFS");
+    EXPECT_FALSE(c.value()->info().partitions[0].readable);
+    BrowseOptions options;
+    options.partition = 1;
+    auto d = open_image_browser(dir.path() / "damaged.vhd", options);
+    ASSERT_FALSE(d.ok());
+    EXPECT_EQ(d.error().code, ErrorCode::unsupported);
+    EXPECT_NE(d.error().message.find("NTFS"), std::string::npos) << d.error().message;
 }
 
 }  // namespace

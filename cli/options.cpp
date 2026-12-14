@@ -273,7 +273,7 @@ std::string usage() {
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
            "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
            "  --partition N        Open partition N of a hard disk image (default: the first partition with\n"
-           "                       FAT or HFS)\n"
+           "                       FAT, NTFS, exFAT or HFS)\n"
            "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
            "                       Without it, Dub asks for the password when the image needs one\n"
            "  --recursive, -r      files: also list the folders below\n"
