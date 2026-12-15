@@ -16,6 +16,7 @@
 | `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
+| `cd-project INPUT...` | Opens a CD mastering project, a CUE sheet or audio files. Shows the track list and the disc check, then exports a DDP fileset or WAV and CUE, and saves the project. See [CD projects](#cd-projects) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `build PATH...` | Makes a data image (`.iso` or `.udf`) from files and folders, with ISO 9660, Joliet and UDF. See [Data images](#data-images) |
 | `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
@@ -123,6 +124,32 @@ HDCD: 56 codes, gain down to -6.0 dB, decoder difference -107.4 dBFS RMS, -93.8 
 The decoder difference is small but not 0: the 20-bit noise floor, the first 47 samples before the first code, the gain ramps and the top of peak extension. "Without a decoder" is the loudness on a normal CD player, which is higher for a quiet master. Each track must be 4 s or longer. The exit status is 2 when the limiter could not reach the loudness, when the DDP conversion clipped samples, or when the HDCD check found a problem.
 
 For example: `deckcast-dub-cli master 01.flac 02.flac --hdcd --out master --ddp master/ddp`.
+
+### CD projects
+
+`deckcast-dub-cli cd-project INPUT...` opens a CD mastering project (milestone 6). The input is one of these:
+
+- one project file (`.dubcd`). The program decodes its media files. Relative paths are relative to the folder of the project file.
+- one CUE sheet. The program decodes each FILE and makes the timeline from the sheet: the tracks, the pauses (INDEX 00 and PREGAP), INDEX 02 and up, the text, the ISRCs, the catalogue number and the flags.
+- audio files (also DSF and DSDIFF). Each file goes after the last file, with the pause between them, and gets a track marker. The title and the performer come from the tags.
+
+The program writes the track list (number, start, length, pause, indexes, ISRC, title and performer) and "Project Time Remaining". Then it writes each error and warning of the Red Book check. It uses `--quiet`, and these options:
+
+| Option | Meaning |
+| --- | --- |
+| `--ddp DIR` | Write a DDP 2.00 fileset with the PQ sheet |
+| `--wav DIR` | Write one 16-bit WAV file and a CUE sheet. `--name` gives their name (default `disc`) |
+| `--save FILE` | Save the project. Media files in the folder of the project, or below it, get relative paths |
+| `--time-format F` | The time format of the track list: `cd-time` (default), `smpte-24`, `smpte-25`, `smpte-2997-nd`, `smpte-2997-df`, `smpte-30`, `samples`, `seconds` or `time` |
+| `--cd-minutes N` | The target disc length, 1 to 99 minutes (default: 74) |
+| `--pause S` | The pause between audio files, in seconds (default: 2) |
+| `--master-lufs N` | Run the mastering chain of core over the whole program before the export, to this loudness (-30 to -5 LUFS) |
+| `--hdcd` | With `--master-lufs`: HDCD in place of the 16-bit dither |
+| `--no-clip-check` | Export also when the clip check finds clips |
+
+Before an export, the program checks the program for clips: 3 full-scale samples in a row. A clip stops the export, unless `--no-clip-check` is set or the mastering chain runs. A disc with errors is not exported. The exit status is 2 when the disc has errors.
+
+For example: `deckcast-dub-cli cd-project 01.flac 02.flac --pause 1 --save album.dubcd --ddp ddp`.
 
 ### Audio CDs from a CUE sheet
 
