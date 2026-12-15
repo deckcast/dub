@@ -32,6 +32,7 @@
 #include "deckcast/dub/audio_convert.hpp"
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
+#include "deckcast/dub/cd_project.hpp"
 #include "deckcast/dub/checksum_files.hpp"
 #include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/dat_verify.hpp"
@@ -196,6 +197,39 @@ void BM_MasterCd10Seconds(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 441000);
 }
 BENCHMARK(BM_MasterCd10Seconds)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Opens a CD project from a 10-second WAV file and exports it as a DDP fileset: the decode, the clip check, the
+/// render, the dither and the fileset.
+void BM_CdProjectDdp10Seconds(benchmark::State& state) {
+    BenchDir dir("dub_bench_cd_project");
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    audio.samples.resize(441000 * 2);
+    for (usize i = 0; i < audio.samples.size(); ++i) {
+        audio.samples[i] = 0.1F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.0123));
+    }
+    const auto input = dir.path() / "in.wav";
+    if (!dc::formats::write_wav(input, audio, dc::formats::SampleFormat::int16).ok()) {
+        state.SkipWithError("Cannot write the input");
+        return;
+    }
+    for (auto _ : state) {
+        dub::CdProject project;
+        if (!project.append_files({input}).ok()) {
+            state.SkipWithError("Cannot add the input");
+            return;
+        }
+        auto report = project.export_ddp(dir.path() / "ddp");
+        if (!report.ok()) {
+            state.SkipWithError(report.error().message.c_str());
+            return;
+        }
+        benchmark::DoNotOptimize(report);
+    }
+    state.SetItemsProcessed(state.iterations() * 441000);
+}
+BENCHMARK(BM_CdProjectDdp10Seconds)->Unit(benchmark::kMillisecond);
 
 /// Finds HDCD in 10 seconds of CD audio with HDCD codes, in blocks of 26 sectors as the rip gives them.
 void BM_HdcdScan10Seconds(benchmark::State& state) {

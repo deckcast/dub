@@ -179,6 +179,32 @@ TEST(Options, MasterCommand) {
     EXPECT_NE(usage().find("master FILE"), std::string::npos);
 }
 
+/// Checks the cd-project command: the inputs, the exports, the time format, the disc length and the mastering.
+TEST(Options, CdProjectCommand) {
+    auto o = parse_options(
+        {"cd-project", "a.flac",  "b.wav",  "--ddp",         "ddp",           "--wav",         "out",
+         "--name",     "Album",   "--save", "p.dubcd",       "--time-format", "smpte-2997-df", "--cd-minutes",
+         "80",         "--pause", "1",      "--master-lufs", "-16",           "--hdcd",        "--no-clip-check"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    const auto& c = o.value().cd_project;
+    EXPECT_EQ(o.value().command, Command::cd_project);
+    ASSERT_EQ(c.inputs.size(), 2U);
+    EXPECT_EQ(c.ddp_dir, std::filesystem::path("ddp"));
+    EXPECT_EQ(c.wav_dir, std::filesystem::path("out"));
+    EXPECT_EQ(c.wav_name, "Album");
+    EXPECT_EQ(c.save, std::filesystem::path("p.dubcd"));
+    EXPECT_EQ(c.time_format, mastering::TimeFormat::smpte_2997_df);
+    EXPECT_EQ(c.cd_minutes, 80);
+    EXPECT_EQ(c.pause_s, 1.0);
+    EXPECT_EQ(c.master_lufs, -16.0);
+    EXPECT_TRUE(c.hdcd);
+    EXPECT_FALSE(c.check_clips);
+    EXPECT_FALSE(parse_options({"cd-project"}).ok());
+    EXPECT_FALSE(parse_options({"cd-project", "a.dubcd", "--time-format", "frames"}).ok());
+    EXPECT_FALSE(parse_options({"cd-project", "a.dubcd", "--cd-minutes", "100"}).ok());
+    EXPECT_NE(usage().find("cd-project INPUT"), std::string::npos);
+}
+
 /// Checks the burn command: the CUE sheet, the copies, the speed, the test write, the write offset and the CD-TEXT.
 TEST(Options, BurnCommand) {
     auto o = parse_options({"burn", "album.cue", "--drive", "/dev/sr1", "--copies", "3", "--write-speed", "16",

@@ -10,6 +10,7 @@
 #include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/cd_copy.hpp>
+#include <deckcast/dub/cd_project.hpp>
 #include <deckcast/dub/checksum_files.hpp>
 #include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
@@ -77,12 +78,14 @@
 
 using dc::f64;
 using dc::s32;
+using dc::s64;
 using dc::u16;
 using dc::usize;
 
 namespace {
 
 namespace dub = dc::dub;
+namespace mastering = dc::mastering;
 
 /// Set by Ctrl+C: the rip stops at the next block.
 std::atomic<bool> g_cancel{false};
@@ -813,6 +816,128 @@ int run_photo_cd(const dub::cli::Options& o) {
         }
     }
     return damaged ? 2 : 0;
+}
+
+/// Gives the name extension of a path in lower case, for example ".cue".
+std::string lower_extension(const std::filesystem::path& p) {
+    auto e = p.extension().string();
+    for (auto& ch : e) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return e;
+}
+
+/// Opens a CD mastering project (a project file, a CUE sheet or audio files), shows its track list and
+/// the disc check, then exports and saves it as the options ask.
+int run_cd_project(const dub::cli::Options& o) {
+    const auto& c = o.cd_project;
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rLoading: %3.0f%%", p * 100.0); };
+    }
+    std::signal(SIGINT, on_interrupt);
+    dub::CdProject project;
+    dc::Result<void> loaded;
+    if (c.inputs.size() == 1 && lower_extension(c.inputs[0]) == dub::kCdProjectExtension) {
+        auto opened = dub::CdProject::open(c.inputs[0], progress, &g_cancel);
+        if (opened.ok()) {
+            project = std::move(opened).value();
+        } else {
+            loaded = opened.error();
+        }
+    } else {
+        auto disc = project.timeline().disc();
+        if (c.pause_s) {
+            disc.default_pause = static_cast<s64>(*c.pause_s * 75.0 + 0.5);
+        }
+        if (auto r = project.timeline().set_disc(disc); !r.ok()) {
+            loaded = r.error();
+        } else if (c.inputs.size() == 1 && lower_extension(c.inputs[0]) == ".cue") {
+            loaded = project.import_cue(c.inputs[0], progress, &g_cancel);
+        } else {
+            loaded = project.append_files(c.inputs, progress, &g_cancel);
+        }
+    }
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!loaded.ok()) {
+        note("deckcast-dub-cli: " + loaded.error().message);
+        return 1;
+    }
+    if (c.cd_minutes) {
+        auto disc = project.timeline().disc();
+        disc.cd_minutes = *c.cd_minutes;
+        (void)project.timeline().set_disc(disc);
+    }
+    std::printf("%s", dub::format_track_list(project, c.time_format).c_str());
+    std::printf("%s\n", project.time_remaining_text().c_str());
+    bool errors = false;
+    for (const auto& issue : mastering::check_disc(project.timeline().state())) {
+        const bool error = issue.level == mastering::DiscIssueLevel::error;
+        errors = errors || error;
+        note(std::string(error ? "Error: " : "Warning: ") + issue.message);
+    }
+    if (c.save) {
+        if (auto r = project.save(*c.save); !r.ok()) {
+            note("deckcast-dub-cli: " + r.error().message);
+            return 1;
+        }
+        std::printf("%s\n", c.save->string().c_str());
+    }
+    if (!c.ddp_dir && !c.wav_dir) {
+        return errors ? 2 : 0;
+    }
+    if (errors) {
+        note("deckcast-dub-cli: the disc has errors, so it was not exported");
+        return 2;
+    }
+    mastering::DiscExportOptions options;
+    options.check_clips = c.check_clips;
+    if (c.master_lufs) {
+        mastering::MasteringSettings m;
+        m.target_lufs = *c.master_lufs;
+        m.cd_encoding = c.hdcd ? mastering::CdEncoding::hdcd : mastering::CdEncoding::dither;
+        options.audio.master = m;
+    }
+    std::function<bool(f64)> export_progress = [&o](f64 p) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\rExporting: %3.0f%%", p * 100.0);
+        }
+        return !g_cancel.load();
+    };
+    /// Prints the result of one export.
+    const auto finish = [&](const dc::Result<mastering::DiscExportReport>& r) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!r.ok()) {
+            note("deckcast-dub-cli: " + r.error().message);
+            return false;
+        }
+        for (const auto& f : r.value().files) {
+            std::printf("%s\n", f.string().c_str());
+        }
+        if (r.value().mastering) {
+            const auto& m = *r.value().mastering;
+            std::array<char, 160> line{};
+            std::snprintf(line.data(), line.size(), "Loudness %.1f LUFS, true peak %.1f dBTP, gain %+.1f dB",
+                          m.output_lufs, m.output_true_peak_db, m.gain_db);
+            note(line.data());
+            if (m.hdcd) {
+                note(dub::hdcd_check_summary(m));
+            }
+        }
+        return true;
+    };
+    bool ok = true;
+    if (c.ddp_dir) {
+        ok = finish(project.export_ddp(*c.ddp_dir, options, export_progress)) && ok;
+    }
+    if (c.wav_dir && ok) {
+        ok = finish(project.export_wav_cue(*c.wav_dir, c.wav_name, options, export_progress)) && ok;
+    }
+    return ok ? 0 : 1;
 }
 
 /// Masters the audio files to a CD master and writes the files, the loudness and the HDCD check.
@@ -2096,6 +2221,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::rip: return run(options.value());
         case dub::cli::Command::sacd: return run_sacd(options.value());
         case dub::cli::Command::master: return run_master(options.value());
+        case dub::cli::Command::cd_project: return run_cd_project(options.value());
         case dub::cli::Command::photocd: return run_photo_cd(options.value());
         case dub::cli::Command::photocd_make: return run_photo_cd_make(options.value());
         case dub::cli::Command::build: return run_build(options.value());

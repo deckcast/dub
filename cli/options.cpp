@@ -126,6 +126,8 @@ std::string usage() {
            "  sacd IMAGE     Copy the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files\n"
            "  master FILE... Master audio files (also DSF and DSDIFF) to an audio CD: 16-bit WAV files and a\n"
            "                 CUE sheet\n"
+           "  cd-project INPUT...  Open a CD mastering project (.dubcd), a CUE sheet or audio files: show the\n"
+           "                 track list and the disc check, then export or save it\n"
            "  photocd IMAGE  Copy the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac\n"
            "                 file (IMGnnnn.PCD), to PNG or TIFF files\n"
            "  photocd-make PICTURE...  Make a Photo CD disc image (BIN and CUE) from pictures (JPEG, PNG, BMP,\n"
@@ -235,6 +237,18 @@ std::string usage() {
            "  --ddp DIR            Also write a DDP 2.00 fileset with the PQ sheet\n"
            "  --album T            The album title (default: the tag of the first file)\n"
            "  --artist A           The album artist (default: the tag of the first file)\n"
+           "\n"
+           "Options of cd-project (with --quiet):\n"
+           "  --ddp DIR            Write a DDP 2.00 fileset with the PQ sheet\n"
+           "  --wav DIR            Write one WAV file and a CUE sheet (name: --name, default \"disc\")\n"
+           "  --save FILE          Save the project (.dubcd)\n"
+           "  --time-format F      cd-time (default), smpte-24, smpte-25, smpte-2997-nd, smpte-2997-df,\n"
+           "                       smpte-30, samples, seconds or time\n"
+           "  --cd-minutes N       The target disc length, 1 to 99 (default: 74)\n"
+           "  --pause S            The pause between audio files, in seconds (default: 2)\n"
+           "  --master-lufs N      Run the mastering chain to this loudness before the export, -30 to -5\n"
+           "  --hdcd               With --master-lufs: HDCD in place of the 16-bit dither\n"
+           "  --no-clip-check      Export also when the clip check finds clips\n"
            "\n"
            "Options of burn (with --drive and --quiet):\n"
            "  --copies N           The number of discs to write, 1 to 99 (default: 1). Dub opens the tray\n"
@@ -434,6 +448,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.sacd_image = args[1];
         } else if (c == "master") {
             o.command = Command::master;
+        } else if (c == "cd-project") {
+            o.command = Command::cd_project;
         } else if (c == "photocd") {
             o.command = Command::photocd;
             if (args.size() < 2 || args[1].starts_with("-")) {
@@ -645,6 +661,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             if (o.audio_convert.inputs.empty()) {
                 return fail(ErrorCode::invalid_argument, "convert-audio needs one or more audio files");
+            }
+        }
+        if (o.command == Command::cd_project) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.cd_project.inputs.emplace_back(args[i]);
+            }
+            if (o.cd_project.inputs.empty()) {
+                return fail(ErrorCode::invalid_argument, "cd-project needs a project file, a CUE sheet or audio files");
             }
         }
         if (o.command == Command::master) {
@@ -1062,6 +1086,44 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.photo_cd_make.cdi_viewer = false;
         } else if (a == "--stored" && o.command == Command::photocd) {
             o.photo_cd.upright = false;
+        } else if ((a == "--ddp" || a == "--wav" || a == "--save" || a == "--name" || a == "--time-format") &&
+                   o.command == Command::cd_project) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (a == "--ddp") {
+                o.cd_project.ddp_dir = std::filesystem::path(v.value());
+            } else if (a == "--wav") {
+                o.cd_project.wav_dir = std::filesystem::path(v.value());
+            } else if (a == "--save") {
+                o.cd_project.save = std::filesystem::path(v.value());
+            } else if (a == "--name") {
+                o.cd_project.wav_name = v.value();
+            } else {
+                const auto f = mastering::time_format_from_id(v.value());
+                if (!f) {
+                    return fail(ErrorCode::invalid_argument, "--time-format: unknown format " + v.value());
+                }
+                o.cd_project.time_format = *f;
+            }
+        } else if ((a == "--cd-minutes" || a == "--pause" || a == "--master-lufs") &&
+                   o.command == Command::cd_project) {
+            auto n = a == "--cd-minutes" ? number(a, 1, 99) : a == "--pause" ? number(a, 0, 60) : number(a, -30, -5);
+            if (!n.ok()) {
+                return n.error();
+            }
+            if (a == "--cd-minutes") {
+                o.cd_project.cd_minutes = n.value();
+            } else if (a == "--pause") {
+                o.cd_project.pause_s = static_cast<f64>(n.value());
+            } else {
+                o.cd_project.master_lufs = static_cast<f64>(n.value());
+            }
+        } else if (a == "--hdcd" && o.command == Command::cd_project) {
+            o.cd_project.hdcd = true;
+        } else if (a == "--no-clip-check" && o.command == Command::cd_project) {
+            o.cd_project.check_clips = false;
         } else if (a == "--hdcd" && o.command == Command::master) {
             o.master.encoding = mastering::CdEncoding::hdcd;
         } else if (a == "--lufs" && o.command == Command::master) {
