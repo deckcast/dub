@@ -150,10 +150,12 @@ Result<std::vector<u8>> read_imz(const std::filesystem::path& file) {
 
 }  // namespace
 
+/// Compares the extension with ".imz".
 FloppyFileKind floppy_file_kind(const std::filesystem::path& file) {
     return lower_extension(file) == ".imz" ? FloppyFileKind::imz : FloppyFileKind::sectors;
 }
 
+/// Looks for the extension in the list of floppy image extensions.
 bool is_floppy_image_file(const std::filesystem::path& file) {
     static constexpr std::array<std::string_view, 6> kExtensions{".ima", ".img", ".vfd", ".flp", ".dsk", ".imz"};
     const std::string ext = lower_extension(file);
