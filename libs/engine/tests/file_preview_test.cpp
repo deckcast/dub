@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/dub/file_preview.hpp>
+#include <deckcast/formats/synth_sysex.hpp>
 #include <deckcast/formats/sysex.hpp>
 
 #include <algorithm>
@@ -128,11 +129,63 @@ TEST(FilePreview, ListsThePresetsOfASysexFile) {
     bank[100] ^= 1;
     const auto list = preview_presets(bank);
     ASSERT_TRUE(list.ok()) << list.error().message;
-    EXPECT_EQ(list.value().product, "Proteus");
+    EXPECT_EQ(list.value().product, "E-mu Proteus");
+    EXPECT_EQ(list.value().unit, "presets");
     EXPECT_EQ(list.value().count, 64U);
     EXPECT_EQ(list.value().bad_checksums, 1U);
     EXPECT_EQ(list.value().text.substr(0, 42), "064  Sound 0  (bad checksum)\n065  Sound 1\n");
     EXPECT_FALSE(preview_presets(bytes_of("\xF0\x18\x04")).ok());
+}
+
+/// Lists the voices of a Yamaha DX7 bank, and plays the sample of a Sample Dump Standard dump.
+TEST(FilePreview, ListsYamahaVoicesAndSampleDumps) {
+    std::vector<u8> data(4096, 0x10);
+    for (usize n = 0; n < 32; ++n) {
+        const std::string name = "BRASS " + std::to_string(n);
+        for (usize i = 0; i < 10; ++i) {
+            data[n * 128 + 118 + i] = static_cast<u8>(i < name.size() ? name[i] : ' ');
+        }
+    }
+    std::vector<u8> dx7{0xF0, 0x43, 0x00, 0x09, 0x20, 0x00};
+    u32 sum = 0;
+    for (const u8 b : data) {
+        dx7.push_back(b);
+        sum += b;
+    }
+    dx7.push_back(static_cast<u8>((0x80U - (sum & 0x7FU)) & 0x7FU));
+    dx7.push_back(0xF7);
+    EXPECT_EQ(preview_kind("ROM1A.SYX", dx7), PreviewKind::presets);
+    auto voices = preview_presets(dx7);
+    ASSERT_TRUE(voices.ok()) << voices.error().message;
+    EXPECT_EQ(voices.value().product, "Yamaha DX7");
+    EXPECT_EQ(voices.value().unit, "voices");
+    EXPECT_EQ(voices.value().count, 32U);
+    EXPECT_EQ(voices.value().bad_checksums, 0U);
+    EXPECT_EQ(voices.value().text.substr(0, 26), "000  BRASS 0\n001  BRASS 1\n");
+
+    formats::PcmAudio audio;
+    audio.channels = 1;
+    audio.sample_rate = 22050;
+    audio.samples.assign(2205, 0.25F);
+    const auto sds = formats::write_sds_sample(audio, 12, 3).value();
+    EXPECT_EQ(preview_kind("kick.syx", sds), PreviewKind::presets);
+    auto list = preview_presets(sds);
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    EXPECT_EQ(list.value().product, "MIDI Sample Dump Standard");
+    EXPECT_EQ(list.value().unit, "samples");
+    EXPECT_EQ(list.value().text, "Sample 003  · 22.1 kHz · 12-bit · 0.10 s\n");
+    EXPECT_EQ(list.value().first_sample_name, "Sample 3");
+    EXPECT_GT(list.value().first_sample_wav.size(), 44U + 2205 * 2 - 1);
+    // A Korg program dump with its name (model 19h, function 40h; groups of 8 MIDI bytes).
+    const std::vector<u8> korg{0xF0, 0x42, 0x30, 0x19, 0x40, 0x00, 'P', 'i', 'a', 'n', 'o', ' ', '1', 0x00, ' ', 0xF7};
+    auto programs = preview_presets(korg);
+    ASSERT_TRUE(programs.ok()) << programs.error().message;
+    EXPECT_EQ(programs.value().product, "Korg model 19h");
+    EXPECT_EQ(programs.value().text, "Korg model 19h · function 40h · Piano 1\n");
+    // Another maker, by the extension.
+    const auto other = bytes_of("\xF0\x47\x00\x01\xF7");
+    EXPECT_EQ(preview_kind("akai.syx", other), PreviewKind::presets);
+    EXPECT_EQ(preview_presets(other).value().text, "Akai · message\n");
 }
 
 /// Lists the presets and samples of an E4 bank, with the facts of each sample, and makes a WAV file of the first one.

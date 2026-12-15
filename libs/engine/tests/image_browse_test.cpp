@@ -8,6 +8,10 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_convert.hpp>
+#include <deckcast/fs/adfs.hpp>
+#include <deckcast/fs/amiga.hpp>
+#include <deckcast/fs/amiga_track.hpp>
+#include <deckcast/fs/apple2.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -19,6 +23,7 @@
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
 #include <atomic>
@@ -1390,6 +1395,116 @@ TEST(ImageBrowser, OpensACpmDisk) {
     ASSERT_TRUE(all.ok()) << all.error().message;
     EXPECT_EQ(read_file(dir.path() / "out" / "HELLO.TXT"), text);
     EXPECT_EQ(read_file(dir.path() / "out" / "USER 4" / "GAME.BAS"), game);
+}
+
+/// Opens an Amiga disk as an ADF file, as an ADF-sized file with another name, and as an SCP flux image.
+TEST(ImageBrowser, OpensAnAmigaDisk) {
+    TestDir dir;
+    const auto kick = pattern(9000, 3);
+    const std::vector<fs::AmigaNewFile> files{{"Samples", true, {}, ""}, {"Samples/Kick.raw", false, kick, ""}};
+    fs::AdfOptions o;
+    o.label = "Drums";
+    const auto adf = fs::make_adf_image(o, files).value();
+    write_bytes(dir.path() / "drums.adf", adf);
+    write_bytes(dir.path() / "drums.img", adf);
+    std::vector<fs::FluxTrack> tracks;
+    for (u32 t = 0; t < 160; ++t) {
+        std::vector<std::vector<u8>> sectors;
+        for (u32 s = 0; s < 11; ++s) {
+            const auto at = adf.begin() + static_cast<std::ptrdiff_t>((usize{t} * 11 + s) * 512);
+            sectors.emplace_back(at, at + 512);
+        }
+        fs::FluxTrack f;
+        f.sample_freq = fs::kScpBaseClock;
+        f.flux = fs::cells_to_flux(fs::encode_amiga_mfm_track(t, sectors).value(), 2.0, fs::kScpBaseClock);
+        f.index = {0};
+        tracks.push_back(std::move(f));
+    }
+    write_bytes(dir.path() / "drums.scp", fs::encode_scp(tracks, 2, 0x04).value());
+    for (const char* name : {"drums.adf", "drums.img", "drums.scp"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::amiga) << name;
+        EXPECT_STREQ(to_string(b.info().file_system), "Amiga");
+        EXPECT_EQ(b.info().label, "Drums");
+        auto top = b.list("/");
+        ASSERT_TRUE(top.ok()) << top.error().message;
+        ASSERT_EQ(top.value().size(), 1U);
+        EXPECT_EQ(top.value()[0].name, "Samples");
+        const auto out = dir.path() / (std::string("out-") + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "Samples" / "Kick.raw"), kick);
+    }
+}
+
+/// Opens a ProDOS disk as a PO file and as a DSK file, and refuses a DO file without a volume.
+TEST(ImageBrowser, OpensAnAppleIIDisk) {
+    TestDir dir;
+    const auto hello = pattern(700, 8);
+    std::vector<u8> img(fs::kApple2DiskBytes, 0);
+    u8* h = img.data() + 2 * 512 + 4;
+    h[0] = 0xF5;
+    std::copy_n("GAMES", 5, h + 1);
+    h[0x1F] = 0x27;
+    h[0x20] = 0x0D;
+    h[0x23] = 6;
+    h[0x25] = static_cast<u8>(280 & 0xFF);
+    h[0x26] = static_cast<u8>(280 >> 8);
+    u8* e = h + 39;
+    e[0] = 0x25;  // A sapling file of 5 characters.
+    std::copy_n("HELLO", 5, e + 1);
+    e[0x10] = 0x06;
+    e[0x11] = 8;
+    e[0x15] = static_cast<u8>(hello.size() & 0xFF);
+    e[0x16] = static_cast<u8>(hello.size() >> 8);
+    img[8 * 512] = 9;
+    img[8 * 512 + 1] = 10;
+    std::copy_n(hello.begin(), 512, img.begin() + 9 * 512);
+    std::copy(hello.begin() + 512, hello.end(), img.begin() + 10 * 512);
+    write_bytes(dir.path() / "games.po", img);
+    write_bytes(dir.path() / "games.dsk", img);
+    write_bytes(dir.path() / "blank.do", std::vector<u8>(fs::kApple2DiskBytes, 0));
+    for (const char* name : {"games.po", "games.dsk"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::apple2);
+        EXPECT_STREQ(to_string(b.info().file_system), "Apple II");
+        EXPECT_EQ(b.info().label, "GAMES");
+        const auto out = dir.path() / (std::string("out-") + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "HELLO"), hello);
+    }
+    EXPECT_FALSE(open_image_browser(dir.path() / "blank.do").ok());
+}
+
+/// Opens Acorn ADFS disks: an L disk (old map, .adl), an E disk (new map, .adf) and an L disk without the extension,
+/// and extracts the files with their RISC OS names.
+TEST(ImageBrowser, OpensAnAcornAdfsDisk) {
+    TestDir dir;
+    const auto text = pattern(5000, 3);
+    const std::vector<fs::AdfsNewFile> files{
+        {"Games", true, {}, 0xFFD, 0},
+        {"Games/Read.Me", false, text, 0xFFF, 0},
+    };
+    write_bytes(dir.path() / "arcade.adl", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
+    write_bytes(dir.path() / "arcade.img", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
+    write_bytes(dir.path() / "riscos.adf", fs::make_adfs_image(fs::AdfsFormat::e, "Arcade", files).value());
+    for (const char* name : {"arcade.adl", "arcade.img", "riscos.adf"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::adfs) << name;
+        EXPECT_STREQ(to_string(b.info().file_system), "Acorn ADFS");
+        EXPECT_EQ(b.info().label, "Arcade");
+        const auto out = dir.path() / (std::string("out-") + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "Games" / "Read.Me"), text);
+    }
 }
 
 }  // namespace

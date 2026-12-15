@@ -60,6 +60,9 @@ enum class BrowseFileSystem {
     d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
     emu_e4,      ///< The volume of an E-mu E4 sampler (EOS), as on an E-mu library CD-ROM.
     cpm,         ///< A CP/M disk (IBM 8-inch, Amstrad CPC or PCW; see fs::cpm_formats()).
+    amiga,       ///< An Amiga disk (OFS or FFS), as in an ADF image or a flux dump of an Amiga floppy.
+    apple2,      ///< An Apple II disk (DOS 3.3 or ProDOS), as in a DSK, DO, PO or 2MG image.
+    adfs,        ///< An Acorn ADFS disk (BBC Micro, Archimedes, RISC OS), as in an ADF or ADL image.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 
@@ -267,6 +270,10 @@ private:
 
     /// Opens a CP/M disk image (see open_floppy_browser()). It gives not_found when the file is not one.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_cpm_browser(const std::filesystem::path& image);
+    /// Opens an Apple II disk image (DOS 3.3 or ProDOS). It gives not_found for a file that is not one.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_apple2_browser(const std::filesystem::path& image);
+    /// Opens an Acorn ADFS disk image (old map or new map). It gives not_found for a file that is not one.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_adfs_browser(const std::filesystem::path& image);
 
     /// Opens the HFS+ volume of source_ (also inside an HFS wrapper or an Apple partition map), else the HFS volume.
     [[nodiscard]] Result<void> open_hfs_volume();
