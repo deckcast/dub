@@ -23,6 +23,12 @@
 # - FetchContent: only the "-src" and "-subbuild" folders, one entry for each job and each
 #   version of cmake/Dependencies.cmake and cmake/ThorVG.cmake. The "-build" folders are not
 #   kept, because ccache makes them again quickly.
+#
+# Test selection. A pull request runs only the tests of the code that it changes, and of the code that uses
+# it. external/core/tools/ci_select.py reads the CMake code model and the changed files; a new external/core
+# commit counts as the core files that changed. A change that is in no target (for example this file, cmake/*
+# or vcpkg.json) runs all the tests. Each push to main, the nightly run and a manual run run all the tests.
+# See docs/ci-test-selection.md in core.
 name: CI
 
 # Changes that touch only documentation do not run the compiler jobs (project policy).
@@ -39,6 +45,10 @@ on:
       - "docs/**"
       - "**/*.md"
       - "LICENSE"
+  # The nightly run tests all the code, also the code that no pull request changed.
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -87,7 +97,22 @@ jobs:
       CDI_SDK_COMMIT: 19a02fa4fc6a57e182de8c252e9601c7a606ffe2
     steps:
       - uses: actions/checkout@v7
+      - name: Find changes of the CD-i programs
+        id: changes
+        # A pull request checks the CD-i programs only when it changes them, the files that the build makes from
+        # them, or the CI workflow. Each push to main and the nightly run check them always.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(player/|libs/engine/src/(photo_cd_viewer_code|vcd_player_module)\.inc$|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore apt and pip packages
+        if: steps.changes.outputs.run != 'false'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -95,6 +120,7 @@ jobs:
             ~/.cache/pip
           key: m68k-viewer-${{ runner.os }}-v1
       - name: Install the 68000 cross compiler and Unicorn
+        if: steps.changes.outputs.run != 'false'
         run: |
           mkdir -p ~/apt-cache/partial
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update -q
@@ -103,7 +129,7 @@ jobs:
           python3 -m venv ~/viewer-venv
           ~/viewer-venv/bin/pip install -q unicorn==2.1.4
       - name: Save apt and pip packages
-        if: always()
+        if: (always()) && steps.changes.outputs.run != 'false'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -113,38 +139,43 @@ jobs:
       # The VCD player is built with cdi-sdk: the toolchain from the ghcr.io/clang-retro/cdi
       # image (pinned by digest) and libcdi from a pinned cdi-sdk commit.
       - name: Restore the clang-retro toolchain
+        if: steps.changes.outputs.run != 'false'
         id: clang-retro
         uses: actions/cache/restore@v6
         with:
           path: ~/clang-retro
           key: clang-retro-${{ env.CDI_IMAGE_DIGEST }}
       - name: Get the clang-retro toolchain
-        if: steps.clang-retro.outputs.cache-hit != 'true'
+        if: (steps.clang-retro.outputs.cache-hit != 'true') && steps.changes.outputs.run != 'false'
         run: |
           docker pull -q "ghcr.io/clang-retro/cdi@${CDI_IMAGE_DIGEST}"
           id=$(docker create "ghcr.io/clang-retro/cdi@${CDI_IMAGE_DIGEST}")
           docker cp "$id:/opt/clang-retro" ~/clang-retro
           docker rm "$id"
       - name: Save the clang-retro toolchain
-        if: always() && steps.clang-retro.outputs.cache-hit != 'true'
+        if: (always() && steps.clang-retro.outputs.cache-hit != 'true') && steps.changes.outputs.run != 'false'
         uses: actions/cache/save@v6
         with:
           path: ~/clang-retro
           key: clang-retro-${{ env.CDI_IMAGE_DIGEST }}
       - name: Get cdi-sdk
+        if: steps.changes.outputs.run != 'false'
         uses: actions/checkout@v7
         with:
           repository: clang-retro/cdi-sdk
           ref: ${{ env.CDI_SDK_COMMIT }}
           path: .cdi-sdk
       - name: Build the programs and compare
+        if: steps.changes.outputs.run != 'false'
         run: |
           python3 -I player/photocd/build.py
           CLANG_RETRO="$HOME/clang-retro" CDI_SDK="$PWD/.cdi-sdk" python3 -I player/vcd/build.py
           git diff --exit-code -- libs/engine/src/photo_cd_viewer_code.inc libs/engine/src/vcd_player_module.inc
       - name: Run the Photo CD viewer on an emulated 68000
+        if: steps.changes.outputs.run != 'false'
         run: ~/viewer-venv/bin/python -I player/photocd/smoke_test.py
       - name: Run the VCD player on an emulated 68000
+        if: steps.changes.outputs.run != 'false'
         run: ~/viewer-venv/bin/python -I player/vcd/smoke_test.py
 
   build:
@@ -260,18 +291,39 @@ jobs:
             build/${{ matrix.preset }}/_deps/*-subbuild
           key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/DubDependencies.cmake', 'external/core/cmake/*.cmake') }}
 
+      - name: Ask CMake for the code model
+        run: cmake -E make_directory build/${{ matrix.preset }}/.cmake/api/v1/query && cmake -E touch build/${{ matrix.preset }}/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure_args }}
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+      - name: Select the tests
+        id: select
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ ! -f external/core/tools/ci_select.py ]; then echo "The pinned core has no tools/ci_select.py. All the tests run."; exit 0; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
+          "$py" -I external/core/tools/ci_select.py --build build/${{ matrix.preset }} --base "$BASE_SHA" \
+            --ignore 'external/core/.github/*' --ignore 'external/core/tools/*' \
+            --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Test
         shell: bash
+        env:
+          SELECTED: ${{ steps.select.outputs.tests_file }}
         # On Linux, the tests run on a virtual X display, so the window tests open real X11 windows.
         run: |
+          filter=()
+          if [ -n "$SELECTED" ]; then
+            if [ ! -s "$SELECTED" ]; then echo "This change affects no tests."; exit 0; fi
+            filter=(--tests-from-file "$SELECTED")
+          fi
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset ${{ matrix.preset }}
+            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset ${{ matrix.preset }} "${filter[@]}"
           else
-            ctest --preset ${{ matrix.preset }}
+            ctest --preset ${{ matrix.preset }} "${filter[@]}"
           fi
       - name: Upload golden-image failures
         if: failure()
@@ -369,14 +421,32 @@ jobs:
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
 
+      - name: Ask CMake for the code model
+        run: cmake -E make_directory build/linux-bench/.cmake/api/v1/query && cmake -E touch build/linux-bench/.cmake/api/v1/query/codemodel-v2
       - name: Configure
         run: cmake --preset linux-bench
       - name: Build
         run: cmake --build --preset linux-bench
+      - name: Select the benchmarks
+        id: select
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ ! -f external/core/tools/ci_select.py ]; then echo "The pinned core has no tools/ci_select.py. All the tests run."; exit 0; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then py=python; else py=python3; fi
+          "$py" -I external/core/tools/ci_select.py --build build/linux-bench --base "$BASE_SHA" \
+            --ignore 'external/core/.github/*' --ignore 'external/core/tools/*' \
+            --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - name: Run benchmarks
+        env:
+          AFFECTED: ${{ steps.select.outputs.targets_file }}
         run: |
           # The benchmarks run on a virtual display, so that later benchmarks of the window code can run.
+          # A pull request runs only the benchmarks of the targets that it changes.
           for bench in build/linux-bench/libs/*/dub_*_bench; do
+            if [ -n "$AFFECTED" ] && ! grep -qx "$(basename "$bench")" "$AFFECTED"; then continue; fi
             xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" "$bench" --benchmark_min_time=0.2s --benchmark_repetitions=3 --benchmark_report_aggregates_only=true \
               --benchmark_out="bench-new/$(basename "$bench").json" --benchmark_out_format=json
           done
