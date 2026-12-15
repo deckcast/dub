@@ -59,6 +59,10 @@ struct DataBurnSettings {
     s32 layer_break{0};
 };
 
+/// Sets the write of a disc for MP3 players: one closed session, so that the disc is finalized. On a CD the write is
+/// track at once with one Mode 1 data track; DVD media use their own type. Other settings stay the same.
+void apply_mp3_disc_preset(DataBurnSettings& settings);
+
 /// The verification of a data disc: each sector of the image read back and compared.
 struct DataVerify {
     s64 sectors{0};              ///< The sectors of the image that were compared.

@@ -309,6 +309,9 @@ void MainWindow::build() {
     });
     data_disc_page_->set_burn_action([this](const std::filesystem::path& image) {
         shell_->show(Page::burn_disc);
+        if (data_disc_page_->mp3()) {
+            burn_page_->set_keep_open(false);  // MP3 players read one closed session.
+        }
         burn_page_->open_cue(image);
     });
     data_disc_page_->set_session_action([this](DataBuildSettings build) {

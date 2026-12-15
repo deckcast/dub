@@ -2102,6 +2102,11 @@ int run_build(const dub::cli::Options& o) {
              std::to_string(r.files) + " files, " + std::to_string(r.folders) + " folders, " +
              std::to_string(r.sectors) + " sectors");
     }
+    if (r.mp3) {
+        for (const auto& issue : r.mp3->issues) {
+            note("Warning: " + dub::describe_mp3_issue(issue));
+        }
+    }
     return 0;
 }
 

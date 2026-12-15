@@ -14,6 +14,7 @@
 #include <ctime>
 #include <fstream>
 #include <ios>
+#include <map>
 #include <memory>
 #include <utility>
 
@@ -99,7 +100,41 @@ Result<void> walk(const std::filesystem::path& disk, const std::string& image_pa
     return {};
 }
 
+/// Puts the play number in front of each file name. The files of each folder get numbers in natural name order;
+/// with keep_root_order, the files of the root folder keep the order of the tree (the order of the sources).
+void number_files(Tree& tree, bool keep_root_order) {
+    std::map<std::string, std::vector<usize>> folders;
+    for (usize i = 0; i < tree.files.size(); ++i) {
+        const std::string& path = tree.files[i].path;
+        folders[path.substr(0, path.rfind('/'))].push_back(i);
+    }
+    const auto name_of = [&](usize i) {
+        const std::string& path = tree.files[i].path;
+        return std::string_view(path).substr(path.rfind('/') + 1);
+    };
+    for (auto& [folder, files] : folders) {
+        if (!folder.empty() || !keep_root_order) {
+            std::stable_sort(files.begin(), files.end(),
+                             [&](usize a, usize b) { return natural_less(name_of(a), name_of(b)); });
+        }
+        for (usize k = 0; k < files.size(); ++k) {
+            tree.files[files[k]].path = folder + "/" + numbered_name(name_of(files[k]), k, files.size());
+        }
+    }
+}
+
 }  // namespace
+
+/// Sets the file systems, the level, the numbers and the check, and removes the boot settings.
+void apply_mp3_disc_preset(DataBuildSettings& settings) {
+    settings.systems = FileSystems::iso9660_joliet;
+    settings.iso_level = 1;
+    settings.number_files = true;
+    settings.check_mp3 = true;
+    settings.boot.clear();
+    settings.hybrid = false;
+    settings.hybrid_code.clear();
+}
 
 /// Looks the name up in the table.
 std::string_view file_systems_name(FileSystems systems) noexcept {
@@ -249,8 +284,9 @@ struct Prepared {
     DataBuildReport report;                   ///< The facts of the plan.
 };
 
-/// Walks the sources, adds each folder and file to the builder with its date, and plans the image. The reader of
-/// each file counts the bytes for the progress and checks the cancel flag.
+/// Walks the sources, numbers the files and checks them for MP3 players when the settings say so, adds each folder
+/// and file to the builder with its date, and plans the image. The reader of each file counts the bytes for the
+/// progress and checks the cancel flag.
 Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<void(f64)>& progress,
                          const std::atomic<bool>* cancel) {
     if (settings.sources.empty()) {
@@ -275,7 +311,24 @@ Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<
         }
     }
 
+    if (settings.number_files) {
+        number_files(tree, !one_folder);
+    }
+
     Prepared prepared;
+    if (settings.check_mp3) {
+        std::vector<std::string> folders;
+        folders.reserve(tree.folders.size());
+        for (const auto& [path, disk] : tree.folders) {
+            folders.push_back(path);
+        }
+        std::vector<std::pair<std::string, std::filesystem::path>> files;
+        files.reserve(tree.files.size());
+        for (const SourceFile& f : tree.files) {
+            files.emplace_back(f.path, f.disk);
+        }
+        prepared.report.mp3 = check_mp3_disc(folders, files);
+    }
     prepared.builder = std::make_unique<fs::IsoBuilder>();
     fs::IsoBuilder& builder = *prepared.builder;
     for (const auto& [path, disk] : tree.folders) {
