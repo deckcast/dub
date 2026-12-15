@@ -273,7 +273,7 @@ Result<PresetList> preview_presets(std::span<const u8> bytes) {
                     out.first_sample_name = "Sample " + std::to_string(s.number);
                 }
             }
-        } else if (!item.name.empty()) {
+        } else if (!item.name.empty() && (item.kind == "voice" || item.kind == "preset")) {
             std::snprintf(line, sizeof line, "%03u  ", item.number);
             out.text += line;
             out.text += item.name;
@@ -286,6 +286,9 @@ Result<PresetList> preview_presets(std::span<const u8> bytes) {
             if (item.address != 0) {
                 std::snprintf(line, sizeof line, " · address %06Xh", item.address);
                 out.text += line;
+            }
+            if (!item.name.empty()) {
+                out.text += " · " + item.name;
             }
         }
         if (!item.checksum_ok) {

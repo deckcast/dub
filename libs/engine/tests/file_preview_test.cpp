@@ -176,6 +176,12 @@ TEST(FilePreview, ListsYamahaVoicesAndSampleDumps) {
     EXPECT_EQ(list.value().text, "Sample 003  · 22.1 kHz · 12-bit · 0.10 s\n");
     EXPECT_EQ(list.value().first_sample_name, "Sample 3");
     EXPECT_GT(list.value().first_sample_wav.size(), 44U + 2205 * 2 - 1);
+    // A Korg program dump with its name (model 19h, function 40h; groups of 8 MIDI bytes).
+    const std::vector<u8> korg{0xF0, 0x42, 0x30, 0x19, 0x40, 0x00, 'P', 'i', 'a', 'n', 'o', ' ', '1', 0x00, ' ', 0xF7};
+    auto programs = preview_presets(korg);
+    ASSERT_TRUE(programs.ok()) << programs.error().message;
+    EXPECT_EQ(programs.value().product, "Korg model 19h");
+    EXPECT_EQ(programs.value().text, "Korg model 19h · function 40h · Piano 1\n");
     // Another maker, by the extension.
     const auto other = bytes_of("\xF0\x47\x00\x01\xF7");
     EXPECT_EQ(preview_kind("akai.syx", other), PreviewKind::presets);
