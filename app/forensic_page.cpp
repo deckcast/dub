@@ -95,15 +95,14 @@ std::string image_kind(const fs::EwfInfo& info) {
 
 /// Keeps the references, makes the widgets and shows the empty page.
 ForensicPage::ForensicPage(ui::Root& root, Shell& shell, Poster post)
-    : root_(root), shell_(shell), post_(std::move(post)), model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::idle);
 }
 
 /// Stops the job and waits for the worker.
 ForensicPage::~ForensicPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: the source, the format, the case facts, the output, the image to verify, the
@@ -208,20 +207,6 @@ void ForensicPage::build() {
     progress_text_->set_fixed_size({220, 0});
     cancel_button_ = &progress_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel(); });
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void ForensicPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void ForensicPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Puts the source in the field, selects the format that fits it, and suggests the output next to it.
@@ -545,28 +530,6 @@ void ForensicPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void ForensicPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string ForensicPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for a disc image or any file, then sets the source.
 void ForensicPage::choose_source_file() {
     ui::FileDialogOptions options;
@@ -638,12 +601,6 @@ void ForensicPage::choose_verify_image() {
             set_verify_image(result.paths.front());
         }
     });
-}
-
-/// Asks for a layout and a repaint.
-void ForensicPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

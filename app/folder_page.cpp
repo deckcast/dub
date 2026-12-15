@@ -34,11 +34,7 @@ std::vector<ui::Column> fact_columns() {
 
 /// Keeps the references and makes the widgets.
 FolderPage::FolderPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_controls();
 }
@@ -93,13 +89,6 @@ void FolderPage::build() {
     }
 }
 
-/// Joins the worker thread.
-void FolderPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
-}
-
 /// Examines the folder on a new worker thread.
 void FolderPage::set_folder(const std::filesystem::path& folder) {
     if (busy_) {
@@ -113,7 +102,7 @@ void FolderPage::set_folder(const std::filesystem::path& folder) {
     kind_label_->set_text("Examining the folder...");
     show_notice(ui::NoticeKind::info, "", "");
     update_controls();
-    worker_ = std::thread([this, folder] {
+    run_worker([this, folder] {
         auto scan = scan_folder(folder);
         post_([this, scan = std::move(scan)]() mutable { apply_scan(std::move(scan)); });
     });
@@ -205,28 +194,6 @@ void FolderPage::update_controls() {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void FolderPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string FolderPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the folder dialog, then examines the chosen folder.
 void FolderPage::choose_folder() {
     ui::FileDialogOptions options;
@@ -243,12 +210,6 @@ void FolderPage::choose_folder() {
         }
         set_folder(result.paths.front());
     });
-}
-
-/// Asks for a layout and a repaint.
-void FolderPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

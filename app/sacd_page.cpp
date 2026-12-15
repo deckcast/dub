@@ -57,19 +57,14 @@ std::string describe_sacd_area(const fs::SacdArea& area) {
 
 /// Keeps the references, makes the widgets and shows the empty state.
 SacdPage::SacdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::empty);
 }
 
 /// Stops a copy and waits for the worker.
 SacdPage::~SacdPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, album facts, area, table, copy row, progress.
@@ -138,20 +133,6 @@ void SacdPage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void SacdPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void SacdPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Reads the TOCs on the worker thread. A copy in progress keeps the image.
@@ -425,28 +406,6 @@ void SacdPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void SacdPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string SacdPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for SACD images, then opens the chosen file.
 void SacdPage::choose_image() {
     ui::FileDialogOptions options;
@@ -483,12 +442,6 @@ void SacdPage::choose_output_folder() {
         }
         set_output_folder(result.paths.front());
     });
-}
-
-/// Asks for a layout and a repaint.
-void SacdPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

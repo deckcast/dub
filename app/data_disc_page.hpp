@@ -16,6 +16,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -75,7 +76,7 @@ struct DataBootSettings {
 };
 
 /// The widgets and the logic of the Create › Data disc page.
-class DataDiscPage {
+class DataDiscPage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -123,8 +124,6 @@ public:
     void start_build(bool burn);
     /// Asks the build to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
     /// What the page does when the files of open_folder() are read and planned.
     enum class AfterOpen {
         nothing,  ///< Show the project.
@@ -167,8 +166,6 @@ public:
     [[nodiscard]] const ui::TableModel& item_model() const noexcept { return *model_; }
     /// Gives the text of the space line.
     [[nodiscard]] std::string space_text() const;
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the plan fits on the disc of the space list.
     [[nodiscard]] bool fits() const noexcept;
     /// Tells if the build buttons are enabled.
@@ -177,8 +174,6 @@ public:
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Gives the build settings of the list and the controls.
     [[nodiscard]] DataBuildSettings make_settings() const;
     /// Plans the image on the worker thread, or forgets the plan when the list is empty.
@@ -195,20 +190,13 @@ private:
     void update_space();
     /// Enables the controls that fit the state.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for files with the file dialog.
     void choose_files();
     /// Asks for a folder with the folder dialog.
     void choose_folder();
     /// Asks for the image file with the save dialog.
     void choose_output();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
     State state_{State::idle};
     std::vector<DataItem> items_;
@@ -224,14 +212,10 @@ private:
     bool to_usb_{false};                   ///< The running build goes to the USB action.
     std::function<void(DataBuildSettings)> session_;
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::Button* add_button_{nullptr};
     ui::Button* folder_button_{nullptr};
     ui::Button* remove_button_{nullptr};
     ui::Button* clear_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* summary_label_{nullptr};
     ui::Table* table_{nullptr};
     ui::Dropdown* medium_{nullptr};

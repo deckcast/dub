@@ -78,9 +78,7 @@ u16 burn_speed_kbps(int choice) noexcept {
 
 /// Keeps the references, makes the widgets and lists the drives.
 BurnPage::BurnPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
+    : PageBase(root, shell, std::move(post)),
       source_(source),
       settings_(settings),
       model_(std::make_shared<ui::StringTableModel>()) {
@@ -92,8 +90,7 @@ BurnPage::BurnPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source
 
 /// Stops a write and waits for the worker.
 BurnPage::~BurnPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, summary, tracks, notes, options, actions, progress.
@@ -199,20 +196,6 @@ void BurnPage::build() {
     next_button_->on_click([this] { next_copy(); });
     burn_button_ = &action_row.emplace<ui::Button>("Write disc", ui::ButtonKind::primary);
     burn_button_->on_click([this] { start_burn(); });
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void BurnPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void BurnPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Puts the drives of the source in the drive list.
@@ -1432,29 +1415,11 @@ void BurnPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void BurnPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+/// Adds a notice with a title to the log.
+void BurnPage::notice_shown(ui::NoticeKind /*kind*/, const std::string& title, const std::string& detail) {
     if (!title.empty()) {
         add_log(title + (detail.empty() ? "" : ": " + detail));
     }
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string BurnPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
 }
 
 /// Shows the file dialog for a CUE sheet, then opens it.
@@ -1473,12 +1438,6 @@ void BurnPage::choose_cue() {
             open_cue(result.paths.front());
         }
     });
-}
-
-/// Asks for a layout and a repaint.
-void BurnPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

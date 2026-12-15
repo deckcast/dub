@@ -29,7 +29,7 @@ namespace {
 class PostQueue {
 public:
     /// Gives the post function of the queue.
-    UsbPage::Poster poster() {
+    Poster poster() {
         return [this](std::function<void()> fn) {
             const std::lock_guard lock(mutex_);
             queue_.push_back(std::move(fn));

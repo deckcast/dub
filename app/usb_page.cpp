@@ -44,9 +44,7 @@ std::string join(const std::vector<std::string>& texts) {
 
 /// Keeps the references, makes the widgets and lists the drives.
 UsbPage::UsbPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
+    : PageBase(root, shell, std::move(post)),
       source_(source),
       settings_(settings),
       model_(std::make_shared<ui::StringTableModel>()) {
@@ -57,8 +55,7 @@ UsbPage::UsbPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, 
 
 /// Stops a write and waits for the worker.
 UsbPage::~UsbPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, drive list, write row, progress.
@@ -123,20 +120,6 @@ void UsbPage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void UsbPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void UsbPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Asks the source for the drives, keeps the chosen drives that are still there, and preselects the only drive.
@@ -441,28 +424,6 @@ void UsbPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void UsbPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string UsbPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for disc and drive images, then puts the chosen file in the field.
 void UsbPage::choose_image() {
     ui::FileDialogOptions options;
@@ -580,12 +541,6 @@ void UsbPage::apply_read(Result<DriveImageResult> result, const std::filesystem:
         show_notice(ui::NoticeKind::error, "The image is not the same as the drive",
                     detail + ". MD5 of the image: " + read_result_->image_md5);
     }
-}
-
-/// Asks for a layout and a repaint.
-void UsbPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

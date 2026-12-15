@@ -109,11 +109,7 @@ MakeSource read_make_source(const std::filesystem::path& file) {
 
 /// Keeps the references, makes the widgets and shows the empty list.
 PhotoCdMakePage::PhotoCdMakePage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
     set_state(State::idle);
@@ -121,8 +117,7 @@ PhotoCdMakePage::PhotoCdMakePage(ui::Root& root, Shell& shell, Poster post, AppS
 
 /// Stops a make and waits for the worker.
 PhotoCdMakePage::~PhotoCdMakePage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, summary, table and preview, options, output, progress.
@@ -211,20 +206,6 @@ void PhotoCdMakePage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void PhotoCdMakePage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void PhotoCdMakePage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Lists the folders and reads each new picture on the worker thread.
@@ -507,28 +488,6 @@ void PhotoCdMakePage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void PhotoCdMakePage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string PhotoCdMakePage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for pictures (more than one), then adds them.
 void PhotoCdMakePage::choose_pictures() {
     ui::FileDialogOptions options;
@@ -581,12 +540,6 @@ void PhotoCdMakePage::choose_output_file() {
         }
         set_output_file(result.paths.front());
     });
-}
-
-/// Asks for a layout and a repaint.
-void PhotoCdMakePage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

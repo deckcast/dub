@@ -185,9 +185,7 @@ std::string format_size(u64 bytes) {
 
 /// Keeps the references, makes the widgets and shows the empty state.
 ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
+    : PageBase(root, shell, std::move(post)),
       source_(source),
       settings_(settings),
       model_(std::make_shared<ui::StringTableModel>()) {
@@ -198,8 +196,7 @@ ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, Di
 
 /// Stops an extract, waits for the worker, closes the image and removes the temporary files.
 ExploreFilesPage::~ExploreFilesPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
     output_.reset();
     player_.reset();
     browser_.reset();
@@ -365,20 +362,6 @@ void ExploreFilesPage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void ExploreFilesPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void ExploreFilesPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Forgets the files that hold the image, then opens it.
@@ -1407,28 +1390,6 @@ void ExploreFilesPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void ExploreFilesPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string ExploreFilesPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for disc images, then opens the chosen file.
 void ExploreFilesPage::choose_image() {
     ui::FileDialogOptions options;
@@ -1469,12 +1430,6 @@ void ExploreFilesPage::choose_destination() {
         }
         set_destination(result.paths.front());
     });
-}
-
-/// Asks the context for a layout and a repaint.
-void ExploreFilesPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

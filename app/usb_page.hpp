@@ -19,6 +19,7 @@
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
+#include "page.hpp"
 #include "shell.hpp"
 
 #include <atomic>
@@ -33,11 +34,8 @@
 namespace dc::dub::app {
 
 /// The widgets and the logic of the Burn › USB drive page.
-class UsbPage {
+class UsbPage : public PageBase, public BackgroundWorker {
 public:
-    /// Runs a function on the UI thread later. Safe to call from all threads.
-    using Poster = std::function<void(std::function<void()>)>;
-
     /// What the page does now.
     enum class State {
         idle,      ///< The page waits for the user.
@@ -73,8 +71,6 @@ public:
     /// Reads the chosen drive into an image file on the worker thread. The format comes from the extension
     /// (see drive_image_format_of()).
     void start_read(const std::filesystem::path& image);
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Gives the state.
     [[nodiscard]] State state() const noexcept { return state_; }
@@ -90,8 +86,6 @@ public:
     [[nodiscard]] const std::optional<UsbWriteResult>& last_result() const noexcept { return result_; }
     /// Gives the model of the drive table.
     [[nodiscard]] const ui::TableModel& drive_model() const noexcept { return *model_; }
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the Write button is enabled: an image and one drive or more are chosen, and no write runs.
     [[nodiscard]] bool can_write() const noexcept;
     /// Tells if the Read to image button is enabled: one drive is chosen, and no job runs.
@@ -102,8 +96,6 @@ public:
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Shows the facts of the image, or the error, and selects the mode that fits.
     void apply_facts(Result<UsbImageFacts> facts);
     /// Shows the result of a write.
@@ -118,16 +110,9 @@ private:
     void update_rows();
     /// Enables the controls that fit the state.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for an image with the file dialog.
     void choose_image();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     DiscSource& source_;
     AppSettings& settings_;
     State state_{State::idle};
@@ -140,12 +125,8 @@ private:
     UsbWriteMode mode_{UsbWriteMode::as_is};
     std::shared_ptr<ui::StringTableModel> model_;
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* facts_label_{nullptr};
     ui::Dropdown* mode_list_{nullptr};
     ui::Label* hint_{nullptr};

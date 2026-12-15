@@ -135,19 +135,14 @@ bool needs_data_track(ImageOutput output) noexcept {
 
 /// Keeps the references, makes the widgets and shows the empty state.
 ConvertImagePage::ConvertImagePage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::empty);
 }
 
 /// Stops a conversion and waits for the worker.
 ConvertImagePage::~ConvertImagePage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, image facts, table, losses, output rows, progress.
@@ -269,20 +264,6 @@ void ConvertImagePage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void ConvertImagePage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void ConvertImagePage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Reads the image on the worker thread. A conversion in progress keeps the image.
@@ -732,28 +713,6 @@ void ConvertImagePage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void ConvertImagePage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string ConvertImagePage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for disc images, then opens the chosen file.
 void ConvertImagePage::choose_image() {
     ui::FileDialogOptions options;
@@ -796,12 +755,6 @@ void ConvertImagePage::choose_output_file() {
         }
         set_output_file(result.paths.front());
     });
-}
-
-/// Asks for a layout and a repaint.
-void ConvertImagePage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

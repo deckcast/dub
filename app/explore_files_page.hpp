@@ -30,6 +30,7 @@
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -50,7 +51,7 @@ namespace dc::dub::app {
 [[nodiscard]] std::string format_size(u64 bytes);
 
 /// The widgets and the logic of the Explore › Files page.
-class ExploreFilesPage {
+class ExploreFilesPage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -132,8 +133,6 @@ public:
     void set_audio_backend(audio::Backend backend) noexcept { audio_backend_ = backend; }
     /// Asks the extract or the scan to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Gives the number of archives and images that hold the one on the screen (0 for a file that the user opened).
     [[nodiscard]] usize depth() const noexcept { return parents_.size(); }
@@ -173,14 +172,10 @@ public:
     [[nodiscard]] const ui::TableModel& file_model() const noexcept { return *model_; }
     /// Gives the destination folder.
     [[nodiscard]] std::filesystem::path destination() const;
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
 
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// The archive or image that holds the one on the screen, to show it again (go_back()).
     struct Level {
         std::filesystem::path image;        ///< The image file, or empty for the disc in a drive.
@@ -234,20 +229,13 @@ private:
     void update_rows();
     /// Enables the controls that fit the state.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for an image with the file dialog, then opens it.
     void choose_image();
     /// Asks for the list file with the save dialog, then writes the list.
     void choose_list_file();
     /// Asks for the destination folder with the folder dialog.
     void choose_destination();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     DiscSource& source_;
     AppSettings& settings_;
     State state_{State::empty};
@@ -276,9 +264,6 @@ private:
     std::optional<std::filesystem::path> next_destination_;  // The destination after the next open.
     std::shared_ptr<ui::StringTableModel> model_;
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::Button* open_button_{nullptr};
@@ -290,7 +275,6 @@ private:
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* refresh_button_{nullptr};
     ui::Button* open_disc_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* facts_{nullptr};
     ui::Button* back_button_{nullptr};
     ui::Button* up_button_{nullptr};

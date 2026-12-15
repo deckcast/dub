@@ -17,6 +17,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -44,7 +45,7 @@ namespace dc::dub::app {
 [[nodiscard]] bool needs_data_track(ImageOutput output) noexcept;
 
 /// The widgets and the logic of the Convert › Disc image page.
-class ConvertImagePage {
+class ConvertImagePage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -80,8 +81,6 @@ public:
     void set_dat_paths(const std::string& paths);
     /// Asks the conversion or the check to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Selects the output container, changes the extension of the output file and shows the losses.
     void choose_output(ImageOutput output);
@@ -110,16 +109,12 @@ public:
     [[nodiscard]] const ui::TableModel& track_model() const noexcept { return *model_; }
     /// Gives the text of what the output cannot keep, or an empty text.
     [[nodiscard]] const std::string& losses_text() const noexcept { return losses_->text(); }
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the Convert button is enabled.
     [[nodiscard]] bool can_convert() const noexcept;
 
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Shows the image that the worker read, or the error.
     void apply_plan(std::filesystem::path image, Result<ImageConvertPlan> plan);
     /// Closes the image, shows the password row and tells if the given password was wrong.
@@ -136,18 +131,11 @@ private:
     void update_rows();
     /// Enables the controls that fit the state.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for an image with the file dialog, then opens it.
     void choose_image();
     /// Asks for the output file with the save dialog.
     void choose_output_file();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
     State state_{State::empty};
     std::filesystem::path image_;
@@ -156,9 +144,6 @@ private:
     std::optional<ImageConvertReport> report_;
     std::optional<DiscCheck> check_;
     std::shared_ptr<ui::StringTableModel> model_;
-
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
 
     ui::TextField* image_field_{nullptr};
     ui::Stack* password_row_{nullptr};
@@ -171,7 +156,6 @@ private:
     ui::TextField* dat_field_{nullptr};
     ui::Button* dat_button_{nullptr};
     ui::Button* check_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* facts_{nullptr};
     ui::Table* table_{nullptr};
     ui::Dropdown* format_{nullptr};
