@@ -691,6 +691,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
 
     for (; i < args.size(); ++i) {
         const std::string& a = args[i];
+        bool known = true;
         if (a == "--help" || a == "-h") {
             o.command = Command::help;
         } else if (a == "--version") {
@@ -1197,7 +1198,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "Unknown format: " + v.value());
             }
             o.settings.codec = *f;
-        } else if (a == "--level") {
+        } else {
+            known = false;
+        }
+        if (known) {
+            continue;
+        }
+        // The options are in two chains of else-if: one long chain is too deeply nested for MSVC (C1061).
+        if (a == "--level") {
             auto n = number(a, 0, 12);
             if (!n.ok()) {
                 return n.error();
