@@ -4,6 +4,7 @@
 #include "deckcast/dub/file_preview.hpp"
 
 #include <deckcast/formats/emu_bank.hpp>
+#include <deckcast/formats/synth_sysex.hpp>
 #include <deckcast/formats/sysex.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -102,8 +103,16 @@ const char* to_string(PreviewKind kind) noexcept {
 
 /// Checks the magic numbers of the picture and audio formats, then the extension, then the text test.
 PreviewKind preview_kind(std::string_view name, std::span<const u8> head) {
-    // An E-mu preset dump: F0h, the E-mu ID 18h, the product, the device and the command 01h.
-    if (head.size() >= 5 && head[0] == 0xF0 && head[1] == 0x18 && head[4] == 0x01) {
+    // An E-mu preset dump (F0h, the E-mu ID 18h, the product, the device and the command 01h), a Roland, Korg or
+    // Yamaha message, or a Sample Dump Standard message (7Eh).
+    if (head.size() >= 5 && head[0] == 0xF0 &&
+        ((head[1] == 0x18 && head[4] == 0x01) || head[1] == 0x41 || head[1] == 0x42 || head[1] == 0x43 ||
+         head[1] == 0x7E)) {
+        return PreviewKind::presets;
+    }
+    // Any other SysEx file, by its extension.
+    if (head.size() >= 2 && head[0] == 0xF0 && head[1] < 0x80 &&
+        (extension(name) == "syx" || extension(name) == "emu")) {
         return PreviewKind::presets;
     }
     // An E4 bank, or an Emulator X bank or sample file: an IFF FORM of type "E4B0" or "E5B0".
@@ -228,27 +237,64 @@ Result<BankList> preview_bank(std::span<const u8> bytes) {
     return out;
 }
 
-/// Reads the preset dumps and writes a line for each one.
+/// Reads the items of the SysEx file and writes a line for each one; decodes the first sample dump for the play button.
 Result<PresetList> preview_presets(std::span<const u8> bytes) {
-    auto presets = formats::read_emu_presets(bytes);
-    if (!presets.ok()) {
-        return presets.error();
+    auto items = formats::read_sysex_items(bytes);
+    if (!items.ok()) {
+        return items.error();
     }
+    auto samples = formats::read_sds_samples(bytes);
     PresetList out;
-    out.count = presets.value().size();
-    out.product = "E-mu";
-    if (!presets.value().empty()) {
-        const char* product = formats::emu_product_name(presets.value().front().product);
-        if (*product != '\0') {
-            out.product = product;
-        }
+    out.count = items.value().size();
+    out.product = "SysEx";
+    if (!items.value().empty()) {
+        const auto& first = items.value().front();
+        out.product = first.model.empty() ? first.maker : first.maker + " " + first.model;
+        out.unit = first.kind == "preset"        ? "presets"
+                   : first.kind == "voice"       ? "voices"
+                   : first.kind == "program"     ? "programs"
+                   : first.kind == "combination" ? "combinations"
+                   : first.kind == "sample"      ? "samples"
+                                                 : "messages";
     }
-    for (const auto& p : presets.value()) {
-        char number[16];
-        std::snprintf(number, sizeof number, "%03u  ", p.number);
-        out.text += number;
-        out.text += p.name;
-        if (!p.checksum_ok) {
+    usize sample_index = 0;
+    for (const auto& item : items.value()) {
+        char line[160];
+        if (item.kind == "sample" && samples.ok() && sample_index < samples.value().size()) {
+            const auto& s = samples.value()[sample_index++];
+            const double seconds = s.sample_rate() > 0 ? static_cast<double>(s.frames) / s.sample_rate() : 0.0;
+            std::snprintf(line, sizeof line, "Sample %03u  · %.1f kHz · %u-bit · %.2f s%s%s", s.number,
+                          s.sample_rate() / 1000.0, s.bits, seconds, s.loop_type == 0x7F ? "" : " · loop",
+                          s.bad_packets > 0 ? " · bad packets" : "");
+            out.text += line;
+            if (out.first_sample_wav.empty() && s.frames > 0) {
+                auto wav = formats::encode_wav(s.audio, formats::SampleFormat::int16);
+                if (wav.ok()) {
+                    const auto* p = reinterpret_cast<const u8*>(wav.value().data());
+                    out.first_sample_wav.assign(p, p + wav.value().size());
+                    out.first_sample_name = "Sample " + std::to_string(s.number);
+                }
+            }
+        } else if (!item.name.empty() && (item.kind == "voice" || item.kind == "preset" || item.kind == "program" ||
+                                          item.kind == "combination")) {
+            std::snprintf(line, sizeof line, "%03u  ", item.number);
+            out.text += line;
+            out.text += item.name;
+        } else {
+            out.text += item.maker;
+            if (!item.model.empty()) {
+                out.text += " " + item.model;
+            }
+            out.text += " · " + item.kind;
+            if (item.address != 0) {
+                std::snprintf(line, sizeof line, " · address %06Xh", item.address);
+                out.text += line;
+            }
+            if (!item.name.empty()) {
+                out.text += " · " + item.name;
+            }
+        }
+        if (!item.checksum_ok) {
             out.text += "  (bad checksum)";
             ++out.bad_checksums;
         }

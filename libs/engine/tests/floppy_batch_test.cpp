@@ -30,7 +30,8 @@ public:
     [[nodiscard]] u32 sector_size() const noexcept override { return 512; }
     /// Copies bytes out of the disk.
     Result<void> read(u64 offset, std::span<u8> data) override {
-        std::copy_n(disk_->begin() + static_cast<std::ptrdiff_t>(offset), data.size(), data.begin());
+        std::copy_n(disk_->begin() + static_cast<std::ptrdiff_t>(offset), static_cast<std::ptrdiff_t>(data.size()),
+                    data.begin());
         return {};
     }
     /// Refuses writes.
