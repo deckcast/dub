@@ -188,6 +188,7 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 
 | Option | Effect |
 | --- | --- |
+| `--preset mp3` | A disc for MP3 players: `--fs iso+joliet`, `--iso-level 1`, a play number in front of each file name (`01 - `), and warnings for folders deeper than 8 levels, too many folders or files, and VBR files. The ID3 tags stay. Options after `--preset` change it. See [mp3-discs.md](mp3-discs.md) |
 | `--label L` | The volume label. The default is the name of the one folder, else `DATA` |
 | `--name FILE` | The name of the image file. The default is the label with `.iso`, or with `.udf` for UDF alone |
 | `--fs F` | The file systems: `iso`, `iso+joliet`, `iso+joliet+udf`, `iso+udf` (the default) or `udf` |
@@ -207,6 +208,8 @@ A write that stops (Ctrl+C, a failure of the drive or of a file) gives a CD-R th
 | `--hybrid-code FILE` | The BIOS boot code of a USB drive, such as `isohdpfx.bin` of SYSLINUX (432 to 512 bytes). Sets `--hybrid`. Needs `--boot` |
 
 For example: `deckcast-dub-cli build ~/Holiday --out ~/Discs --fs iso+joliet+udf --udf 2.01`, or for a bootable disc `deckcast-dub-cli build ~/rescue --boot ~/rescue-boot/isolinux.bin --boot-info-table --boot-efi ~/rescue-boot/efi.img --hybrid-code ~/rescue-boot/isohdpfx.bin`. The program writes the path of the image. Write the image to a disc with `burn`.
+
+For a disc for MP3 players: `deckcast-dub-cli build ~/Music/Car --preset mp3`. The program writes each warning on a line that starts with `Warning:`. Burn the image without `--keep-open`, so that the disc has one closed session.
 
 ### Convert a disc image
 

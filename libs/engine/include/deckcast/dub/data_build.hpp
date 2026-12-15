@@ -12,9 +12,12 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 
+#include "deckcast/dub/mp3_disc.hpp"
+
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,20 +114,33 @@ struct DataBuildSettings {
                                         ///< a source with the same path replaces the old file. Needs ISO 9660 without
                                         ///< UDF and without a hybrid partition table. An empty label keeps its label.
     u64 session_start{0};               ///< The first block of the new session on the disc, with previous.
+    /// Put the play number in front of each file name, such as "01 - Song.mp3" (numbered_name()). The files of a
+    /// folder get numbers in natural name order (natural_less()). The files of the root folder from more than one
+    /// source keep the order of the sources. Folder names do not change.
+    bool number_files{false};
+    /// Check the image for MP3 players (check_mp3_disc()): the report then gives mp3.
+    bool check_mp3{false};
 };
+
+/// Sets the settings of a data disc for MP3 players (CD players, car stereos): ISO 9660 level 1 and Joliet without
+/// UDF, numbered files and the MP3 check. Boot images and the hybrid table are removed. The file data is copied
+/// byte for byte, so the ID3 tags of each file stay the same. Burn the image in one closed session with
+/// apply_mp3_disc_preset(DataBurnSettings&).
+void apply_mp3_disc_preset(DataBuildSettings& settings);
 
 /// The result of a data image.
 struct DataBuildReport {
-    std::filesystem::path image;  ///< The image file.
-    std::string label;            ///< The volume label.
-    u64 sectors{0};               ///< The size of the image in 2048-byte sectors.
-    u64 files{0};                 ///< The number of files.
-    u64 folders{0};               ///< The number of folders, without the root.
-    u64 bytes{0};                 ///< The bytes of file data.
-    u64 kept_files{0};            ///< With previous: the files of the earlier sessions in the image.
-    u64 kept_folders{0};          ///< With previous: the folders of the earlier sessions in the image.
-    u64 replaced{0};              ///< With previous: the old files that a source replaced.
-    u64 session_start{0};         ///< The first block of the session on the disc: 0, or session_start.
+    std::filesystem::path image;      ///< The image file.
+    std::string label;                ///< The volume label.
+    u64 sectors{0};                   ///< The size of the image in 2048-byte sectors.
+    u64 files{0};                     ///< The number of files.
+    u64 folders{0};                   ///< The number of folders, without the root.
+    u64 bytes{0};                     ///< The bytes of file data.
+    u64 kept_files{0};                ///< With previous: the files of the earlier sessions in the image.
+    u64 kept_folders{0};              ///< With previous: the folders of the earlier sessions in the image.
+    u64 replaced{0};                  ///< With previous: the old files that a source replaced.
+    u64 session_start{0};             ///< The first block of the session on the disc: 0, or session_start.
+    std::optional<Mp3DiscCheck> mp3;  ///< With check_mp3: the check of the new files and folders.
 };
 
 /// Gives the date of a file or a folder on the disk in the local time zone, with the offset from

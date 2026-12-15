@@ -391,6 +391,11 @@ std::string usage() {
            "\n"
            "Options of build (with --out, --overwrite and --quiet). One folder alone gives its contents to\n"
            "the root of the image; else each file and folder goes into the root with its name:\n"
+           "  --preset mp3         A disc for MP3 players (CD players, car stereos): --fs iso+joliet,\n"
+           "                       --iso-level 1, a play number in front of each file name (\"01 - \"), and\n"
+           "                       warnings for folders deeper than 8 levels, too many folders or files and\n"
+           "                       VBR files. The ID3 tags stay. Burn the image as it is: the disc is closed.\n"
+           "                       Options after --preset change it\n"
            "  --label L            The volume label (default: the name of the one folder, else DATA)\n"
            "  --name FILE          The name of the image file (default: the label and .iso, or .udf for\n"
            "                       UDF alone)\n"
@@ -1064,6 +1069,15 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, a + ": " + date.error().message);
             }
             *header_date_field(o.data_build.header, a) = date.value();
+        } else if (a == "--preset" && o.command == Command::build) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() != "mp3") {
+                return fail(ErrorCode::invalid_argument, "--preset needs mp3");
+            }
+            apply_mp3_disc_preset(o.data_build);
         } else if (a == "--fs" && o.command == Command::build) {
             auto v = value(a);
             if (!v.ok()) {

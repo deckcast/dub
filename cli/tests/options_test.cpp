@@ -369,7 +369,8 @@ TEST(Options, PhotoCdMakeCommand) {
     EXPECT_NE(usage().find("photocd-make PICTURE"), std::string::npos);
 }
 
-/// Checks the build command: the sources, the label, the name, the file systems, the UDF revision and the level.
+/// Checks the build command: the sources, the label, the name, the file systems, the UDF revision, the level and the
+/// MP3 preset.
 TEST(Options, Build) {
     auto o = parse_options({"build", "Holiday", "notes.txt", "--out", "images", "--label", "Trip", "--name", "trip.iso",
                             "--fs", "iso+joliet+udf", "--udf", "2.50", "--iso-level", "2", "--overwrite"});
@@ -391,6 +392,16 @@ TEST(Options, Build) {
     EXPECT_FALSE(parse_options({"build", "x", "--fs", "hfs"}).ok());
     EXPECT_FALSE(parse_options({"build", "x", "--udf", "3.0"}).ok());
     EXPECT_FALSE(parse_options({"build", "x", "--iso-level", "4"}).ok());
+
+    // The MP3 preset, and an option after it that changes it.
+    o = parse_options({"build", "Music", "--preset", "mp3", "--iso-level", "2"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().data_build.systems, FileSystems::iso9660_joliet);
+    EXPECT_EQ(o.value().data_build.iso_level, 2);
+    EXPECT_TRUE(o.value().data_build.number_files);
+    EXPECT_TRUE(o.value().data_build.check_mp3);
+    EXPECT_FALSE(parse_options({"build", "x", "--preset", "flac"}).ok());
+    EXPECT_NE(usage().find("--preset mp3"), std::string::npos);
 
     o = parse_options({"build", "x", "--boot", "isolinux.bin", "--boot-efi", "efi.img", "--boot-segment", "1000",
                        "--boot-sectors", "8", "--boot-id", "Dub", "--boot-info-table"});

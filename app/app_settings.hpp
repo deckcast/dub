@@ -41,6 +41,7 @@ struct AppSettings {
                                     ///< go on, 2 5 s, 3 8 s, 4 15 s for each picture.
     int data_systems{3};       ///< The file systems of Create › Data disc: 0 ISO 9660 to 4 UDF (FileSystems order).
     int data_udf{0};           ///< The UDF revision of Create › Data disc: 0 1.02 to 5 2.60.
+    bool data_mp3{false};      ///< Create › Data disc makes a disc for MP3 players (apply_mp3_disc_preset()).
     int data_media{1};         ///< The disc of Create › Data disc for the space: an entry of kDataMedia.
     int burn_speed{0};         ///< The write speed of Burn › Audio CD: 0 the fastest, else an entry of kBurnSpeeds.
     int burn_write_offset{0};  ///< The write offset of the drive, in samples.
