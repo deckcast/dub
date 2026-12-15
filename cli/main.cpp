@@ -22,6 +22,7 @@
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
@@ -45,6 +46,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
@@ -1913,6 +1915,142 @@ int run_build(const dub::cli::Options& o) {
 }
 
 /// Parses the command line and runs the command.
+/// Prints the entries of a folder of a floppy image: the kind, the size, the date and the name.
+void print_floppy_folder(const std::vector<dc::fs::Entry>& entries) {
+    for (const auto& e : entries) {
+        const auto& d = e.modified;
+        char date[32] = "";
+        if (d.valid()) {
+            std::snprintf(date, sizeof(date), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
+        }
+        std::printf("%s %10s  %-16s  %s\n", e.folder ? "d" : "-", e.folder ? "" : std::to_string(e.size).c_str(), date,
+                    e.name.c_str());
+    }
+}
+
+/// Runs one action of the floppy command on an image, and saves the image when the action changed it.
+int run_floppy(const dub::cli::Options& o) {
+    const auto& act = o.floppy_action;
+    const auto& args = o.floppy_args;
+    if (act == "formats") {
+        for (const auto& f : dc::fs::floppy_formats()) {
+            std::printf("%-28s %8llu bytes  %u cylinders, %u heads, %u sectors\n", std::string(f.name).c_str(),
+                        static_cast<unsigned long long>(f.bytes()), unsigned{f.cylinders}, unsigned{f.heads},
+                        unsigned{f.sectors_per_track});
+        }
+        return 0;
+    }
+    auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return e.code == dc::ErrorCode::conflict ? 2 : 1;
+    };
+    std::optional<dub::FloppyImage> image;
+    if (act == "new") {
+        std::error_code ec;
+        if (std::filesystem::exists(o.floppy_image, ec) && !o.settings.overwrite) {
+            note("deckcast-dub-cli: " + dc::path_to_utf8(o.floppy_image) + " is there already (use --overwrite)");
+            return 2;
+        }
+        dc::fs::FloppyOptions options;
+        options.label = o.floppy_label;
+        options.volume_id = static_cast<dc::u32>(std::chrono::system_clock::now().time_since_epoch().count());
+        auto made = dub::FloppyImage::create(o.floppy_format, options);
+        if (!made.ok()) {
+            return fail_with(made.error());
+        }
+        image.emplace(std::move(made).value());
+    } else {
+        auto opened = dub::FloppyImage::open(o.floppy_image);
+        if (!opened.ok()) {
+            return fail_with(opened.error());
+        }
+        image.emplace(std::move(opened).value());
+    }
+    dc::Result<void> done;
+    if (act == "info") {
+        const auto* format = image->format();
+        note(std::string(format != nullptr ? format->name : std::string_view("Not a floppy size")) + ", " +
+             (image->fat12() ? "FAT12" : "FAT16") + ", " + std::to_string(image->size()) + " bytes, " +
+             std::to_string(image->free_bytes()) + " bytes free" +
+             (image->label().empty() ? std::string() : ", label " + image->label()));
+    } else if (act == "list") {
+        auto listed = image->list(args.empty() ? std::string("/") : args.front());
+        if (!listed.ok()) {
+            return fail_with(listed.error());
+        }
+        print_floppy_folder(listed.value());
+    } else if (act == "add") {
+        for (const auto& source : args) {
+            if (done = image->inject(dc::path_from_utf8(source), o.floppy_to, o.floppy_replace); !done.ok()) {
+                break;
+            }
+        }
+    } else if (act == "extract") {
+        const auto to = o.out_given ? o.settings.output_dir : std::filesystem::current_path();
+        if (args.empty()) {
+            auto listed = image->list("/");
+            if (!listed.ok()) {
+                return fail_with(listed.error());
+            }
+            for (const auto& e : listed.value()) {
+                if (done = image->extract("/" + e.name, to, o.settings.overwrite); !done.ok()) {
+                    break;
+                }
+            }
+        }
+        for (const auto& path : args) {
+            if (done = image->extract(path, to, o.settings.overwrite); !done.ok()) {
+                break;
+            }
+        }
+    } else if (act == "delete") {
+        for (const auto& path : args) {
+            if (done = image->remove(path); !done.ok()) {
+                break;
+            }
+        }
+    } else if (act == "rename") {
+        done = image->rename(args[0], args[1]);
+    } else if (act == "mkdir") {
+        for (const auto& path : args) {
+            if (done = image->make_folder(path); !done.ok()) {
+                break;
+            }
+        }
+    } else if (act == "label") {
+        if (args.empty()) {
+            note(image->label());
+        } else {
+            done = image->set_label(args.front());
+        }
+    } else if (act == "boot-load") {
+        done = image->load_boot_sector(dc::path_from_utf8(args.front()));
+    } else if (act == "boot-save") {
+        done = image->save_boot_sector(dc::path_from_utf8(args.front()));
+    } else if (act == "save") {
+        std::error_code ec;
+        const auto out = dc::path_from_utf8(args.front());
+        if (std::filesystem::exists(out, ec) && !o.settings.overwrite) {
+            note("deckcast-dub-cli: " + args.front() + " is there already (use --overwrite)");
+            return 2;
+        }
+        done = image->save(out);
+        return done.ok() ? 0 : fail_with(done.error());
+    }
+    if (!done.ok()) {
+        return fail_with(done.error());
+    }
+    if (image->changed()) {
+        if (auto saved = image->save(o.floppy_image); !saved.ok()) {
+            return fail_with(saved.error());
+        }
+        if (!o.quiet) {
+            note(dc::path_to_utf8(o.floppy_image) + ": " + std::to_string(image->free_bytes()) + " bytes free");
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
     auto options = dub::cli::parse_options(args);
@@ -1952,6 +2090,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::checksum: return run_checksum(options.value());
         case dub::cli::Command::forensic: return run_forensic(options.value());
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
+        case dub::cli::Command::floppy: return run_floppy(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:

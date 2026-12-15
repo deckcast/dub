@@ -63,6 +63,7 @@ enum class Command {
     forensic,       ///< Write a disc image or files as a forensic image (E01, Ex01 or L01).
     /// Check a forensic image against its stored MD5 and SHA-1 digests.
     forensic_verify,
+    floppy,  ///< Make or change a floppy image: new, list, add, extract, delete, rename, mkdir, label, boot sector.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -177,6 +178,13 @@ struct Options {
     bool forensic_format_given{false};      ///< True when --format sets the kind of forensic image.
     /// forensic: the format (--format or the extension of OUTPUT), --compression, --segment and the case facts.
     ForensicMakeOptions forensic;
+    std::string floppy_action;             ///< floppy: the action, for example "add".
+    std::filesystem::path floppy_image;    ///< floppy: the image file (IMA, IMG, VFD, FLP, DSK or IMZ).
+    std::vector<std::string> floppy_args;  ///< floppy: the other arguments of the action.
+    std::string floppy_format{"1.44 MB"};  ///< floppy new --format: the name of the floppy format.
+    std::string floppy_label;              ///< floppy new --label: the volume label.
+    std::string floppy_to{"/"};            ///< floppy add --to: the folder of the image.
+    bool floppy_replace{false};            ///< floppy add --replace: overwrite files with the same name.
 };
 
 /// Gives the usage text.
