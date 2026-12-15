@@ -39,6 +39,7 @@
 #include <set>
 #include <system_error>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -263,31 +264,80 @@ bool entry_before(const fs::Entry& a, const fs::Entry& b) {
 
 }  // namespace
 
-/// The open volume: ISO 9660 (with Joliet or Rock Ridge), UDF, HFS, HFS+, FAT, NTFS, exFAT, the files of logical
-/// evidence (L01) or the files of an archive.
-struct ImageBrowser::Volume {
-    std::optional<fs::IsoVolume> iso;              ///< The ISO 9660 volume, when the browser reads it.
-    std::optional<fs::UdfVolume> udf;              ///< The UDF volume, when the browser reads it.
-    std::optional<fs::HfsVolume> hfs;              ///< The HFS volume, when the browser reads it.
-    std::optional<fs::HfsPlusVolume> hfsplus;      ///< The HFS+ volume, when the browser reads it.
-    std::optional<fs::FatVolume> fat;              ///< The FAT volume, when the browser reads it.
-    std::optional<fs::NtfsVolume> ntfs;            ///< The NTFS volume, when the browser reads it.
-    std::optional<fs::ExfatVolume> exfat;          ///< The exFAT volume, when the browser reads it.
-    std::optional<fs::EnsoniqVolume> ensoniq;      ///< The Ensoniq disk, when the browser reads it.
-    std::optional<fs::D64Volume> d64;              ///< The Commodore 1541 disk, when the browser reads it.
-    std::optional<fs::EmuE4Volume> emu_e4;         ///< The E-mu E4 volume, when the browser reads it.
-    std::optional<fs::CpmVolume> cpm;              ///< The CP/M disk, when the browser reads it.
-    std::optional<fs::AmigaVolume> amiga;          ///< The Amiga disk, when the browser reads it.
-    std::optional<fs::Apple2Volume> apple2;        ///< The Apple II disk, when the browser reads it.
-    std::optional<fs::AdfsVolume> adfs;            ///< The Acorn ADFS disk, when the browser reads it.
-    std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
-    std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
-    /// The entries in each folder of the archive, by entry index. The last list is the root folder.
-    std::vector<std::vector<usize>> archive_children;
+namespace {
+/// The files and folders of an archive as a file system volume. A Macintosh file with a resource fork also gets a
+/// hidden AppleDouble twin ("._name") that holds the fork, as macOS writes on volumes that have no forks.
+class ArchiveVolume final : public fs::Volume {
+public:
+    /// Makes the volume of an open archive and finds the folder of each entry.
+    explicit ArchiveVolume(std::unique_ptr<fs::Archive> archive) : archive_(std::move(archive)) {
+        root_.folder = true;
+        root_.id = kArchiveRoot;
+        const auto& entries = archive_->entries();
+        // The folder of each entry: its path without the last part, or the root (the last list).
+        children_.assign(entries.size() + 1, {});
+        std::unordered_map<std::string_view, usize> folders;
+        for (usize i = 0; i < entries.size(); ++i) {
+            if (entries[i].folder) {
+                folders.emplace(entries[i].path, i);
+            }
+        }
+        for (usize i = 0; i < entries.size(); ++i) {
+            const std::string_view path = entries[i].path;
+            const auto slash = path.rfind('/');
+            usize parent = entries.size();
+            if (slash != std::string_view::npos) {
+                if (const auto it = folders.find(path.substr(0, slash)); it != folders.end()) {
+                    parent = it->second;
+                }
+            }
+            children_[parent].push_back(i);
+        }
+    }
 
+    /// Lists the entries of a folder of the archive, each followed by its AppleDouble twin when it has a fork.
+    [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) override {
+        const usize at = folder.id == kArchiveRoot ? children_.size() - 1 : static_cast<usize>(folder.id);
+        if (!folder.folder || at >= children_.size()) {
+            return fail(ErrorCode::invalid_argument, "The entry is not a folder of the archive");
+        }
+        std::vector<fs::Entry> out;
+        for (const usize i : children_[at]) {
+            out.push_back(entry(i, false));
+            if (archive_->entries()[i].resource_size > 0) {
+                out.push_back(entry(i, true));
+            }
+        }
+        return out;
+    }
+
+    /// Reads bytes of a file, or of the AppleDouble twin: the header, then the resource fork.
+    [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) override {
+        const auto index = static_cast<usize>(file.id & (kForkTwin - 1));
+        if ((file.id & kForkTwin) == 0) {
+            return archive_->read(index, offset, out);
+        }
+        usize done = 0;
+        if (offset < kAppleDoubleHeader) {
+            const auto header = apple_double_header(archive_->entries()[index]);
+            done = std::min<usize>(out.size(), kAppleDoubleHeader - static_cast<usize>(offset));
+            std::copy_n(header.begin() + static_cast<std::ptrdiff_t>(offset), done, out.begin());
+        }
+        if (done == out.size()) {
+            return done;
+        }
+        auto n =
+            archive_->read(index, offset + done - kAppleDoubleHeader, out.subspan(done), fs::ArchiveFork::resource);
+        if (!n.ok()) {
+            return n.error();
+        }
+        return done + n.value();
+    }
+
+private:
     /// Gives the file system entry of an archive entry. twin gives the AppleDouble file of its resource fork.
-    [[nodiscard]] fs::Entry archive_entry(usize index, bool twin) const {
-        const fs::ArchiveEntry& a = archive->entries()[index];
+    [[nodiscard]] fs::Entry entry(usize index, bool twin) const {
+        const fs::ArchiveEntry& a = archive_->entries()[index];
         fs::Entry e;
         const auto slash = a.path.rfind('/');
         e.name = slash == std::string::npos ? a.path : a.path.substr(slash + 1);
@@ -308,178 +358,44 @@ struct ImageBrowser::Volume {
         return e;
     }
 
-    /// Gives the root folder of the open volume.
-    [[nodiscard]] fs::Entry root() const {
-        if (archive) {
-            fs::Entry e;
-            e.folder = true;
-            e.id = kArchiveRoot;
-            return e;
-        }
-        if (logical) {
-            return logical->root();
-        }
-        if (iso) {
-            return iso->root();
-        }
-        if (fat) {
-            return fat->root();
-        }
-        if (ntfs) {
-            return ntfs->root();
-        }
-        if (exfat) {
-            return exfat->root();
-        }
-        if (hfsplus) {
-            return hfsplus->root();
-        }
-        if (ensoniq) {
-            return ensoniq->root();
-        }
-        if (d64) {
-            return d64->root();
-        }
-        if (emu_e4) {
-            return emu_e4->root();
-        }
-        if (cpm) {
-            return cpm->root();
-        }
-        if (amiga) {
-            return amiga->root();
-        }
-        if (apple2) {
-            return apple2->root();
-        }
-        if (adfs) {
-            return adfs->root();
-        }
-        return udf ? udf->root() : hfs->root();
-    }
-    /// Lists a folder of the open volume.
-    [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) {
-        if (archive) {
-            const usize at = folder.id == kArchiveRoot ? archive_children.size() - 1 : static_cast<usize>(folder.id);
-            if (!folder.folder || at >= archive_children.size()) {
-                return fail(ErrorCode::invalid_argument, "The entry is not a folder of the archive");
-            }
-            std::vector<fs::Entry> out;
-            for (const usize i : archive_children[at]) {
-                out.push_back(archive_entry(i, false));
-                if (archive->entries()[i].resource_size > 0) {
-                    out.push_back(archive_entry(i, true));
-                }
-            }
-            return out;
-        }
-        if (logical) {
-            return logical->list(folder);
-        }
-        if (iso) {
-            return iso->list(folder);
-        }
-        if (fat) {
-            return fat->list(folder);
-        }
-        if (ntfs) {
-            return ntfs->list(folder);
-        }
-        if (exfat) {
-            return exfat->list(folder);
-        }
-        if (hfsplus) {
-            return hfsplus->list(folder);
-        }
-        if (ensoniq) {
-            return ensoniq->list(folder);
-        }
-        if (d64) {
-            return d64->list(folder);
-        }
-        if (emu_e4) {
-            return emu_e4->list(folder);
-        }
-        if (cpm) {
-            return cpm->list(folder);
-        }
-        if (amiga) {
-            return amiga->list(folder);
-        }
-        if (apple2) {
-            return apple2->list(folder);
-        }
-        if (adfs) {
-            return adfs->list(folder);
-        }
-        return udf ? udf->list(folder) : hfs->list(folder);
-    }
-    /// Reads bytes of a file of the open volume.
-    [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) {
-        if (archive) {
-            const auto index = static_cast<usize>(file.id & (kForkTwin - 1));
-            if ((file.id & kForkTwin) == 0) {
-                return archive->read(index, offset, out);
-            }
-            // The AppleDouble file: the header, then the resource fork.
-            usize done = 0;
-            if (offset < kAppleDoubleHeader) {
-                const auto header = apple_double_header(archive->entries()[index]);
-                done = std::min<usize>(out.size(), kAppleDoubleHeader - static_cast<usize>(offset));
-                std::copy_n(header.begin() + static_cast<std::ptrdiff_t>(offset), done, out.begin());
-            }
-            if (done == out.size()) {
-                return done;
-            }
-            auto n =
-                archive->read(index, offset + done - kAppleDoubleHeader, out.subspan(done), fs::ArchiveFork::resource);
-            if (!n.ok()) {
-                return n.error();
-            }
-            return done + n.value();
-        }
-        if (logical) {
-            return logical->read(file, offset, out);
-        }
-        if (iso) {
-            return iso->read(file, offset, out);
-        }
-        if (fat) {
-            return fat->read(file, offset, out);
-        }
-        if (ntfs) {
-            return ntfs->read(file, offset, out);
-        }
-        if (exfat) {
-            return exfat->read(file, offset, out);
-        }
-        if (hfsplus) {
-            return hfsplus->read(file, offset, out);
-        }
-        if (ensoniq) {
-            return ensoniq->read(file, offset, out);
-        }
-        if (d64) {
-            return d64->read(file, offset, out);
-        }
-        if (emu_e4) {
-            return emu_e4->read(file, offset, out);
-        }
-        if (cpm) {
-            return cpm->read(file, offset, out);
-        }
-        if (amiga) {
-            return amiga->read(file, offset, out);
-        }
-        if (apple2) {
-            return apple2->read(file, offset, out);
-        }
-        if (adfs) {
-            return adfs->read(file, offset, out);
-        }
-        return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
-    }
+    std::unique_ptr<fs::Archive> archive_;
+    std::vector<std::vector<usize>> children_;  // The entries in each folder, by entry index. The last is the root.
 };
+
+/// Moves an open volume of any file system to the heap, as the one volume of a browser.
+template <class V>
+std::unique_ptr<fs::Volume> own(V&& volume) {
+    return std::make_unique<std::remove_cvref_t<V>>(std::forward<V>(volume));
+}
+
+/// Gives the deleted files of a FAT, exFAT or NTFS volume, or nothing for other file systems.
+std::optional<Result<std::vector<fs::RecoveredFile>>> deleted_files(fs::Volume& volume) {
+    if (auto* fat = dynamic_cast<fs::FatVolume*>(&volume)) {
+        return fat->deleted();
+    }
+    if (auto* exfat = dynamic_cast<fs::ExfatVolume*>(&volume)) {
+        return exfat->deleted();
+    }
+    if (auto* ntfs = dynamic_cast<fs::NtfsVolume*>(&volume)) {
+        return ntfs->deleted();
+    }
+    return std::nullopt;
+}
+
+/// Gives the free space of a FAT, exFAT or NTFS volume, or nothing for other file systems.
+std::optional<Result<std::vector<fs::Extent>>> free_space(fs::Volume& volume) {
+    if (auto* fat = dynamic_cast<fs::FatVolume*>(&volume)) {
+        return fat->free_space();
+    }
+    if (auto* exfat = dynamic_cast<fs::ExfatVolume*>(&volume)) {
+        return exfat->free_space();
+    }
+    if (auto* ntfs = dynamic_cast<fs::NtfsVolume*>(&volume)) {
+        return ntfs->free_space();
+    }
+    return std::nullopt;
+}
+}  // namespace
 
 /// Gives the name of a file system.
 const char* to_string(BrowseFileSystem file_system) noexcept {
@@ -525,7 +441,7 @@ std::string safe_file_name(std::string_view name) {
 }
 
 /// Makes an empty browser.
-ImageBrowser::ImageBrowser() : volume_(std::make_unique<Volume>()) {}
+ImageBrowser::ImageBrowser() = default;
 
 /// Closes the volume, then the source, then the image.
 ImageBrowser::~ImageBrowser() {
@@ -768,46 +684,31 @@ Result<RecoverReport> ImageBrowser::find_recoverable(const RecoverScan& scan, co
     RecoverReport report;
     std::vector<fs::RecoveredFile> items;  // Kept in the browser only when all scans end.
     const auto stopped = [&] { return cancel != nullptr && cancel->load(); };
-    auto& volume = *volume_;
-    const bool has_records = volume.fat || volume.exfat || volume.ntfs;
     fs::BlockSource* source = part_ ? part_.get() : source_.get();
     const std::string name = to_string(info_.file_system);
     if (scan.deleted) {
-        Result<std::vector<fs::RecoveredFile>> found = std::vector<fs::RecoveredFile>{};
-        if (volume.fat) {
-            found = volume.fat->deleted();
-        } else if (volume.exfat) {
-            found = volume.exfat->deleted();
-        } else if (volume.ntfs) {
-            found = volume.ntfs->deleted();
-        } else {
+        auto found = deleted_files(*volume_);
+        if (!found) {
             report.skipped.push_back("Deleted files: Dub finds them on FAT, exFAT and NTFS, not on " + name);
-        }
-        if (!found.ok()) {
-            return found.error();
-        }
-        for (auto& f : found.value()) {
-            items.push_back(std::move(f));
+        } else if (!found->ok()) {
+            return found->error();
+        } else {
+            for (auto& f : found->value()) {
+                items.push_back(std::move(f));
+            }
         }
     }
     if (stopped()) {
         return fail(ErrorCode::conflict, "The scan was cancelled");
     }
     if (scan.lost) {
-        Result<std::vector<fs::Extent>> space = std::vector<fs::Extent>{};
-        if (volume.fat) {
-            space = volume.fat->free_space();
-        } else if (volume.exfat) {
-            space = volume.exfat->free_space();
-        } else if (volume.ntfs) {
-            space = volume.ntfs->free_space();
-        }
-        if (!has_records) {
+        auto space = free_space(*volume_);
+        if (!space) {
             report.skipped.push_back("Lost files: Dub searches the free space of FAT, exFAT and NTFS, not of " + name);
-        } else if (!space.ok()) {
-            return space.error();
+        } else if (!space->ok()) {
+            return space->error();
         } else {
-            auto found = fs::find_lost_files(*source, space.value());
+            auto found = fs::find_lost_files(*source, space->value());
             if (!found.ok()) {
                 return found.error();
             }
@@ -820,7 +721,8 @@ Result<RecoverReport> ImageBrowser::find_recoverable(const RecoverScan& scan, co
         return fail(ErrorCode::conflict, "The scan was cancelled");
     }
     if (scan.sessions) {
-        if (!volume.iso || !source_ || source_->block_size() != fs::kUserSectorBytes) {
+        if (dynamic_cast<fs::IsoVolume*>(volume_.get()) == nullptr || !source_ ||
+            source_->block_size() != fs::kUserSectorBytes) {
             report.skipped.push_back("Earlier sessions: Dub reads them on ISO 9660 discs, not on " + name);
         } else {
             fs::SessionScanOptions options;
@@ -1064,7 +966,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         browser->info_.track = 1;
         browser->info_.blocks = volume.value().info().blocks / 4;
         browser->source_ = std::move(source.value());
-        browser->volume_->amiga.emplace(std::move(volume.value()));
+        browser->volume_ = own(std::move(volume.value()));
         return browser;
     }
     if (auto apple2 = open_apple2_browser(image); apple2.ok() || apple2.error().code != ErrorCode::not_found) {
@@ -1094,7 +996,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         browser->info_.track = 1;
         browser->info_.blocks = (source.value()->block_count() + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
         browser->source_ = std::move(source.value());
-        browser->volume_->d64.emplace(std::move(volume.value()));
+        browser->volume_ = own(std::move(volume.value()));
         return browser;
     }
     if (auto cpm = open_cpm_browser(image); cpm.ok() || cpm.error().code != ErrorCode::not_found) {
@@ -1139,7 +1041,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_apple2_browser(const st
     browser->info_.track = 1;
     browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     browser->source_ = std::move(source.value());
-    browser->volume_->apple2.emplace(std::move(volume.value()));
+    browser->volume_ = own(std::move(volume.value()));
     return browser;
 }
 
@@ -1179,7 +1081,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_adfs_browser(const std:
     browser->info_.track = 1;
     browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     browser->source_ = std::move(source.value());
-    browser->volume_->adfs.emplace(std::move(volume.value()));
+    browser->volume_ = own(std::move(volume.value()));
     return browser;
 }
 
@@ -1217,7 +1119,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_cpm_browser(const std::
     browser->info_.track = 1;
     browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     browser->source_ = std::move(source.value());
-    browser->volume_->cpm.emplace(std::move(volume.value()));
+    browser->volume_ = own(std::move(volume.value()));
     return browser;
 }
 
@@ -1256,27 +1158,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_archive_browser(const s
     info.track = 0;
     info.blocks = (archive.info().bytes + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     info.needs_password = archive.info().encrypted && options.password.empty();
-    // The folder of each entry: its path without the last part, or the root.
-    auto& children = browser->volume_->archive_children;
-    children.assign(entries.size() + 1, {});
-    std::unordered_map<std::string_view, usize> folders;
-    for (usize i = 0; i < entries.size(); ++i) {
-        if (entries[i].folder) {
-            folders.emplace(entries[i].path, i);
-        }
-    }
-    for (usize i = 0; i < entries.size(); ++i) {
-        const std::string_view path = entries[i].path;
-        const auto slash = path.rfind('/');
-        usize parent = entries.size();
-        if (slash != std::string_view::npos) {
-            if (const auto it = folders.find(path.substr(0, slash)); it != folders.end()) {
-                parent = it->second;
-            }
-        }
-        children[parent].push_back(i);
-    }
-    browser->volume_->archive = std::move(opened.value());
+    browser->volume_ = std::make_unique<ArchiveVolume>(std::move(opened.value()));
     return browser;
 }
 
@@ -1362,7 +1244,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_logical_browser(const s
     info.label = !ewf.info.description.empty() ? ewf.info.description : ewf.info.evidence_number;
     info.track = 0;
     info.blocks = (ewf.media_bytes + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
-    browser->volume_->logical = std::move(evidence.value());
+    browser->volume_ = std::move(evidence.value());
     return browser;
 }
 
@@ -1376,7 +1258,7 @@ Result<void> ImageBrowser::open_hfs_volume() {
         info_.file_system = BrowseFileSystem::hfsplus;
         info_.label = plus.value().info().label;
         info_.blocks = source_->block_count();
-        volume_->hfsplus.emplace(std::move(plus.value()));
+        volume_ = own(std::move(plus.value()));
         return {};
     }
     auto hfs = fs::open_hfs(*source_);
@@ -1386,7 +1268,7 @@ Result<void> ImageBrowser::open_hfs_volume() {
     info_.file_system = BrowseFileSystem::hfs;
     info_.label = hfs.value().info().label;
     info_.blocks = source_->block_count();
-    volume_->hfs.emplace(std::move(hfs.value()));
+    volume_ = own(std::move(hfs.value()));
     return {};
 }
 
@@ -1417,7 +1299,7 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
             info_.file_system = BrowseFileSystem::udf;
             info_.label = udf.value().info().label;
             info_.blocks = source.block_count();
-            volume_->udf.emplace(std::move(udf.value()));
+            volume_ = own(std::move(udf.value()));
             return {};
         }
         if (!iso.ok()) {
@@ -1438,7 +1320,7 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
                                       : BrowseFileSystem::iso9660;
     info_.label = vi.label;
     info_.blocks = vi.block_count;
-    volume_->iso.emplace(std::move(iso.value()));
+    volume_ = own(std::move(iso.value()));
     return {};
 }
 
@@ -1516,7 +1398,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::exfat;
         info_.label = exfat.value().info().label;
-        volume_->exfat.emplace(std::move(exfat.value()));
+        volume_ = own(std::move(exfat.value()));
         return {};
     }
     if (fs::has_ntfs(source)) {
@@ -1526,7 +1408,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::ntfs;
         info_.label = ntfs.value().info().label;
-        volume_->ntfs.emplace(std::move(ntfs.value()));
+        volume_ = own(std::move(ntfs.value()));
         return {};
     }
     if (fs::has_fat(source)) {
@@ -1536,7 +1418,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = fat_file_system(fat.value().info().type);
         info_.label = fat.value().info().label;
-        volume_->fat.emplace(std::move(fat.value()));
+        volume_ = own(std::move(fat.value()));
         return {};
     }
     if (fs::has_ensoniq(source)) {
@@ -1546,7 +1428,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::ensoniq;
         info_.label = ensoniq.value().info().label;
-        volume_->ensoniq.emplace(std::move(ensoniq.value()));
+        volume_ = own(std::move(ensoniq.value()));
         return {};
     }
     if (fs::has_emu_e4(source)) {
@@ -1556,7 +1438,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::emu_e4;
         info_.label.clear();
-        volume_->emu_e4.emplace(std::move(e4.value()));
+        volume_ = own(std::move(e4.value()));
         return {};
     }
     if (fs::has_amiga(source)) {
@@ -1566,7 +1448,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::amiga;
         info_.label = amiga.value().info().label;
-        volume_->amiga.emplace(std::move(amiga.value()));
+        volume_ = own(std::move(amiga.value()));
         return {};
     }
     if (fs::has_adfs(source)) {
@@ -1576,7 +1458,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::adfs;
         info_.label = adfs.value().info().label;
-        volume_->adfs.emplace(std::move(adfs.value()));
+        volume_ = own(std::move(adfs.value()));
         return {};
     }
     if (auto format = fs::detect_cpm_format(source); format.ok() && !fs::has_hfsplus(source) && !fs::has_hfs(source)) {
@@ -1586,7 +1468,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::cpm;
         info_.label = cpm.value().label();
-        volume_->cpm.emplace(std::move(cpm.value()));
+        volume_ = own(std::move(cpm.value()));
         return {};
     }
     if (fs::has_hfsplus(source)) {
@@ -1596,7 +1478,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::hfsplus;
         info_.label = plus.value().info().label;
-        volume_->hfsplus.emplace(std::move(plus.value()));
+        volume_ = own(std::move(plus.value()));
         return {};
     }
     auto hfs = fs::open_hfs(source);
@@ -1605,7 +1487,7 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
     }
     info_.file_system = BrowseFileSystem::hfs;
     info_.label = hfs.value().info().label;
-    volume_->hfs.emplace(std::move(hfs.value()));
+    volume_ = own(std::move(hfs.value()));
     return {};
 }
 

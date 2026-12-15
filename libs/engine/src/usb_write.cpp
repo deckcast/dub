@@ -138,17 +138,16 @@ constexpr u64 kPartitionStart = 1ULL << 20U;
 /// An open ISO 9660 or UDF volume and the files to copy.
 struct IsoFiles {
     std::unique_ptr<fs::FileSource> source;  ///< The image file.
-    std::unique_ptr<fs::IsoVolume> iso;      ///< The ISO 9660 volume, when the files come from it.
-    std::unique_ptr<fs::UdfVolume> udf;      ///< The UDF volume, when the files come from it.
+    std::unique_ptr<fs::Volume> volume;      ///< The UDF or ISO 9660 volume that the files come from.
+    bool from_udf{false};                    ///< The files come from UDF, not from ISO 9660.
     std::string label;                       ///< The volume label.
     std::vector<fs::FatNode> nodes;          ///< The files and folders, with readers from the volume.
     std::vector<std::string> large_files;    ///< The files of 4 GiB or more.
     u64 file_bytes{0};                       ///< The bytes of the files.
 };
 
-/// Walks a volume (IsoVolume or UdfVolume) and makes a FAT node with a reader for each entry.
-template <class Volume>
-Result<void> collect_nodes(Volume* v, IsoFiles& out) {
+/// Walks a volume and makes a FAT node with a reader for each entry.
+Result<void> collect_nodes(fs::Volume* v, IsoFiles& out) {
     return v->walk([&out, v](const std::string& path, const fs::Entry& entry) {
         fs::FatNode node;
         node.path = path.size() > 1 && path.front() == '/' ? path.substr(1) : path;
@@ -188,9 +187,10 @@ Result<IsoFiles> open_iso_files(const std::filesystem::path& image) {
     if (fs::has_udf(*out.source)) {
         auto udf = fs::open_udf(*out.source);
         if (udf.ok()) {
-            out.udf = std::make_unique<fs::UdfVolume>(std::move(udf).value());
-            out.label = out.udf->info().label;
-            if (auto walked = collect_nodes(out.udf.get(), out); !walked.ok()) {
+            out.label = udf.value().info().label;
+            out.volume = std::make_unique<fs::UdfVolume>(std::move(udf).value());
+            out.from_udf = true;
+            if (auto walked = collect_nodes(out.volume.get(), out); !walked.ok()) {
                 return walked.error();
             }
             return out;
@@ -200,9 +200,9 @@ Result<IsoFiles> open_iso_files(const std::filesystem::path& image) {
     if (!volume.ok()) {
         return volume.error();
     }
-    out.iso = std::make_unique<fs::IsoVolume>(std::move(volume).value());
-    out.label = out.iso->info().label;
-    if (auto walked = collect_nodes(out.iso.get(), out); !walked.ok()) {
+    out.label = volume.value().info().label;
+    out.volume = std::make_unique<fs::IsoVolume>(std::move(volume).value());
+    if (auto walked = collect_nodes(out.volume.get(), out); !walked.ok()) {
         return walked.error();
     }
     return out;
@@ -673,7 +673,7 @@ Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
     }
     facts.volume = true;
     facts.label = iso.value().label;
-    facts.from_udf = iso.value().udf != nullptr;
+    facts.from_udf = iso.value().from_udf;
     facts.file_bytes = iso.value().file_bytes;
     facts.large_files = iso.value().large_files;
     facts.bios_loader = has_bios_loader(iso.value().nodes);
