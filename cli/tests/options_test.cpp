@@ -709,6 +709,17 @@ TEST(Options, ForensicImages) {
     EXPECT_FALSE(parse_options({"rip", "--examiner", "Sam"}).ok());
 }
 
+/// Reads the samples command with its files, and refuses it without a file.
+TEST(Options, ParsesSamples) {
+    auto o = parse_options({"samples", "Kit.exb", "one.ebl", "--out", "wav", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::samples);
+    EXPECT_EQ(o.value().sample_files.size(), 2U);
+    EXPECT_TRUE(o.value().out_given);
+    EXPECT_TRUE(o.value().settings.overwrite);
+    EXPECT_FALSE(parse_options({"samples"}).ok());
+}
+
 /// Reads the floppy command, its actions, their arguments and options, and refuses bad counts.
 TEST(Options, ParsesFloppy) {
     auto n = parse_options({"floppy", "new", "disk.imz", "--format", "720 KB", "--label", "SOUNDS"});

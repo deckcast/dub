@@ -169,5 +169,29 @@ TEST(FilePreview, ListsTheItemsOfAnE4Bank) {
                      .ok());
 }
 
+/// Lists the presets and sample links of an Emulator X bank, and plays the sample of an Emulator X sample file.
+TEST(FilePreview, ListsEmulatorXFiles) {
+    const auto bank = formats::test::build_emux_bank({"Stereo Piano"}, {{1, "Piano C4"}, {44, "Piano A5"}});
+    EXPECT_EQ(preview_kind("Proteus 1.exb", bank), PreviewKind::bank);
+    const auto list = preview_bank(bank);
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    EXPECT_EQ(list.value().presets, 1U);
+    EXPECT_EQ(list.value().samples, 2U);
+    EXPECT_EQ(list.value().text,
+              "Preset 000  Stereo Piano\n"
+              "Sample 001  Piano C4  · in SamplePool\n"
+              "Sample 044  Piano A5  · in SamplePool\n");
+    EXPECT_TRUE(list.value().first_sample_wav.empty());
+
+    formats::test::TestSample kick{"Kick", std::vector<s16>(1800, 700), {}, 18000, false, 0, 0};
+    const auto sample = formats::test::build_emux_sample(3, kick);
+    EXPECT_EQ(preview_kind("Proteus 1SL003.ebl", sample), PreviewKind::bank);
+    const auto one = preview_bank(sample);
+    ASSERT_TRUE(one.ok()) << one.error().message;
+    EXPECT_EQ(one.value().text, "Sample 003  Kick  · 18.0 kHz · mono · 0.10 s\n");
+    EXPECT_EQ(one.value().first_sample_name, "Kick");
+    EXPECT_FALSE(one.value().first_sample_wav.empty());
+}
+
 }  // namespace
 }  // namespace dc::dub

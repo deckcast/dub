@@ -171,6 +171,9 @@ std::string usage() {
            "                 as L01. The extension of OUTPUT or --format selects the format\n"
            "  forensic-verify IMAGE  Check an E01, Ex01, L01 or Lx01 image: each chunk, the stored MD5 and\n"
            "                 SHA-1 digests and, for L01, the MD5 digest of each file\n"
+           "  samples FILE...  Save the samples of E-mu sampler files as WAV files in --out (default: the\n"
+           "                 current folder): E4 banks (.E4B), Emulator X banks (.exb, with the SamplePool\n"
+           "                 folder next to them) and Emulator X sample files (.ebl). Loops go in a smpl chunk\n"
            "  floppy ACTION IMAGE [ARG...]  Make or change a FAT floppy image (IMA, IMG, VFD, FLP, DSK or\n"
            "                 IMZ). ACTION is one of: new (--format, --label), info, list [FOLDER],\n"
            "                 add SOURCE... (--to FOLDER, --replace), extract [PATH...] (--out, --overwrite),\n"
@@ -521,6 +524,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "forensic-verify needs the image (.E01, .Ex01 or .L01)");
             }
             o.forensic_output = args[1];
+        } else if (c == "samples") {
+            o.command = Command::samples;
         } else if (c == "floppy") {
             o.command = Command::floppy;
             static constexpr std::array<std::string_view, 13> kActions{
@@ -584,6 +589,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         if (o.command == Command::menus && args.size() >= 2 && !args[1].starts_with("-")) {
             i = 2;
+        }
+        if (o.command == Command::samples) {
+            for (; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.sample_files.emplace_back(args[i]);
+            }
+            if (o.sample_files.empty()) {
+                return fail(ErrorCode::invalid_argument, "samples needs one or more E-mu files (.E4B, .exb or .ebl)");
+            }
         }
         if (o.command == Command::floppy) {
             for (i = o.floppy_action == "formats" ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {

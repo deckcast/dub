@@ -21,6 +21,7 @@
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/folder_scan.hpp>
@@ -1914,6 +1915,27 @@ int run_build(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Saves the samples of each E-mu file as WAV files in the folder of --out (default: the current folder).
+int run_samples(const dub::cli::Options& o) {
+    const auto to = o.out_given ? o.settings.output_dir : std::filesystem::current_path();
+    int status = 0;
+    for (const auto& file : o.sample_files) {
+        auto report = dub::save_emu_samples(file, to, o.settings.overwrite);
+        if (!report.ok()) {
+            note("deckcast-dub-cli: " + dc::path_to_utf8(file) + ": " + report.error().message);
+            return report.error().code == dc::ErrorCode::conflict ? 2 : 1;
+        }
+        for (const auto& missing : report.value().missing) {
+            note("Missing sample file: " + missing);
+            status = 2;
+        }
+        if (!o.quiet) {
+            note(dc::path_to_utf8(file) + ": " + std::to_string(report.value().written.size()) + " WAV files");
+        }
+    }
+    return status;
+}
+
 /// Prints the entries of a folder of a floppy image: the kind, the size, the date and the name.
 void print_floppy_folder(const std::vector<dc::fs::Entry>& entries) {
     for (const auto& e : entries) {
@@ -2091,6 +2113,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic: return run_forensic(options.value());
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::floppy: return run_floppy(options.value());
+        case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:

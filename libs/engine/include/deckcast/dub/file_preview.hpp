@@ -26,7 +26,8 @@ enum class PreviewKind {
     picture,  ///< Show it: JPEG or PNG.
     text,     ///< Show the text: UTF-8 (or ASCII) without control characters other than tab and line ends.
     presets,  ///< List the presets: a MIDI SysEx file of E-mu preset dumps (.syx, .EMU), see preview_presets().
-    bank,     ///< List the presets and samples of an E-mu E4 bank (.E4B) and play a sample, see preview_bank().
+    bank,     ///< List the presets and samples of an E-mu E4 bank (.E4B) or an Emulator X bank (.exb) or sample file
+              ///< (.ebl), and play a sample, see preview_bank().
     bytes,    ///< Show the bytes in hexadecimal, with the ASCII characters.
 };
 
@@ -76,7 +77,7 @@ struct PresetList {
 /// Lists the E-mu preset dumps of a SysEx file. It fails with parse for a damaged file.
 [[nodiscard]] Result<PresetList> preview_presets(std::span<const u8> bytes);
 
-/// The items of an E4 bank, for the bank view.
+/// The items of an E4 bank or an Emulator X file, for the bank view.
 struct BankList {
     usize presets{0};  ///< The presets.
     usize samples{0};  ///< The samples.
@@ -88,8 +89,9 @@ struct BankList {
     std::string first_sample_name;  ///< The name of that sample.
 };
 
-/// Lists the presets and samples of an E4 bank (see formats::read_emu_bank()). The bytes can be only the start of the
-/// bank. It fails with parse for a damaged bank.
+/// Lists the presets and samples of an E4 bank, or of an Emulator X bank or sample file (see formats::read_emu_bank()).
+/// The samples of an Emulator X bank are in other files: their lines say "in SamplePool" and the bank plays no sample.
+/// The bytes can be only the start of the file. It fails with parse for a damaged file.
 [[nodiscard]] Result<BankList> preview_bank(std::span<const u8> bytes);
 
 /// Gives the bytes as text for the text view: valid UTF-8 stays, CR LF and CR become LF, and each byte that is not
