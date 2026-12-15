@@ -57,6 +57,7 @@ enum class BrowseFileSystem {
     ntfs,        ///< NTFS, as on a Windows hard disk, with compressed and sparse files.
     exfat,       ///< exFAT, as on a large memory card or a USB drive.
     ensoniq,     ///< The disk of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD sampler or keyboard.
+    d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 
@@ -255,6 +256,11 @@ private:
     /// encrypted file fails with invalid_argument.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_archive_browser(const std::filesystem::path& file,
                                                                                     const BrowseOptions& options);
+
+    /// Opens a floppy disk image that is not a plain file of sectors: an HFE file (decoded to its sectors) or a
+    /// Commodore 1541 image (D64). It gives not_found when the file is neither.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_floppy_browser(const std::filesystem::path& image,
+                                                                                   const BrowseOptions& options);
 
     /// Opens the HFS+ volume of source_ (also inside an HFS wrapper or an Apple partition map), else the HFS volume.
     [[nodiscard]] Result<void> open_hfs_volume();

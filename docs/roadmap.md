@@ -151,7 +151,7 @@ Step 8 is in progress: forensic images are done. Core reads and writes EnCase im
 
 Step 9 comes from public format descriptions only: the Akai S-series format notes, the Ensoniq disk notes of the user community, and the Giebler image header. E-mu has no public description of its floppy format; its formats need a black-box study of disks that the user owns. The source of other sampler disk tools is not read.
 
-Status: step 9 is in progress. Core reads the disks of the Ensoniq EPS, EPS-16 Plus, ASR and VFX-SD (`open_ensoniq()`), and opens a floppy image file (IMG, IMA, VFD, FLP or DSK) as a file of sectors. **Explore › Files** and the command-line program list and extract the files of an Ensoniq floppy image. The change of instruments to WAV files, the Giebler images, and the Akai and E-mu formats are still open.
+Status: step 9 is in progress. Core reads the disks of the Ensoniq EPS, EPS-16 Plus, ASR and VFX-SD (`open_ensoniq()`), and opens a floppy image file (IMG, IMA, VFD, FLP or DSK) as a file of sectors. Core also decodes HFE floppy images (`decode_hfe()`, HFEv1 to HFEv3) and reads Commodore 1541 disk images (`open_d64()`), the disks of the E-mu SP-12. **Explore › Files** and the command-line program list and extract the files of an Ensoniq floppy image, of an HFE file and of a D64 image. The SP-12 sounds, the change of instruments to WAV files, the Giebler images, and the Akai and E-mu formats are still open.
 
 ## Milestone 6: CD mastering (reference design: `dub-re-cda`)
 
