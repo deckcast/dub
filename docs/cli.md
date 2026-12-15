@@ -215,6 +215,9 @@ A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partit
 | `--partition N` | Open partition N of a hard disk image |
 | `--password PW` | The password of an encrypted DMG. Without it, the program asks for the password |
 | `--recursive`, `-r` | `files`: also list the folders below |
+| `--list FILE` | `files`: write the list of all files and folders below PATH to FILE. The extension selects the kind: `.txt` (text), `.htm` or `.html` (HTML) or `.xml` (XML). `--overwrite` replaces the file |
+
+Each line of a text list gives the date, the size (or `<folder>`) and the path. An HTML list is a table with the same columns. An XML list has a `filelist` element with a `folder` or `file` element for each entry. All three end with the number of files and folders and the bytes of all files. For example: `deckcast-dub-cli files disk.ima --list disk.html`.
 
 `extract` writes a symbolic link (Rock Ridge) as a small text file that holds the target. A name that is not safe on the computer (for example `..` or a name with `/`, `\` or `:`) gets `_` in place of the bad characters. When a file cannot be read, the program names it and goes on; the exit status is then 2. For example: `deckcast-dub-cli extract game.cue /DATA --out ~/game`.
 

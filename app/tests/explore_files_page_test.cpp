@@ -603,6 +603,28 @@ TEST(ExploreFilesPage, SavesBankSamplesAsWav) {
     EXPECT_FALSE(page.can_save_samples());
 }
 
+/// Writes the list of the files of the image as HTML, and refuses a file with another extension.
+TEST(ExploreFilesPage, SavesAFileList) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    make_preview_iso(f.dir.path());
+    f.open(page, f.dir.path() / "preview.iso");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready);
+    page.start_save_list(f.dir.path() / "list.html");
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::extracting);
+    f.finish(page);
+    ASSERT_TRUE(page.last_list_count().has_value()) << page.notice_text();
+    EXPECT_EQ(*page.last_list_count(), 5u);
+    std::ifstream in(f.dir.path() / "list.html");
+    const std::string html((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_NE(html.find("<title>preview.iso</title>"), std::string::npos);
+    EXPECT_NE(html.find("/README.TXT"), std::string::npos);
+    page.start_save_list(f.dir.path() / "list.csv");
+    f.finish(page);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::ready);
+    EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "list.csv"));
+}
+
 /// A file that is not a disc image shows an error, and the page stays empty.
 TEST(ExploreFilesPage, ShowsAnErrorForABadImage) {
     Fixture f;

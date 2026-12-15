@@ -288,6 +288,8 @@ std::string usage() {
            "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
            "                       Without it, Dub asks for the password when the image needs one\n"
            "  --recursive, -r      files: also list the folders below\n"
+           "  --list FILE          files: write the list of all files below PATH to FILE: text (.txt), HTML\n"
+           "                       (.htm or .html) or XML (.xml). --overwrite replaces the file\n"
            "\n"
            "Options of convert (with --overwrite and --quiet):\n"
            "  --format F           bin-cue, ccd, mds, nrg, cdi, ibp, iso, toast, cdr, dmg, dmg-raw,\n"
@@ -1374,6 +1376,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.convert.output_key_bits = static_cast<u32>(n.value());
         } else if ((a == "--recursive" || a == "-r") && o.command == Command::files) {
             o.browse_recursive = true;
+        } else if (a == "--list" && o.command == Command::files) {
+            if (i + 1 >= args.size()) {
+                return fail(ErrorCode::invalid_argument, "--list needs a file");
+            }
+            o.browse_list = args[++i];
         } else if (a == "--overwrite") {
             o.settings.overwrite = true;
             o.convert.overwrite = true;

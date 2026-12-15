@@ -720,6 +720,17 @@ TEST(Options, ParsesSamples) {
     EXPECT_FALSE(parse_options({"samples"}).ok());
 }
 
+/// Reads files --list with its file, and refuses --list without a file.
+TEST(Options, ParsesFilesList) {
+    auto o = parse_options({"files", "disk.ima", "/DOCS", "--list", "list.html", "--overwrite"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::files);
+    EXPECT_EQ(o.value().browse_list, std::filesystem::path("list.html"));
+    EXPECT_EQ(o.value().browse_paths.front(), "/DOCS");
+    EXPECT_TRUE(o.value().settings.overwrite);
+    EXPECT_FALSE(parse_options({"files", "disk.ima", "--list"}).ok());
+}
+
 /// Reads the floppy command, its actions, their arguments and options, and refuses bad counts.
 TEST(Options, ParsesFloppy) {
     auto n = parse_options({"floppy", "new", "disk.imz", "--format", "720 KB", "--label", "SOUNDS"});
