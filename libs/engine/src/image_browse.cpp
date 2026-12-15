@@ -17,12 +17,14 @@
 #include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
+#include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
+#include <set>
 #include <system_error>
 #include <tuple>
 #include <unordered_map>
@@ -623,6 +625,226 @@ Result<ExtractReport> ImageBrowser::extract(std::string_view path, const std::fi
     return report;
 }
 
+namespace {
+
+/// Gives the folder of the extract for a recovered file: "Session N", "Lost files" or "Deleted files".
+std::string recovered_folder(const fs::RecoveredFile& f) {
+    switch (f.kind) {
+        case fs::RecoveredKind::earlier_session: return "Session " + std::to_string(f.session);
+        case fs::RecoveredKind::lost: return "Lost files";
+        case fs::RecoveredKind::deleted: break;
+    }
+    return "Deleted files";
+}
+
+/// Gives the entry of the list for a recovered file.
+RecoveredEntry to_recovered_entry(const fs::RecoveredFile& f) {
+    RecoveredEntry e;
+    e.path = f.path;
+    e.folder = f.entry.folder;
+    e.size = f.entry.size;
+    e.modified = f.entry.modified;
+    e.kind = f.kind;
+    e.confidence = f.confidence;
+    e.name_guessed = f.name_guessed;
+    e.session = f.session;
+    e.replaced = f.replaced;
+    e.offset = f.entry.extents.empty() ? 0 : f.entry.extents.front().block;
+    return e;
+}
+
+/// Gives a path that does not exist yet: the path, or the path with " (2)", " (3)" and more before the extension.
+std::filesystem::path free_path(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        return path;
+    }
+    const auto stem = path_to_utf8(path.stem());
+    const auto ext = path_to_utf8(path.extension());
+    for (int n = 2;; ++n) {
+        auto other = path.parent_path() / path_from_utf8(stem + " (" + std::to_string(n) + ")" + ext);
+        if (!std::filesystem::exists(other, ec)) {
+            return other;
+        }
+    }
+}
+
+}  // namespace
+
+/// Runs the deleted-file scan of the volume, the search for lost files in its free space, and the session scan of
+/// the disc, as the options ask.
+Result<RecoverReport> ImageBrowser::find_recoverable(const RecoverScan& scan, const std::atomic<bool>* cancel) {
+    recovered_.clear();
+    recovered_source_ = nullptr;
+    RecoverReport report;
+    std::vector<fs::RecoveredFile> items;  // Kept in the browser only when all scans end.
+    const auto stopped = [&] { return cancel != nullptr && cancel->load(); };
+    auto& volume = *volume_;
+    const bool has_records = volume.fat || volume.exfat || volume.ntfs;
+    fs::BlockSource* source = part_ ? part_.get() : source_.get();
+    const std::string name = to_string(info_.file_system);
+    if (scan.deleted) {
+        Result<std::vector<fs::RecoveredFile>> found = std::vector<fs::RecoveredFile>{};
+        if (volume.fat) {
+            found = volume.fat->deleted();
+        } else if (volume.exfat) {
+            found = volume.exfat->deleted();
+        } else if (volume.ntfs) {
+            found = volume.ntfs->deleted();
+        } else {
+            report.skipped.push_back("Deleted files: Dub finds them on FAT, exFAT and NTFS, not on " + name);
+        }
+        if (!found.ok()) {
+            return found.error();
+        }
+        for (auto& f : found.value()) {
+            items.push_back(std::move(f));
+        }
+    }
+    if (stopped()) {
+        return fail(ErrorCode::conflict, "The scan was cancelled");
+    }
+    if (scan.lost) {
+        Result<std::vector<fs::Extent>> space = std::vector<fs::Extent>{};
+        if (volume.fat) {
+            space = volume.fat->free_space();
+        } else if (volume.exfat) {
+            space = volume.exfat->free_space();
+        } else if (volume.ntfs) {
+            space = volume.ntfs->free_space();
+        }
+        if (!has_records) {
+            report.skipped.push_back("Lost files: Dub searches the free space of FAT, exFAT and NTFS, not of " + name);
+        } else if (!space.ok()) {
+            return space.error();
+        } else {
+            auto found = fs::find_lost_files(*source, space.value());
+            if (!found.ok()) {
+                return found.error();
+            }
+            for (auto& f : found.value()) {
+                items.push_back(std::move(f));
+            }
+        }
+    }
+    if (stopped()) {
+        return fail(ErrorCode::conflict, "The scan was cancelled");
+    }
+    if (scan.sessions) {
+        if (!volume.iso || !source_ || source_->block_size() != fs::kUserSectorBytes) {
+            report.skipped.push_back("Earlier sessions: Dub reads them on ISO 9660 discs, not on " + name);
+        } else {
+            fs::SessionScanOptions options;
+            options.full_scan = scan.full_scan;
+            auto volumes = fs::find_session_volumes(*source_, session_starts_, options);
+            if (!volumes.ok()) {
+                return volumes.error();
+            }
+            report.sessions = static_cast<int>(volumes.value().size());
+            auto found = fs::earlier_session_files(*source_, volumes.value());
+            if (!found.ok()) {
+                return found.error();
+            }
+            for (auto& f : found.value()) {
+                items.push_back(std::move(f));
+            }
+            source = source_.get();
+        }
+    }
+    recovered_ = std::move(items);
+    recovered_source_ = source;
+    report.entries.reserve(recovered_.size());
+    for (const auto& f : recovered_) {
+        report.entries.push_back(to_recovered_entry(f));
+    }
+    return report;
+}
+
+/// Reads a recovered file through its extents.
+Result<usize> ImageBrowser::read_recovered(usize index, u64 offset, std::span<u8> out) {
+    if (index >= recovered_.size() || recovered_source_ == nullptr) {
+        return fail(ErrorCode::invalid_argument, "No recovered file has this number");
+    }
+    return fs::read_recovered(*recovered_source_, recovered_[index], offset, out);
+}
+
+/// Writes each selected recovered file below the folder of its kind.
+Result<ExtractReport> ImageBrowser::extract_recovered(const std::vector<usize>& indexes,
+                                                      const std::filesystem::path& to, const ExtractProgress& progress,
+                                                      const std::atomic<bool>* cancel) {
+    ExtractReport report;
+    u64 total = 0;
+    for (const usize i : indexes) {
+        if (i >= recovered_.size()) {
+            return fail(ErrorCode::invalid_argument, "No recovered file has this number");
+        }
+        if (!recovered_[i].entry.folder) {
+            total += recovered_[i].entry.size;
+        }
+    }
+    std::vector<u8> buffer(kExtractChunk);
+    u64 done = 0;
+    std::error_code ec;
+    for (const usize i : indexes) {
+        const auto& f = recovered_[i];
+        if (f.entry.folder) {
+            continue;
+        }
+        if (cancel != nullptr && cancel->load()) {
+            return fail(ErrorCode::conflict, "The extract was cancelled");
+        }
+        std::filesystem::path out = to / path_from_utf8(recovered_folder(f));
+        for (const auto& part : split_path(f.path)) {
+            out /= path_from_utf8(safe_file_name(part));
+        }
+        std::filesystem::create_directories(out.parent_path(), ec);
+        if (ec) {
+            return fail(ErrorCode::io,
+                        "Cannot make the folder " + path_to_utf8(out.parent_path()) + ": " + ec.message());
+        }
+        out = free_path(out);
+        std::ofstream file(out, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            return fail(ErrorCode::io, "Cannot write " + path_to_utf8(out));
+        }
+        if (progress) {
+            progress(done, total, f.path);
+        }
+        bool failed = false;
+        for (u64 at = 0; at < f.entry.size;) {
+            if (cancel != nullptr && cancel->load()) {
+                file.close();
+                std::filesystem::remove(out, ec);
+                return fail(ErrorCode::conflict, "The extract was cancelled");
+            }
+            auto n = read_recovered(i, at, buffer);
+            if (!n.ok() || n.value() == 0) {
+                report.failed.push_back(f.path + ": " +
+                                        (n.ok() ? std::string("the file ends before its size") : n.error().message));
+                failed = true;
+                break;
+            }
+            file.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(n.value()));
+            if (!file) {
+                return fail(ErrorCode::io, "Cannot write " + path_to_utf8(out));
+            }
+            at += n.value();
+            done += n.value();
+            report.bytes += n.value();
+            if (progress) {
+                progress(done, total, f.path);
+            }
+        }
+        if (!failed) {
+            ++report.files;
+        }
+    }
+    if (progress) {
+        progress(total, total, {});
+    }
+    return report;
+}
+
 /// Opens an archive when the file is no disc image, or when its name says that it is a compressed TAR. Else it opens
 /// the image, and an archive when the image has no file system that the browser reads (for example a ZIP file of
 /// documents, which core can also read as a compressed image).
@@ -739,6 +961,14 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_disc_browser(const std:
     const auto& t = layout.tracks[*track];
 
     std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    for (const auto& s : layout.sessions) {
+        for (const auto& x : layout.tracks) {
+            if (x.session == s.number && x.mode != fs::TrackMode::audio) {
+                browser->session_starts_.push_back(static_cast<u64>(std::max(x.start, 0)));
+                break;
+            }
+        }
+    }
     browser->info_.format = format;
     browser->info_.session = session;
     browser->info_.sessions = static_cast<int>(layout.sessions.size());
@@ -982,6 +1212,7 @@ Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::Bl
     browser->info_.sessions = track.sessions;
     browser->info_.track = track.track;
     browser->info_.disc = track.disc;
+    browser->session_starts_ = track.session_starts;
     browser->source_ = std::move(source);
     if (auto opened = browser->open_volume(track.start, options); !opened.ok()) {
         return opened.error();
@@ -1015,6 +1246,7 @@ Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Dri
             }
             // The first data track of each session; a later session takes the place of an earlier one.
             if (!found || t.tracks[i].session != track.session) {
+                track.session_starts.push_back(static_cast<u64>(std::max(t.tracks[i].lba, 0)));
                 track.session = t.tracks[i].session;
                 track.track = t.tracks[i].number;
                 track.start = static_cast<u64>(std::max(t.tracks[i].lba, 0));

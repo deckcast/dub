@@ -18,6 +18,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/recover.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -116,6 +117,8 @@ struct BrowseTrack {
     u64 start{0};      ///< The first sector of the track.
     u64 end{0};        ///< The sector after the last sector that the volume can use.
     bool disc{false};  ///< The source is a disc in a drive (BrowseInfo::disc).
+    /// The first data sector of each session from the TOC, for ImageBrowser::find_recoverable(). It can be empty.
+    std::vector<u64> session_starts;
 };
 
 /// One entry of a folder.
@@ -136,6 +139,38 @@ struct ExtractReport {
     u64 links{0};                     ///< The symbolic links written as small text files (see extract()).
     u64 bytes{0};                     ///< The bytes of the files written.
     std::vector<std::string> failed;  ///< The paths that could not be read or written, with the reason.
+};
+
+/// What ImageBrowser::find_recoverable() searches (docs/specs/disc-storage.md in core, section 6).
+struct RecoverScan {
+    bool deleted{true};   ///< The deleted files and folders of a FAT, exFAT or NTFS volume.
+    bool sessions{true};  ///< The files of the earlier sessions of a disc that the last session deleted or replaced.
+    bool lost{false};     ///< The files in the free space of a FAT, exFAT or NTFS volume, found by their headers.
+    /// For the sessions: also search each sector for volume descriptors, for a damaged TOC or a session at another
+    /// gap. It reads all of the disc.
+    bool full_scan{false};
+};
+
+/// One file or folder that ImageBrowser::find_recoverable() found.
+struct RecoveredEntry {
+    std::string path;                                    ///< The path, for example "/DOCS/REPORT.TXT".
+    bool folder{false};                                  ///< True for a folder.
+    u64 size{0};                                         ///< The size in bytes of a file.
+    fs::DateTime modified;                               ///< The modification date, when the record has it.
+    fs::RecoveredKind kind{fs::RecoveredKind::deleted};  ///< Deleted, lost, or of an earlier session.
+    fs::Confidence confidence{fs::Confidence::low};      ///< How sure the scan is about the data.
+    bool name_guessed{false};                            ///< A part of the name is not known; "_" stands for it.
+    int session{0};                                      ///< The session of a file of an earlier session, else 0.
+    bool replaced{false};                                ///< A later session has another file with this path.
+    u64 offset{0};                                       ///< The byte of the source where the data starts.
+};
+
+/// The result of ImageBrowser::find_recoverable().
+struct RecoverReport {
+    std::vector<RecoveredEntry> entries;  ///< The files and folders, by kind, then in the order of the scans.
+    int sessions{0};                      ///< The ISO 9660 sessions that the session scan found.
+    /// The scans that could not run on this volume, with the reason, for example "Lost files: HFS+ is not searched".
+    std::vector<std::string> skipped;
 };
 
 /// The progress of an extract: the bytes done, the bytes of all files, and the path of the current file.
@@ -170,6 +205,23 @@ public:
     /// Reads bytes of a file from a byte offset. The read stops at the end of the file; the result is the number
     /// of bytes read.
     [[nodiscard]] Result<usize> read(std::string_view path, u64 offset, std::span<u8> out);
+
+    /// Runs the forensic scans of the options on the volume, on the worker thread. The scans read only. The result
+    /// stays in the browser for extract_recovered(); a new scan replaces it. Deleted and lost files need FAT, exFAT
+    /// or NTFS; earlier sessions need ISO 9660 on a disc. A cancel stops between the scans with ErrorCode::conflict.
+    [[nodiscard]] Result<RecoverReport> find_recoverable(const RecoverScan& scan,
+                                                         const std::atomic<bool>* cancel = nullptr);
+
+    /// Writes recovered files (indexes into the entries of the last find_recoverable()) into the folder to, with
+    /// their paths. A file of an earlier session goes into "Session N", a lost file into "Lost files", and a deleted
+    /// file into "Deleted files". A folder writes no files: select its files. Names that exist get " (2)" and more.
+    [[nodiscard]] Result<ExtractReport> extract_recovered(const std::vector<usize>& indexes,
+                                                          const std::filesystem::path& to,
+                                                          const ExtractProgress& progress = {},
+                                                          const std::atomic<bool>* cancel = nullptr);
+
+    /// Reads bytes of a recovered file (an index into the entries of the last find_recoverable()) from a byte offset.
+    [[nodiscard]] Result<usize> read_recovered(usize index, u64 offset, std::span<u8> out);
 
 private:
     /// Lets open_image_browser() fill the browser.
@@ -228,6 +280,9 @@ private:
     std::unique_ptr<fs::BlockSource> source_;
     std::unique_ptr<fs::BlockSource> part_;  // After source_: the open partition reads through source_.
     std::unique_ptr<Volume> volume_;
+    std::vector<u64> session_starts_;             // The first data sector of each session, from the TOC, for the scans.
+    std::vector<fs::RecoveredFile> recovered_;    // The items of the last find_recoverable().
+    fs::BlockSource* recovered_source_{nullptr};  // The source that the extents of recovered_ use.
 };
 
 /// Opens the file system of a disc image. It fails with not_found when the image has no data track, and with

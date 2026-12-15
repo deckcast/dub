@@ -206,6 +206,16 @@ void ExploreFilesPage::build() {
     up_button_->on_click([this] { go_up(); });
     path_label_ = &path_row.emplace<ui::Label>("/", ui::TextRole::value);
     path_label_->set_flex(1);
+    lost_box_ = &path_row.emplace<ui::CheckBox>("Also search free space", false);
+    lost_box_->set_tooltip("Also find files without a record in the free space by their headers (FAT, exFAT, NTFS)");
+    recover_button_ = &path_row.emplace<ui::Button>("Find deleted files");
+    recover_button_->set_tooltip(
+        "Find deleted files (FAT, exFAT, NTFS) and the files that a later session of a disc deleted or replaced");
+    recover_button_->on_click([this] { start_recover_scan(lost_box_->checked()); });
+    files_button_ = &path_row.emplace<ui::Button>("Show folders");
+    files_button_->set_tooltip("Show the folders of the image again");
+    files_button_->on_click([this] { show_files(); });
+    files_button_->set_visible(false);
 
     table_ = &page.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::multiple);
     table_->set_flex(1);
@@ -254,7 +264,7 @@ void ExploreFilesPage::wait_for_worker() {
 /// Forgets the files that hold the image, then opens it.
 void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password,
                                   std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
         return;
     }
     clear_nesting();
@@ -277,7 +287,7 @@ void ExploreFilesPage::clear_nesting() {
 /// Opens the image on the worker thread. An extract in progress keeps the image.
 void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password,
                                  std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
         return;
     }
     partition_open_ = partition.has_value();
@@ -371,7 +381,7 @@ void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wro
 
 /// Forgets the files that held the image on the screen, then opens the disc.
 void ExploreFilesPage::open_disc(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
         return;
     }
     clear_nesting();
@@ -380,7 +390,7 @@ void ExploreFilesPage::open_disc(const std::string& drive) {
 
 /// Opens the disc on the worker thread, as open_path() does for an image.
 void ExploreFilesPage::open_disc_path(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
         return;
     }
     partition_open_ = false;
@@ -425,6 +435,9 @@ std::string ExploreFilesPage::source_name() const {
 void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive,
                                   Result<std::unique_ptr<ImageBrowser>> browser) {
     report_.reset();
+    recovering_ = false;
+    recovered_.clear();
+    files_button_->set_visible(false);
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
     const bool disc = image.empty();
@@ -497,6 +510,8 @@ void ExploreFilesPage::open_folder(const std::string& path) {
     }
     folder_ = path.empty() ? std::string("/") : path;
     entries_ = std::move(items).value();
+    recovering_ = false;
+    files_button_->set_visible(false);
     path_label_->set_text(folder_);
     update_rows();
     set_state(state_);
@@ -513,7 +528,7 @@ void ExploreFilesPage::go_up() {
 
 /// Opens a folder row, or an archive or image row.
 void ExploreFilesPage::activate_row(usize row) {
-    if (row >= entries_.size()) {
+    if (recovering_ || row >= entries_.size()) {
         return;
     }
     const auto& entry = entries_[row];
@@ -581,7 +596,7 @@ void ExploreFilesPage::open_inner(const std::string& path) {
 
 /// Closes the file on the screen, removes its temporary folder and opens the file or disc that held it.
 void ExploreFilesPage::go_back() {
-    if (parents_.empty() || state_ == State::extracting || state_ == State::opening) {
+    if (parents_.empty() || state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
         return;
     }
     Level outer = std::move(parents_.back());
@@ -636,6 +651,18 @@ std::optional<BrowseInfo> ExploreFilesPage::info() const {
 
 /// Extracts the selected entries, or the current folder.
 void ExploreFilesPage::start_extract_selected() {
+    if (recovering_) {
+        std::vector<usize> indexes;
+        for (const usize row : table_->selected_rows()) {
+            if (row < recovered_.size()) {
+                indexes.push_back(row);
+            }
+        }
+        if (!indexes.empty()) {
+            start_extract_recovered(std::move(indexes));
+        }
+        return;
+    }
     std::vector<std::string> paths;
     for (const usize row : table_->selected_rows()) {
         if (row < entries_.size()) {
@@ -650,6 +677,14 @@ void ExploreFilesPage::start_extract_selected() {
 
 /// Extracts the root folder: all files.
 void ExploreFilesPage::start_extract_all() {
+    if (recovering_) {
+        std::vector<usize> indexes(recovered_.size());
+        for (usize i = 0; i < indexes.size(); ++i) {
+            indexes[i] = i;
+        }
+        start_extract_recovered(std::move(indexes));
+        return;
+    }
     start_extract({"/"});
 }
 
@@ -733,14 +768,127 @@ void ExploreFilesPage::apply_report(Result<ExtractReport> report) {
     show_notice(ui::NoticeKind::success, "Extracted", detail);
 }
 
+/// Runs the scans on the worker thread with the progress line in the Jobs rail.
+void ExploreFilesPage::start_recover_scan(bool lost) {
+    if (state_ != State::ready || !browser_) {
+        return;
+    }
+    set_state(State::scanning);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Searching");
+    const std::string job = "Find deleted files · " + source_name();
+    shell_.set_job(job, "Searching", 0.0f);
+    auto* browser = browser_.get();
+    run_worker([this, browser, lost] {
+        RecoverScan scan;
+        scan.lost = lost;
+        auto result = browser->find_recoverable(scan, &cancel_);
+        post_([this, result = std::move(result)]() mutable { apply_recover(std::move(result)); });
+    });
+}
+
+/// Shows the recovered files in the table, or the error.
+void ExploreFilesPage::apply_recover(Result<RecoverReport> report) {
+    shell_.set_job("", "", 0.0f);
+    set_state(State::ready);
+    progress_->set_progress(report.ok() ? 1.0f : 0.0f);
+    progress_text_->set_text("");
+    if (!report.ok()) {
+        const bool cancelled = report.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The search was stopped" : "The search failed", report.error().message);
+        return;
+    }
+    recovered_ = std::move(report.value().entries);
+    recovering_ = true;
+    files_button_->set_visible(true);
+    path_label_->set_text("Deleted and hidden files");
+    update_rows();
+    set_state(State::ready);
+    std::string detail;
+    for (const auto& why : report.value().skipped) {
+        detail += (detail.empty() ? "" : ". ") + why;
+    }
+    if (recovered_.empty()) {
+        show_notice(ui::NoticeKind::info, "No deleted files were found", detail);
+        return;
+    }
+    const std::string count = std::to_string(recovered_.size()) + (recovered_.size() == 1 ? " file" : " files");
+    show_notice(ui::NoticeKind::success, count + " can be recovered",
+                "Select files, then Extract selected. A low confidence means that other data can be in the file" +
+                    (detail.empty() ? std::string() : ". " + detail));
+}
+
+/// Shows the folder that was on the screen before the scan.
+void ExploreFilesPage::show_files() {
+    if (!recovering_) {
+        return;
+    }
+    show_notice(ui::NoticeKind::info, "", "");
+    open_folder(folder_);
+}
+
+/// Runs extract_recovered() on the worker thread, with the progress in the page and in the Jobs rail.
+void ExploreFilesPage::start_extract_recovered(std::vector<usize> indexes) {
+    if (state_ != State::ready || !browser_ || destination_field_->text().empty()) {
+        return;
+    }
+    const auto to = destination();
+    report_.reset();
+    set_state(State::extracting);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Extracting");
+    const std::string job = "Recover · " + source_name();
+    shell_.set_job(job, "Starting", 0.0f);
+    auto* browser = browser_.get();
+    run_worker([this, browser, indexes = std::move(indexes), to, job] {
+        auto progress = [this, job](u64 done, u64 all, const std::string&) {
+            const f64 fraction = all == 0 ? 1.0 : static_cast<f64>(done) / static_cast<f64>(all);
+            post_([this, job, fraction] {
+                if (state_ != State::extracting) {
+                    return;
+                }
+                progress_->set_progress(static_cast<f32>(fraction));
+                progress_text_->set_text("Extracting " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+                shell_.set_job(job, "Extracting", static_cast<f32>(fraction));
+                root_.context().invalidate();
+            });
+        };
+        auto result = browser->extract_recovered(indexes, to, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { apply_report(std::move(result)); });
+    });
+}
+
 /// Asks the worker to stop.
 void ExploreFilesPage::cancel() {
     cancel_ = true;
 }
 
-/// Makes one row for each entry: the name, the size, the date and the type.
+/// Makes one row for each entry: the name, the size, the date and the type. A recovered file gives its path, and
+/// its kind and confidence as the type.
 void ExploreFilesPage::update_rows() {
     std::vector<std::vector<std::string>> rows;
+    if (recovering_) {
+        rows.reserve(recovered_.size());
+        for (const auto& e : recovered_) {
+            std::vector<std::string> row(kColumnCount);
+            row[kName] = e.path + (e.name_guessed ? " (name guessed)" : "");
+            row[kSize] = e.folder ? std::string() : format_size(e.size);
+            row[kModified] = date_text(e.modified);
+            std::string kind = e.kind == fs::RecoveredKind::lost      ? "Lost file"
+                               : e.kind == fs::RecoveredKind::deleted ? (e.folder ? "Deleted folder" : "Deleted file")
+                               : e.replaced ? "Session " + std::to_string(e.session) + ", replaced later"
+                                            : "Session " + std::to_string(e.session) + ", deleted later";
+            row[kKind] = kind + " · " + fs::to_string(e.confidence);
+            rows.push_back(std::move(row));
+        }
+        model_->set_rows(std::move(rows));
+        table_->rows_changed(root_.context());
+        relayout();
+        return;
+    }
     rows.reserve(entries_.size());
     for (const auto& e : entries_) {
         std::vector<std::string> row(kColumnCount);
@@ -761,7 +909,7 @@ void ExploreFilesPage::update_rows() {
 /// Enables the controls of the state.
 void ExploreFilesPage::set_state(State state) {
     state_ = state;
-    const bool busy = state == State::opening || state == State::extracting;
+    const bool busy = state == State::opening || state == State::extracting || state == State::scanning;
     const bool ready = state == State::ready && browser_ != nullptr;
     image_field_->set_enabled(!busy);
     browse_button_->set_enabled(!busy);
@@ -771,7 +919,10 @@ void ExploreFilesPage::set_state(State state) {
     drive_list_->set_enabled(!busy && !drives_.empty());
     refresh_button_->set_enabled(!busy);
     open_disc_button_->set_enabled(!busy && !drives_.empty());
-    up_button_->set_enabled(ready && folder_ != "/");
+    up_button_->set_enabled(ready && !recovering_ && folder_ != "/");
+    recover_button_->set_enabled(ready);
+    lost_box_->set_enabled(ready);
+    files_button_->set_enabled(ready);
     back_button_->set_enabled(!busy && !parents_.empty());
     table_->set_enabled(ready);
     destination_field_->set_enabled(!busy);
@@ -779,7 +930,7 @@ void ExploreFilesPage::set_state(State state) {
     const bool can_extract = ready && !destination_field_->text().empty();
     extract_selected_button_->set_enabled(can_extract);
     extract_all_button_->set_enabled(can_extract);
-    cancel_button_->set_enabled(state == State::extracting);
+    cancel_button_->set_enabled(state == State::extracting || state == State::scanning);
     relayout();
 }
 

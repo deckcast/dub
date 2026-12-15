@@ -77,6 +77,7 @@ dub_add_library(engine
     tests/data_build_test.cpp
     tests/data_burn_test.cpp
     tests/image_browse_test.cpp
+    tests/recover_browse_test.cpp
     tests/forensic_image_test.cpp
     tests/image_formats_test.cpp
     tests/image_burn_test.cpp

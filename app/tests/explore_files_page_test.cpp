@@ -10,6 +10,7 @@
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
 #include <gtest/gtest.h>
@@ -383,6 +384,63 @@ TEST(ExploreFilesPage, ExtractsSelectedAndAllFiles) {
     EXPECT_NE(page.notice_text().find("Extracted"), std::string::npos);
     EXPECT_EQ(read_all(f.dir.path() / "all" / "Music" / "Album" / "01 Intro.flac"), std::vector<u8>(6000, 'f'));
     EXPECT_EQ(read_all(f.dir.path() / "all" / "readme.txt"), std::vector<u8>(3, 'r'));
+}
+
+/// Writes an ISO file of two sessions: session 2 keeps keep.txt and drops gone.txt (4000 bytes of 'g').
+void make_two_sessions(const std::filesystem::path& file) {
+    fs::IsoBuilder first;
+    ASSERT_TRUE(first.add_file("/KEEP.TXT", 10, {}, fs::bytes_reader(std::vector<u8>(10, 'k'))).ok());
+    ASSERT_TRUE(first.add_file("/GONE.TXT", 4000, {}, fs::bytes_reader(std::vector<u8>(4000, 'g'))).ok());
+    fs::MemorySink sink1(2048);
+    auto r1 = first.build(sink1, {});
+    ASSERT_TRUE(r1.ok());
+    std::vector<u8> disc = sink1.take();
+    fs::MemorySource source(disc, 2048);
+    auto old = fs::open_iso9660(source);
+    ASSERT_TRUE(old.ok());
+    auto keep = old.value().find("/KEEP.TXT");
+    ASSERT_TRUE(keep.ok());
+    fs::IsoBuilder second;
+    ASSERT_TRUE(second.add_existing_file("/KEEP.TXT", 10, {}, keep.value().extents).ok());
+    fs::IsoBuildOptions o;
+    o.session_start = r1.value().blocks + fs::kSessionGap;
+    fs::MemorySink sink2(2048);
+    ASSERT_TRUE(second.build(sink2, o).ok());
+    disc.resize(static_cast<usize>(o.session_start) * 2048, 0);
+    const std::vector<u8> s2 = sink2.take();
+    disc.insert(disc.end(), s2.begin(), s2.end());
+    std::ofstream out(file, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(disc.data()), static_cast<std::streamsize>(disc.size()));
+}
+
+/// Finds the file that a later session deleted, shows it in the table, extracts it, and shows the folders again.
+TEST(ExploreFilesPage, FindsAndExtractsDeletedFiles) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    make_two_sessions(f.dir.path() / "multi.iso");
+    f.open(page, f.dir.path() / "multi.iso");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready);
+    page.start_recover_scan(false);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::scanning);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready);
+    ASSERT_TRUE(page.recovering()) << page.notice_text();
+    ASSERT_EQ(page.recovered().size(), 1U);
+    EXPECT_EQ(page.recovered()[0].path, "/GONE.TXT");
+    ASSERT_EQ(page.file_model().row_count(), 1U);
+    EXPECT_EQ(page.file_model().cell(0, 3), "Session 1, deleted later · high");
+    EXPECT_NE(page.notice_text().find("1 file can be recovered"), std::string::npos);
+
+    page.set_destination(f.dir.path() / "out");
+    page.start_extract_all();
+    f.finish(page);
+    ASSERT_TRUE(page.last_report().has_value()) << page.notice_text();
+    EXPECT_EQ(page.last_report()->files, 1U);
+    EXPECT_EQ(read_all(f.dir.path() / "out" / "Session 1" / "GONE.TXT"), std::vector<u8>(4000, 'g'));
+
+    page.show_files();
+    EXPECT_FALSE(page.recovering());
+    EXPECT_EQ(page.folder(), "/");
 }
 
 /// A file that is not a disc image shows an error, and the page stays empty.

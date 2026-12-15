@@ -190,8 +190,14 @@ The conversion does not change the input files. The command-line program does th
    To read a disc, select the drive in **Or the disc in**, then click **Open disc**. The line below the field shows "Disc" in the place of the container. **Refresh** lists the drives again.
 4. Type the destination folder in **Extract to**, or click **Browse...**. The page suggests a folder next to the image, with the name of the image (and the number of the partition, for a partition of a hard disk). For a disc, the page suggests a folder with the label of the disc in the output folder of the settings.
 5. Click **Extract all** for all files, or select rows and click **Extract selected**. With no selected row, **Extract selected** writes the folder on the screen. The bar and the Jobs rail show the progress. **Cancel** stops the extract.
+6. To find deleted files, click **Find deleted files**. To also search the free space for files by their headers (lost files), select **Also search free space** first. The table then shows:
+   - The deleted files and folders of a FAT, exFAT or NTFS volume.
+   - The files of an earlier session of a disc that a later session deleted or replaced. "Session 1, deleted later" is a file that the last session does not show.
+   - The lost files, named with their byte offset, for example `lost_00400000.png`.
 
-The page does not change the image or the disc. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
+   The type column gives the confidence. High means that the data is at the place that the record gives. Medium and low mean that the data can be from another file. "(name guessed)" means that "_" stands for a letter that the volume did not keep. Select rows and click **Extract selected**, or click **Extract all**. Deleted files go into the folder `Deleted files`, lost files into `Lost files`, and the files of session N into `Session N`. A name that exists gets " (2)". **Show folders** shows the folders of the image again.
+
+The page does not change the image or the disc, also when it searches for deleted files. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
 
 ## Checksums
 
