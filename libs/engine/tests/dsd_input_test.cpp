@@ -8,6 +8,7 @@
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <filesystem>

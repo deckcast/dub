@@ -9,6 +9,7 @@
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <string>

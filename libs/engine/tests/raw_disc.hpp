@@ -11,6 +11,7 @@
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/dub/raw_reader.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <vector>

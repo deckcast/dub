@@ -21,6 +21,7 @@
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <filesystem>

@@ -7,6 +7,8 @@
 #include <deckcast/dub/floppy_batch.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>
