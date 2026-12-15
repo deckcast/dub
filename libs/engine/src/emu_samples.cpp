@@ -8,7 +8,9 @@
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/formats/wav.hpp>
 
+#include <array>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -28,13 +30,6 @@ Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
         return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
     }
     return bytes;
-}
-
-/// Puts a 32-bit little-endian value at the end of the bytes.
-void push32(std::vector<u8>& b, u32 v) {
-    for (int i = 0; i < 4; ++i) {
-        b.push_back(static_cast<u8>(v >> (8 * i)));
-    }
 }
 
 /// Decodes a sample item and writes it as a WAV file with its loop.
@@ -142,23 +137,34 @@ void add_wav_loop(std::vector<u8>& wav, u32 sample_rate, u32 loop_start, u32 loo
     if (wav.size() < 12 || sample_rate == 0) {
         return;
     }
-    wav.insert(wav.end(), {'s', 'm', 'p', 'l'});
-    push32(wav, 36 + 24);
-    push32(wav, 0);                                              // manufacturer
-    push32(wav, 0);                                              // product
-    push32(wav, static_cast<u32>(1000000000ULL / sample_rate));  // sample period in nanoseconds
-    push32(wav, 60);                                             // MIDI unity note
-    push32(wav, 0);                                              // pitch fraction
-    push32(wav, 0);                                              // SMPTE format
-    push32(wav, 0);                                              // SMPTE offset
-    push32(wav, 1);                                              // loops
-    push32(wav, 0);                                              // sampler data
-    push32(wav, 0);                                              // cue point ID
-    push32(wav, 0);                                              // type: forward
-    push32(wav, loop_start);
-    push32(wav, loop_end);
-    push32(wav, 0);  // fraction
-    push32(wav, 0);  // play count: forever
+    // Make the chunk in a fixed array, then append it in one step.
+    std::array<u8, 8 + 36 + 24> chunk{'s', 'm', 'p', 'l'};
+    const std::array<u32, 16> fields{
+        36 + 24,                                        // chunk size
+        0,                                              // manufacturer
+        0,                                              // product
+        static_cast<u32>(1000000000ULL / sample_rate),  // sample period in nanoseconds
+        60,                                             // MIDI unity note
+        0,                                              // pitch fraction
+        0,                                              // SMPTE format
+        0,                                              // SMPTE offset
+        1,                                              // loops
+        0,                                              // sampler data
+        0,                                              // cue point ID
+        0,                                              // type: forward
+        loop_start,
+        loop_end,
+        0,  // fraction
+        0,  // play count: forever
+    };
+    for (usize f = 0; f < fields.size(); ++f) {
+        for (usize i = 0; i < 4; ++i) {
+            chunk[4 + 4 * f + i] = static_cast<u8>(fields[f] >> (8 * i));
+        }
+    }
+    const usize at = wav.size();
+    wav.resize(at + chunk.size());
+    std::memcpy(wav.data() + at, chunk.data(), chunk.size());
     const auto riff = static_cast<u32>(wav.size() - 8);
     for (int i = 0; i < 4; ++i) {
         wav[4 + static_cast<usize>(i)] = static_cast<u8>(riff >> (8 * i));
