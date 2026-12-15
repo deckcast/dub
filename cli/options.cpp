@@ -181,6 +181,9 @@ std::string usage() {
            "                 delete PATH..., rename PATH NAME, mkdir PATH..., label [TEXT],\n"
            "                 boot-load FILE, boot-save FILE and save OUTPUT (for example IMA to IMZ).\n"
            "                 \"floppy formats\" lists the formats of --format (default: \"1.44 MB\")\n"
+           "                 read and write use a drive (--port, --device); \"floppy batch PATTERN\" reads\n"
+           "                 many disks into files named by PATTERN (# is the number, {label} the label;\n"
+           "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -534,13 +537,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.command = Command::samples;
         } else if (c == "floppy") {
             o.command = Command::floppy;
-            static constexpr std::array<std::string_view, 16> kActions{
-                "formats", "new",       "list",      "add",  "extract", "delete", "rename", "mkdir",
-                "label",   "boot-load", "boot-save", "save", "info",    "read",   "write",  "adapters"};
+            static constexpr std::array<std::string_view, 17> kActions{
+                "formats",   "new",       "list", "add",  "extract", "delete", "rename", "mkdir",   "label",
+                "boot-load", "boot-save", "save", "info", "read",    "write",  "batch",  "adapters"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(ErrorCode::invalid_argument,
                             "floppy takes formats, new, info, list, add, extract, delete, rename, mkdir, label, "
-                            "boot-load, boot-save, save, read, write or adapters");
+                            "boot-load, boot-save, save, read, write, batch or adapters");
             }
             o.floppy_action = args[1];
             if (o.floppy_action != "formats" && o.floppy_action != "adapters") {
@@ -611,13 +614,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             const auto& act = o.floppy_action;
             const usize n = o.floppy_args.size();
-            const bool good = no_image || act == "new" || act == "info" || act == "read" || act == "write" ? n == 0
-                              : act == "list"                                                              ? n <= 1
-                              : act == "rename"                                                            ? n == 2
-                              : act == "label"                                                             ? n <= 1
-                              : act == "boot-load" || act == "boot-save" || act == "save"                  ? n == 1
-                              : act == "extract"                                                           ? true
-                                                                                                           : n >= 1;
+            const bool good =
+                no_image || act == "new" || act == "info" || act == "read" || act == "write" || act == "batch" ? n == 0
+                : act == "list"                                                                                ? n <= 1
+                : act == "rename"                                                                              ? n == 2
+                : act == "label"                                                                               ? n <= 1
+                : act == "boot-load" || act == "boot-save" || act == "save"                                    ? n == 1
+                : act == "extract"                                                                             ? true
+                                                                                                               : n >= 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
             }
@@ -769,6 +773,18 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             } else {
                 o.floppy_revs = std::max<u32>(n, 1);
             }
+        } else if (o.command == Command::floppy && (a == "--first" || a == "--count")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const std::string& t = v.value();
+            if (t.empty() || t.size() > 5 ||
+                !std::all_of(t.begin(), t.end(),  /// Tells if a character is a digit.
+                             [](char c) { return c >= '0' && c <= '9'; })) {
+                return fail(ErrorCode::invalid_argument, a + " takes a number from 0 to 99999");
+            }
+            (a == "--first" ? o.floppy_first : o.floppy_count) = static_cast<u32>(std::stoul(t));
         } else if (o.command == Command::floppy && a == "--double-step") {
             o.floppy_double_step = true;
         } else if (o.command == Command::floppy && a == "--no-verify") {

@@ -810,4 +810,25 @@ TEST(Options, ParsesFloppyDrive) {
     EXPECT_FALSE(parse_options({"floppy", "adapters", "extra"}).ok());
 }
 
+/// Reads the batch action of the floppy command and its options.
+TEST(Options, ParsesFloppyBatch) {
+    auto r = parse_options({"floppy", "batch", "disks/disk###.img", "--device", "/dev/fd0", "--first", "7", "--count",
+                            "20", "--overwrite"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().floppy_action, "batch");
+    EXPECT_EQ(r.value().floppy_image, "disks/disk###.img");
+    EXPECT_EQ(r.value().floppy_first, 7U);
+    EXPECT_EQ(r.value().floppy_count, 20U);
+    EXPECT_TRUE(r.value().settings.overwrite);
+    auto d = parse_options({"floppy", "batch", "{label}.img"});
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_EQ(d.value().floppy_first, 1U);
+    EXPECT_EQ(d.value().floppy_count, 0U);
+
+    EXPECT_FALSE(parse_options({"floppy", "batch"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "b.img"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--first", "x"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--count", "123456"}).ok());
+}
+
 }  // namespace dc::dub::cli

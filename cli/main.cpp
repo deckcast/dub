@@ -25,6 +25,7 @@
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/floppy_batch.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/folder_scan.hpp>
@@ -2115,6 +2116,49 @@ int run_floppy_drive(const dub::cli::Options& o) {
     return finish(written.value());
 }
 
+/// Reads many disks into image files with names from the pattern. Before each disk it asks the user to put the disk
+/// in the drive. It gives 2 when a disk was not saved or has bad sectors.
+int run_floppy_batch(const dub::cli::Options& o) {
+    dub::FloppyBatchSettings settings;
+    settings.drive = floppy_drive_settings(o);
+    settings.pattern = o.floppy_image;
+    settings.first = o.floppy_first;
+    settings.count = o.floppy_count;
+    settings.overwrite = o.settings.overwrite;
+    bool all_good = true;
+    /// Asks for the next disk and waits for Enter. "q" or the end of the input stops the batch.
+    const auto next = [](dc::u32 number) {
+        std::fprintf(stderr, "Put disk %u in the drive and press Enter (q to stop): ", unsigned{number});
+        std::fflush(stderr);
+        const auto answer = read_answer();
+        if (answer.empty() && std::feof(stdin)) {
+            return false;
+        }
+        return answer != "q" && answer != "Q";
+    };
+    /// Prints the result of one disk.
+    const auto done = [&o, &all_good](const dub::FloppyBatchDisk& disk) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        all_good = all_good && disk.ok();
+        note(dub::describe_batch_disk(disk));
+    };
+    /// Shows the track side that the drive works on.
+    const auto progress = [&o](dc::u32 cylinder, dc::u32 head) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\rCylinder %2u, head %u", unsigned{cylinder}, unsigned{head});
+            std::fflush(stderr);
+        }
+    };
+    auto result = dub::run_floppy_batch(settings, next, done, progress);
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return result.error().code == dc::ErrorCode::conflict ? 2 : 1;
+    }
+    return all_good ? 0 : 2;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2142,6 +2186,9 @@ int run_floppy(const dub::cli::Options& o) {
     }
     if (act == "read" || act == "write") {
         return run_floppy_drive(o);
+    }
+    if (act == "batch") {
+        return run_floppy_batch(o);
     }
     std::optional<dub::FloppyImage> image;
     if (act == "new") {

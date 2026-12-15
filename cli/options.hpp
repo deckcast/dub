@@ -202,6 +202,8 @@ struct Options {
     s32 floppy_retries{-1};            ///< floppy read/write --retries: the tries (-1: the default).
     u32 floppy_revs{2};                ///< floppy read --revs: the revolutions of each read.
     bool floppy_verify{true};          ///< floppy write --no-verify: false.
+    u32 floppy_first{1};               ///< floppy batch --first: the number of the first disk.
+    u32 floppy_count{0};               ///< floppy batch --count: the disks to read (0: until the user stops).
 };
 
 /// Gives the usage text.
