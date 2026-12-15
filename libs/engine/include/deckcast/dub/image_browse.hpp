@@ -60,6 +60,7 @@ enum class BrowseFileSystem {
     d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
     emu_e4,      ///< The volume of an E-mu E4 sampler (EOS), as on an E-mu library CD-ROM.
     cpm,         ///< A CP/M disk (IBM 8-inch, Amstrad CPC or PCW; see fs::cpm_formats()).
+    amiga,       ///< An Amiga disk (OFS or FFS), as in an ADF image or a flux dump of an Amiga floppy.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 

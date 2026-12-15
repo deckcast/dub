@@ -7,6 +7,7 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
@@ -274,6 +275,7 @@ struct ImageBrowser::Volume {
     std::optional<fs::D64Volume> d64;              ///< The Commodore 1541 disk, when the browser reads it.
     std::optional<fs::EmuE4Volume> emu_e4;         ///< The E-mu E4 volume, when the browser reads it.
     std::optional<fs::CpmVolume> cpm;              ///< The CP/M disk, when the browser reads it.
+    std::optional<fs::AmigaVolume> amiga;          ///< The Amiga disk, when the browser reads it.
     std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
     std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
     /// The entries in each folder of the archive, by entry index. The last list is the root folder.
@@ -340,6 +342,9 @@ struct ImageBrowser::Volume {
         if (cpm) {
             return cpm->root();
         }
+        if (amiga) {
+            return amiga->root();
+        }
         return udf ? udf->root() : hfs->root();
     }
     /// Lists a folder of the open volume.
@@ -387,6 +392,9 @@ struct ImageBrowser::Volume {
         }
         if (cpm) {
             return cpm->list(folder);
+        }
+        if (amiga) {
+            return amiga->list(folder);
         }
         return udf ? udf->list(folder) : hfs->list(folder);
     }
@@ -444,6 +452,9 @@ struct ImageBrowser::Volume {
         if (cpm) {
             return cpm->read(file, offset, out);
         }
+        if (amiga) {
+            return amiga->read(file, offset, out);
+        }
         return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
     }
 };
@@ -467,6 +478,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::d64: return "Commodore 1541";
         case BrowseFileSystem::emu_e4: return "E-mu E4";
         case BrowseFileSystem::cpm: return "CP/M";
+        case BrowseFileSystem::amiga: return "Amiga";
         case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
@@ -935,6 +947,28 @@ bool d64_name(const std::filesystem::path& file) {
     return ext == ".d64";
 }
 
+/// Tells if a file is an ADF image: the name ends with ".adf" (any case), or the file has the size of an Amiga
+/// floppy and starts with "DOS".
+bool adf_file(const std::filesystem::path& file) {
+    std::string ext = path_to_utf8(file.extension());
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    if (ext == ".adf") {
+        return true;
+    }
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    if (ec || (size != fs::kAdfDoubleDensityBytes && size != fs::kAdfHighDensityBytes)) {
+        return false;
+    }
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 3> mark{};
+    return in.read(mark.data(), 3) && mark[0] == 'D' && mark[1] == 'O' && mark[2] == 'S';
+}
+
 /// Tells if the file has the size of a D64 image (35 or 40 tracks, with or without error bytes). Some collections
 /// name D64 images ".img".
 bool d64_size(const std::filesystem::path& file) {
@@ -978,10 +1012,31 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
                              : scp      ? "SCP file"
                              : pc98     ? "PC-98 image"
                                         : "MSA file") +
-                            " has no file system that Dub reads (FAT, CP/M or an Ensoniq disk)"};
+                            " has no file system that Dub reads (FAT, Amiga, CP/M or an Ensoniq disk)"};
         if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
             return opened.error();
         }
+        return browser;
+    }
+    if (adf_file(image)) {
+        auto source = fs::FileSource::open(image, fs::kAmigaBlockBytes);
+        if (!source.ok()) {
+            return source.error();
+        }
+        auto volume = fs::open_amiga(*source.value());
+        if (!volume.ok()) {
+            return volume.error();
+        }
+        std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+        browser->info_.format = fs::ImageFormat::unknown;
+        browser->info_.file_system = BrowseFileSystem::amiga;
+        browser->info_.label = volume.value().info().label;
+        browser->info_.session = 1;
+        browser->info_.sessions = 1;
+        browser->info_.track = 1;
+        browser->info_.blocks = volume.value().info().blocks / 4;
+        browser->source_ = std::move(source.value());
+        browser->volume_->amiga.emplace(std::move(volume.value()));
         return browser;
     }
     const bool named = d64_name(image);
@@ -1283,7 +1338,7 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     auto table = fs::read_partitions(*source_);
     if (!table.ok() || table.value().scheme == fs::PartitionScheme::none) {
         if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_) || fs::has_ensoniq(*source_) ||
-            fs::has_emu_e4(*source_) || fs::detect_cpm_format(*source_).ok()) {
+            fs::has_emu_e4(*source_) || fs::has_amiga(*source_) || fs::detect_cpm_format(*source_).ok()) {
             return open_part_volume(nullptr);
         }
         return why;
@@ -1390,6 +1445,16 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.file_system = BrowseFileSystem::emu_e4;
         info_.label.clear();
         volume_->emu_e4.emplace(std::move(e4.value()));
+        return {};
+    }
+    if (fs::has_amiga(source)) {
+        auto amiga = fs::open_amiga(source);
+        if (!amiga.ok()) {
+            return amiga.error();
+        }
+        info_.file_system = BrowseFileSystem::amiga;
+        info_.label = amiga.value().info().label;
+        volume_->amiga.emplace(std::move(amiga.value()));
         return {};
     }
     if (auto format = fs::detect_cpm_format(source); format.ok() && !fs::has_hfsplus(source) && !fs::has_hfs(source)) {

@@ -8,6 +8,8 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_convert.hpp>
+#include <deckcast/fs/amiga.hpp>
+#include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -19,6 +21,7 @@
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
 #include <atomic>
@@ -1390,6 +1393,48 @@ TEST(ImageBrowser, OpensACpmDisk) {
     ASSERT_TRUE(all.ok()) << all.error().message;
     EXPECT_EQ(read_file(dir.path() / "out" / "HELLO.TXT"), text);
     EXPECT_EQ(read_file(dir.path() / "out" / "USER 4" / "GAME.BAS"), game);
+}
+
+/// Opens an Amiga disk as an ADF file, as an ADF-sized file with another name, and as an SCP flux image.
+TEST(ImageBrowser, OpensAnAmigaDisk) {
+    TestDir dir;
+    const auto kick = pattern(9000, 3);
+    const std::vector<fs::AmigaNewFile> files{{"Samples", true, {}, ""}, {"Samples/Kick.raw", false, kick, ""}};
+    fs::AdfOptions o;
+    o.label = "Drums";
+    const auto adf = fs::make_adf_image(o, files).value();
+    write_bytes(dir.path() / "drums.adf", adf);
+    write_bytes(dir.path() / "drums.img", adf);
+    std::vector<fs::FluxTrack> tracks;
+    for (u32 t = 0; t < 160; ++t) {
+        std::vector<std::vector<u8>> sectors;
+        for (u32 s = 0; s < 11; ++s) {
+            const auto at = adf.begin() + static_cast<std::ptrdiff_t>((usize{t} * 11 + s) * 512);
+            sectors.emplace_back(at, at + 512);
+        }
+        fs::FluxTrack f;
+        f.sample_freq = fs::kScpBaseClock;
+        f.flux = fs::cells_to_flux(fs::encode_amiga_mfm_track(t, sectors).value(), 2.0, fs::kScpBaseClock);
+        f.index = {0};
+        tracks.push_back(std::move(f));
+    }
+    write_bytes(dir.path() / "drums.scp", fs::encode_scp(tracks, 2, 0x04).value());
+    for (const char* name : {"drums.adf", "drums.img", "drums.scp"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::amiga) << name;
+        EXPECT_STREQ(to_string(b.info().file_system), "Amiga");
+        EXPECT_EQ(b.info().label, "Drums");
+        auto top = b.list("/");
+        ASSERT_TRUE(top.ok()) << top.error().message;
+        ASSERT_EQ(top.value().size(), 1U);
+        EXPECT_EQ(top.value()[0].name, "Samples");
+        const auto out = dir.path() / (std::string("out-") + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "Samples" / "Kick.raw"), kick);
+    }
 }
 
 }  // namespace
