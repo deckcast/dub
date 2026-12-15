@@ -85,6 +85,7 @@ struct PageInfo {
 
 /// The commands of the menus and of the start page. An empty function disables its menu item.
 struct ShellActions {
+    std::function<void()> new_file;           ///< File › New.
     std::function<void()> open;               ///< File › Open...
     std::function<void()> open_folder;        ///< File › Open folder...
     std::function<void()> save;               ///< File › Save.
@@ -136,7 +137,7 @@ public:
     /// Gives the text of the Jobs rail, for the tests.
     [[nodiscard]] const std::string& job_text() const noexcept { return job_name_->text(); }
 
-    /// Handles the shortcuts of the File menu (Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Q).
+    /// Handles the shortcuts of the File menu (Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Q).
     /// Gives true when the key is a shortcut.
     bool handle_key(const ui::KeyEvent& event);
 

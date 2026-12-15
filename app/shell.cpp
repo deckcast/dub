@@ -16,9 +16,7 @@ namespace {
 /// The facts of the pages, in the order of the sub-tabs.
 constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::start, Tab::start, "start", "Start", ""},
-    {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD",
-     "Master an audio CD: a disc timeline with track and index markers, pauses, fades, ISRC, CD-Text, and "
-     "export to a disc, to WAV and CUE, or to a DDP fileset. Milestone 6 of the roadmap adds this page."},
+    {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD", ""},
     {Page::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus",
      "Design DVD menus that Dub draws itself: pages, buttons, highlights, themes, titles and chapters, with a "
      "preview that operates like a DVD player. Milestone 7 of the roadmap adds this page."},
@@ -206,6 +204,7 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
 void Shell::build_menu(ui::Stack& frame) {
     std::vector<ui::MenuTitle> menus;
     menus.emplace_back("File", std::vector<ui::MenuItem>{
+                                   command("New", actions_.new_file, "Ctrl+N"),
                                    command("Open...", actions_.open, "Ctrl+O"),
                                    command("Open folder...", actions_.open_folder, "Ctrl+Shift+O"),
                                    ui::MenuItem::separator(),
@@ -388,6 +387,7 @@ bool Shell::handle_key(const ui::KeyEvent& event) {
     const bool shift = (event.modifiers & ui::mod_shift) != 0;
     const std::function<void()>* action = nullptr;
     switch (event.character) {
+        case 'n': action = shift ? nullptr : &actions_.new_file; break;
         case 'o': action = shift ? &actions_.open_folder : &actions_.open; break;
         case 's': action = shift ? &actions_.save_as : &actions_.save; break;
         case 'q': action = shift ? nullptr : &actions_.quit; break;

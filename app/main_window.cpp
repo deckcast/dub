@@ -228,6 +228,28 @@ void MainWindow::build() {
             show_database_dialog();
         }
     };
+    // New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD, the one document of
+    // Dub. They show that page first.
+    actions.new_file = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->new_project();
+    };
+    actions.open = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->ask_open();
+    };
+    actions.save = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->save();
+    };
+    actions.save_as = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->ask_save_as();
+    };
+    actions.import_cue = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->ask_import_cue();
+    };
     actions.about = [this] { show_about(); };
     actions.menus = [this] { show_menus_dialog(); };
     actions.quit = [this] {
@@ -259,6 +281,11 @@ void MainWindow::build() {
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);
     burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
     usb_page_ = std::make_unique<UsbPage>(root_, *shell_, post_, *source_, settings_);
+    cd_audio_page_ = std::make_unique<CdAudioPage>(root_, *shell_, post_, settings_);
+    cd_audio_page_->set_burn_action([this](const std::filesystem::path& cue) {
+        shell_->show(Page::burn_disc);
+        burn_page_->open_cue(cue);
+    });
     folder_page_ = std::make_unique<FolderPage>(root_, *shell_, post_, settings_);
     folder_page_->set_action([this](const FolderScan& scan, FolderOffer offer) {
         if (offer == FolderOffer::open_cue) {
