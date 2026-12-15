@@ -10,10 +10,12 @@
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/d64.hpp>
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
@@ -263,6 +265,7 @@ struct ImageBrowser::Volume {
     std::optional<fs::NtfsVolume> ntfs;            ///< The NTFS volume, when the browser reads it.
     std::optional<fs::ExfatVolume> exfat;          ///< The exFAT volume, when the browser reads it.
     std::optional<fs::EnsoniqVolume> ensoniq;      ///< The Ensoniq disk, when the browser reads it.
+    std::optional<fs::D64Volume> d64;              ///< The Commodore 1541 disk, when the browser reads it.
     std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
     std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
     /// The entries in each folder of the archive, by entry index. The last list is the root folder.
@@ -320,6 +323,9 @@ struct ImageBrowser::Volume {
         if (ensoniq) {
             return ensoniq->root();
         }
+        if (d64) {
+            return d64->root();
+        }
         return udf ? udf->root() : hfs->root();
     }
     /// Lists a folder of the open volume.
@@ -358,6 +364,9 @@ struct ImageBrowser::Volume {
         }
         if (ensoniq) {
             return ensoniq->list(folder);
+        }
+        if (d64) {
+            return d64->list(folder);
         }
         return udf ? udf->list(folder) : hfs->list(folder);
     }
@@ -406,6 +415,9 @@ struct ImageBrowser::Volume {
         if (ensoniq) {
             return ensoniq->read(file, offset, out);
         }
+        if (d64) {
+            return d64->read(file, offset, out);
+        }
         return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
     }
 };
@@ -426,6 +438,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::ntfs: return "NTFS";
         case BrowseFileSystem::exfat: return "exFAT";
         case BrowseFileSystem::ensoniq: return "Ensoniq";
+        case BrowseFileSystem::d64: return "Commodore 1541";
         case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
@@ -862,6 +875,10 @@ Result<ExtractReport> ImageBrowser::extract_recovered(const std::vector<usize>& 
 /// documents, which core can also read as a compressed image).
 Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
                                                          const BrowseOptions& options) {
+    if (auto floppy = ImageBrowser::open_floppy_browser(image, options);
+        floppy.ok() || floppy.error().code != ErrorCode::not_found) {
+        return floppy;
+    }
     const auto format = fs::detect_image_format(image);
     const bool archive = fs::looks_like_archive(image);
     if (archive && (format == fs::ImageFormat::unknown || compressed_tar_name(image))) {
@@ -875,6 +892,83 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
         }
     }
     return opened;
+}
+
+namespace {
+
+/// Tells if the file name ends with ".d64" (any case).
+bool d64_name(const std::filesystem::path& file) {
+    std::string ext = path_to_utf8(file.extension());
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return ext == ".d64";
+}
+
+/// Tells if the file has the size of a D64 image (35 or 40 tracks, with or without error bytes). Some collections
+/// name D64 images ".img".
+bool d64_size(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    return !ec && (size == 174848 || size == 175531 || size == 196608 || size == 197376);
+}
+
+}  // namespace
+
+/// Opens an HFE file through its decoded sectors (then FAT, Ensoniq and the other disk file systems), or a D64 file
+/// (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const std::filesystem::path& image,
+                                                                        const BrowseOptions& options) {
+    if (fs::is_hfe_file(image)) {
+        auto source = fs::open_hfe_source(image);
+        if (!source.ok()) {
+            return source.error();
+        }
+        std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+        browser->info_.format = fs::ImageFormat::iso;
+        browser->info_.session = 1;
+        browser->info_.sessions = 1;
+        browser->info_.track = 1;
+        browser->info_.blocks = source.value()->block_count();
+        browser->session_starts_.push_back(0);
+        browser->source_ = std::move(source.value());
+        const Error why{ErrorCode::unsupported,
+                        "The floppy disk of the HFE file has no file system that Dub reads (FAT or an Ensoniq disk)"};
+        if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
+            return opened.error();
+        }
+        return browser;
+    }
+    const bool named = d64_name(image);
+    if (named || d64_size(image)) {
+        auto source = fs::FileSource::open(image, 1);
+        if (!source.ok()) {
+            return source.error();
+        }
+        if (!fs::has_d64(*source.value())) {
+            // A file with another name and the same size is left to the other readers.
+            return named ? fail(ErrorCode::unsupported, "The file is not a Commodore 1541 disk image (D64)")
+                         : fail(ErrorCode::not_found, "The file is not a Commodore 1541 disk image (D64)");
+        }
+        auto volume = fs::open_d64(*source.value());
+        if (!volume.ok()) {
+            return volume.error();
+        }
+        std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+        browser->info_.format = fs::ImageFormat::unknown;
+        browser->info_.file_system = BrowseFileSystem::d64;
+        browser->info_.label = volume.value().info().label;
+        browser->info_.session = 1;
+        browser->info_.sessions = 1;
+        browser->info_.track = 1;
+        browser->info_.blocks = (source.value()->block_count() + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+        browser->source_ = std::move(source.value());
+        browser->volume_->d64.emplace(std::move(volume.value()));
+        return browser;
+    }
+    return fail(ErrorCode::not_found, "The file is not an HFE or D64 floppy image");
 }
 
 /// Opens the files of an archive and makes the list of each folder.

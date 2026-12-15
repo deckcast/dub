@@ -33,6 +33,7 @@
 #include "chm_writer.hpp"
 #include "emulated_burner.hpp"
 #include "exfat_image.hpp"
+#include "hfe_writer.hpp"
 #include "hfs_image.hpp"
 #include "hfsplus_image.hpp"
 #include "squashfs_writer.hpp"
@@ -1247,6 +1248,90 @@ TEST(ImageBrowser, OpensAnEnsoniqFloppy) {
     EXPECT_EQ(all.value().files, 2U);
     EXPECT_EQ(read_file(dir.path() / "out" / "PIANO"), piano);
     EXPECT_EQ(read_file(dir.path() / "out" / "SONGS" / "TUNE"), tune);
+}
+
+/// Opens an HFE file of an Ensoniq floppy (sectors from 0) through its decoded sectors.
+TEST(ImageBrowser, OpensAnHfeFloppy) {
+    TestDir dir;
+    const auto piano = pattern(1024, 3);
+    const auto tune = pattern(512, 5);
+    fs::test::HfeLayout layout;
+    layout.sectors = 10;
+    layout.first_sector = 0;
+    write_bytes(dir.path() / "eps.hfe", fs::test::build_hfe(layout, make_ensoniq_disk(piano, tune)));
+    auto browser = open_image_browser(dir.path() / "eps.hfe");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::ensoniq);
+    EXPECT_EQ(b.info().label, "SAMPLES");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(read_file(dir.path() / "out" / "PIANO"), piano);
+    EXPECT_EQ(read_file(dir.path() / "out" / "SONGS" / "TUNE"), tune);
+}
+
+/// Makes a 35-track D64 image with the disk name "SP12" and one PRG file "BANK" of two sectors (17/0, then 17/1).
+std::vector<u8> make_d64(const std::vector<u8>& data) {
+    std::vector<u8> img(174848, 0);
+    /// Gives the offset of a track and sector.
+    const auto at = [](u32 track, u32 sector) {
+        u32 before = 0;
+        for (u32 t = 1; t < track; ++t) {
+            before += t <= 17 ? 21 : t <= 24 ? 19 : t <= 30 ? 18 : 17;
+        }
+        return usize{before + sector} * 256;
+    };
+    const usize bam = at(18, 0);
+    img[bam] = 18;
+    img[bam + 1] = 1;
+    img[bam + 2] = 0x41;
+    for (usize i = 0; i < 16; ++i) {
+        img[bam + 0x90 + i] = 0xA0;
+    }
+    std::copy_n("SP12", 4, img.begin() + static_cast<std::ptrdiff_t>(bam + 0x90));
+    img[bam + 0xA2] = '0';
+    img[bam + 0xA3] = '1';
+    img[bam + 0xA5] = '2';
+    img[bam + 0xA6] = 'A';
+    const usize dir = at(18, 1);
+    img[dir + 1] = 0xFF;
+    img[dir + 2] = 0x82;
+    img[dir + 3] = 17;
+    img[dir + 4] = 0;
+    for (usize i = 0; i < 16; ++i) {
+        img[dir + 5 + i] = 0xA0;
+    }
+    std::copy_n("BANK", 4, img.begin() + static_cast<std::ptrdiff_t>(dir + 5));
+    img[dir + 30] = 2;
+    const usize first = at(17, 0);
+    const usize second = at(17, 1);
+    img[first] = 17;
+    img[first + 1] = 1;
+    std::copy_n(data.begin(), 254, img.begin() + static_cast<std::ptrdiff_t>(first + 2));
+    img[second] = 0;
+    img[second + 1] = static_cast<u8>(1 + data.size() - 254);
+    std::copy(data.begin() + 254, data.end(), img.begin() + static_cast<std::ptrdiff_t>(second + 2));
+    return img;
+}
+
+/// Opens a Commodore 1541 disk image (D64) and extracts its file.
+TEST(ImageBrowser, OpensAD64Disk) {
+    TestDir dir;
+    const auto bank = pattern(300, 9);
+    write_bytes(dir.path() / "sp12.D64", make_d64(bank));
+    auto browser = open_image_browser(dir.path() / "sp12.D64");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::d64);
+    EXPECT_STREQ(to_string(b.info().file_system), "Commodore 1541");
+    EXPECT_EQ(b.info().label, "SP12");
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    ASSERT_EQ(top.value().size(), 1U);
+    EXPECT_EQ(top.value()[0].name, "BANK.prg");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(read_file(dir.path() / "out" / "BANK.prg"), bank);
 }
 
 }  // namespace
