@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "deckcast/dub/folder_scan.hpp"
 
+#include <deckcast/dub/disc_preset.hpp>
+
 #include <deckcast/base/path.hpp>
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <span>
 #include <string_view>
 #include <system_error>
 
@@ -196,19 +199,9 @@ std::string disc_label(const std::string& name) {
 
 }  // namespace
 
-/// Gives the name of a kind.
+/// Gives the name of the preset of the kind.
 const char* folder_kind_name(FolderKind kind) noexcept {
-    switch (kind) {
-        case FolderKind::empty: return "Empty folder";
-        case FolderKind::dvd_video: return "DVD-Video";
-        case FolderKind::dvd_audio: return "DVD-Audio";
-        case FolderKind::bluray: return "Blu-ray";
-        case FolderKind::cd_image: return "CD image";
-        case FolderKind::audio: return "Audio";
-        case FolderKind::video: return "Video";
-        case FolderKind::data: return "Data";
-    }
-    return "Data";
+    return disc_preset(kind).name();
 }
 
 /// Gives the label of an offer.
@@ -293,22 +286,115 @@ Result<FolderScan> scan_folder(const std::filesystem::path& folder) {
     }
     std::sort(scan.cue_sheets.begin(), scan.cue_sheets.end());
 
-    const auto top = entries_of(scan.folder);
-    const auto has = [&top](const char* name) {
-        const auto found = top.find(name);
-        std::error_code e;
-        return found != top.end() && std::filesystem::is_directory(found->second, e);
-    };
-    using O = FolderOffer;
-    if (scan.files == 0) {
-        scan.kind = FolderKind::empty;
-    } else if (has("BDMV") && has("CERTIFICATE")) {
-        scan.kind = FolderKind::bluray;
+    FolderFacts facts;
+    facts.top = entries_of(scan.folder);
+    facts.data_files = data_files;
+    for (const DiscPreset* preset : disc_presets()) {
+        if (preset->matches(scan, facts)) {
+            scan.kind = preset->kind();
+            preset->examine(scan, facts);
+            break;
+        }
+    }
+    return scan;
+}
+
+/// Tells if the entry of the name is a folder.
+bool FolderFacts::has_folder(const std::string& name) const {
+    const auto found = top.find(name);
+    std::error_code e;
+    return found != top.end() && std::filesystem::is_directory(found->second, e);
+}
+
+/// Uses ISO 9660, Joliet and UDF 1.02, and the folder name as the label.
+DataBuildSettings DiscPreset::build_settings(const FolderScan& scan) const {
+    DataBuildSettings s;
+    s.sources = {scan.folder};
+    s.systems = FileSystems::iso9660_joliet_udf;
+    s.udf = fs::UdfRevision::r1_02;
+    const std::string label = path_to_utf8(scan.folder.filename());
+    s.label = label.substr(0, std::min<usize>(label.size(), 32));
+    return s;
+}
+
+namespace {
+
+using O = FolderOffer;
+
+/// The base class of the presets of a disc structure that players read (DVD and Blu-ray). The image has the file
+/// systems that the players need, and the label is the folder name as a disc label (upper case).
+class StructurePreset : public DiscPreset {
+public:
+    /// Uses the file systems and the UDF revision of the structure.
+    [[nodiscard]] DataBuildSettings build_settings(const FolderScan& scan) const override {
+        DataBuildSettings s = DiscPreset::build_settings(scan);
+        s.systems = systems();
+        s.udf = udf();
+        const std::string label = disc_label(path_to_utf8(scan.folder.filename()));
+        s.label = label.substr(0, std::min<usize>(label.size(), 32));
+        return s;
+    }
+
+protected:
+    /// Gives the file systems that the players of the structure read.
+    [[nodiscard]] virtual FileSystems systems() const noexcept = 0;
+    /// Gives the UDF revision that the players of the structure read.
+    [[nodiscard]] virtual fs::UdfRevision udf() const noexcept = 0;
+};
+
+/// A folder with no files.
+class EmptyPreset final : public DiscPreset {
+public:
+    /// Gives FolderKind::empty.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::empty; }
+    /// Gives "Empty folder".
+    [[nodiscard]] const char* name() const noexcept override { return "Empty folder"; }
+    /// Fits a folder with no files.
+    [[nodiscard]] bool matches(const FolderScan& scan, const FolderFacts& /*facts*/) const override {
+        return scan.files == 0;
+    }
+    /// Adds nothing: an empty folder has no tasks.
+    void examine(FolderScan& /*scan*/, const FolderFacts& /*facts*/) const override {}
+};
+
+/// A Blu-ray structure: BDMV and CERTIFICATE folders. UDF 2.50 alone.
+class BlurayPreset final : public StructurePreset {
+public:
+    /// Gives FolderKind::bluray.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::bluray; }
+    /// Gives "Blu-ray".
+    [[nodiscard]] const char* name() const noexcept override { return "Blu-ray"; }
+    /// Fits a folder with BDMV and CERTIFICATE at the top.
+    [[nodiscard]] bool matches(const FolderScan& /*scan*/, const FolderFacts& facts) const override {
+        return facts.has_folder("BDMV") && facts.has_folder("CERTIFICATE");
+    }
+    /// Offers a burn, an image and a data project.
+    void examine(FolderScan& scan, const FolderFacts& /*facts*/) const override {
         scan.offers = {O::burn, O::image, O::data_project};
         scan.notes.push_back("Dub writes a Blu-ray folder as UDF 2.50, to a BD");
-    } else if (has("VIDEO_TS")) {
-        scan.kind = FolderKind::dvd_video;
-        auto checks = check_video_ts(top.at("VIDEO_TS"));
+    }
+
+protected:
+    /// Gives UDF alone.
+    [[nodiscard]] FileSystems systems() const noexcept override { return FileSystems::udf; }
+    /// Gives UDF 2.50.
+    [[nodiscard]] fs::UdfRevision udf() const noexcept override { return fs::UdfRevision::r2_50; }
+};
+
+/// A DVD-Video structure: a VIDEO_TS folder. UDF 1.02 with ISO 9660. The IFO tables must agree with the VOB files.
+class DvdVideoPreset final : public StructurePreset {
+public:
+    /// Gives FolderKind::dvd_video.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::dvd_video; }
+    /// Gives "DVD-Video".
+    [[nodiscard]] const char* name() const noexcept override { return "DVD-Video"; }
+    /// Fits a folder with VIDEO_TS at the top.
+    [[nodiscard]] bool matches(const FolderScan& /*scan*/, const FolderFacts& facts) const override {
+        return facts.has_folder("VIDEO_TS");
+    }
+    /// Checks the IFO tables. A burn is offered only when they agree with the VOB files.
+    void examine(FolderScan& scan, const FolderFacts& facts) const override {
+        auto checks = check_video_ts(facts.top.at("VIDEO_TS"));
         if (!checks.ok()) {
             scan.notes.push_back(checks.error().message);
             scan.offers = {O::data_project, O::image};
@@ -326,54 +412,142 @@ Result<FolderScan> scan_folder(const std::filesystem::path& folder) {
         scan.notes.push_back(
             "Dub writes a DVD-Video folder as UDF 1.02 with ISO 9660, as players need. A DVD-Video "
             "project comes in milestone 7");
-    } else if (has("AUDIO_TS") && has_aob(top.at("AUDIO_TS"))) {
-        scan.kind = FolderKind::dvd_audio;
+    }
+
+protected:
+    /// Gives ISO 9660 with UDF.
+    [[nodiscard]] FileSystems systems() const noexcept override { return FileSystems::iso9660_udf; }
+    /// Gives UDF 1.02.
+    [[nodiscard]] fs::UdfRevision udf() const noexcept override { return fs::UdfRevision::r1_02; }
+};
+
+/// A DVD-Audio structure: an AUDIO_TS folder with AOB files. UDF 1.02 with ISO 9660.
+class DvdAudioPreset final : public StructurePreset {
+public:
+    /// Gives FolderKind::dvd_audio.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::dvd_audio; }
+    /// Gives "DVD-Audio".
+    [[nodiscard]] const char* name() const noexcept override { return "DVD-Audio"; }
+    /// Fits a folder with AUDIO_TS at the top that holds AOB files.
+    [[nodiscard]] bool matches(const FolderScan& /*scan*/, const FolderFacts& facts) const override {
+        return facts.has_folder("AUDIO_TS") && has_aob(facts.top.at("AUDIO_TS"));
+    }
+    /// Offers a burn, an image and a data project.
+    void examine(FolderScan& scan, const FolderFacts& /*facts*/) const override {
         scan.offers = {O::burn, O::image, O::data_project};
         scan.notes.push_back("Dub writes a DVD-Audio folder as UDF 1.02 with ISO 9660");
-    } else if (!scan.cue_sheets.empty() && scan.video_files == 0 && data_files == 0) {
-        scan.kind = FolderKind::cd_image;
+    }
+
+protected:
+    /// Gives ISO 9660 with UDF.
+    [[nodiscard]] FileSystems systems() const noexcept override { return FileSystems::iso9660_udf; }
+    /// Gives UDF 1.02.
+    [[nodiscard]] fs::UdfRevision udf() const noexcept override { return fs::UdfRevision::r1_02; }
+};
+
+/// A CD image: CUE sheets with their files, and no video or other data.
+class CdImagePreset final : public DiscPreset {
+public:
+    /// Gives FolderKind::cd_image.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::cd_image; }
+    /// Gives "CD image".
+    [[nodiscard]] const char* name() const noexcept override { return "CD image"; }
+    /// Fits a folder with CUE sheets and no video or data files.
+    [[nodiscard]] bool matches(const FolderScan& scan, const FolderFacts& facts) const override {
+        return !scan.cue_sheets.empty() && scan.video_files == 0 && facts.data_files == 0;
+    }
+    /// Offers the CUE sheet and a data project.
+    void examine(FolderScan& scan, const FolderFacts& /*facts*/) const override {
         scan.offers = {O::open_cue, O::data_project};
-    } else if (scan.audio_files > 0 && scan.video_files == 0 && data_files == 0) {
-        scan.kind = FolderKind::audio;
+    }
+};
+
+/// Audio files only.
+class AudioPreset final : public DiscPreset {
+public:
+    /// Gives FolderKind::audio.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::audio; }
+    /// Gives "Audio".
+    [[nodiscard]] const char* name() const noexcept override { return "Audio"; }
+    /// Fits a folder with audio files and no video or data files.
+    [[nodiscard]] bool matches(const FolderScan& scan, const FolderFacts& facts) const override {
+        return scan.audio_files > 0 && scan.video_files == 0 && facts.data_files == 0;
+    }
+    /// Offers a data project and an image.
+    void examine(FolderScan& scan, const FolderFacts& /*facts*/) const override {
         scan.offers = {O::data_project, O::image};
         scan.notes.push_back(
             "An Audio CD project comes in milestone 6. Until then, Dub makes a data disc of the files");
-    } else if (scan.video_files > 0) {
-        scan.kind = FolderKind::video;
+    }
+};
+
+/// Video files, with other files or not.
+class VideoPreset final : public DiscPreset {
+public:
+    /// Gives FolderKind::video.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::video; }
+    /// Gives "Video".
+    [[nodiscard]] const char* name() const noexcept override { return "Video"; }
+    /// Fits a folder with video files.
+    [[nodiscard]] bool matches(const FolderScan& scan, const FolderFacts& /*facts*/) const override {
+        return scan.video_files > 0;
+    }
+    /// Offers a data project, an image and a USB drive.
+    void examine(FolderScan& scan, const FolderFacts& /*facts*/) const override {
         scan.offers = {O::data_project, O::image, O::usb};
         scan.notes.push_back(
             "A DVD-Video project comes in milestone 7. Until then, Dub makes a data disc of the files");
-    } else {
-        scan.kind = FolderKind::data;
+    }
+};
+
+/// Other files. It fits each folder, so it is the last preset.
+class DataPreset final : public DiscPreset {
+public:
+    /// Gives FolderKind::data.
+    [[nodiscard]] FolderKind kind() const noexcept override { return FolderKind::data; }
+    /// Gives "Data".
+    [[nodiscard]] const char* name() const noexcept override { return "Data"; }
+    /// Fits each folder.
+    [[nodiscard]] bool matches(const FolderScan& /*scan*/, const FolderFacts& /*facts*/) const override { return true; }
+    /// Offers a data project, a burn, an image and a USB drive.
+    void examine(FolderScan& scan, const FolderFacts& /*facts*/) const override {
         scan.offers = {O::data_project, O::burn, O::image, O::usb};
     }
-    return scan;
+};
+
+const EmptyPreset kEmpty;
+const BlurayPreset kBluray;
+const DvdVideoPreset kDvdVideo;
+const DvdAudioPreset kDvdAudio;
+const CdImagePreset kCdImage;
+const AudioPreset kAudio;
+const VideoPreset kVideo;
+const DataPreset kData;
+
+/// The presets in the order that scan_folder() tries them: the disc structures first, then the file types.
+const std::array<const DiscPreset*, 8> kPresets{&kEmpty,   &kBluray, &kDvdVideo, &kDvdAudio,
+                                                &kCdImage, &kAudio,  &kVideo,    &kData};
+
+}  // namespace
+
+/// Gives the list of the presets.
+std::span<const DiscPreset* const> disc_presets() {
+    return kPresets;
 }
 
-/// Uses the file systems that players of the kind read.
-DataBuildSettings folder_build_settings(const FolderScan& scan) {
-    DataBuildSettings s;
-    s.sources = {scan.folder};
-    std::string label = path_to_utf8(scan.folder.filename());
-    switch (scan.kind) {
-        case FolderKind::dvd_video:
-        case FolderKind::dvd_audio:
-            s.systems = FileSystems::iso9660_udf;
-            s.udf = fs::UdfRevision::r1_02;
-            label = disc_label(label);
-            break;
-        case FolderKind::bluray:
-            s.systems = FileSystems::udf;
-            s.udf = fs::UdfRevision::r2_50;
-            label = disc_label(label);
-            break;
-        default:
-            s.systems = FileSystems::iso9660_joliet_udf;
-            s.udf = fs::UdfRevision::r1_02;
-            break;
+/// Finds the preset of the kind. Each kind has a preset; the data preset is the fallback.
+const DiscPreset& disc_preset(FolderKind kind) noexcept {
+    for (const DiscPreset* preset : kPresets) {
+        if (preset->kind() == kind) {
+            return *preset;
+        }
     }
-    s.label = label.substr(0, std::min<usize>(label.size(), 32));
-    return s;
+    return kData;
+}
+
+/// Uses the build settings of the preset of the kind.
+DataBuildSettings folder_build_settings(const FolderScan& scan) {
+    return disc_preset(scan.kind).build_settings(scan);
 }
 
 }  // namespace dc::dub
