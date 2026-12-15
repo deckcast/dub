@@ -349,6 +349,13 @@ public:
                                      const std::atomic<bool>* cancel) override {
         return write_usb_devices(image, devices, settings, progress, cancel);
     }
+
+    /// Opens the drive and reads it into the image.
+    Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
+                                      DriveImageFormat format, bool verify, const std::function<void(f64)>& progress,
+                                      const std::atomic<bool>* cancel) override {
+        return read_drive_device(device, image, format, verify, progress, cancel);
+    }
 };
 
 /// Reads the sectors of the audio in memory: the demo "disc" after a demo write. Sectors after the
@@ -927,6 +934,20 @@ public:
             targets.push_back({device, usb_[index].get()});
         }
         return write_usb_image(image, targets, settings, progress, cancel);
+    }
+
+    /// Reads a demo drive in memory into the image. A drive that was never written is zeros.
+    Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
+                                      DriveImageFormat format, bool verify, const std::function<void(f64)>& progress,
+                                      const std::atomic<bool>* cancel) override {
+        const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
+        if (index == kDemoUsbSizes.size()) {
+            return fail(ErrorCode::not_found, "There is no demo drive " + device);
+        }
+        if (!usb_[index]) {
+            usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
+        }
+        return read_drive_image(*usb_[index], image, format, verify, progress, cancel);
     }
 
 private:

@@ -14,6 +14,7 @@
 #include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
@@ -126,7 +127,10 @@ struct Options {
     bool usb_ntfs{false};                  ///< The usb command: --ntfs, an NTFS partition with all the files.
     bool usb_split_wim{false};             ///< The usb command: --split-wim, install.wim as .swm parts.
     std::optional<UsbWriteMode>
-        usb_mode;  ///< The usb command: the mode of --mode. Empty: the mode that fits the image.
+        usb_mode;          ///< The usb command: the mode of --mode. Empty: the mode that fits the image.
+    std::string usb_from;  ///< The usb command: the drive of --from, to read into the image.
+    std::optional<DriveImageFormat>
+        usb_format;  ///< The usb command: the format of --format for a read. Empty: from the extension.
     /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a
     /// copy with one drive the read offset of the drive.
     bool verify_offset_given{false};

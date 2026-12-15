@@ -5,7 +5,9 @@
 
 /// @file
 /// The Burn › USB drive page: choose an image file and one or more removable drives, then write the image to
-/// each drive from the first sector and verify it with dc::dub::write_usb_image(). The page asks before it
+/// each drive from the first sector and verify it with dc::dub::write_usb_image(). The image can also be a virtual
+/// disk (VHD, VHDX, VMDK, VDI or QCOW2). Read to image... reads one drive into an image file with
+/// dc::dub::read_drive_image(). The page asks before it
 /// writes, because the write removes all data on the drives. The write runs on a worker thread; its progress
 /// and result come back to the UI thread through the post function.
 
@@ -41,6 +43,7 @@ public:
         idle,      ///< The page waits for the user.
         checking,  ///< The worker reads the facts of the image.
         writing,   ///< The worker writes and verifies the drives.
+        reading,   ///< The worker reads a drive into an image file.
     };
 
     /// Builds the widgets in the page of the shell and lists the drives. The root, the shell, the source and the
@@ -67,6 +70,9 @@ public:
     void start_write();
     /// Asks the write to stop.
     void cancel();
+    /// Reads the chosen drive into an image file on the worker thread. The format comes from the extension
+    /// (see drive_image_format_of()).
+    void start_read(const std::filesystem::path& image);
     /// Waits until the worker thread stops. The tests use it.
     void wait_for_worker();
 
@@ -88,6 +94,10 @@ public:
     [[nodiscard]] std::string notice_text() const;
     /// Tells if the Write button is enabled: an image and one drive or more are chosen, and no write runs.
     [[nodiscard]] bool can_write() const noexcept;
+    /// Tells if the Read to image button is enabled: one drive is chosen, and no job runs.
+    [[nodiscard]] bool can_read() const noexcept;
+    /// Gives the result of the last read, if there is one.
+    [[nodiscard]] const std::optional<DriveImageResult>& last_read() const noexcept { return read_result_; }
 
 private:
     /// Makes the widgets.
@@ -98,6 +108,10 @@ private:
     void apply_facts(Result<UsbImageFacts> facts);
     /// Shows the result of a write.
     void apply_result(Result<UsbWriteResult> result);
+    /// Shows the result of a read into an image file.
+    void apply_read(Result<DriveImageResult> result, const std::filesystem::path& image);
+    /// Asks for the image file of a read with the file dialog, then reads.
+    void choose_read_image();
     /// Keeps the chosen drives from the selection of the table.
     void read_selection();
     /// Makes the rows of the drive table again.
@@ -121,6 +135,7 @@ private:
     std::vector<std::string> chosen_;
     std::vector<std::string> status_;  ///< The status of each listed drive, in the order of drives_.
     std::optional<UsbWriteResult> result_;
+    std::optional<DriveImageResult> read_result_;
     std::optional<UsbImageFacts> facts_;
     UsbWriteMode mode_{UsbWriteMode::as_is};
     std::shared_ptr<ui::StringTableModel> model_;
@@ -139,6 +154,7 @@ private:
     ui::CheckBox* verify_box_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::Button* write_button_{nullptr};
+    ui::Button* read_button_{nullptr};
     ui::ProgressBar* progress_{nullptr};
     ui::Label* progress_text_{nullptr};
 };

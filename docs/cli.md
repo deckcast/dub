@@ -485,7 +485,9 @@ Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
 | `--mode M` | `auto` (the default), `as-is` or `uefi`. See below |
 | `--ntfs` | `uefi` mode: make a FAT32 boot partition and an NTFS partition with all the files, also when no file is 4 GiB or more |
 | `--split-wim` | `uefi` mode: split `sources/install.wim` into `.swm` parts, also when it is less than 4 GiB |
-| `--no-verify` | Do not read each drive again after the write |
+| `--no-verify` | Do not read each drive again after the write (or the image again after a read) |
+| `--from DEV` | Read the whole drive into IMAGE, instead of a write. See below |
+| `--format F` | The format of a read: `raw`, `vhd-fixed`, `vhd-dynamic`, `vhdx`, `vmdk`, `vdi` or `qcow2`. The default comes from the extension of IMAGE: `.vhd` is `vhd-dynamic`, `.vhdx`, `.vmdk`, `.vdi` and `.qcow2` are those formats, and other extensions are `raw` |
 | `--yes` | Do not ask before the write. Without it, the program shows each drive and asks you to type `yes` |
 
 `--mode` tells how the image goes on the drives:
@@ -495,6 +497,10 @@ Closed CD-RW: 1 session, 12 tracks, 52:10.33 used. Erase it to write again
 | `as-is` | The image from the first sector. Use it for a hybrid ISO (an ISO with a partition table, as most Linux ISOs have) and for a drive image |
 | `uefi` | A new MBR with one active FAT32 partition from 1 MiB to the end of the drive, with the files and folders of the ISO and its label. The files come from the UDF volume when the ISO has one (a Windows ISO keeps its files only in UDF), else from the ISO 9660 volume. A computer with UEFI starts the drive from `\EFI\BOOT`. The verify reads each file from the drive and compares it with the ISO; the MD5 is of the files. FAT32 cannot keep a file of 4 GiB or more. When the only such file is `sources/install.wim` of a Windows ISO (or with `--split-wim`), Dub splits it into `sources/install.swm`, `install2.swm`, ... (parts of at most 3800 MiB, as `DISM /Split-Image` makes them) on the one FAT32 partition, and Windows Setup reads the parts; the verify compares each part. When the ISO has another file of 4 GiB or more, an `install.wim` that cannot be split (an image with solid resources), or with `--ntfs`, the drive gets two partitions: an active FAT32 boot partition at 1 MiB with the files that boot, then an NTFS partition to the end with all the files. For a Windows ISO (with `sources/boot.wim`), the boot partition has all the files except those in `sources`, and `sources/boot.wim`; Windows Setup (Windows 10 1703 and later) then finds `install.wim` on the NTFS partition. UEFI with Secure Boot starts from the FAT32 partition. The verify reads the files of both partitions. When the ISO has `bootmgr` in its root folder (a Windows ISO), the drive also boots on a computer with BIOS (legacy boot, or CSM): the MBR and the FAT32 partition get the BIOS boot code of core, which starts `bootmgr`. The program then shows `Boot: UEFI and BIOS (bootmgr)`. The drive must be at least about 34 MB with one partition, and 72 MB with two |
 | `auto` | `uefi` for an ISO with a UEFI boot file (`EFI/BOOT/BOOT*.EFI`) and no partition table, else `as-is` |
+
+IMAGE can also be a virtual disk: VHD, VHDX, VMDK, VDI or QCOW2, also a differencing disk with its parent. The program writes its sectors in the `as-is` mode. A virtual disk that is a little larger than the drive (a VHD rounds up its size) is written when the extra bytes are zeros.
+
+`deckcast-dub-cli usb IMAGE --from DEV` reads the whole drive into the image file: a file of sectors or a virtual disk (`--format`). A virtual disk keeps only the parts of the drive that are not zeros. Then the program opens the image again and compares its MD5 with the MD5 of the drive (not with `--no-verify`). The read does not change the drive. The exit status is 2 when the verify finds a difference. For example: `deckcast-dub-cli usb card.vhdx --from /dev/sdc`.
 
 Before the write, the program shows the facts of the image (the volume, the files, the partition table, the UEFI boot file and the BIOS boot file) and the mode.
 

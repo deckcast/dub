@@ -133,7 +133,7 @@ A disc image (`.ccd`, `.mds`, `.nrg`, `.cdi`, `.dmg`, `.toast`, `.cdr`, or a CUE
 ## Write an image to a USB drive
 
 1. Click **Burn**, then **USB drive**. The table shows the USB drives and memory cards: the device, the model, the bus, the size and the mounted volumes. The drive of the system is never in the table. Click **Refresh** after you connect a drive.
-2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image). The line next to the mode list gives the facts of the image: the volume, the files, the partition table, the UEFI boot file and the BIOS boot file. Dub selects the mode that fits the image:
+2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image, or a virtual disk: `.vhd`, `.vhdx`, `.vmdk`, `.vdi` or `.qcow2`). Dub writes the sectors of a virtual disk. The line next to the mode list gives the facts of the image: the volume, the files, the partition table, the UEFI boot file and the BIOS boot file. Dub selects the mode that fits the image:
    - **As it is** writes the image from the first sector. Use it for a hybrid ISO (most Linux ISOs) and for a drive image.
    - **Bootable copy for UEFI (FAT32)** makes a FAT32 partition and copies the files of the ISO to it. Dub reads the files from UDF when the ISO has UDF (as a Windows ISO does), else from ISO 9660. A computer with UEFI starts the drive. FAT32 cannot keep a file of 4 GiB or more. When the ISO has one, Dub tells you. For `sources/install.wim` of a Windows ISO, Dub splits it into parts (`install.swm`, `install2.swm`, ...) on the FAT32 partition, and Windows Setup reads the parts. For other files, Dub makes two partitions: a FAT32 boot partition with the files that boot, and an NTFS partition with all the files. When the ISO has `bootmgr` (a Windows ISO), the drive also starts a computer with BIOS (legacy boot). The facts line then shows **BIOS boot file bootmgr**.
 3. Select the drives to write. Ctrl+click (Command+click on macOS) selects more than one drive.
@@ -141,6 +141,14 @@ A disc image (`.ccd`, `.mds`, `.nrg`, `.cdi`, `.dmg`, `.toast`, `.cdr`, or a CUE
 5. Click **Write**. Dub shows each drive and its volumes and asks you again, because the write removes all data on the drives. Click **Write to the drive**.
 
 In the mode **As it is**, Dub writes the image from the first sector to all selected drives at the same time. In the UEFI mode, Dub makes each drive in turn and reads each file back. The **Status** column shows the result of each drive, and the notice gives the size and the MD5 of the image. **Cancel** gives a drive that you cannot use until you write it again. See [cli.md](cli.md#usb-drives).
+
+### Read a drive to an image
+
+1. Click **Burn**, then **USB drive**, and select one drive in the table.
+2. Click **Read to image...** and type the name of the image file. The extension gives the format: `.img` (the sectors as they are), `.vhd` (a dynamic VHD), `.vhdx`, `.vmdk`, `.vdi` or `.qcow2`. A virtual disk keeps only the parts of the drive that are not zeros.
+3. With **Verify each drive after the write** on, Dub opens the new image again and compares its MD5 with the MD5 of the drive. The notice gives the size and the MD5.
+
+To restore the image, select it with **Browse...** and write it to a drive as in the steps above.
 
 ## Copy an audio CD
 

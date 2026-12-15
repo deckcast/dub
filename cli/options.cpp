@@ -142,7 +142,8 @@ std::string usage() {
            "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
-           "  usb [IMAGE]    List the USB drives, or write an image to the USB drives of --to\n"
+           "  usb [IMAGE]    List the USB drives, write an image to the USB drives of --to, or read\n"
+           "                 the drive of --from into an image\n"
            "  scan FOLDER    Examine a folder: DVD-Video, DVD-Audio, Blu-ray, a CD image, audio, video or data,\n"
            "                 and the tasks that agree with it\n"
            "  drive [TOOL [VALUE]]  Run a drive tool (default: info). TOOL is info, lock, unlock, rezero,\n"
@@ -276,8 +277,11 @@ std::string usage() {
            "                       when the ISO has a file of 4 GiB or more other than sources/install.wim)\n"
            "  --split-wim          uefi mode: split sources/install.wim into .swm parts even when it is\n"
            "                       smaller than 4 GiB (always done when it is 4 GiB or more)\n"
-           "  --no-verify          Do not read each drive again after the write\n"
+           "  --no-verify          Do not read each drive again after the write (or the image after a read)\n"
            "  --yes                Do not ask before the write\n"
+           "  --from DEV           Read the whole drive into IMAGE instead of a write\n"
+           "  --format F           The format of a read: raw, vhd-fixed, vhd-dynamic, vhdx, vmdk, vdi or\n"
+           "                       qcow2 (default: from the extension of IMAGE; .vhd is vhd-dynamic)\n"
            "\n"
            "Options of files and extract (extract also takes --out and --quiet):\n"
            "  --session N          Open the file system of session N (default: the last data session)\n"
@@ -695,6 +699,22 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.drive = v.value();
+        } else if (a == "--from" && o.command == Command::usb) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.usb_from = v.value();
+        } else if (a == "--format" && o.command == Command::usb) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto format = parse_drive_image_format(v.value());
+            if (!format.ok()) {
+                return format.error();
+            }
+            o.usb_format = format.value();
         } else if (o.command == Command::floppy && (a == "--format" || a == "--label" || a == "--to")) {
             auto v = value(a);
             if (!v.ok()) {
@@ -1480,7 +1500,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         o.photo_cd_make.output = o.settings.output_dir / o.photo_cd_name;
         o.photo_cd_make.overwrite = o.settings.overwrite;
     }
-    if (o.command == Command::usb && o.usb_image.empty() != o.usb_targets.empty()) {
+    if (o.command == Command::usb && !o.usb_from.empty()) {
+        if (o.usb_image.empty() || !o.usb_targets.empty() || o.usb_mode) {
+            return fail(ErrorCode::invalid_argument, "usb --from needs the image to write, and no --to or --mode");
+        }
+    } else if (o.command == Command::usb && o.usb_format) {
+        return fail(ErrorCode::invalid_argument, "usb --format needs --from");
+    } else if (o.command == Command::usb && o.usb_image.empty() != o.usb_targets.empty()) {
         return fail(ErrorCode::invalid_argument, o.usb_image.empty() ? "usb --to needs the image to write"
                                                                      : "usb IMAGE needs one or more --to drives");
     }

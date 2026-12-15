@@ -478,6 +478,18 @@ TEST(Options, Usb) {
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_TRUE(o.value().usb_split_wim);
     EXPECT_FALSE(parse_options({"usb", "live.iso", "--to", "/dev/sdb", "--mode", "bios"}).ok());
+    o = parse_options({"usb", "stick.vhdx", "--from", "/dev/sdc"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().usb_from, "/dev/sdc");
+    EXPECT_FALSE(o.value().usb_format.has_value());
+    o = parse_options({"usb", "stick.img", "--from", "/dev/sdc", "--format", "qcow2", "--no-verify"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().usb_format, DriveImageFormat::qcow2);
+    EXPECT_FALSE(o.value().usb_verify);
+    EXPECT_FALSE(parse_options({"usb", "--from", "/dev/sdc"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "a.img", "--from", "/dev/sdc", "--to", "/dev/sdb"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "a.img", "--to", "/dev/sdb", "--format", "vhd"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "a.img", "--from", "/dev/sdc", "--format", "iso"}).ok());
     EXPECT_FALSE(parse_options({"usb", "rescue.img"}).ok());
     EXPECT_FALSE(parse_options({"usb", "--to", "/dev/sdb"}).ok());
     EXPECT_FALSE(parse_options({"burn", "a.iso", "--to", "/dev/sdb"}).ok());

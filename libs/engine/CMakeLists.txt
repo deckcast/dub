@@ -27,6 +27,7 @@ dub_add_library(engine
     src/floppy_drive.cpp
     src/floppy_image.cpp
     src/forensic_image.cpp
+    src/drive_image.cpp
     src/usb_write.cpp
     src/cue_sheet.cpp
     src/demo_disc.cpp
@@ -94,6 +95,7 @@ dub_add_library(engine
     tests/data_session_test.cpp
     tests/drive_tools_test.cpp
     tests/folder_scan_test.cpp
+    tests/drive_image_test.cpp
     tests/usb_write_test.cpp
     tests/cue_sheet_test.cpp
     tests/disc_test.cpp

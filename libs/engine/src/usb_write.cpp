@@ -10,6 +10,7 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/virtual_disk.hpp>
 #include <deckcast/fs/wim_split.hpp>
 
 #include <algorithm>
@@ -48,6 +49,86 @@ Result<void> read_part(std::ifstream& in, u64 offset, u64 file_bytes, std::span<
     }
     return {};
 }
+
+/// The bytes of an image to write as it is: the bytes of the file, or the sectors of a virtual disk.
+class ImageReader {
+public:
+    /// Opens a file. A virtual disk (VHD, VHDX, VMDK, VDI or QCOW2) gives its sectors.
+    [[nodiscard]] static Result<ImageReader> open(const std::filesystem::path& image) {
+        ImageReader r;
+        if (fs::detect_virtual_disk(image) != fs::VirtualDiskFormat::unknown) {
+            auto disk = fs::open_virtual_disk(image);
+            if (!disk.ok()) {
+                return disk.error();
+            }
+            r.disk_ = std::move(disk.value());
+            r.bytes_ = r.disk_->block_count() * r.disk_->block_size();
+            return r;
+        }
+        std::error_code error;
+        r.bytes_ = std::filesystem::file_size(image, error);
+        if (error) {
+            return fail(ErrorCode::not_found, "Cannot find the image " + image.string());
+        }
+        r.file_ = std::make_unique<std::ifstream>(image, std::ios::binary);
+        if (!*r.file_) {
+            return fail(ErrorCode::io, "Cannot open the image " + image.string());
+        }
+        return r;
+    }
+
+    /// Gives the bytes of the image.
+    [[nodiscard]] u64 bytes() const noexcept { return bytes_; }
+    /// Tells if the image is a virtual disk.
+    [[nodiscard]] bool virtual_disk() const noexcept { return disk_ != nullptr; }
+
+    /// Ends the image at a smaller size when the bytes after it are zeros (a virtual disk that is a little larger
+    /// than the drive it came from: VHD rounds up to its geometry). It gives false when they are not zeros.
+    [[nodiscard]] bool trim_to(u64 size) {
+        if (size >= bytes_) {
+            return true;
+        }
+        std::vector<u8> part(static_cast<usize>(part_bytes));
+        for (u64 at = size; at < bytes_; at += part.size()) {
+            if (!read(at, part).ok() || std::any_of(part.begin(), part.end(),
+                                                    /// Tells if a byte is not zero.
+                                                    [](u8 b) { return b != 0; })) {
+                return false;
+            }
+        }
+        bytes_ = size;
+        return true;
+    }
+
+    /// Reads bytes from an offset; the bytes after the end of the image are zeros.
+    Result<void> read(u64 offset, std::span<u8> out) {
+        if (file_) {
+            return read_part(*file_, offset, bytes_, out);
+        }
+        std::fill(out.begin(), out.end(), u8{0});
+        const u32 block = disk_->block_size();
+        const u64 end = std::min<u64>(offset + out.size(), disk_->block_count() * block);
+        if (offset >= end) {
+            return {};
+        }
+        // The offsets of the writes are multiples of the part size, so they start on a block.
+        const u64 first = offset / block;
+        const auto count = static_cast<u32>((end - first * block + block - 1) / block);
+        const usize skip = static_cast<usize>(offset - first * block);
+        std::vector<u8> blocks(usize{count} * block);
+        if (auto r = disk_->read(first, count, blocks); !r.ok()) {
+            return r;
+        }
+        const usize n = static_cast<usize>(std::min<u64>(out.size(), end - offset));
+        std::copy_n(blocks.begin() + static_cast<std::ptrdiff_t>(skip), n, out.begin());
+        return {};
+    }
+
+private:
+    std::unique_ptr<std::ifstream> file_;    ///< The image file, when it is not a virtual disk.
+    std::unique_ptr<fs::BlockSource> disk_;  ///< The sectors of a virtual disk.
+    u64 bytes_{0};                           ///< The bytes of the image.
+};
 
 /// The bytes of a sector of an ISO 9660 volume.
 constexpr u32 kIsoBlock = 2048;
@@ -561,6 +642,20 @@ UsbWriteMode UsbImageFacts::suggested_mode() const noexcept {
 /// Reads the first sector, the volume descriptors and the files.
 Result<UsbImageFacts> inspect_usb_image(const std::filesystem::path& image) {
     UsbImageFacts facts;
+    if (fs::detect_virtual_disk(image) != fs::VirtualDiskFormat::unknown) {
+        auto disk = ImageReader::open(image);
+        if (!disk.ok()) {
+            return disk.error();
+        }
+        facts.bytes = disk.value().bytes();
+        facts.virtual_disk = fs::to_string(fs::detect_virtual_disk(image));
+        std::array<u8, 512> mbr{};
+        if (auto r = disk.value().read(0, mbr); !r.ok()) {
+            return r.error();
+        }
+        facts.hybrid = mbr[510] == 0x55 && mbr[511] == 0xAA;
+        return facts;
+    }
     std::error_code error;
     facts.bytes = std::filesystem::file_size(image, error);
     if (error) {
@@ -611,6 +706,8 @@ std::string describe_usb_image(const UsbImageFacts& facts) {
         }
         line += ", " + std::to_string(facts.files) + (facts.files == 1 ? " file, " : " files, ") +
                 format_size(facts.file_bytes);
+    } else if (!facts.virtual_disk.empty()) {
+        line = facts.virtual_disk + " virtual disk, " + format_size(facts.bytes);
     } else {
         line = "Not an ISO 9660 or UDF image, " + format_size(facts.bytes);
     }
@@ -648,24 +745,32 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
     if (settings.mode == UsbWriteMode::uefi) {
         return write_uefi_drives(image, targets, settings, progress, cancel);
     }
-    std::error_code error;
-    const auto size = std::filesystem::file_size(image, error);
-    if (error) {
-        return fail(ErrorCode::not_found, "Cannot find the image " + image.string());
+    auto opened = ImageReader::open(image);
+    if (!opened.ok()) {
+        return opened.error();
     }
-    if (size == 0) {
+    auto& in = opened.value();
+    if (in.bytes() == 0) {
         return fail(ErrorCode::invalid_argument, "The image is empty");
     }
+    if (in.virtual_disk()) {
+        const auto smallest =
+            std::min_element(targets.begin(), targets.end(),
+                             /// Orders the drives by size.
+                             [](const UsbTarget& a, const UsbTarget& b) {
+                                 return a.drive != nullptr && b.drive != nullptr && a.drive->size() < b.drive->size();
+                             });
+        if (smallest->drive != nullptr) {
+            (void)in.trim_to(smallest->drive->size());
+        }
+    }
+    const u64 size = in.bytes();
     for (const auto& t : targets) {
         if (t.drive == nullptr || round_up(size, t.drive->sector_size()) > t.drive->size()) {
             return fail(ErrorCode::invalid_argument, "The image (" + format_size(size) + ") is larger than " +
                                                          t.device + " (" +
                                                          format_size(t.drive == nullptr ? 0 : t.drive->size()) + ")");
         }
-    }
-    std::ifstream in(image, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::io, "Cannot open the image " + image.string());
     }
     UsbWriteResult result;
     result.image = image;
@@ -689,7 +794,7 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
         if (stopped(cancel)) {
             return fail(ErrorCode::conflict, "The write was cancelled");
         }
-        if (auto read = read_part(in, offset, size, buffer); !read.ok()) {
+        if (auto read = in.read(offset, buffer); !read.ok()) {
             return read.error();
         }
         const u64 data = std::min<u64>(buffer.size(), size - offset);
@@ -737,7 +842,7 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
             if (stopped(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
-            if (auto read = read_part(in, offset, size, buffer); !read.ok()) {
+            if (auto read = in.read(offset, buffer); !read.ok()) {
                 return read.error();
             }
             const u64 data = std::min<u64>(buffer.size(), size - offset);

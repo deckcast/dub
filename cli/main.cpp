@@ -19,6 +19,7 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_read.hpp>
+#include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/emu_samples.hpp>
@@ -1175,7 +1176,49 @@ int run_drive(const dub::cli::Options& o) {
     return 0;
 }
 
-/// Lists the USB drives, or writes the image to the drives of --to after a question, and verifies them.
+/// Gives the progress function of a drive job on stderr, or an empty function with --quiet.
+std::function<void(f64)> drive_job_progress(const dub::cli::Options& o, const char* verb) {
+    if (o.quiet) {
+        return {};
+    }
+    return  /// Writes the percent of the job.
+        [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
+}
+
+/// Reads the drive of --from into the image (usb IMAGE --from DEV).
+int run_usb_read(const dub::cli::Options& o, const std::vector<dc::fs::RemovableDrive>& drives) {
+    const bool listed =
+        std::any_of(drives.begin(), drives.end(),
+                    /// Tells if the drive is the one of --from.
+                    [&o](const auto& d) { return d.device == o.usb_from || "/dev/" + d.device == o.usb_from; });
+    if (!listed) {
+        note("deckcast-dub-cli: " + o.usb_from + " is not a USB drive or memory card. Run 'deckcast-dub-cli usb'");
+        return 1;
+    }
+    const auto format = o.usb_format.value_or(dub::drive_image_format_of(o.usb_image));
+    std::signal(SIGINT, on_interrupt);
+    auto result = dub::read_drive_device(o.usb_from, o.usb_image, format, o.usb_verify,
+                                         drive_job_progress(o, "Reading"), &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    const auto& r = result.value();
+    std::printf("Drive: %s, %llu bytes, MD5 %s\n", o.usb_from.c_str(), static_cast<unsigned long long>(r.bytes),
+                r.drive_md5.c_str());
+    const std::string check = !o.usb_verify ? std::string()
+                              : r.verified  ? std::string(", verified")
+                                            : ", VERIFY FAILED (MD5 " + r.image_md5 + ")";
+    std::printf("Image: %s, %s%s\n", dc::path_to_utf8(o.usb_image).c_str(), dub::drive_image_format_name(format),
+                check.c_str());
+    return !o.usb_verify || r.verified ? 0 : 2;
+}
+
+/// Lists the USB drives, writes the image to the drives of --to after a question and verifies them, or reads the
+/// drive of --from into the image.
 int run_usb(const dub::cli::Options& o) {
     const auto drives = dc::fs::list_removable_drives();
     if (o.usb_image.empty()) {
@@ -1186,6 +1229,9 @@ int run_usb(const dub::cli::Options& o) {
             std::printf("%s\n", dub::describe_removable_drive(d).c_str());
         }
         return 0;
+    }
+    if (!o.usb_from.empty()) {
+        return run_usb_read(o, drives);
     }
     for (const auto& target : o.usb_targets) {
         const bool listed = std::any_of(drives.begin(), drives.end(), [&](const auto& d) {
