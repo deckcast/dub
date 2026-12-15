@@ -12,12 +12,15 @@
 /// records of one folder. "Find deleted files" runs the forensic scans (ImageBrowser::find_recoverable()) on the worker
 /// and shows the deleted files, the files of earlier sessions and, when asked, the lost files in the table, where they
 /// can be extracted. "Preview" shows the selected file before an extract: it plays an audio file through dc_audio,
-/// shows a JPEG or PNG picture, or shows the text or the bytes of the file (dub/file_preview.hpp).
+/// shows a JPEG or PNG picture, or shows the text or the bytes of the file (dub/file_preview.hpp). For an E-mu bank or
+/// sample file, "Save samples as WAV" writes each sample to a WAV file in the destination folder
+/// (dub/emu_samples.hpp); for an Emulator X bank, it also copies out the sample files of its SamplePool folder.
 
 #include <deckcast/audio/output.hpp>
 #include <deckcast/audio/player.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -113,6 +116,12 @@ public:
     void stop_preview();
     /// Closes the preview pane and stops its audio.
     void close_preview();
+    /// Writes the samples of the E-mu bank or sample file in the preview pane as WAV files, on the worker thread, to
+    /// the folder "<destination>/<file name without extension>". For an Emulator X bank, it first copies out the
+    /// sample files of the SamplePool folder next to the bank. It does nothing when the pane shows no bank.
+    void start_save_samples();
+    /// Tells if the pane shows a bank whose samples start_save_samples() can write.
+    [[nodiscard]] bool can_save_samples() const noexcept;
     /// Selects the audio API of the preview. The tests use audio::Backend::null.
     void set_audio_backend(audio::Backend backend) noexcept { audio_backend_ = backend; }
     /// Asks the extract or the scan to stop.
@@ -150,6 +159,8 @@ public:
     [[nodiscard]] std::optional<BrowseInfo> info() const;
     /// Gives the report of the last extract, if there is one.
     [[nodiscard]] const std::optional<ExtractReport>& last_report() const noexcept { return report_; }
+    /// Gives the report of the last save of samples, if there is one.
+    [[nodiscard]] const std::optional<EmuSampleReport>& last_samples() const noexcept { return samples_; }
     /// Gives the model of the file table.
     [[nodiscard]] const ui::TableModel& file_model() const noexcept { return *model_; }
     /// Gives the destination folder.
@@ -195,6 +206,7 @@ private:
     /// What the worker read and decoded for the preview.
     struct PreviewResult {
         std::string name;                            ///< The name or the path of the file.
+        std::string path;                            ///< The path of a file of the folders, or empty when recovered.
         Result<PreviewData> data{PreviewData{}};     ///< The bytes, or the read error.
         std::optional<ui::Image> image;              ///< The decoded picture.
         std::unique_ptr<audio::FrameReader> reader;  ///< The decoded audio, at the rate of the player.
@@ -204,6 +216,8 @@ private:
     };
     /// Shows what the worker read for the preview.
     void apply_preview(std::shared_ptr<PreviewResult> result);
+    /// Shows the result of a save of samples to the folder.
+    void apply_samples(Result<EmuSampleReport> report, const std::filesystem::path& folder);
     /// Shows the result of a forensic scan.
     void apply_recover(Result<RecoverReport> report);
     /// Extracts recovered files (indexes into recovered_) on the worker thread.
@@ -237,9 +251,11 @@ private:
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
-    bool recovering_{false};                 // The table shows recovered_, not entries_.
-    std::vector<RecoveredEntry> recovered_;  // The files of the last forensic scan.
-    std::optional<PreviewData> preview_;     // The file in the preview pane.
+    bool recovering_{false};                  // The table shows recovered_, not entries_.
+    std::vector<RecoveredEntry> recovered_;   // The files of the last forensic scan.
+    std::optional<PreviewData> preview_;      // The file in the preview pane.
+    std::string preview_path_;                // The path of the file in the pane, or empty for a recovered file.
+    std::optional<EmuSampleReport> samples_;  // The report of the last save of samples.
     audio::Backend audio_backend_{audio::Backend::automatic};
     std::unique_ptr<audio::Player> player_;  // Before output_: the output renders the player.
     std::unique_ptr<audio::AudioOutput> output_;
@@ -281,6 +297,7 @@ private:
     ui::Stack* play_row_{nullptr};
     ui::Button* play_button_{nullptr};
     ui::Button* stop_button_{nullptr};
+    ui::Button* save_samples_button_{nullptr};
     ui::TextField* destination_field_{nullptr};
     ui::Button* destination_button_{nullptr};
     ui::Button* cancel_button_{nullptr};

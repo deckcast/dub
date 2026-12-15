@@ -7,12 +7,16 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_formats.hpp>
+#include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/fs/disc_image.hpp>
 
 #include <deckcast/fs/archive.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <system_error>
 #include <utility>
@@ -55,6 +59,80 @@ std::string date_text(const fs::DateTime& d) {
 /// Gives the path of a child of a folder of the image.
 std::string child_path(const std::string& folder, const std::string& name) {
     return (folder == "/" ? std::string() : folder) + "/" + name;
+}
+
+/// Tells if two names are the same when the case of the ASCII letters is not counted.
+bool same_name(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (usize i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Copies a file of the image to the work folder and gives the path of the copy. It fails when the copy fails.
+Result<std::filesystem::path> copy_out(ImageBrowser& browser, const std::string& path,
+                                       const std::filesystem::path& work, const std::atomic<bool>* cancel) {
+    auto copied = browser.extract(path, work, {}, cancel);
+    if (!copied.ok()) {
+        return copied.error();
+    }
+    if (!copied.value().failed.empty()) {
+        return fail(ErrorCode::io, copied.value().failed.front());
+    }
+    return work / path_from_utf8(safe_file_name(path.substr(path.find_last_of('/') + 1)));
+}
+
+/// Copies an E-mu file of the image (and, for an Emulator X bank, the sample files of its SamplePool folder) to the
+/// work folder, then writes its samples as WAV files in the folder (save_emu_samples()). The names of the sample
+/// files are found without the case of the letters, because a disc can give them in capitals.
+Result<EmuSampleReport> copy_and_save_samples(ImageBrowser& browser, const std::string& path,
+                                              const std::filesystem::path& work, const std::filesystem::path& folder,
+                                              const std::atomic<bool>* cancel) {
+    auto file = copy_out(browser, path, work, cancel);
+    if (!file.ok()) {
+        return file.error();
+    }
+    std::ifstream in(file.value(), std::ios::binary);
+    const std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto bank = formats::read_emu_bank(bytes);
+    if (!bank.ok()) {
+        return bank.error();
+    }
+    const auto cut = path.find_last_of('/');
+    const std::string pool = path.substr(0, cut) + "/SamplePool";
+    const auto name = path_from_utf8(path.substr(cut + 1));
+    std::optional<std::vector<BrowseEntry>> pool_entries;
+    for (const auto& item : bank.value().items) {
+        if (formats::emu_item_kind(item.type) != formats::EmuItemKind::sample_link) {
+            continue;
+        }
+        if (!pool_entries) {
+            auto listed = browser.list(pool);
+            pool_entries = listed.ok() ? std::move(listed).value() : std::vector<BrowseEntry>{};
+        }
+        const auto wanted = path_to_utf8(emulator_x_sample_file(name, item.number).filename());
+        const auto target = emulator_x_sample_file(file.value(), item.number);
+        for (const auto& entry : *pool_entries) {
+            if (entry.folder || !same_name(entry.name, wanted)) {
+                continue;
+            }
+            auto copied = copy_out(browser, pool + "/" + entry.name, target.parent_path(), cancel);
+            if (!copied.ok()) {
+                return copied.error();
+            }
+            if (copied.value() != target) {
+                std::error_code ec;
+                std::filesystem::rename(copied.value(), target, ec);
+            }
+            break;
+        }
+    }
+    return save_emu_samples(file.value(), folder, true);
 }
 
 }  // namespace
@@ -250,6 +328,9 @@ void ExploreFilesPage::build() {
     play_button_->on_click([this] { play_preview(); });
     stop_button_ = &play_row_->emplace<ui::Button>("Stop");
     stop_button_->on_click([this] { stop_preview(); });
+    save_samples_button_ = &preview_pane_->emplace<ui::Button>("Save samples as WAV");
+    save_samples_button_->set_tooltip("Write each sample of the bank as a WAV file in the destination folder");
+    save_samples_button_->on_click([this] { start_save_samples(); });
     preview_text_ = &preview_pane_->emplace<ui::TextArea>();
     preview_text_->set_read_only(true);
     preview_text_->set_rows(18);
@@ -937,12 +1018,14 @@ void ExploreFilesPage::start_preview(usize row) {
         /// Reads the file of the folder.
         read = [browser, name](u64 offset, std::span<u8> out) { return browser->read(name, offset, out); };
     }
+    const std::string path = recovering_ ? std::string() : name;
     stop_preview();
     set_state(State::previewing);
     progress_text_->set_text("Reading");
-    run_worker([this, name, size, read = std::move(read)] {
+    run_worker([this, name, path, size, read = std::move(read)] {
         auto result = std::make_shared<PreviewResult>();
         result->name = name;
+        result->path = path;
         result->data = read_preview(name, size, read);
         if (result->data.ok()) {
             auto& data = result->data.value();
@@ -998,6 +1081,7 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
         return;
     }
     preview_ = std::move(result->data).value();
+    preview_path_ = result->path;
     const auto slash = result->name.rfind('/');
     preview_title_->set_text(slash == std::string::npos ? result->name : result->name.substr(slash + 1));
     PreviewKind shown = preview_->kind;
@@ -1009,6 +1093,7 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
     preview_image_->clear_image();
     preview_image_->set_visible(shown == PreviewKind::picture);
     play_row_->set_visible(shown == PreviewKind::audio || (shown == PreviewKind::bank && result->reader));
+    save_samples_button_->set_visible(shown == PreviewKind::bank && !preview_path_.empty());
     preview_text_->set_visible(shown == PreviewKind::text || shown == PreviewKind::bytes ||
                                shown == PreviewKind::presets || shown == PreviewKind::bank);
     if (shown == PreviewKind::picture && result->image) {
@@ -1104,10 +1189,64 @@ void ExploreFilesPage::close_preview() {
         player_->unload();
     }
     preview_.reset();
+    preview_path_.clear();
     preview_image_->clear_image();
     preview_text_->set_text("");
     preview_pane_->set_visible(false);
     relayout();
+}
+
+/// Tells if the pane shows a bank of a file of the folders.
+bool ExploreFilesPage::can_save_samples() const noexcept {
+    return preview_ && preview_->kind == PreviewKind::bank && !preview_path_.empty() && save_samples_button_->visible();
+}
+
+/// Copies the bank out on the worker thread and writes its samples to a folder of the destination.
+void ExploreFilesPage::start_save_samples() {
+    if (state_ != State::ready || !browser_ || !can_save_samples()) {
+        return;
+    }
+    if (destination_field_->text().empty()) {
+        show_notice(ui::NoticeKind::error, "Choose a destination folder", "The WAV files go into a folder there");
+        return;
+    }
+    const std::string path = preview_path_;
+    const std::string name = path.substr(path.find_last_of('/') + 1);
+    const auto folder = destination() / path_from_utf8(safe_file_name(path_to_utf8(path_from_utf8(name).stem())));
+    std::random_device random;
+    const auto work = std::filesystem::temp_directory_path() / ("dub-samples-" + std::to_string(random()));
+    stop_preview();
+    set_state(State::extracting);
+    progress_text_->set_text("Saving samples");
+    show_notice(ui::NoticeKind::info, "Saving the samples of " + name,
+                "Dub copies the file out, then writes WAV files");
+    auto* browser = browser_.get();
+    run_worker([this, browser, path, work, folder] {
+        auto report = copy_and_save_samples(*browser, path, work, folder, &cancel_);
+        std::error_code ignored;
+        std::filesystem::remove_all(work, ignored);
+        auto result = std::make_shared<Result<EmuSampleReport>>(std::move(report));
+        post_([this, result, folder] { apply_samples(std::move(*result), folder); });
+    });
+}
+
+/// Shows how many samples were written, and the sample files that were missing.
+void ExploreFilesPage::apply_samples(Result<EmuSampleReport> report, const std::filesystem::path& folder) {
+    set_state(State::ready);
+    progress_text_->set_text("");
+    if (!report.ok()) {
+        show_notice(ui::NoticeKind::error, "The samples could not be saved", report.error().message);
+        return;
+    }
+    samples_ = std::move(report).value();
+    const std::string written = std::to_string(samples_->written.size()) + " WAV files in " + path_to_utf8(folder);
+    if (!samples_->missing.empty()) {
+        show_notice(ui::NoticeKind::warning,
+                    std::to_string(samples_->missing.size()) + " sample files are not in the SamplePool folder",
+                    "Saved " + written);
+        return;
+    }
+    show_notice(ui::NoticeKind::success, "Saved the samples", written);
 }
 
 /// Gives the text of the text area of the pane.

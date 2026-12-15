@@ -548,6 +548,61 @@ TEST(ExploreFilesPage, PreviewsFiles) {
     EXPECT_FALSE(page.preview().has_value());
 }
 
+/// Saves the samples of an E4 bank and of an Emulator X bank (with its SamplePool folder and one missing sample file)
+/// of an ISO image as WAV files in the destination folder.
+TEST(ExploreFilesPage, SavesBankSamplesAsWav) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.set_audio_backend(audio::Backend::null);
+    const formats::test::TestSample kick{"Kick", std::vector<s16>(2000, 500), {}, 44100, false, 0, 0};
+    const formats::test::TestSample pad{
+        "Pad", std::vector<s16>(3000, 700), std::vector<s16>(3000, -700), 48000, true, 100, 2999};
+    const auto e4 = formats::test::build_emu_bank({"Strings"}, {pad});
+    const auto exb = formats::test::build_emux_bank({"Kit 1"}, {{1, "Kick"}, {2, "Pad"}, {3, "Gone"}});
+    const auto ebl1 = formats::test::build_emux_sample(1, kick);
+    const auto ebl2 = formats::test::build_emux_sample(2, pad);
+    fs::IsoBuilder builder;
+    ASSERT_TRUE(builder.add_file("/BANK.E4B", e4.size(), {}, fs::bytes_reader(e4)).ok());
+    ASSERT_TRUE(builder.add_file("/Sets/Kit.exb", exb.size(), {}, fs::bytes_reader(exb)).ok());
+    ASSERT_TRUE(builder.add_file("/Sets/SamplePool/KitSL001.ebl", ebl1.size(), {}, fs::bytes_reader(ebl1)).ok());
+    ASSERT_TRUE(builder.add_file("/Sets/SamplePool/KitSL002.ebl", ebl2.size(), {}, fs::bytes_reader(ebl2)).ok());
+    {
+        auto sink = fs::FileSink::create(f.dir.path() / "banks.iso", 2048);
+        ASSERT_TRUE(sink.ok());
+        ASSERT_TRUE(builder.build(*sink.value(), {}).ok());
+    }
+    f.open(page, f.dir.path() / "banks.iso");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready);
+    const auto out = f.dir.path() / "wav";
+    page.set_destination(out);
+
+    page.start_preview(row_of(page, "BANK.E4B"));
+    f.finish(page);
+    ASSERT_TRUE(page.can_save_samples()) << page.notice_text();
+    page.start_save_samples();
+    f.finish(page);
+    ASSERT_TRUE(page.last_samples().has_value()) << page.notice_text();
+    EXPECT_EQ(page.last_samples()->written.size(), 1u);
+    EXPECT_TRUE(std::filesystem::exists(out / "BANK" / "001 Pad.wav"));
+
+    page.open_folder("/Sets");
+    page.start_preview(row_of(page, "Kit.exb"));
+    f.finish(page);
+    ASSERT_TRUE(page.can_save_samples()) << page.notice_text();
+    page.start_save_samples();
+    f.finish(page);
+    ASSERT_TRUE(page.last_samples().has_value());
+    EXPECT_EQ(page.last_samples()->written.size(), 2u) << page.notice_text();
+    EXPECT_EQ(page.last_samples()->missing.size(), 1u);
+    EXPECT_TRUE(std::filesystem::exists(out / "Kit" / "001 Kick.wav"));
+    EXPECT_TRUE(std::filesystem::exists(out / "Kit" / "002 Pad.wav"));
+
+    page.start_preview(row_of(page, "Kit.exb"));
+    f.finish(page);
+    page.close_preview();
+    EXPECT_FALSE(page.can_save_samples());
+}
+
 /// A file that is not a disc image shows an error, and the page stays empty.
 TEST(ExploreFilesPage, ShowsAnErrorForABadImage) {
     Fixture f;
