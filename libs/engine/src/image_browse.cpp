@@ -19,6 +19,7 @@
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
+#include <deckcast/fs/kryoflux.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
@@ -930,13 +931,17 @@ bool d64_size(const std::filesystem::path& file) {
 
 }  // namespace
 
-/// Opens an HFE file or an Atari ST MSA file through its decoded sectors (then FAT, Ensoniq and the other disk file
+/// Opens an HFE file, a KryoFlux dump (a trackCC.H.raw file and the other track files of its folder) or an Atari ST
+/// MSA file through its decoded sectors (then FAT, Ensoniq and the other disk file
 /// systems), or a D64 file (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks.
 Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const std::filesystem::path& image,
                                                                         const BrowseOptions& options) {
     const bool hfe = fs::is_hfe_file(image);
-    if (hfe || fs::is_msa_file(image)) {
-        auto source = hfe ? fs::open_hfe_source(image) : fs::open_msa_source(image);
+    const bool kryoflux = !hfe && fs::is_kryoflux_track_name(image);
+    if (hfe || kryoflux || fs::is_msa_file(image)) {
+        auto source = hfe        ? fs::open_hfe_source(image)
+                      : kryoflux ? fs::open_kryoflux_source(image)
+                                 : fs::open_msa_source(image);
         if (!source.ok()) {
             return source.error();
         }
@@ -948,8 +953,11 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         browser->info_.blocks = source.value()->block_count();
         browser->session_starts_.push_back(0);
         browser->source_ = std::move(source.value());
-        const Error why{ErrorCode::unsupported, std::string("The floppy disk of the ") + (hfe ? "HFE" : "MSA") +
-                                                    " file has no file system that Dub reads (FAT or an Ensoniq disk)"};
+        const Error why{ErrorCode::unsupported, std::string("The floppy disk of the ") +
+                                                    (hfe        ? "HFE file"
+                                                     : kryoflux ? "KryoFlux dump"
+                                                                : "MSA file") +
+                                                    " has no file system that Dub reads (FAT or an Ensoniq disk)"};
         if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
             return opened.error();
         }

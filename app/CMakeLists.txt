@@ -21,5 +21,7 @@ if(DUB_BUILD_TESTS)
   # The Photo CD page test reads the clean-room Photo CD vectors of core.
   target_compile_definitions(dub_app_tests PRIVATE DUB_PCD_VECTORS="${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests/photo_cd")
   target_link_libraries(dub_app_tests PRIVATE deckcast::zlib)
+  # The floppy page test drives the emulated Greaseweazle board of core.
+  target_include_directories(dub_app_tests PRIVATE "${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests")
   gtest_discover_tests(dub_app_tests PROPERTIES LABELS unit)
 endif()

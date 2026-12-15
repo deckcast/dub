@@ -6,6 +6,8 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/greaseweazle.hpp>
+#include <deckcast/fs/kryoflux.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/volume_header.hpp>
@@ -153,6 +155,9 @@ Result<std::vector<u8>> read_imz(const std::filesystem::path& file) {
 
 /// Compares the extension with ".imz" and ".msa".
 FloppyFileKind floppy_file_kind(const std::filesystem::path& file) {
+    if (fs::is_kryoflux_track_name(file)) {
+        return FloppyFileKind::kryoflux;
+    }
     const std::string ext = lower_extension(file);
     return ext == ".imz" ? FloppyFileKind::imz : ext == ".msa" ? FloppyFileKind::msa : FloppyFileKind::sectors;
 }
@@ -162,12 +167,22 @@ bool is_floppy_image_file(const std::filesystem::path& file) {
     static constexpr std::array<std::string_view, 8> kExtensions{".ima", ".img", ".vfd", ".flp",
                                                                  ".dsk", ".st",  ".msa", ".imz"};
     const std::string ext = lower_extension(file);
-    return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end();
+    return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end() ||
+           fs::is_kryoflux_track_name(file);
 }
 
 /// Keeps the image, its file and its state.
 FloppyImage::FloppyImage(fs::FatImage image, std::filesystem::path file, bool changed)
     : image_(std::move(image)), file_(std::move(file)), changed_(changed) {}
+
+/// Opens the sectors with the FAT reader and keeps them as a changed image.
+Result<FloppyImage> FloppyImage::from_sectors(std::vector<u8> sectors, std::filesystem::path file) {
+    auto image = fs::FatImage::open(std::move(sectors));
+    if (!image.ok()) {
+        return image.error();
+    }
+    return FloppyImage(std::move(image).value(), std::move(file), true);
+}
 
 /// Finds the format by name and formats an image of it.
 Result<FloppyImage> FloppyImage::create(std::string_view format, const fs::FloppyOptions& options) {
@@ -189,6 +204,17 @@ Result<FloppyImage> FloppyImage::create(std::string_view format, const fs::Flopp
 /// Reads the sectors, the IMZ entry or the decoded MSA tracks, and opens the FAT volume.
 Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
     const auto kind = floppy_file_kind(file);
+    if (kind == FloppyFileKind::kryoflux) {
+        auto dump = fs::read_kryoflux_dump(file);
+        if (!dump.ok()) {
+            return dump.error();
+        }
+        auto image = fs::FatImage::open(std::move(dump.value().image));
+        if (!image.ok()) {
+            return image.error();
+        }
+        return FloppyImage(std::move(image).value(), file, false);
+    }
     auto bytes = kind == FloppyFileKind::imz ? read_imz(file) : read_file(file);
     if (!bytes.ok()) {
         return bytes.error();
@@ -209,6 +235,23 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
 
 /// Writes a temporary file next to the target and renames it.
 Result<void> FloppyImage::save(const std::filesystem::path& file) {
+    if (floppy_file_kind(file) == FloppyFileKind::kryoflux) {
+        const auto* format = this->format();
+        if (format == nullptr) {
+            return fail(ErrorCode::invalid_argument, "The image does not have the size of a floppy format");
+        }
+        auto geometry = fs::track_geometry(*format);
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        const auto folder = file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
+        if (auto saved = fs::save_kryoflux_image(folder, geometry.value(), image_.bytes()); !saved.ok()) {
+            return saved;
+        }
+        file_ = file;
+        changed_ = false;
+        return {};
+    }
     std::filesystem::path temp = file;
     temp += ".part";
     Result<void> written;

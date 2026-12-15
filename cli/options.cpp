@@ -530,16 +530,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.command = Command::samples;
         } else if (c == "floppy") {
             o.command = Command::floppy;
-            static constexpr std::array<std::string_view, 13> kActions{
-                "formats", "new",   "list",      "add",       "extract", "delete", "rename",
-                "mkdir",   "label", "boot-load", "boot-save", "save",    "info"};
+            static constexpr std::array<std::string_view, 16> kActions{
+                "formats", "new",       "list",      "add",  "extract", "delete", "rename", "mkdir",
+                "label",   "boot-load", "boot-save", "save", "info",    "read",   "write",  "adapters"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(ErrorCode::invalid_argument,
                             "floppy takes formats, new, info, list, add, extract, delete, rename, mkdir, label, "
-                            "boot-load, boot-save or save");
+                            "boot-load, boot-save, save, read, write or adapters");
             }
             o.floppy_action = args[1];
-            if (o.floppy_action != "formats") {
+            if (o.floppy_action != "formats" && o.floppy_action != "adapters") {
                 if (args.size() < 3 || args[2].starts_with("-")) {
                     return fail(ErrorCode::invalid_argument, "floppy " + o.floppy_action + " needs the image file");
                 }
@@ -601,18 +601,19 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         }
         if (o.command == Command::floppy) {
-            for (i = o.floppy_action == "formats" ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+            const bool no_image = o.floppy_action == "formats" || o.floppy_action == "adapters";
+            for (i = no_image ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.floppy_args.push_back(args[i]);
             }
             const auto& act = o.floppy_action;
             const usize n = o.floppy_args.size();
-            const bool good = act == "formats" || act == "new" || act == "info"           ? n == 0
-                              : act == "list"                                             ? n <= 1
-                              : act == "rename"                                           ? n == 2
-                              : act == "label"                                            ? n <= 1
-                              : act == "boot-load" || act == "boot-save" || act == "save" ? n == 1
-                              : act == "extract"                                          ? true
-                                                                                          : n >= 1;
+            const bool good = no_image || act == "new" || act == "info" || act == "read" || act == "write" ? n == 0
+                              : act == "list"                                                              ? n <= 1
+                              : act == "rename"                                                            ? n == 2
+                              : act == "label"                                                             ? n <= 1
+                              : act == "boot-load" || act == "boot-save" || act == "save"                  ? n == 1
+                              : act == "extract"                                                           ? true
+                                                                                                           : n >= 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
             }
@@ -700,8 +701,50 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             (a == "--format" ? o.floppy_format : a == "--label" ? o.floppy_label : o.floppy_to) = v.value();
+            o.floppy_format_given = o.floppy_format_given || a == "--format";
         } else if (a == "--replace" && o.command == Command::floppy) {
             o.floppy_replace = true;
+        } else if (o.command == Command::floppy && a == "--port") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.floppy_port = v.value();
+        } else if (o.command == Command::floppy && a == "--bus") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() != "ibm" && v.value() != "shugart") {
+                return fail(ErrorCode::invalid_argument, "--bus takes ibm or shugart");
+            }
+            o.floppy_shugart = v.value() == "shugart";
+        } else if (o.command == Command::floppy && (a == "--unit" || a == "--retries" || a == "--revs")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const std::string& t = v.value();
+            if (t.empty() || t.size() > 2 ||
+                !std::all_of(t.begin(), t.end(),  /// Tells if a character is a digit.
+                             [](char c) { return c >= '0' && c <= '9'; })) {
+                return fail(ErrorCode::invalid_argument, a + " takes a number from 0 to 99");
+            }
+            const auto n = static_cast<u32>(std::stoul(t));
+            if (a == "--unit") {
+                if (n > 3) {
+                    return fail(ErrorCode::invalid_argument, "--unit takes 0 to 3");
+                }
+                o.floppy_unit = n;
+            } else if (a == "--retries") {
+                o.floppy_retries = static_cast<s32>(n);
+            } else {
+                o.floppy_revs = std::max<u32>(n, 1);
+            }
+        } else if (o.command == Command::floppy && a == "--double-step") {
+            o.floppy_double_step = true;
+        } else if (o.command == Command::floppy && a == "--no-verify") {
+            o.floppy_verify = false;
         } else if (a == "--out") {
             auto v = value(a);
             if (!v.ok()) {

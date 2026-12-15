@@ -216,12 +216,13 @@ When you add only checksum files, the page checks them. The table shows each lin
 ## Make or change a floppy image
 
 1. Click **Create**, then **Floppy**.
-2. To make a new image, select the format and type a label, then click **New**. To change an image file, click **Open...** and select an IMA, IMG, VFD, FLP, DSK, ST, MSA or IMZ file.
+2. To make a new image, select the format and type a label, then click **New**. To change an image file, click **Open...** and select an IMA, IMG, VFD, FLP, DSK, ST, MSA or IMZ file, or a track file of a KryoFlux dump (`trackCC.H.raw`).
 3. The table shows a folder of the image. Double-click a folder to open it. **Up** shows the folder above. The line above the table gives the format, FAT12 or FAT16, the free space, the label and the file.
 4. **Inject files...** and **Inject folder...** copy files and folders of the computer into the shown folder. **Extract...** copies the selected files and folders into a folder of the computer. **Delete** deletes the selected files, and folders with their contents.
 5. Type a name in **Name**, then click **Rename** (the selected file or folder), **New folder** or **Set label**.
 6. **Load boot sector...** puts the boot code of a 512-byte file in the boot sector and keeps the BIOS parameter block. **Save boot sector...** writes the boot sector to a file.
-7. Click **Save** to write the changes to the file, or **Save as...** to write another file. The extension `.imz` writes an IMZ file (a ZIP file with one image), and `.msa` writes an Atari ST MSA file; the other extensions write the sectors.
+7. Click **Save** to write the changes to the file, or **Save as...** to write another file. The extension `.imz` writes an IMZ file (a ZIP file with one image), and `.msa` writes an Atari ST MSA file. A name of the form `trackCC.H.raw` (for example `track00.0.raw`) writes a KryoFlux dump: one file for each track side, in the folder of the name. The other extensions write the sectors.
+8. To use a floppy drive on a Greaseweazle USB adapter, select the adapter in the **Floppy drive** row (**Refresh** lists the adapters again). **Read disk** reads the disk in drive A into a new image; Dub finds the format from the boot sector, tries bad tracks again, and gives the bad sectors in the notice. Then save the image. **Write to disk** writes the open image to the disk in drive A and reads each track back to verify it. **Cancel** stops the job after the current track.
 
 The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy-images)).
 

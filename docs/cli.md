@@ -34,7 +34,7 @@
 | `menus [ACTION]` | Shows (`status`, the default), adds (`install`) or removes (`remove`) the right-click menu items of the file managers. See [file-manager.md](file-manager.md) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `samples FILE...` | Saves the samples of E-mu sampler files (E4 banks, Emulator X banks and sample files) as WAV files. See [E-mu samples](#e-mu-samples) |
-| `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK, ST, MSA or IMZ). See [Floppy images](#floppy-images) |
+| `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK, ST, MSA, IMZ or a KryoFlux dump), or reads or writes a disk with a Greaseweazle adapter. See [Floppy images](#floppy-images) |
 | `help` | Shows the options |
 
 ## Options
@@ -223,7 +223,7 @@ Each line of a text list gives the date, the size (or `<folder>`) and the path. 
 
 ### Floppy images
 
-`deckcast-dub-cli floppy ACTION IMAGE [ARG...]` makes or changes a FAT12 or FAT16 floppy image. IMAGE is a file of sectors (IMA, IMG, VFD, FLP, DSK, or ST of an Atari ST), an Atari ST MSA file (Magic Shadow Archiver), or an IMZ file (a ZIP file with one image). An MSA file gets the geometry from the boot sector of the image. An action that changes the image writes it back in the same format.
+`deckcast-dub-cli floppy ACTION IMAGE [ARG...]` makes or changes a FAT12 or FAT16 floppy image. IMAGE is a file of sectors (IMA, IMG, VFD, FLP, DSK, or ST of an Atari ST), an Atari ST MSA file (Magic Shadow Archiver), or an IMZ file (a ZIP file with one image), or a track file of a KryoFlux dump (`trackCC.H.raw`: the folder holds one file for each track side). An MSA file gets the geometry from the boot sector of the image. An action that changes the image writes it back in the same format. A KryoFlux dump is written as MFM tracks of the format of the image size.
 
 | Action | Effect |
 | --- | --- |
@@ -240,6 +240,11 @@ Each line of a text list gives the date, the size (or `<folder>`) and the path. 
 | `boot-load IMAGE FILE` | Puts the boot code of a 512-byte file in the boot sector. The BIOS parameter block of the image stays |
 | `boot-save IMAGE FILE` | Writes the boot sector to a file |
 | `save IMAGE OUTPUT` | Writes the image to another file, for example an IMA file as an IMZ file |
+| `read IMAGE` | Reads the disk in a floppy drive on a Greaseweazle USB adapter and writes it to IMAGE (any of the kinds above). Without `--format`, the format comes from the boot sector. With `--overwrite`, it replaces a file that is there. A disk without a FAT volume is written as its sectors |
+| `write IMAGE` | Writes IMAGE to the disk in the drive and reads each track back to verify it (`--no-verify` skips the verify). The format comes from the size of the image |
+| `adapters` | Lists the serial ports with a Greaseweazle adapter. It takes no IMAGE |
+
+The drive options of `read` and `write` are: `--port PORT` (the serial port of the adapter, for example `COM5` or `/dev/ttyACM0`; default: the first adapter), `--unit N` (the drive: 0 is A, 1 is B; 0 to 3 on a Shugart bus), `--bus ibm|shugart` (default: `ibm`), `--double-step` (a 40-track disk in an 80-track drive), `--retries N` (the tries of a track again; default 3 for `read`, 2 for `write`) and `--revs N` (the revolutions of each read; default 2). Dub drives the adapter directly; it does not need the Greaseweazle host tools. The exit status is 2 when sectors stay bad; the bad sectors are listed.
 
 Long names are written as VFAT entries. The file dates come with the files in both directions. For example: `deckcast-dub-cli floppy new kit.imz --format "720 KB" --label DRUMS`, then `deckcast-dub-cli floppy add kit.imz Samples/Kick.raw --to /`.
 

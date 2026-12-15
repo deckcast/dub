@@ -764,4 +764,34 @@ TEST(Options, ParsesFloppy) {
     EXPECT_FALSE(parse_options({"rip", "--replace"}).ok());
 }
 
+/// Reads the drive actions of the floppy command and their options.
+TEST(Options, ParsesFloppyDrive) {
+    auto r = parse_options({"floppy", "read", "disk.msa", "--port", "COM5", "--unit", "1", "--bus", "shugart",
+                            "--double-step", "--retries", "5", "--revs", "3"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().floppy_action, "read");
+    EXPECT_EQ(r.value().floppy_image, "disk.msa");
+    EXPECT_EQ(r.value().floppy_port, "COM5");
+    EXPECT_EQ(r.value().floppy_unit, 1U);
+    EXPECT_TRUE(r.value().floppy_shugart);
+    EXPECT_TRUE(r.value().floppy_double_step);
+    EXPECT_EQ(r.value().floppy_retries, 5);
+    EXPECT_EQ(r.value().floppy_revs, 3U);
+    EXPECT_FALSE(r.value().floppy_format_given);
+
+    auto w = parse_options({"floppy", "write", "track00.0.raw", "--no-verify", "--format", "720 KB"});
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    EXPECT_FALSE(w.value().floppy_verify);
+    EXPECT_TRUE(w.value().floppy_format_given);
+    EXPECT_EQ(w.value().floppy_retries, -1);
+    EXPECT_TRUE(parse_options({"floppy", "adapters"}).ok());
+
+    EXPECT_FALSE(parse_options({"floppy", "read"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "b.ima"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "--bus", "apple"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "--unit", "4"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "--retries", "x"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "adapters", "extra"}).ok());
+}
+
 }  // namespace dc::dub::cli

@@ -67,16 +67,163 @@ std::string date_text(const fs::DateTime& d) {
 /// The file dialog filters of floppy images.
 std::vector<ui::FileFilter> image_filters() {
     return {{"Floppy images", {"*.ima", "*.img", "*.vfd", "*.flp", "*.dsk", "*.st", "*.msa", "*.imz"}},
+            {"KryoFlux dumps (trackCC.H.raw)", {"*.raw"}},
             {"All files", {"*"}}};
+}
+
+/// Shows the track side of a drive job on the UI thread.
+fs::FloppyProgress make_drive_progress(Poster post, ui::Label* label, const char* verb) {
+    /// Posts the text of one track side.
+    return [post = std::move(post), label, verb](u32 cylinder, u32 head) {
+        /// Sets the text on the UI thread.
+        post([label, verb, cylinder, head] {
+            label->set_text(std::string(verb) + " cylinder " + std::to_string(cylinder) + ", head " +
+                            std::to_string(head));
+        });
+    };
 }
 
 }  // namespace
 
 /// Keeps the references and makes the widgets.
-FloppyPage::FloppyPage(ui::Root& root, Shell& shell, AppSettings& settings)
-    : root_(root), shell_(shell), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
+FloppyPage::FloppyPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+    : root_(root),
+      shell_(shell),
+      post_(std::move(post)),
+      settings_(settings),
+      model_(std::make_shared<ui::StringTableModel>()) {
     build();
+    refresh_adapters();
     update_controls();
+}
+
+/// Stops the drive job and joins the worker thread.
+FloppyPage::~FloppyPage() {
+    cancel_ = true;
+    wait_for_worker();
+}
+
+/// Joins the worker thread.
+void FloppyPage::wait_for_worker() {
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+/// Joins an old worker and starts the job on a new one.
+void FloppyPage::run_worker(std::function<void()> job) {
+    wait_for_worker();
+    cancel_ = false;
+    worker_ = std::thread(std::move(job));
+}
+
+/// Lists the adapters after the entry that picks the first board.
+void FloppyPage::refresh_adapters() {
+    if (busy_) {
+        return;
+    }
+    adapters_ = list_floppy_adapters();
+    std::vector<std::string> names{"First Greaseweazle"};
+    for (const auto& a : adapters_) {
+        names.push_back(a.description.empty() ? a.path : a.path + " (" + a.description + ")");
+    }
+    adapter_list_->set_options(std::move(names));
+    adapter_list_->set_selected(0);
+}
+
+/// Gives the port of the selected adapter, and the default drive options.
+FloppyDriveSettings FloppyPage::drive_settings() const {
+    FloppyDriveSettings settings;
+    const usize pick = adapter_list_->selected();
+    if (pick >= 1 && pick - 1 < adapters_.size()) {
+        settings.port = adapters_[pick - 1].path;
+    }
+    return settings;
+}
+
+/// Keeps the state and updates the controls.
+void FloppyPage::set_busy(bool busy) {
+    busy_ = busy;
+    if (!busy) {
+        drive_label_->set_text("");
+    }
+    update_controls();
+}
+
+/// Reads the disk on the worker thread, then opens the sectors as a new image.
+void FloppyPage::start_read() {
+    if (busy_) {
+        return;
+    }
+    set_busy(true);
+    show_notice(ui::NoticeKind::info, "Reading the floppy disk", "Dub finds the format from the boot sector");
+    const auto settings = drive_settings();
+    auto progress = make_drive_progress(post_, drive_label_, "Reading");
+    /// Reads the disk and posts the result.
+    run_worker([this, settings, progress] {
+        auto read = std::make_shared<Result<FloppyDriveRead>>(read_floppy_drive(settings, progress, &cancel_));
+        /// Opens the sectors as an image and shows the result.
+        post_([this, read] {
+            set_busy(false);
+            if (!read->ok()) {
+                show_notice(ui::NoticeKind::error, "The disk could not be read", read->error().message);
+                return;
+            }
+            auto& done = read->value();
+            auto opened = FloppyImage::from_sectors(std::move(done.report.image), {});
+            if (!opened.ok()) {
+                show_notice(ui::NoticeKind::error, "The disk has no FAT volume that this page changes",
+                            opened.error().message);
+                return;
+            }
+            image_.emplace(std::move(opened).value());
+            folder_ = "/";
+            refresh();
+            const std::string format(done.format->name);
+            if (done.report.bad.empty()) {
+                show_notice(ui::NoticeKind::success, "Read the " + format + " disk", "Save the image to keep it");
+            } else {
+                const auto lines = describe_bad_sectors(done.report);
+                show_notice(ui::NoticeKind::warning,
+                            "Read the " + format + " disk with " + std::to_string(lines.size()) + " bad sectors",
+                            lines.front() + (lines.size() > 1 ? ", and more" : "") + ". Bad sectors are zeros");
+            }
+        });
+    });
+}
+
+/// Writes a copy of the image on the worker thread.
+void FloppyPage::start_write() {
+    if (busy_ || !image_) {
+        return;
+    }
+    set_busy(true);
+    show_notice(ui::NoticeKind::info, "Writing the floppy disk", "Dub reads each track back to verify it");
+    const auto settings = drive_settings();
+    auto progress = make_drive_progress(post_, drive_label_, "Writing");
+    /// Writes the disk and posts the result.
+    run_worker([this, settings, progress, bytes = image_->bytes()] {
+        auto written =
+            std::make_shared<Result<fs::FloppyReport>>(write_floppy_drive(settings, bytes, progress, &cancel_));
+        /// Shows the result of the write.
+        post_([this, written] {
+            set_busy(false);
+            if (!written->ok()) {
+                show_notice(ui::NoticeKind::error, "The disk could not be written", written->error().message);
+            } else if (written->value().bad.empty()) {
+                show_notice(ui::NoticeKind::success, "Wrote and verified the disk", "");
+            } else {
+                const auto lines = describe_bad_sectors(written->value());
+                show_notice(ui::NoticeKind::warning, std::to_string(lines.size()) + " sectors did not verify",
+                            lines.front());
+            }
+        });
+    });
+}
+
+/// Sets the stop flag; the job stops at the next track side.
+void FloppyPage::cancel_drive() {
+    cancel_ = true;
 }
 
 /// Lays out the page from the top: header, notices, status, folder bar, table, action rows.
@@ -157,6 +304,25 @@ void FloppyPage::build() {
     mkdir.on_click([this] { make_folder(name_field_->text()); });
     auto& label = name_row.emplace<ui::Button>("Set label");
     label.on_click([this] { set_label(name_field_->text()); });
+
+    auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    drive_row.set_align(ui::Align::center);
+    drive_row.emplace<ui::Label>("Floppy drive", ui::TextRole::body);
+    adapter_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"First Greaseweazle"}, 0);
+    adapter_list_->set_fixed_size({260, 0});
+    adapter_list_->set_tooltip("The Greaseweazle USB floppy adapter of the drive");
+    auto& refresh_list = drive_row.emplace<ui::Button>("Refresh");
+    refresh_list.on_click([this] { refresh_adapters(); });
+    read_button_ = &drive_row.emplace<ui::Button>("Read disk");
+    read_button_->set_tooltip("Read the disk in drive A into a new image");
+    read_button_->on_click([this] { start_read(); });
+    write_button_ = &drive_row.emplace<ui::Button>("Write to disk");
+    write_button_->set_tooltip("Write the image to the disk in drive A and verify it");
+    write_button_->on_click([this] { start_write(); });
+    cancel_button_ = &drive_row.emplace<ui::Button>("Cancel");
+    cancel_button_->on_click([this] { cancel_drive(); });
+    drive_label_ = &drive_row.emplace<ui::Label>("", ui::TextRole::caption);
+    drive_label_->set_flex(1);
 
     image_buttons_ = {save_as_button_, up_button_, &inject_files, &inject_folder,
                       &boot_load,      &boot_save, &mkdir,        &label};
@@ -417,6 +583,10 @@ void FloppyPage::show_notice(ui::NoticeKind kind, const std::string& title, cons
 /// Enables Save when the image has changes or no file, and the other buttons when an image or a selection is there.
 void FloppyPage::update_controls() {
     save_button_->set_enabled(image_.has_value() && (image_->changed() || image_->file().empty()));
+    read_button_->set_enabled(!busy_);
+    write_button_->set_enabled(!busy_ && image_.has_value());
+    cancel_button_->set_enabled(busy_);
+    adapter_list_->set_enabled(!busy_);
     for (auto* b : image_buttons_) {
         b->set_enabled(image_.has_value());
     }

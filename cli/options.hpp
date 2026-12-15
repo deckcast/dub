@@ -64,7 +64,7 @@ enum class Command {
     /// Check a forensic image against its stored MD5 and SHA-1 digests.
     forensic_verify,
     samples,  ///< Save the samples of E-mu sampler files (E4B, EXB with its SamplePool, EBL) as WAV files.
-    floppy,   ///< Make or change a floppy image: new, list, add, extract, delete, rename, mkdir, label, boot sector.
+    floppy,   ///< Make or change a floppy image, or read or write a disk on a Greaseweazle floppy adapter.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -188,6 +188,14 @@ struct Options {
     std::string floppy_label;                         ///< floppy new --label: the volume label.
     std::string floppy_to{"/"};                       ///< floppy add --to: the folder of the image.
     bool floppy_replace{false};                       ///< floppy add --replace: overwrite files with the same name.
+    bool floppy_format_given{false};                  ///< floppy: --format was given (read finds the format else).
+    std::string floppy_port;                          ///< floppy read/write --port: the port of the Greaseweazle.
+    u32 floppy_unit{0};                               ///< floppy read/write --unit: the drive unit (0 is A).
+    bool floppy_shugart{false};                       ///< floppy read/write --bus shugart: a Shugart bus.
+    bool floppy_double_step{false};                   ///< floppy read/write --double-step: 40 tracks in 80.
+    s32 floppy_retries{-1};                           ///< floppy read/write --retries: the tries (-1: the default).
+    u32 floppy_revs{2};                               ///< floppy read --revs: the revolutions of each read.
+    bool floppy_verify{true};                         ///< floppy write --no-verify: false.
 };
 
 /// Gives the usage text.
