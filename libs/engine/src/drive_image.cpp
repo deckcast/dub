@@ -297,6 +297,11 @@ void set_raw_drive_opener(RawDriveOpener opener) {
     g_opener = std::move(opener);
 }
 
+/// Opens the drive with the opener that is set.
+Result<std::unique_ptr<fs::RawDrive>> open_raw_drive(const std::string& device) {
+    return current_opener()(device);
+}
+
 /// Opens the device, then reads it.
 Result<DriveImageResult> read_drive_device(const std::string& device, const std::filesystem::path& file,
                                            DriveImageFormat format, bool verify,

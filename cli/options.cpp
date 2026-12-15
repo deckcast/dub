@@ -724,6 +724,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.floppy_format_given = o.floppy_format_given || a == "--format";
         } else if (a == "--replace" && o.command == Command::floppy) {
             o.floppy_replace = true;
+        } else if (o.command == Command::floppy && a == "--device") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.floppy_device = v.value();
+        } else if (o.command == Command::floppy && a == "--stop-on-error") {
+            o.floppy_stop_on_error = true;
         } else if (o.command == Command::floppy && a == "--port") {
             auto v = value(a);
             if (!v.ok()) {

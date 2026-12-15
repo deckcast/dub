@@ -134,33 +134,35 @@ private:
     Shell& shell_;
     Poster post_;
     AppSettings& settings_;
-    std::thread worker_;                           ///< The drive job.
-    std::atomic<bool> cancel_{false};              ///< Asks the drive job to stop.
-    bool busy_{false};                             ///< A drive job runs.
-    std::vector<fs::SerialPortInfo> adapters_;     ///< The adapters of the list, after the first entry.
-    ui::Dropdown* adapter_list_{nullptr};          ///< The adapter of the drive.
-    ui::Button* read_button_{nullptr};             ///< Reads the disk.
-    ui::Button* write_button_{nullptr};            ///< Writes the image to the disk.
-    ui::Button* cancel_button_{nullptr};           ///< Stops the drive job.
-    ui::Label* drive_label_{nullptr};              ///< The progress of the drive job.
-    std::optional<FloppyImage> image_;             ///< The open image.
-    std::string folder_{"/"};                      ///< The shown folder.
-    std::vector<fs::Entry> entries_;               ///< The entries of the shown folder, in the order of the rows.
-    std::shared_ptr<ui::StringTableModel> model_;  ///< The rows of the table.
-    ui::Dropdown* format_list_{nullptr};           ///< The format of a new image.
-    ui::TextField* label_field_{nullptr};          ///< The label of a new image, or the new label.
-    ui::Button* new_button_{nullptr};              ///< Makes a new image.
-    ui::Button* open_button_{nullptr};             ///< Opens an image file.
-    ui::Button* save_button_{nullptr};             ///< Saves to the open file.
-    ui::Button* save_as_button_{nullptr};          ///< Saves to another file.
-    std::vector<ui::Notice*> notices_;             ///< One notice for each kind.
-    ui::Label* status_label_{nullptr};             ///< The format, the label, the free space and the file.
-    ui::Label* folder_label_{nullptr};             ///< The shown folder.
-    ui::Button* up_button_{nullptr};               ///< Shows the folder above.
-    ui::Table* table_{nullptr};                    ///< The entries of the shown folder.
-    ui::TextField* name_field_{nullptr};           ///< The name for Rename, New folder and Set label.
-    std::vector<ui::Button*> image_buttons_;       ///< The buttons that need an open image.
-    std::vector<ui::Button*> selection_buttons_;   ///< The buttons that need a selection.
+    std::thread worker_;                             ///< The drive job.
+    std::atomic<bool> cancel_{false};                ///< Asks the drive job to stop.
+    bool busy_{false};                               ///< A drive job runs.
+    std::vector<fs::SerialPortInfo> adapters_;       ///< The adapters of the list, after the first entry.
+    std::vector<fs::RemovableDrive> system_drives_;  ///< The floppy drives of the system, after the adapters.
+    ui::CheckBox* stop_box_{nullptr};                ///< Stop on disk reading error.
+    ui::Dropdown* adapter_list_{nullptr};            ///< The adapter of the drive.
+    ui::Button* read_button_{nullptr};               ///< Reads the disk.
+    ui::Button* write_button_{nullptr};              ///< Writes the image to the disk.
+    ui::Button* cancel_button_{nullptr};             ///< Stops the drive job.
+    ui::Label* drive_label_{nullptr};                ///< The progress of the drive job.
+    std::optional<FloppyImage> image_;               ///< The open image.
+    std::string folder_{"/"};                        ///< The shown folder.
+    std::vector<fs::Entry> entries_;                 ///< The entries of the shown folder, in the order of the rows.
+    std::shared_ptr<ui::StringTableModel> model_;    ///< The rows of the table.
+    ui::Dropdown* format_list_{nullptr};             ///< The format of a new image.
+    ui::TextField* label_field_{nullptr};            ///< The label of a new image, or the new label.
+    ui::Button* new_button_{nullptr};                ///< Makes a new image.
+    ui::Button* open_button_{nullptr};               ///< Opens an image file.
+    ui::Button* save_button_{nullptr};               ///< Saves to the open file.
+    ui::Button* save_as_button_{nullptr};            ///< Saves to another file.
+    std::vector<ui::Notice*> notices_;               ///< One notice for each kind.
+    ui::Label* status_label_{nullptr};               ///< The format, the label, the free space and the file.
+    ui::Label* folder_label_{nullptr};               ///< The shown folder.
+    ui::Button* up_button_{nullptr};                 ///< Shows the folder above.
+    ui::Table* table_{nullptr};                      ///< The entries of the shown folder.
+    ui::TextField* name_field_{nullptr};             ///< The name for Rename, New folder and Set label.
+    std::vector<ui::Button*> image_buttons_;         ///< The buttons that need an open image.
+    std::vector<ui::Button*> selection_buttons_;     ///< The buttons that need a selection.
 };
 
 }  // namespace dc::dub::app

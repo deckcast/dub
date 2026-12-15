@@ -240,11 +240,13 @@ Each line of a text list gives the date, the size (or `<folder>`) and the path. 
 | `boot-load IMAGE FILE` | Puts the boot code of a 512-byte file in the boot sector. The BIOS parameter block of the image stays |
 | `boot-save IMAGE FILE` | Writes the boot sector to a file |
 | `save IMAGE OUTPUT` | Writes the image to another file, for example an IMA file as an IMZ file |
-| `read IMAGE` | Reads the disk in a floppy drive on a Greaseweazle USB adapter and writes it to IMAGE (any of the kinds above). Without `--format`, the format comes from the boot sector. With `--overwrite`, it replaces a file that is there. A disk without a FAT volume is written as its sectors |
+| `read IMAGE` | Reads the disk in a floppy drive (on a Greaseweazle USB adapter, or a drive of the system with `--device`) and writes it to IMAGE (any of the kinds above). Without `--format`, the format comes from the boot sector. With `--overwrite`, it replaces a file that is there. A disk without a FAT volume is written as its sectors |
 | `write IMAGE` | Writes IMAGE to the disk in the drive and reads each track back to verify it (`--no-verify` skips the verify). The format comes from the size of the image |
-| `adapters` | Lists the serial ports with a Greaseweazle adapter. It takes no IMAGE |
+| `adapters` | Lists the serial ports with a Greaseweazle adapter, and the floppy drives of the system that have a disk (for `--device`). It takes no IMAGE |
 
 The drive options of `read` and `write` are: `--port PORT` (the serial port of the adapter, for example `COM5` or `/dev/ttyACM0`; default: the first adapter), `--unit N` (the drive: 0 is A, 1 is B; 0 to 3 on a Shugart bus), `--bus ibm|shugart` (default: `ibm`), `--double-step` (a 40-track disk in an 80-track drive), `--retries N` (the tries of a track again; default 3 for `read`, 2 for `write`) and `--revs N` (the revolutions of each read; default 2). Dub drives the adapter directly; it does not need the Greaseweazle host tools. The exit status is 2 when sectors stay bad; the bad sectors are listed.
+
+`--device DEV` uses a floppy drive of the system instead of an adapter: a USB floppy drive or a built-in drive with a disk (`/dev/sdc` or `/dev/fd0` on Linux, `\\.\PhysicalDrive3` on Windows, `disk5` on macOS; `floppy adapters` lists them). Such a drive reads only PC disks of its own format, which the system knows. Dub reads and writes one track at a time. A track that fails is tried again (`--retries`), then each of its sectors alone, so that each bad sector is named by its cylinder, head and sector and the other sectors are kept. `write` reads each track back and writes it again when it differs. `--stop-on-error` stops the job at the first sector that stays bad. To format a disk, write a new image to it (`floppy new` then `floppy write`).
 
 Long names are written as VFAT entries. The file dates come with the files in both directions. For example: `deckcast-dub-cli floppy new kit.imz --format "720 KB" --label DRUMS`, then `deckcast-dub-cli floppy add kit.imz Samples/Kick.raw --to /`.
 

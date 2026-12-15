@@ -797,6 +797,10 @@ TEST(Options, ParsesFloppyDrive) {
     EXPECT_TRUE(w.value().floppy_format_given);
     EXPECT_EQ(w.value().floppy_retries, -1);
     EXPECT_TRUE(parse_options({"floppy", "adapters"}).ok());
+    auto d = parse_options({"floppy", "read", "disk.img", "--device", "/dev/sdc", "--stop-on-error"});
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_EQ(d.value().floppy_device, "/dev/sdc");
+    EXPECT_TRUE(d.value().floppy_stop_on_error);
 
     EXPECT_FALSE(parse_options({"floppy", "read"}).ok());
     EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "b.ima"}).ok());

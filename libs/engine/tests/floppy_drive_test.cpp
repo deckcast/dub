@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
@@ -160,6 +161,183 @@ TEST(FloppyDrive, SavesAndOpensAnScpFile) {
     auto browser = open_image_browser(file, {});
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     EXPECT_EQ(browser.value()->info().label, "SCPDISK");
+}
+
+/// A floppy drive of the system in memory, whose sectors can fail: a read of a bad sector fails a number of times,
+/// and a write to a broken sector changes one byte.
+class FlakyDrive final : public fs::RawDrive {
+public:
+    /// Makes a drive of a size with a pattern.
+    explicit FlakyDrive(u64 size) : bytes_(static_cast<usize>(size)) {
+        for (usize i = 0; i < bytes_.size(); ++i) {
+            bytes_[i] = static_cast<u8>(i * 5 + (i >> 9));
+        }
+    }
+
+    /// Gives the size.
+    [[nodiscard]] u64 size() const noexcept override { return bytes_.size(); }
+    /// Gives 512.
+    [[nodiscard]] u32 sector_size() const noexcept override { return 512; }
+
+    /// Fails while a sector of the range still has failures, else copies the bytes.
+    Result<void> read(u64 offset, std::span<u8> data) override {
+        for (auto& [sector, left] : bad_reads) {
+            const u64 at = sector * 512;
+            if (at >= offset && at < offset + data.size() && left > 0) {
+                --left;
+                return fail(ErrorCode::io, "CRC error");
+            }
+        }
+        std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset), data.size(), data.begin());
+        return {};
+    }
+
+    /// Copies the bytes, and changes the first byte of a broken sector.
+    Result<void> write(u64 offset, std::span<const u8> data) override {
+        std::copy(data.begin(), data.end(), bytes_.begin() + static_cast<std::ptrdiff_t>(offset));
+        for (const u64 sector : broken) {
+            if (sector * 512 >= offset && sector * 512 < offset + data.size()) {
+                bytes_[static_cast<usize>(sector * 512)] ^= 0xFF;
+            }
+        }
+        return {};
+    }
+
+    /// Does nothing.
+    Result<void> flush() override { return {}; }
+
+    /// Gives the bytes.
+    [[nodiscard]] const std::vector<u8>& bytes() const noexcept { return bytes_; }
+
+    std::vector<std::pair<u64, u32>> bad_reads;  ///< The sectors (LBA) whose reads fail, and how many more times.
+    std::vector<u64> broken;                     ///< The sectors (LBA) that a write changes.
+
+private:
+    std::vector<u8> bytes_;  ///< The data of the disk.
+};
+
+/// Gives the LBA of a sector of a 1.44 MB disk.
+u64 lba(u32 cylinder, u32 head, u32 sector) {
+    return (u64{cylinder} * 2 + head) * 18 + (sector - 1);
+}
+
+/// Tells which removable drives are floppy drives.
+TEST(FloppyDrive, FindsSystemFloppyDrives) {
+    EXPECT_TRUE(is_system_floppy_drive({"/dev/sdc", "TEAC FD-05PUB", fs::DriveBus::usb, 1474560, 512, {}}));
+    EXPECT_TRUE(is_system_floppy_drive({"/dev/fd0", "", fs::DriveBus::unknown, 737280, 512, {}}));
+    EXPECT_FALSE(is_system_floppy_drive({"/dev/sdb", "Stick", fs::DriveBus::usb, u64{8} << 30U, 512, {}}));
+    EXPECT_FALSE(is_system_floppy_drive({"/dev/sdd", "", fs::DriveBus::usb, 1474560, 2048, {}}));
+}
+
+/// Reads a 1.44 MB disk of a system drive track by track: a sector that fails twice is read again, a sector that
+/// always fails is in the report, and with stop_on_error the read stops there.
+TEST(FloppyDrive, ReadsASystemDrive) {
+    FlakyDrive drive(1474560);
+    drive.bad_reads = {{lba(2, 1, 5), 2}, {lba(5, 0, 1), 1000}};
+    FloppyDriveSettings settings;
+    std::vector<std::pair<u32, u32>> sides;
+    auto read = read_floppy_block(drive, settings,
+                                  /// Keeps each track side.
+                                  [&sides](u32 c, u32 h) { sides.emplace_back(c, h); });
+    ASSERT_TRUE(read.ok()) << read.error().message;
+    ASSERT_NE(read.value().format, nullptr);
+    EXPECT_EQ(read.value().format->name, "1.44 MB");
+    EXPECT_EQ(sides.size(), 160U);
+    ASSERT_EQ(read.value().report.bad.size(), 1U);
+    EXPECT_EQ(describe_bad_sectors(read.value().report),
+              std::vector<std::string>{"Cylinder 5, head 0, sector 1: read error: CRC error"});
+    EXPECT_EQ(read.value().report.retried_tracks, 2U);
+    auto expected = drive.bytes();
+    std::fill_n(expected.begin() + static_cast<std::ptrdiff_t>(lba(5, 0, 1) * 512), 512, u8{0});
+    EXPECT_EQ(read.value().report.image, expected);
+
+    drive.bad_reads = {{lba(5, 0, 1), 1000}};
+    settings.stop_on_error = true;
+    auto stopped = read_floppy_block(drive, settings);
+    ASSERT_FALSE(stopped.ok());
+    EXPECT_EQ(stopped.error().code, ErrorCode::io);
+    EXPECT_EQ(stopped.error().message, "Cylinder 5, head 0, sector 1: CRC error");
+
+    settings.format = "720 KB";
+    settings.stop_on_error = false;
+    drive.bad_reads.clear();
+    auto small = read_floppy_block(drive, settings);
+    ASSERT_TRUE(small.ok());
+    EXPECT_EQ(small.value().report.image.size(), 737280U);
+    settings.format = "2.88 MB";
+    EXPECT_EQ(read_floppy_block(drive, settings).error().code, ErrorCode::invalid_argument);
+}
+
+/// Writes an image to a system drive with a verify: a sector that the drive changes is in the report.
+TEST(FloppyDrive, WritesASystemDrive) {
+    FlakyDrive drive(1474560);
+    drive.broken = {lba(10, 1, 18)};
+    std::vector<u8> image(1474560, 0x3C);
+    FloppyDriveSettings settings;
+    auto written = write_floppy_block(drive, settings, image);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    ASSERT_EQ(written.value().bad.size(), 1U);
+    EXPECT_EQ(describe_bad_sectors(written.value()),
+              std::vector<std::string>{"Cylinder 10, head 1, sector 18: verify: the data is different"});
+    EXPECT_EQ(std::count(drive.bytes().begin(), drive.bytes().end(), u8{0x3C}), 1474560 - 1);
+
+    settings.stop_on_error = true;
+    EXPECT_EQ(write_floppy_block(drive, settings, image).error().code, ErrorCode::io);
+    settings.verify = false;
+    EXPECT_TRUE(write_floppy_block(drive, settings, image).value().bad.empty());
+    EXPECT_EQ(write_floppy_block(drive, settings, std::vector<u8>(1000)).error().code, ErrorCode::invalid_argument);
+}
+
+/// A drive whose bytes live in a shared vector, so that they stay after the drive is closed.
+class SharedDrive final : public fs::RawDrive {
+public:
+    /// Keeps the shared bytes.
+    explicit SharedDrive(std::shared_ptr<std::vector<u8>> disk) : disk_(std::move(disk)) {}
+    /// Gives the size.
+    [[nodiscard]] u64 size() const noexcept override { return disk_->size(); }
+    /// Gives 512.
+    [[nodiscard]] u32 sector_size() const noexcept override { return 512; }
+    /// Copies bytes out of the disk.
+    Result<void> read(u64 offset, std::span<u8> data) override {
+        std::copy_n(disk_->begin() + static_cast<std::ptrdiff_t>(offset), data.size(), data.begin());
+        return {};
+    }
+    /// Copies bytes into the disk.
+    Result<void> write(u64 offset, std::span<const u8> data) override {
+        std::copy(data.begin(), data.end(), disk_->begin() + static_cast<std::ptrdiff_t>(offset));
+        return {};
+    }
+    /// Does nothing.
+    Result<void> flush() override { return {}; }
+
+private:
+    std::shared_ptr<std::vector<u8>> disk_;  ///< The bytes of the disk.
+};
+
+/// Writes and reads a system drive by its device name.
+TEST(FloppyDrive, UsesTheDeviceOfTheSettings) {
+    auto made = FloppyImage::create("720 KB", {"SYSTEM", 0x42, "MSDOS5.0"});
+    ASSERT_TRUE(made.ok());
+    auto disk = std::make_shared<std::vector<u8>>(737280, 0);
+    set_raw_drive_opener(
+        /// Gives a drive on the shared disk for "/dev/fd0".
+        [disk](const std::string& device) -> Result<std::unique_ptr<fs::RawDrive>> {
+            if (device != "/dev/fd0") {
+                return fail(ErrorCode::not_found, "No drive " + device);
+            }
+            return std::unique_ptr<fs::RawDrive>(std::make_unique<SharedDrive>(disk));
+        });
+    FloppyDriveSettings settings;
+    settings.device = "/dev/fd0";
+    auto written = write_floppy_drive(settings, made.value().bytes());
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    EXPECT_EQ(*disk, made.value().bytes());
+    auto read = read_floppy_drive(settings);
+    ASSERT_TRUE(read.ok()) << read.error().message;
+    EXPECT_EQ(read.value().report.image, made.value().bytes());
+    settings.device = "/dev/fd1";
+    EXPECT_EQ(read_floppy_drive(settings).error().code, ErrorCode::not_found);
+    set_raw_drive_opener({});
 }
 
 }  // namespace

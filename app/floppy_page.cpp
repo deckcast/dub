@@ -119,27 +119,34 @@ void FloppyPage::run_worker(std::function<void()> job) {
     worker_ = std::thread(std::move(job));
 }
 
-/// Lists the adapters after the entry that picks the first board.
+/// Lists the adapters after the entry that picks the first board, then the floppy drives of the system.
 void FloppyPage::refresh_adapters() {
     if (busy_) {
         return;
     }
     adapters_ = list_floppy_adapters();
+    system_drives_ = list_system_floppy_drives();
     std::vector<std::string> names{"First Greaseweazle"};
     for (const auto& a : adapters_) {
         names.push_back(a.description.empty() ? a.path : a.path + " (" + a.description + ")");
+    }
+    for (const auto& d : system_drives_) {
+        names.push_back("Drive " + d.device + (d.model.empty() ? "" : " (" + d.model + ")"));
     }
     adapter_list_->set_options(std::move(names));
     adapter_list_->set_selected(0);
 }
 
-/// Gives the port of the selected adapter, and the default drive options.
+/// Gives the port of the selected adapter or the device of the selected drive, and the default drive options.
 FloppyDriveSettings FloppyPage::drive_settings() const {
     FloppyDriveSettings settings;
     const usize pick = adapter_list_->selected();
     if (pick >= 1 && pick - 1 < adapters_.size()) {
         settings.port = adapters_[pick - 1].path;
+    } else if (pick >= 1 + adapters_.size() && pick - 1 - adapters_.size() < system_drives_.size()) {
+        settings.device = system_drives_[pick - 1 - adapters_.size()].device;
     }
+    settings.stop_on_error = stop_box_->checked();
     return settings;
 }
 
@@ -312,7 +319,7 @@ void FloppyPage::build() {
     drive_row.emplace<ui::Label>("Floppy drive", ui::TextRole::body);
     adapter_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"First Greaseweazle"}, 0);
     adapter_list_->set_fixed_size({260, 0});
-    adapter_list_->set_tooltip("The Greaseweazle USB floppy adapter of the drive");
+    adapter_list_->set_tooltip("The Greaseweazle USB floppy adapter, or a USB or built-in floppy drive of the system");
     auto& refresh_list = drive_row.emplace<ui::Button>("Refresh");
     refresh_list.on_click([this] { refresh_adapters(); });
     read_button_ = &drive_row.emplace<ui::Button>("Read disk");
@@ -323,6 +330,8 @@ void FloppyPage::build() {
     write_button_->on_click([this] { start_write(); });
     cancel_button_ = &drive_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel_drive(); });
+    stop_box_ = &drive_row.emplace<ui::CheckBox>("Stop on disk reading error", false);
+    stop_box_->set_tooltip("Stop at the first sector that stays bad after the retries (drives of the system)");
     drive_label_ = &drive_row.emplace<ui::Label>("", ui::TextRole::caption);
     drive_label_->set_flex(1);
 
@@ -589,6 +598,7 @@ void FloppyPage::update_controls() {
     write_button_->set_enabled(!busy_ && image_.has_value());
     cancel_button_->set_enabled(busy_);
     adapter_list_->set_enabled(!busy_);
+    stop_box_->set_enabled(!busy_);
     for (auto* b : image_buttons_) {
         b->set_enabled(image_.has_value());
     }

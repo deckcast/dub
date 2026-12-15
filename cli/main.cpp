@@ -2017,6 +2017,8 @@ void print_floppy_folder(const std::vector<dc::fs::Entry>& entries) {
 dub::FloppyDriveSettings floppy_drive_settings(const dub::cli::Options& o) {
     dub::FloppyDriveSettings settings;
     settings.port = o.floppy_port;
+    settings.device = o.floppy_device;
+    settings.stop_on_error = o.floppy_stop_on_error;
     if (o.floppy_format_given) {
         settings.format = o.floppy_format;
     }
@@ -2132,6 +2134,9 @@ int run_floppy(const dub::cli::Options& o) {
     if (act == "adapters") {
         for (const auto& port : dub::list_floppy_adapters()) {
             std::printf("%s%s%s\n", port.path.c_str(), port.description.empty() ? "" : "  ", port.description.c_str());
+        }
+        for (const auto& drive : dub::list_system_floppy_drives()) {
+            std::printf("%s  floppy drive (--device)\n", dub::describe_removable_drive(drive).c_str());
         }
         return 0;
     }

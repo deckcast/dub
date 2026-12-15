@@ -68,6 +68,9 @@ using RawDriveOpener = std::function<Result<std::unique_ptr<fs::RawDrive>>(const
 /// dc::fs::open_removable_drive().
 void set_raw_drive_opener(RawDriveOpener opener);
 
+/// Opens a removable drive by its device name with the opener that is set (see set_raw_drive_opener()).
+[[nodiscard]] Result<std::unique_ptr<fs::RawDrive>> open_raw_drive(const std::string& device);
+
 /// Opens a removable drive by its device name and calls read_drive_image().
 [[nodiscard]] Result<DriveImageResult> read_drive_device(const std::string& device, const std::filesystem::path& file,
                                                          DriveImageFormat format, bool verify = true,

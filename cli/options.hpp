@@ -194,12 +194,14 @@ struct Options {
     bool floppy_replace{false};                       ///< floppy add --replace: overwrite files with the same name.
     bool floppy_format_given{false};                  ///< floppy: --format was given (read finds the format else).
     std::string floppy_port;                          ///< floppy read/write --port: the port of the Greaseweazle.
-    u32 floppy_unit{0};                               ///< floppy read/write --unit: the drive unit (0 is A).
-    bool floppy_shugart{false};                       ///< floppy read/write --bus shugart: a Shugart bus.
-    bool floppy_double_step{false};                   ///< floppy read/write --double-step: 40 tracks in 80.
-    s32 floppy_retries{-1};                           ///< floppy read/write --retries: the tries (-1: the default).
-    u32 floppy_revs{2};                               ///< floppy read --revs: the revolutions of each read.
-    bool floppy_verify{true};                         ///< floppy write --no-verify: false.
+    std::string floppy_device;  ///< floppy read/write --device: a floppy drive of the system instead of a Greaseweazle.
+    bool floppy_stop_on_error{false};  ///< floppy read/write --stop-on-error: stop at the first bad sector.
+    u32 floppy_unit{0};                ///< floppy read/write --unit: the drive unit (0 is A).
+    bool floppy_shugart{false};        ///< floppy read/write --bus shugart: a Shugart bus.
+    bool floppy_double_step{false};    ///< floppy read/write --double-step: 40 tracks in 80.
+    s32 floppy_retries{-1};            ///< floppy read/write --retries: the tries (-1: the default).
+    u32 floppy_revs{2};                ///< floppy read --revs: the revolutions of each read.
+    bool floppy_verify{true};          ///< floppy write --no-verify: false.
 };
 
 /// Gives the usage text.
