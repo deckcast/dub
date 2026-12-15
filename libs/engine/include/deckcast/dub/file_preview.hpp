@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The preview of Explore (roadmap, milestone 4, step 8a): finds how to show a file of an image (play it, show it
+/// as a picture, as text or as bytes) from its name and first bytes, reads the part of it that the preview needs,
+/// and makes the text of the text view. The byte view uses hex_dump() of drive_tools.hpp. The window plays the audio
+/// with dc_audio and shows the picture with dc_ui. The functions do no file I/O of their own: the reader of the file
+/// comes from the caller, for example ImageBrowser::read() or ImageBrowser::read_recovered().
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dc::dub {
+
+/// How the preview shows a file.
+enum class PreviewKind {
+    audio,    ///< Play it: WAV, AIFF, FLAC, MP3, Ogg, M4A and the other audio formats that FFmpeg reads.
+    picture,  ///< Show it: JPEG or PNG.
+    text,     ///< Show the text: UTF-8 (or ASCII) without control characters other than tab and line ends.
+    bytes,    ///< Show the bytes in hexadecimal, with the ASCII characters.
+};
+
+/// Gives "Audio", "Picture", "Text" or "Bytes".
+[[nodiscard]] const char* to_string(PreviewKind kind) noexcept;
+
+/// Finds how to show a file from its first bytes (at least 16 are best) and, when the bytes do not tell, from the
+/// extension of its name (for example an MP3 file without an ID3 tag).
+[[nodiscard]] PreviewKind preview_kind(std::string_view name, std::span<const u8> head);
+
+/// The most bytes that read_preview() reads for each kind.
+struct PreviewLimits {
+    u64 audio_bytes{u64{256} << 20U};   ///< An audio file: about 25 minutes of CD audio as WAV.
+    u64 picture_bytes{u64{64} << 20U};  ///< A picture file.
+    u64 text_bytes{u64{64} << 10U};     ///< The start of a text file.
+    u64 dump_bytes{u64{4} << 10U};      ///< The start of another file, for the byte view.
+};
+
+/// Reads bytes of a file from a byte offset, and gives the number of bytes read (0 at the end).
+using PreviewReader = std::function<Result<usize>(u64 offset, std::span<u8> out)>;
+
+/// The bytes that the preview shows.
+struct PreviewData {
+    PreviewKind kind{PreviewKind::bytes};  ///< How to show them.
+    std::vector<u8> bytes;                 ///< The start of the file, or all of it.
+    u64 size{0};                           ///< The size of the file.
+    /// The file is larger than the limit of its kind. A picture or audio file that is too large shows as bytes.
+    bool truncated{false};
+};
+
+/// Reads the first 64 bytes of a file to find its kind, then reads the bytes that the kind needs. An audio or
+/// picture file larger than its limit becomes PreviewKind::bytes. The reads stop at the end of the file.
+[[nodiscard]] Result<PreviewData> read_preview(std::string_view name, u64 size, const PreviewReader& read,
+                                               const PreviewLimits& limits = {});
+
+/// Gives the bytes as text for the text view: valid UTF-8 stays, CR LF and CR become LF, and each byte that is not
+/// valid UTF-8 or is a control character (other than tab and LF) becomes U+FFFD. A UTF-8 byte order mark is removed.
+[[nodiscard]] std::string preview_text(std::span<const u8> bytes);
+
+}  // namespace dc::dub

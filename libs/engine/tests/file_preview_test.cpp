@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#include <gtest/gtest.h>
+
+#include <deckcast/dub/file_preview.hpp>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+namespace dc::dub {
+namespace {
+
+/// Gives the bytes of a string literal without its last NUL. NUL bytes inside the literal stay.
+template <usize N>
+std::vector<u8> bytes_of(const char (&text)[N]) {
+    return {text, text + N - 1};
+}
+
+/// Gives a reader of bytes in memory that gives at most step bytes in each call.
+PreviewReader memory_reader(const std::vector<u8>& data, usize step = 1000) {
+    return [&data, step](u64 offset, std::span<u8> out) -> Result<usize> {
+        if (offset >= data.size()) {
+            return usize{0};
+        }
+        const usize n = std::min({out.size(), step, data.size() - static_cast<usize>(offset)});
+        std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(offset), n, out.begin());
+        return n;
+    };
+}
+
+/// Finds the kind from the magic numbers, then from the extension, then from the text test.
+TEST(FilePreview, FindsTheKind) {
+    EXPECT_EQ(preview_kind("a.bin", bytes_of("RIFF\x10\0\0\0WAVEfmt ")), PreviewKind::audio);
+    EXPECT_EQ(preview_kind("a", bytes_of("FORM\0\0\0\0AIFF")), PreviewKind::audio);
+    EXPECT_EQ(preview_kind("a", bytes_of("fLaC\0\0\0\x22")), PreviewKind::audio);
+    EXPECT_EQ(preview_kind("a", bytes_of("ID3\x04\0")), PreviewKind::audio);
+    EXPECT_EQ(preview_kind("a", std::vector<u8>{0xFF, 0xFB, 0x90, 0x64}), PreviewKind::audio);
+    EXPECT_EQ(preview_kind("a", bytes_of("\0\0\0\x20"
+                                         "ftypM4A ")),
+              PreviewKind::audio);
+    EXPECT_EQ(preview_kind("a", std::vector<u8>{0xFF, 0xD8, 0xFF, 0xE0}), PreviewKind::picture);
+    EXPECT_EQ(preview_kind("a", bytes_of("\x89PNG\r\n\x1A\n")), PreviewKind::picture);
+    EXPECT_EQ(preview_kind("SONG.MP3", std::vector<u8>{0, 0, 0, 1, 2}), PreviewKind::audio);
+    EXPECT_EQ(preview_kind("notes.mp3", bytes_of("just text")), PreviewKind::text);
+    EXPECT_EQ(preview_kind("readme", bytes_of("Hello\r\nWorld\t\xC3\xA9")), PreviewKind::text);
+    EXPECT_EQ(preview_kind("cut", bytes_of("caf\xC3")), PreviewKind::text);  // The read cut the last character.
+    EXPECT_EQ(preview_kind("bin", std::vector<u8>{'M', 'Z', 0x90, 0}), PreviewKind::bytes);
+    EXPECT_EQ(preview_kind("bad", bytes_of("\xC0\x80 overlong")), PreviewKind::bytes);
+    EXPECT_EQ(preview_kind("empty", {}), PreviewKind::bytes);
+    EXPECT_STREQ(to_string(PreviewKind::picture), "Picture");
+}
+
+/// Reads all of a small audio file, the start of a text file, and the start of a picture that is too large.
+TEST(FilePreview, ReadsWhatTheKindNeeds) {
+    std::vector<u8> wav = bytes_of("RIFF\0\0\0\0WAVEfmt ");
+    wav.resize(5000, 7);
+    auto audio = read_preview("x.wav", wav.size(), memory_reader(wav, 333));
+    ASSERT_TRUE(audio.ok());
+    EXPECT_EQ(audio.value().kind, PreviewKind::audio);
+    EXPECT_EQ(audio.value().bytes, wav);
+    EXPECT_FALSE(audio.value().truncated);
+
+    std::vector<u8> text(100000, 'a');
+    auto t = read_preview("x.txt", text.size(), memory_reader(text));
+    ASSERT_TRUE(t.ok());
+    EXPECT_EQ(t.value().kind, PreviewKind::text);
+    EXPECT_EQ(t.value().bytes.size(), usize{64} << 10U);
+    EXPECT_TRUE(t.value().truncated);
+
+    std::vector<u8> jpeg{0xFF, 0xD8, 0xFF, 0xE0};
+    jpeg.resize(9000, 1);
+    PreviewLimits small;
+    small.picture_bytes = 8000;
+    auto big = read_preview("x.jpg", jpeg.size(), memory_reader(jpeg), small);
+    ASSERT_TRUE(big.ok());
+    EXPECT_EQ(big.value().kind, PreviewKind::bytes);
+    EXPECT_EQ(big.value().bytes.size(), usize{4096});
+
+    // A file that ends before its size gives the bytes that it has; a read error stops the preview.
+    auto short_file = read_preview("x.wav", 99999, memory_reader(wav));
+    ASSERT_TRUE(short_file.ok());
+    EXPECT_EQ(short_file.value().bytes.size(), wav.size());
+    const PreviewReader broken = [](u64, std::span<u8>) -> Result<usize> { return fail(ErrorCode::io, "bad sector"); };
+    EXPECT_EQ(read_preview("x", 10, broken).error().code, ErrorCode::io);
+}
+
+/// Makes the text of the text view.
+TEST(FilePreview, MakesTheViews) {
+    EXPECT_EQ(preview_text(bytes_of("\xEF\xBB\xBFline 1\r\nline 2\rline 3\n")), "line 1\nline 2\nline 3\n");
+    EXPECT_EQ(preview_text(bytes_of("a\x01"
+                                    "b\xFF"
+                                    "c\xC3\xA9")),
+              "a\xEF\xBF\xBD"
+              "b\xEF\xBF\xBD"
+              "c\xC3\xA9");
+}
+
+}  // namespace
+}  // namespace dc::dub

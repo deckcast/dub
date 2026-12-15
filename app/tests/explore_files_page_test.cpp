@@ -4,6 +4,7 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/image_convert.hpp>
+#include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/dmg.hpp>
@@ -12,10 +13,13 @@
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
+#include <deckcast/ui/image.hpp>
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -441,6 +445,93 @@ TEST(ExploreFilesPage, FindsAndExtractsDeletedFiles) {
     page.show_files();
     EXPECT_FALSE(page.recovering());
     EXPECT_EQ(page.folder(), "/");
+}
+
+/// Gives the row of a name in the folder on the screen, or the row count when the name is not there.
+usize row_of(const ExploreFilesPage& page, const std::string& name) {
+    const auto& entries = page.entries();
+    for (usize i = 0; i < entries.size(); ++i) {
+        if (entries[i].name == name) {
+            return i;
+        }
+    }
+    return entries.size();
+}
+
+/// Writes an ISO file with a WAV file (one second of a 440 Hz tone), a PNG picture (8 × 6), a text file with CR LF
+/// line ends, and bytes that are none of these.
+void make_preview_iso(const std::filesystem::path& folder) {
+    formats::PcmAudio tone;
+    tone.sample_rate = 44100;
+    tone.channels = 1;
+    for (int i = 0; i < 44100; ++i) {
+        tone.samples.push_back(0.5f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<f32>(i) / 44100.0f));
+    }
+    auto wav = formats::encode_wav(tone, formats::SampleFormat::int16);
+    ASSERT_TRUE(wav.ok());
+    std::vector<u8> wav_bytes(wav.value().size());
+    std::memcpy(wav_bytes.data(), wav.value().data(), wav_bytes.size());
+    ui::Image picture;
+    picture.width = 8;
+    picture.height = 6;
+    picture.pixels.assign(48, ui::Color{200, 30, 60, 255});
+    ASSERT_TRUE(ui::write_png(picture, folder / "pic.png").ok());
+    const std::vector<u8> png = read_all(folder / "pic.png");
+    const std::string text = "Hello\r\nWorld\r\n";
+    const std::vector<u8> data{0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04};
+    fs::IsoBuilder builder;
+    ASSERT_TRUE(builder.add_file("/TONE.WAV", wav_bytes.size(), {}, fs::bytes_reader(wav_bytes)).ok());
+    ASSERT_TRUE(builder.add_file("/PIC.PNG", png.size(), {}, fs::bytes_reader(png)).ok());
+    ASSERT_TRUE(
+        builder.add_file("/README.TXT", text.size(), {}, fs::bytes_reader(std::vector<u8>(text.begin(), text.end())))
+            .ok());
+    ASSERT_TRUE(builder.add_file("/DATA.BIN", data.size(), {}, fs::bytes_reader(data)).ok());
+    auto sink = fs::FileSink::create(folder / "preview.iso", 2048);
+    ASSERT_TRUE(sink.ok());
+    ASSERT_TRUE(builder.build(*sink.value(), {}).ok());
+}
+
+/// Previews a picture, a text file, bytes and an audio file, plays the audio on the null device, and closes the pane.
+TEST(ExploreFilesPage, PreviewsFiles) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.set_audio_backend(audio::Backend::null);
+    make_preview_iso(f.dir.path());
+    f.open(page, f.dir.path() / "preview.iso");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready);
+
+    page.start_preview(row_of(page, "PIC.PNG"));
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::previewing);
+    f.finish(page);
+    ASSERT_TRUE(page.preview().has_value()) << page.notice_text();
+    EXPECT_EQ(page.preview()->kind, PreviewKind::picture);
+    EXPECT_TRUE(page.preview_shows_picture());
+
+    page.start_preview(row_of(page, "README.TXT"));
+    f.finish(page);
+    ASSERT_TRUE(page.preview().has_value());
+    EXPECT_EQ(page.preview()->kind, PreviewKind::text);
+    EXPECT_EQ(page.preview_view_text(), "Hello\nWorld\n");
+    EXPECT_FALSE(page.preview_shows_picture());
+
+    page.start_preview(row_of(page, "DATA.BIN"));
+    f.finish(page);
+    ASSERT_TRUE(page.preview().has_value());
+    EXPECT_EQ(page.preview()->kind, PreviewKind::bytes);
+    EXPECT_EQ(page.preview_view_text().substr(0, 21), "00000000  4d 5a 90 00");
+
+    page.start_preview(row_of(page, "TONE.WAV"));
+    f.finish(page);
+    ASSERT_TRUE(page.preview().has_value());
+    EXPECT_EQ(page.preview()->kind, PreviewKind::audio);
+    EXPECT_TRUE(page.preview_view_text().empty());
+    page.play_preview();
+    EXPECT_TRUE(page.preview_playing()) << page.notice_text();
+    page.stop_preview();
+    EXPECT_FALSE(page.preview_playing());
+
+    page.close_preview();
+    EXPECT_FALSE(page.preview().has_value());
 }
 
 /// A file that is not a disc image shows an error, and the page stays empty.

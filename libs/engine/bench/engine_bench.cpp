@@ -40,6 +40,7 @@
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
+#include "deckcast/dub/file_preview.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
 #include "deckcast/dub/image_browse.hpp"
@@ -409,6 +410,22 @@ void BM_FindEarlierSessionFiles(benchmark::State& state) {
     state.counters["files"] = static_cast<double>(files);
 }
 BENCHMARK(BM_FindEarlierSessionFiles)->Unit(benchmark::kMillisecond);
+
+/// Measures the text view of the preview: 64 KiB of UTF-8 text with CR LF line ends and some bad bytes.
+void BM_PreviewText64K(benchmark::State& state) {
+    std::vector<u8> text;
+    while (text.size() < (usize{64} << 10U)) {
+        for (const char c : std::string_view("Caf\xC3\xA9 line with text\r\n\xFF")) {
+            text.push_back(static_cast<u8>(c));
+        }
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::preview_kind("notes.txt", std::span<const u8>(text).first(64)));
+        benchmark::DoNotOptimize(dub::preview_text(text));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(text.size()));
+}
+BENCHMARK(BM_PreviewText64K)->Unit(benchmark::kMicrosecond);
 
 /// Encodes a 16Base Photo CD picture (3072 x 2048 RGB, 18 MiB) as a PNG file in memory. The Photo CD copy does this
 /// for each picture at the largest size. The picture is a gradient with texture, as a scan has.

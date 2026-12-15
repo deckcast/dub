@@ -29,7 +29,8 @@ set(DC_BUILD_UI ${DUB_BUILD_APP})
 # dc_db and dc_tags). Thus Dub does not need the third-party libraries of the other core libraries.
 set(DC_LIBRARIES "cd;dsp;fs;mastering;media;net;library")
 if(DUB_BUILD_APP)
-  list(APPEND DC_LIBRARIES ui)
+  # dc_audio plays the audio preview of Explore.
+  list(APPEND DC_LIBRARIES ui audio)
 endif()
 # The engine needs dc_media (FFmpeg) for the encode and dc_net (libcurl) for the online data.
 set(DC_WITH_FFMPEG ON)

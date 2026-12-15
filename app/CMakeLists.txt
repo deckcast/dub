@@ -3,7 +3,7 @@
 
 add_library(dub_app STATIC app_settings.cpp burn_page.cpp checksum_page.cpp convert_audio_page.cpp convert_image_page.cpp data_disc_page.cpp explore_files_page.cpp disc_source.cpp forensic_page.cpp folder_page.cpp main_window.cpp photo_cd_make_page.cpp photo_cd_page.cpp sacd_page.cpp shell.cpp usb_page.cpp)
 target_include_directories(dub_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(dub_app PUBLIC deckcast::dub_engine deckcast::dub_catalog deckcast::ui deckcast::net)
+target_link_libraries(dub_app PUBLIC deckcast::dub_engine deckcast::dub_catalog deckcast::ui deckcast::net deckcast::audio)
 dc_set_warnings(dub_app)
 
 add_executable(deckcast-dub WIN32 main.cpp)

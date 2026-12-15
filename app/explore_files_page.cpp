@@ -3,7 +3,9 @@
 
 #include "explore_files_page.hpp"
 
+#include <deckcast/audio/file_reader.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/fs/disc_image.hpp>
 
@@ -18,6 +20,9 @@
 namespace dc::dub::app {
 
 namespace {
+
+/// The sample rate of the audio preview: the player and the output use it, and FFmpeg converts each file to it.
+constexpr u32 kPreviewRate = 48000;
 
 /// The columns of the file table.
 enum Col : usize { kName, kSize, kModified, kKind, kColumnCount };
@@ -117,6 +122,8 @@ ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, Di
 ExploreFilesPage::~ExploreFilesPage() {
     cancel_ = true;
     wait_for_worker();
+    output_.reset();
+    player_.reset();
     browser_.reset();
     if (!nested_root_.empty()) {
         std::error_code ignored;
@@ -212,13 +219,42 @@ void ExploreFilesPage::build() {
     recover_button_->set_tooltip(
         "Find deleted files (FAT, exFAT, NTFS) and the files that a later session of a disc deleted or replaced");
     recover_button_->on_click([this] { start_recover_scan(lost_box_->checked()); });
+    preview_button_ = &path_row.emplace<ui::Button>("Preview");
+    preview_button_->set_tooltip("Play, show or read the selected file before you extract it");
+    preview_button_->on_click([this] { preview_selected(); });
     files_button_ = &path_row.emplace<ui::Button>("Show folders");
     files_button_->set_tooltip("Show the folders of the image again");
     files_button_->on_click([this] { show_files(); });
     files_button_->set_visible(false);
 
-    table_ = &page.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::multiple);
+    auto& body = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
+    body.set_flex(1);
+    table_ = &body.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::multiple);
     table_->set_flex(1);
+
+    // The preview pane: the name, the facts, and a picture, a text, or the play buttons.
+    preview_pane_ = &body.emplace<ui::Stack>(ui::Axis::vertical, 8.0f);
+    preview_pane_->set_fixed_size({340, 0});
+    auto& preview_head = preview_pane_->emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+    preview_head.set_align(ui::Align::center);
+    preview_title_ = &preview_head.emplace<ui::Label>("", ui::TextRole::heading);
+    preview_title_->set_flex(1);
+    auto& close = preview_head.emplace<ui::Button>("Close");
+    close.set_tooltip("Close the preview");
+    close.on_click([this] { close_preview(); });
+    preview_facts_ = &preview_pane_->emplace<ui::Label>("", ui::TextRole::caption);
+    preview_image_ = &preview_pane_->emplace<ui::ImageView>(340.0f, 260.0f);
+    preview_image_->set_fit(ui::ImageFit::contain);
+    play_row_ = &preview_pane_->emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+    play_button_ = &play_row_->emplace<ui::Button>("Play", ui::ButtonKind::primary);
+    play_button_->on_click([this] { play_preview(); });
+    stop_button_ = &play_row_->emplace<ui::Button>("Stop");
+    stop_button_->on_click([this] { stop_preview(); });
+    preview_text_ = &preview_pane_->emplace<ui::TextArea>();
+    preview_text_->set_read_only(true);
+    preview_text_->set_rows(18);
+    preview_text_->set_flex(1);
+    preview_pane_->set_visible(false);
     table_->set_grid_lines(ui::GridLines::horizontal);
     table_->on_activate([this](usize row) { activate_row(row); });
 
@@ -264,7 +300,8 @@ void ExploreFilesPage::wait_for_worker() {
 /// Forgets the files that hold the image, then opens it.
 void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password,
                                   std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
+        state_ == State::previewing) {
         return;
     }
     clear_nesting();
@@ -287,7 +324,8 @@ void ExploreFilesPage::clear_nesting() {
 /// Opens the image on the worker thread. An extract in progress keeps the image.
 void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password,
                                  std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
+        state_ == State::previewing) {
         return;
     }
     partition_open_ = partition.has_value();
@@ -381,7 +419,8 @@ void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wro
 
 /// Forgets the files that held the image on the screen, then opens the disc.
 void ExploreFilesPage::open_disc(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
+        state_ == State::previewing) {
         return;
     }
     clear_nesting();
@@ -390,7 +429,8 @@ void ExploreFilesPage::open_disc(const std::string& drive) {
 
 /// Opens the disc on the worker thread, as open_path() does for an image.
 void ExploreFilesPage::open_disc_path(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
+    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
+        state_ == State::previewing) {
         return;
     }
     partition_open_ = false;
@@ -438,6 +478,7 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
     recovering_ = false;
     recovered_.clear();
     files_button_->set_visible(false);
+    close_preview();
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
     const bool disc = image.empty();
@@ -596,7 +637,8 @@ void ExploreFilesPage::open_inner(const std::string& path) {
 
 /// Closes the file on the screen, removes its temporary folder and opens the file or disc that held it.
 void ExploreFilesPage::go_back() {
-    if (parents_.empty() || state_ == State::extracting || state_ == State::opening || state_ == State::scanning) {
+    if (parents_.empty() || state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
+        state_ == State::previewing) {
         return;
     }
     Level outer = std::move(parents_.back());
@@ -861,6 +903,185 @@ void ExploreFilesPage::start_extract_recovered(std::vector<usize> indexes) {
     });
 }
 
+/// Previews the first selected row.
+void ExploreFilesPage::preview_selected() {
+    const auto rows = table_->selected_rows();
+    if (!rows.empty()) {
+        start_preview(rows.front());
+    }
+}
+
+/// Reads the file on the worker thread, then decodes its picture or opens its audio there too.
+void ExploreFilesPage::start_preview(usize row) {
+    if (state_ != State::ready || !browser_) {
+        return;
+    }
+    std::string name;
+    u64 size = 0;
+    PreviewReader read;
+    auto* browser = browser_.get();
+    if (recovering_) {
+        if (row >= recovered_.size() || recovered_[row].folder) {
+            return;
+        }
+        name = recovered_[row].path;
+        size = recovered_[row].size;
+        /// Reads the recovered file.
+        read = [browser, row](u64 offset, std::span<u8> out) { return browser->read_recovered(row, offset, out); };
+    } else {
+        if (row >= entries_.size() || entries_[row].folder) {
+            return;
+        }
+        name = child_path(folder_, entries_[row].name);
+        size = entries_[row].size;
+        /// Reads the file of the folder.
+        read = [browser, name](u64 offset, std::span<u8> out) { return browser->read(name, offset, out); };
+    }
+    stop_preview();
+    set_state(State::previewing);
+    progress_text_->set_text("Reading");
+    run_worker([this, name, size, read = std::move(read)] {
+        auto result = std::make_shared<PreviewResult>();
+        result->name = name;
+        result->data = read_preview(name, size, read);
+        if (result->data.ok()) {
+            auto& data = result->data.value();
+            if (data.kind == PreviewKind::picture) {
+                auto image = ui::decode_image(std::as_bytes(std::span<const u8>(data.bytes)));
+                if (image.ok()) {
+                    result->image = std::move(image).value();
+                } else {
+                    result->problem = "The picture cannot be shown: " + image.error().message;
+                }
+            } else if (data.kind == PreviewKind::audio) {
+                auto bytes = std::make_shared<const std::vector<u8>>(data.bytes);
+                auto reader = audio::open_memory_reader(bytes, name, kPreviewRate, 2);
+                if (reader.ok()) {
+                    result->reader = std::move(reader).value();
+                } else {
+                    result->problem = "The audio cannot be played: " + reader.error().message;
+                }
+            }
+        }
+        post_([this, result] { apply_preview(result); });
+    });
+}
+
+/// Shows the picture, the play buttons, the text or the bytes.
+void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
+    set_state(State::ready);
+    progress_text_->set_text("");
+    if (!result->data.ok()) {
+        show_notice(ui::NoticeKind::error, "The file could not be read", result->data.error().message);
+        return;
+    }
+    preview_ = std::move(result->data).value();
+    const auto slash = result->name.rfind('/');
+    preview_title_->set_text(slash == std::string::npos ? result->name : result->name.substr(slash + 1));
+    PreviewKind shown = preview_->kind;
+    if (!result->problem.empty()) {
+        shown = PreviewKind::bytes;
+        show_notice(ui::NoticeKind::warning, "The preview shows the bytes", result->problem);
+    }
+    std::string facts = std::string(to_string(shown)) + " · " + format_size(preview_->size);
+    preview_image_->clear_image();
+    preview_image_->set_visible(shown == PreviewKind::picture);
+    play_row_->set_visible(shown == PreviewKind::audio);
+    preview_text_->set_visible(shown == PreviewKind::text || shown == PreviewKind::bytes);
+    if (shown == PreviewKind::picture && result->image) {
+        facts += " · " + std::to_string(result->image->width) + " × " + std::to_string(result->image->height);
+        preview_image_->set_image(std::move(*result->image));
+    } else if (shown == PreviewKind::audio && result->reader) {
+        if (!player_) {
+            audio::PlayerConfig config;
+            config.sample_rate = kPreviewRate;
+            config.channels = 2;
+            player_ = std::make_unique<audio::Player>(config);
+        }
+        if (const auto frames = result->reader->length(); frames) {
+            const s64 seconds = *frames / kPreviewRate;
+            char time[32];
+            std::snprintf(time, sizeof time, " · %lld:%02lld", static_cast<long long>(seconds / 60),
+                          static_cast<long long>(seconds % 60));
+            facts += time;
+        }
+        if (auto loaded = player_->load(std::move(result->reader)); !loaded.ok()) {
+            show_notice(ui::NoticeKind::error, "The audio cannot be played", loaded.error().message);
+        }
+    } else if (shown == PreviewKind::text) {
+        preview_text_->set_text(preview_text(preview_->bytes));
+    } else {
+        std::string dump;
+        for (const auto& line : hex_dump(preview_->bytes)) {
+            dump += line + "\n";
+        }
+        preview_text_->set_text(std::move(dump));
+    }
+    if (preview_->truncated) {
+        facts += shown == PreviewKind::text || shown == PreviewKind::bytes ? " · the start of the file" : "";
+    }
+    preview_facts_->set_text(facts);
+    preview_pane_->set_visible(true);
+    relayout();
+}
+
+/// Opens the audio device when it is not open, then plays the preview from its start.
+void ExploreFilesPage::play_preview() {
+    if (!player_ || !preview_ || !play_row_->visible()) {
+        return;
+    }
+    if (!output_) {
+        audio::OutputConfig config;
+        config.backend = audio_backend_;
+        config.sample_rate = kPreviewRate;
+        config.channels = 2;
+        config.latency = audio::Latency::safe;
+        auto opened = audio::AudioOutput::open(config, *player_);
+        if (!opened.ok()) {
+            show_notice(ui::NoticeKind::error, "No audio device", opened.error().message);
+            return;
+        }
+        output_ = std::move(opened).value();
+        if (auto started = output_->start(); !started.ok()) {
+            output_.reset();
+            show_notice(ui::NoticeKind::error, "The audio device does not start", started.error().message);
+            return;
+        }
+    }
+    player_->seek(0);
+    player_->play();
+}
+
+/// Pauses the player.
+void ExploreFilesPage::stop_preview() {
+    if (player_) {
+        player_->pause();
+    }
+}
+
+/// Hides the pane, stops the audio and forgets the file.
+void ExploreFilesPage::close_preview() {
+    stop_preview();
+    if (player_) {
+        player_->unload();
+    }
+    preview_.reset();
+    preview_image_->clear_image();
+    preview_text_->set_text("");
+    preview_pane_->set_visible(false);
+    relayout();
+}
+
+/// Gives the text of the text area of the pane.
+std::string ExploreFilesPage::preview_view_text() const {
+    return preview_text_->visible() ? preview_text_->text() : std::string();
+}
+
+/// Tells if the image view of the pane is on the screen and has a picture.
+bool ExploreFilesPage::preview_shows_picture() const noexcept {
+    return preview_pane_->visible() && preview_image_->visible() && preview_image_->image() != nullptr;
+}
+
 /// Asks the worker to stop.
 void ExploreFilesPage::cancel() {
     cancel_ = true;
@@ -909,7 +1130,8 @@ void ExploreFilesPage::update_rows() {
 /// Enables the controls of the state.
 void ExploreFilesPage::set_state(State state) {
     state_ = state;
-    const bool busy = state == State::opening || state == State::extracting || state == State::scanning;
+    const bool busy =
+        state == State::opening || state == State::extracting || state == State::scanning || state == State::previewing;
     const bool ready = state == State::ready && browser_ != nullptr;
     image_field_->set_enabled(!busy);
     browse_button_->set_enabled(!busy);
@@ -920,6 +1142,7 @@ void ExploreFilesPage::set_state(State state) {
     refresh_button_->set_enabled(!busy);
     open_disc_button_->set_enabled(!busy && !drives_.empty());
     up_button_->set_enabled(ready && !recovering_ && folder_ != "/");
+    preview_button_->set_enabled(ready);
     recover_button_->set_enabled(ready);
     lost_box_->set_enabled(ready);
     files_button_->set_enabled(ready);
