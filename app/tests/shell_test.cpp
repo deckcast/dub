@@ -46,6 +46,66 @@ TEST(Shell, ShowsOnePageAtATime) {
     }
 }
 
+/// Checks that the sub-tabs show while the pointer is over the tabs or the sub-tabs, stay a short time after it
+/// leaves, and then hide.
+TEST(Shell, ShowsTheSubTabsOnHover) {
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    Shell shell(root, {}, true);
+    shell.show(Page::create_floppy);
+    root.layout({1280, 800});
+    root.tick(0.0);
+    EXPECT_FALSE(shell.sub_tabs_shown());
+
+    // The frame is the menu bar, the header (the tabs), the rows of sub-tabs and the body.
+    const auto& frame = *root.content();
+    const ui::Rect header = frame.children()[1]->bounds();
+    ui::PointerEvent move;
+    move.type = ui::PointerType::move;
+    move.position = {header.x + header.width / 2.0f, header.y + header.height / 2.0f};
+    root.dispatch(move);
+    root.tick(1.0);
+    EXPECT_TRUE(shell.sub_tabs_shown());
+    root.layout({1280, 800});
+
+    // Move down into the row of sub-tabs: the row stays.
+    const ui::Rect header_now = frame.children()[1]->bounds();
+    move.position = {header_now.x + 40.0f, header_now.bottom() + 20.0f};
+    root.dispatch(move);
+    root.tick(2.0);
+    EXPECT_TRUE(shell.sub_tabs_shown());
+
+    // Leave to the page: the row stays for the delay, then hides.
+    move.position = {640.0f, 700.0f};
+    root.dispatch(move);
+    root.tick(3.0);
+    EXPECT_TRUE(shell.sub_tabs_shown());
+    root.tick(3.1);
+    EXPECT_TRUE(shell.sub_tabs_shown());
+    root.tick(3.5);
+    EXPECT_FALSE(shell.sub_tabs_shown());
+}
+
+/// Checks the media groups of the sub-tabs.
+TEST(Shell, GroupsTheSubTabsByMedia) {
+    EXPECT_EQ(media_group(Page::create_floppy), MediaGroup::floppy);
+    EXPECT_EQ(media_group(Page::convert_floppy), MediaGroup::floppy);
+    EXPECT_EQ(media_group(Page::create_audio_cd), MediaGroup::cd);
+    EXPECT_EQ(media_group(Page::copy_photo_cd), MediaGroup::cd);
+    EXPECT_EQ(media_group(Page::create_dvd_menus), MediaGroup::dvd);
+    EXPECT_EQ(media_group(Page::copy_disc), MediaGroup::any);
+    EXPECT_EQ(media_group_name(MediaGroup::dvd), "DVD");
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    Shell shell(root, {}, true);
+    shell.show(Page::create_data);
+    shell.pin_sub_tabs(true);
+    root.tick(0.0);
+    EXPECT_TRUE(shell.sub_tabs_shown());
+    shell.pin_sub_tabs(false);
+    root.tick(1.0);
+    root.tick(2.0);
+    EXPECT_FALSE(shell.sub_tabs_shown());
+}
+
 /// Checks the File menu shortcuts: Ctrl+O, Ctrl+Shift+O and Ctrl+Q call their actions, and a key without an action is
 /// not used.
 TEST(Shell, CallsTheFileMenuShortcuts) {
