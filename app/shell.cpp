@@ -80,10 +80,45 @@ public:
 protected:
     /// Gives the key to the shell.
     bool on_key(ui::Context& /*ctx*/, const ui::KeyEvent& event) override { return shell_.handle_key(event); }
+    /// Shows or hides the sub-tabs from the pointer.
+    bool on_tick(ui::Context& ctx) override { return shell_.update_sub_tabs(ctx); }
 
 private:
     Shell& shell_;
 };
+
+/// The media groups in the order of a row of sub-tabs.
+constexpr std::array<MediaGroup, 4> kGroups{MediaGroup::floppy, MediaGroup::cd, MediaGroup::dvd, MediaGroup::any};
+
+/// A thin vertical line between two groups of sub-tabs.
+class GroupLine final : public ui::Widget {
+protected:
+    /// Gives 1 pixel of width and 22 pixels of height.
+    ui::Size measure_content(ui::Context& /*ctx*/, ui::Size /*available*/) override { return {1.0f, 22.0f}; }
+    /// Paints the line in the line color.
+    void paint(ui::Painter& painter, ui::Context& ctx) const override {
+        painter.fill_rect(bounds(), ctx.theme().colors.line_strong);
+    }
+};
+
+/// The time in seconds that the sub-tabs stay after the pointer leaves the tabs.
+constexpr f64 kSubTabsHideDelay = 0.4;
+
+/// Tells if the pointer is over a widget or one of its children, or if the keyboard focus is in them.
+bool pointer_or_focus_in(const ui::Widget& w) noexcept {
+    if (!w.visible()) {
+        return false;
+    }
+    if (w.hovered() || w.focused()) {
+        return true;
+    }
+    for (const auto& child : w.children()) {
+        if (pointer_or_focus_in(*child)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// Gives a menu item that calls an action, disabled when the action is empty.
 ui::MenuItem command(std::string text, const std::function<void()>& action, std::string shortcut = {}) {
@@ -112,6 +147,33 @@ std::optional<Page> page_from_key(std::string_view key) noexcept {
         }
     }
     return std::nullopt;
+}
+
+/// Gives the media group of each page: the media that the page makes, copies or converts.
+MediaGroup media_group(Page page) noexcept {
+    switch (page) {
+        case Page::create_floppy:
+        case Page::copy_floppy:
+        case Page::convert_floppy: return MediaGroup::floppy;
+        case Page::create_audio_cd:
+        case Page::create_photo_cd:
+        case Page::copy_photo_cd:
+        case Page::convert_pictures: return MediaGroup::cd;
+        case Page::create_dvd_menus:
+        case Page::create_dvd_program: return MediaGroup::dvd;
+        default: return MediaGroup::any;
+    }
+}
+
+/// Gives the English name of the media group.
+std::string_view media_group_name(MediaGroup group) noexcept {
+    switch (group) {
+        case MediaGroup::floppy: return "Floppy";
+        case MediaGroup::cd: return "CD";
+        case MediaGroup::dvd: return "DVD";
+        case MediaGroup::any: return "Any";
+    }
+    return "Any";
 }
 
 /// Gives the English name of the tab.
@@ -144,18 +206,42 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
     build_menu(frame);
     build_header(frame);
 
-    // One row of sub-tabs for each tab. Only the row of the tab on the screen is visible.
+    // One row of sub-tabs for each tab. Only the row of the tab on the screen shows, and only while the pointer is over
+    // the tabs or the sub-tabs (see update_sub_tabs).
     for (const Tab tab : kTabs) {
         auto& bar = frame.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
         bar.set_padding(ui::Insets{20, 4, 20, 8}).set_align(ui::Align::center);
-        for (const auto& p : kPages) {
-            if (p.tab != tab) {
-                continue;
+        // The pages of the tab by media group. A row with more than one group names each group, with a line
+        // between the groups.
+        usize groups = 0;
+        for (const MediaGroup g : kGroups) {
+            if (std::any_of(kPages.begin(), kPages.end(),
+                            [&](const PageInfo& p) { return p.tab == tab && media_group(p.page) == g; })) {
+                ++groups;
             }
-            auto& button = bar.emplace<ui::ToggleButton>(std::string(p.name));
-            const Page page = p.page;
-            button.on_change([this, page](bool) { go(page); });
-            sub_tabs_[static_cast<usize>(page)] = &button;
+        }
+        bool first = true;
+        for (const MediaGroup g : kGroups) {
+            bool started = false;
+            for (const auto& p : kPages) {
+                if (p.tab != tab || media_group(p.page) != g) {
+                    continue;
+                }
+                if (!started && groups > 1) {
+                    if (!first) {
+                        bar.emplace<ui::Spacer>(0.0f).set_fixed_size({6, 0});
+                        bar.emplace<GroupLine>();
+                        bar.emplace<ui::Spacer>(0.0f).set_fixed_size({6, 0});
+                    }
+                    bar.emplace<ui::Label>(std::string(media_group_name(g)), ui::TextRole::caption);
+                }
+                started = true;
+                first = false;
+                auto& button = bar.emplace<ui::ToggleButton>(std::string(p.name));
+                const Page page = p.page;
+                button.on_change([this, page](bool) { go(page); });
+                sub_tabs_[static_cast<usize>(page)] = &button;
+            }
         }
         bar.set_visible(false);
         sub_bars_[tab_index(tab)] = &bar;
@@ -242,6 +328,7 @@ void Shell::build_menu(ui::Stack& frame) {
 void Shell::build_header(ui::Stack& frame) {
     auto& header = frame.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     header.set_padding(ui::Insets{20, 12, 20, 4}).set_align(ui::Align::center);
+    header_ = &header;
     header.emplace<ui::WordMark>("DeckCast Dub", 26.0f);
     header.emplace<ui::Spacer>(0.0f).set_fixed_size({16, 0});
     start_link_ = &header.emplace<ui::Button>("Start");
@@ -336,9 +423,49 @@ void Shell::show(Page page) {
     }
     for (const Tab tab : kTabs) {
         tabs_[tab_index(tab)]->set_on(tab == info.tab);
-        sub_bars_[tab_index(tab)]->set_visible(tab == info.tab);
+        sub_bars_[tab_index(tab)]->set_visible(sub_tabs_open_ && tab == info.tab);
     }
     relayout();
+}
+
+/// Pins the row: it shows at once and stays. Unpinned, the next frame hides it when the pointer is not over it.
+void Shell::pin_sub_tabs(bool pin) {
+    sub_tabs_pinned_ = pin;
+    if (pin) {
+        sub_tabs_open_ = true;
+        show(current_);
+    }
+}
+
+/// Opens the row of sub-tabs while the pointer or the focus is in the tabs or the sub-tabs. When they leave, it asks
+/// for a tick after the delay and then hides the row, so that the row does not flicker when the pointer moves from
+/// the tabs to the sub-tabs.
+bool Shell::update_sub_tabs(ui::Context& ctx) {
+    const Tab tab = info_of(current_).tab;
+    const bool inside = sub_tabs_pinned_ || (header_ != nullptr && pointer_or_focus_in(*header_)) ||
+                        pointer_or_focus_in(*sub_bars_[tab_index(tab)]);
+    bool open = sub_tabs_open_;
+    if (inside) {
+        open = true;
+        hide_at_ = -1.0;
+    } else if (sub_tabs_open_) {
+        if (hide_at_ < 0.0) {
+            hide_at_ = ctx.now() + kSubTabsHideDelay;
+        }
+        if (ctx.now() >= hide_at_) {
+            open = false;
+            hide_at_ = -1.0;
+        } else {
+            ctx.request_tick_at(hide_at_);
+        }
+    }
+    if (open == sub_tabs_open_) {
+        return false;
+    }
+    sub_tabs_open_ = open;
+    sub_bars_[tab_index(tab)]->set_visible(open);
+    relayout();
+    return true;
 }
 
 /// Shows the page and tells the owner.

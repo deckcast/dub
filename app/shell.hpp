@@ -68,6 +68,20 @@ struct PageInfo {
     std::string_view plan;  ///< What the page will do and the roadmap milestone. Empty for a page that works.
 };
 
+/// The media groups of the sub-tabs, in their order in a row.
+enum class MediaGroup {
+    floppy,  ///< Floppies and disk images.
+    cd,      ///< CDs.
+    dvd,     ///< DVDs.
+    any,     ///< Any media, or more than one kind.
+};
+
+/// Gives the media group of a page.
+[[nodiscard]] MediaGroup media_group(Page page) noexcept;
+
+/// Gives the English name of a media group, for example "Floppy".
+[[nodiscard]] std::string_view media_group_name(MediaGroup group) noexcept;
+
 /// Gives the facts of all pages, in the order of the sub-tabs.
 [[nodiscard]] const std::array<PageInfo, kPageCount>& page_infos() noexcept;
 
@@ -137,6 +151,17 @@ public:
     /// Gives the text of the Jobs rail, for the tests.
     [[nodiscard]] const std::string& job_text() const noexcept { return job_name_->text(); }
 
+    /// Tells if the row of sub-tabs is on the screen. It shows while the pointer is over the tabs or the sub-tabs, or
+    /// while the keyboard focus is in them, and hides a short time after.
+    [[nodiscard]] bool sub_tabs_shown() const noexcept { return sub_tabs_open_; }
+
+    /// Keeps the row of sub-tabs on the screen without the pointer, or lets it hide again. The screenshot mode uses it.
+    void pin_sub_tabs(bool pin);
+
+    /// Shows or hides the row of sub-tabs from the pointer and the focus. The frame calls it on each frame. Gives true
+    /// when the row changed.
+    bool update_sub_tabs(ui::Context& ctx);
+
     /// Handles the shortcuts of the File menu (Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Q).
     /// Gives true when the key is a shortcut.
     bool handle_key(const ui::KeyEvent& event);
@@ -162,6 +187,10 @@ private:
     ui::Button* start_link_{nullptr};
     std::array<ui::ToggleButton*, kTabCount> tabs_{};
     std::array<ui::Stack*, kTabCount> sub_bars_{};
+    ui::Stack* header_{nullptr};   ///< The row of the brand and the tabs.
+    bool sub_tabs_open_{false};    ///< The row of sub-tabs is on the screen.
+    bool sub_tabs_pinned_{false};  ///< The row of sub-tabs stays without the pointer.
+    f64 hide_at_{-1.0};            ///< The time to hide the row of sub-tabs, or -1.
     std::array<ui::ToggleButton*, kPageCount> sub_tabs_{};
     std::array<ui::Stack*, kPageCount> pages_{};
     ui::Stack* devices_{nullptr};

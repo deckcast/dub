@@ -274,6 +274,7 @@ int screenshot(const Args& a) {
         drain();
         window.show_sample_progress();
     }
+    window.shell().pin_sub_tabs(true);  // The pictures of the docs show the sub-tabs.
     const ui::Size size{1280, 800};
     root.layout(size);
     root.tick(0.0);
