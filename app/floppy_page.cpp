@@ -67,6 +67,8 @@ std::string date_text(const fs::DateTime& d) {
 /// The file dialog filters of floppy images.
 std::vector<ui::FileFilter> image_filters() {
     return {{"Floppy images", {"*.ima", "*.img", "*.vfd", "*.flp", "*.dsk", "*.st", "*.msa", "*.imz"}},
+            {"Flux images (SCP)", {"*.scp"}},
+            {"PC-98 images (D88, FDI)", {"*.d88", "*.d77", "*.88d", "*.d98", "*.98d", "*.fdi"}},
             {"KryoFlux dumps (trackCC.H.raw)", {"*.raw"}},
             {"All files", {"*"}}};
 }

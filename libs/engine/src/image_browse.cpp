@@ -10,6 +10,7 @@
 #include <deckcast/fs/archive.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/cd_sector.hpp>
+#include <deckcast/fs/cpm.hpp>
 #include <deckcast/fs/d64.hpp>
 #include <deckcast/fs/emu_e4.hpp>
 #include <deckcast/fs/ensoniq.hpp>
@@ -23,6 +24,8 @@
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/partition.hpp>
+#include <deckcast/fs/pc98.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 
@@ -270,6 +273,7 @@ struct ImageBrowser::Volume {
     std::optional<fs::EnsoniqVolume> ensoniq;      ///< The Ensoniq disk, when the browser reads it.
     std::optional<fs::D64Volume> d64;              ///< The Commodore 1541 disk, when the browser reads it.
     std::optional<fs::EmuE4Volume> emu_e4;         ///< The E-mu E4 volume, when the browser reads it.
+    std::optional<fs::CpmVolume> cpm;              ///< The CP/M disk, when the browser reads it.
     std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
     std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
     /// The entries in each folder of the archive, by entry index. The last list is the root folder.
@@ -333,6 +337,9 @@ struct ImageBrowser::Volume {
         if (emu_e4) {
             return emu_e4->root();
         }
+        if (cpm) {
+            return cpm->root();
+        }
         return udf ? udf->root() : hfs->root();
     }
     /// Lists a folder of the open volume.
@@ -377,6 +384,9 @@ struct ImageBrowser::Volume {
         }
         if (emu_e4) {
             return emu_e4->list(folder);
+        }
+        if (cpm) {
+            return cpm->list(folder);
         }
         return udf ? udf->list(folder) : hfs->list(folder);
     }
@@ -431,6 +441,9 @@ struct ImageBrowser::Volume {
         if (emu_e4) {
             return emu_e4->read(file, offset, out);
         }
+        if (cpm) {
+            return cpm->read(file, offset, out);
+        }
         return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
     }
 };
@@ -453,6 +466,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::ensoniq: return "Ensoniq";
         case BrowseFileSystem::d64: return "Commodore 1541";
         case BrowseFileSystem::emu_e4: return "E-mu E4";
+        case BrowseFileSystem::cpm: return "CP/M";
         case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
@@ -931,16 +945,20 @@ bool d64_size(const std::filesystem::path& file) {
 
 }  // namespace
 
-/// Opens an HFE file, a KryoFlux dump (a trackCC.H.raw file and the other track files of its folder) or an Atari ST
-/// MSA file through its decoded sectors (then FAT, Ensoniq and the other disk file
-/// systems), or a D64 file (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks.
+/// Opens an HFE file, a KryoFlux dump (a trackCC.H.raw file and the other track files of its folder), an SCP file, a
+/// PC-98 image or an Atari ST MSA file through its decoded sectors (then FAT, Ensoniq and the other disk file systems),
+/// a D64 file (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks, or a CP/M disk image.
 Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const std::filesystem::path& image,
                                                                         const BrowseOptions& options) {
     const bool hfe = fs::is_hfe_file(image);
     const bool kryoflux = !hfe && fs::is_kryoflux_track_name(image);
-    if (hfe || kryoflux || fs::is_msa_file(image)) {
+    const bool scp = fs::is_scp_file(image);
+    const bool pc98 = fs::is_pc98_image_file(image);
+    if (hfe || kryoflux || scp || pc98 || fs::is_msa_file(image)) {
         auto source = hfe        ? fs::open_hfe_source(image)
                       : kryoflux ? fs::open_kryoflux_source(image)
+                      : scp      ? fs::open_scp_source(image)
+                      : pc98     ? fs::open_pc98_source(image)
                                  : fs::open_msa_source(image);
         if (!source.ok()) {
             return source.error();
@@ -953,11 +971,14 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         browser->info_.blocks = source.value()->block_count();
         browser->session_starts_.push_back(0);
         browser->source_ = std::move(source.value());
-        const Error why{ErrorCode::unsupported, std::string("The floppy disk of the ") +
-                                                    (hfe        ? "HFE file"
-                                                     : kryoflux ? "KryoFlux dump"
-                                                                : "MSA file") +
-                                                    " has no file system that Dub reads (FAT or an Ensoniq disk)"};
+        const Error why{ErrorCode::unsupported,
+                        std::string("The floppy disk of the ") +
+                            (hfe        ? "HFE file"
+                             : kryoflux ? "KryoFlux dump"
+                             : scp      ? "SCP file"
+                             : pc98     ? "PC-98 image"
+                                        : "MSA file") +
+                            " has no file system that Dub reads (FAT, CP/M or an Ensoniq disk)"};
         if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
             return opened.error();
         }
@@ -990,7 +1011,48 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         browser->volume_->d64.emplace(std::move(volume.value()));
         return browser;
     }
+    if (auto cpm = open_cpm_browser(image); cpm.ok() || cpm.error().code != ErrorCode::not_found) {
+        return cpm;
+    }
     return fail(ErrorCode::not_found, "The file is not an HFE or D64 floppy image");
+}
+
+/// Opens a CP/M disk image: a file of the size of a CP/M format (see fs::cpm_formats()) with no FAT or Ensoniq file
+/// system and a directory that fits the format. It gives not_found for any other file.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_cpm_browser(const std::filesystem::path& image) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(image, ec);
+    const auto& formats = fs::cpm_formats();
+    const auto sized = std::find_if(formats.begin(), formats.end(),
+                                    /// Tells if the format has the size of the file.
+                                    [size](const fs::CpmFormat& f) { return f.bytes() == size; });
+    if (ec || sized == formats.end()) {
+        return fail(ErrorCode::not_found, "The file does not have the size of a CP/M disk");
+    }
+    auto source = fs::FileSource::open(image, sized->sector_bytes);
+    if (!source.ok()) {
+        return source.error();
+    }
+    auto& src = *source.value();
+    auto format = fs::detect_cpm_format(src);
+    if (!format.ok() || fs::has_fat(src) || fs::has_ensoniq(src)) {
+        return fail(ErrorCode::not_found, "The file is not a CP/M disk");
+    }
+    auto volume = fs::open_cpm(src, *format.value());
+    if (!volume.ok()) {
+        return volume.error();
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.format = fs::ImageFormat::unknown;
+    browser->info_.file_system = BrowseFileSystem::cpm;
+    browser->info_.label = volume.value().label();
+    browser->info_.session = 1;
+    browser->info_.sessions = 1;
+    browser->info_.track = 1;
+    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    browser->source_ = std::move(source.value());
+    browser->volume_->cpm.emplace(std::move(volume.value()));
+    return browser;
 }
 
 /// Opens the files of an archive and makes the list of each folder.
@@ -1221,7 +1283,7 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     auto table = fs::read_partitions(*source_);
     if (!table.ok() || table.value().scheme == fs::PartitionScheme::none) {
         if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_) || fs::has_ensoniq(*source_) ||
-            fs::has_emu_e4(*source_)) {
+            fs::has_emu_e4(*source_) || fs::detect_cpm_format(*source_).ok()) {
             return open_part_volume(nullptr);
         }
         return why;
@@ -1328,6 +1390,16 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.file_system = BrowseFileSystem::emu_e4;
         info_.label.clear();
         volume_->emu_e4.emplace(std::move(e4.value()));
+        return {};
+    }
+    if (auto format = fs::detect_cpm_format(source); format.ok() && !fs::has_hfsplus(source) && !fs::has_hfs(source)) {
+        auto cpm = fs::open_cpm(source, *format.value());
+        if (!cpm.ok()) {
+            return cpm.error();
+        }
+        info_.file_system = BrowseFileSystem::cpm;
+        info_.label = cpm.value().label();
+        volume_->cpm.emplace(std::move(cpm.value()));
         return {};
     }
     if (fs::has_hfsplus(source)) {

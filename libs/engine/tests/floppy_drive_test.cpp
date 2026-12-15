@@ -142,5 +142,25 @@ TEST(FloppyDrive, SavesAndOpensAKryoFluxDump) {
     ASSERT_TRUE(browser.ok()) << browser.error().message;
 }
 
+/// Saves an image as an SCP file, opens the file as an image and browses it.
+TEST(FloppyDrive, SavesAndOpensAnScpFile) {
+    test::TestDir dir;
+    auto image = FloppyImage::create("720 KB", {"SCPDISK", 0x77, "MSDOS5.0"});
+    ASSERT_TRUE(image.ok());
+    const auto file = dir.path() / "disk.SCP";
+    EXPECT_EQ(floppy_file_kind(file), FloppyFileKind::scp);
+    EXPECT_TRUE(is_floppy_image_file(file));
+    ASSERT_TRUE(image.value().save(file).ok());
+
+    auto opened = FloppyImage::open(file);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    EXPECT_EQ(opened.value().bytes(), image.value().bytes());
+    EXPECT_EQ(opened.value().label(), "SCPDISK");
+
+    auto browser = open_image_browser(file, {});
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    EXPECT_EQ(browser.value()->info().label, "SCPDISK");
+}
+
 }  // namespace
 }  // namespace dc::dub

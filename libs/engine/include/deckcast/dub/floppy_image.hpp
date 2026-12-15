@@ -29,14 +29,17 @@ enum class FloppyFileKind {
     imz,       ///< A ZIP file with one image: .imz.
     msa,       ///< An Atari ST MSA file (Magic Shadow Archiver): .msa.
     kryoflux,  ///< A track file of a KryoFlux dump (trackCC.H.raw): the folder holds all tracks.
+    scp,       ///< An SCP flux image: .scp.
+    d88,       ///< A D88 image of the PC-98 and PC-88 emulators: .d88, .d77, .88d, .d98 or .98d.
+    fdi,       ///< An FDI image of the Anex86 PC-98 emulator: .fdi.
 };
 
-/// Gives the kind of a floppy image file from its name (.imz is imz, .msa is msa, trackCC.H.raw is kryoflux, other
-/// names are sectors).
+/// Gives the kind of a floppy image file from its name (.imz is imz, .msa is msa, trackCC.H.raw is kryoflux, .scp is
+/// scp, .d88 and its other extensions are d88, .fdi is fdi, other names are sectors).
 [[nodiscard]] FloppyFileKind floppy_file_kind(const std::filesystem::path& file);
 
-/// Tells if the extension is one of the floppy image extensions: .ima, .img, .vfd, .flp, .dsk, .st, .msa or .imz
-/// (any case), or if the name is a KryoFlux track file (trackCC.H.raw).
+/// Tells if the extension is one of the floppy image extensions: .ima, .img, .vfd, .flp, .dsk, .st, .msa, .imz, .scp,
+/// .fdi, .d88, .d77, .88d, .d98 or .98d (any case), or if the name is a KryoFlux track file (trackCC.H.raw).
 [[nodiscard]] bool is_floppy_image_file(const std::filesystem::path& file);
 
 /// A FAT12 or FAT16 floppy image in memory, with the changes that are not saved yet.
@@ -47,7 +50,9 @@ public:
     [[nodiscard]] static Result<FloppyImage> create(std::string_view format, const fs::FloppyOptions& options = {});
     /// Reads an image file. An IMZ file gives its largest entry (an IMZ file has one). It fails with io when
     /// the file cannot be read, with parse when it has no FAT volume and with unsupported for FAT32. A KryoFlux track
-    /// file gives the sectors of all track files of its folder.
+    /// file gives the sectors of all track files of its folder. An SCP file gives the sectors of its MFM tracks. A D88
+    /// or FDI file gives its sectors; a FAT volume with sectors of 1024 bytes (the 1.2 MB PC-98 format) gives
+    /// unsupported here, and Explore › Files reads it.
     [[nodiscard]] static Result<FloppyImage> open(const std::filesystem::path& file);
     /// Takes the sectors of a disk, for example from a floppy drive, as a changed image that will be saved to the
     /// file. It fails with parse when the sectors have no FAT volume.
@@ -55,7 +60,9 @@ public:
 
     /// Writes the image to a file: an IMZ file for the .imz extension, an MSA file for the .msa extension (with the
     /// geometry of the boot sector), a KryoFlux dump in the folder of the file for a name trackCC.H.raw (MFM tracks
-    /// of the format of the image size, written in place), else the sectors. The file is written under a temporary name
+    /// of the format of the image size, written in place), an SCP file for .scp (two revolutions of MFM tracks of the
+    /// format of the image size), a D88 or FDI file for those extensions (with the geometry of the boot sector), else
+    /// the sectors. The file is written under a temporary name
     /// and renamed at the end. After the write, changed() is false and file() is the new file.
     [[nodiscard]] Result<void> save(const std::filesystem::path& file);
 

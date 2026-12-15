@@ -10,6 +10,8 @@
 #include <deckcast/fs/kryoflux.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/packed_image.hpp>
+#include <deckcast/fs/pc98.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/volume_header.hpp>
 
 #include <algorithm>
@@ -153,19 +155,29 @@ Result<std::vector<u8>> read_imz(const std::filesystem::path& file) {
 
 }  // namespace
 
-/// Compares the extension with ".imz" and ".msa".
+/// Compares the extension with ".imz", ".msa", ".scp", ".fdi" and the D88 extensions, and the name with the form of
+/// a KryoFlux track file.
 FloppyFileKind floppy_file_kind(const std::filesystem::path& file) {
     if (fs::is_kryoflux_track_name(file)) {
         return FloppyFileKind::kryoflux;
     }
+    static constexpr std::array<std::string_view, 5> kD88{".d88", ".d77", ".88d", ".d98", ".98d"};
     const std::string ext = lower_extension(file);
-    return ext == ".imz" ? FloppyFileKind::imz : ext == ".msa" ? FloppyFileKind::msa : FloppyFileKind::sectors;
+    if (std::find(kD88.begin(), kD88.end(), ext) != kD88.end()) {
+        return FloppyFileKind::d88;
+    }
+    return ext == ".imz"   ? FloppyFileKind::imz
+           : ext == ".msa" ? FloppyFileKind::msa
+           : ext == ".scp" ? FloppyFileKind::scp
+           : ext == ".fdi" ? FloppyFileKind::fdi
+                           : FloppyFileKind::sectors;
 }
 
 /// Looks for the extension in the list of floppy image extensions.
 bool is_floppy_image_file(const std::filesystem::path& file) {
-    static constexpr std::array<std::string_view, 8> kExtensions{".ima", ".img", ".vfd", ".flp",
-                                                                 ".dsk", ".st",  ".msa", ".imz"};
+    static constexpr std::array<std::string_view, 15> kExtensions{".ima", ".img", ".vfd", ".flp", ".dsk",
+                                                                  ".st",  ".msa", ".imz", ".scp", ".fdi",
+                                                                  ".d88", ".d77", ".88d", ".d98", ".98d"};
     const std::string ext = lower_extension(file);
     return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end() ||
            fs::is_kryoflux_track_name(file);
@@ -225,6 +237,25 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
             return disk.error();
         }
         bytes = std::move(disk.value().image);
+    } else if (kind == FloppyFileKind::scp) {
+        auto scp = fs::decode_scp(bytes.value());
+        if (!scp.ok()) {
+            return scp.error();
+        }
+        auto report = fs::read_scp_image(scp.value());
+        if (!report.ok()) {
+            return report.error();
+        }
+        bytes = std::move(report.value().image);
+    } else if (kind == FloppyFileKind::d88 || kind == FloppyFileKind::fdi) {
+        auto disk = fs::is_d88(bytes.value()) ? fs::decode_d88(bytes.value())
+                    : fs::is_fdi(bytes.value())
+                        ? fs::decode_fdi(bytes.value())
+                        : Result<fs::Pc98Disk>(fail(ErrorCode::parse, "The file is not a D88 or FDI image"));
+        if (!disk.ok()) {
+            return disk.error();
+        }
+        bytes = std::move(disk.value().image);
     }
     auto image = fs::FatImage::open(std::move(bytes).value());
     if (!image.ok()) {
@@ -264,6 +295,32 @@ Result<void> FloppyImage::save(const std::filesystem::path& file) {
         inner.replace_extension(".IMA");
         options.inner_name = inner;
         written = fs::write_packed_image(temp, source, options);
+    } else if (floppy_file_kind(file) == FloppyFileKind::scp) {
+        const auto* format = this->format();
+        if (format == nullptr) {
+            return fail(ErrorCode::invalid_argument, "The image does not have the size of a floppy format");
+        }
+        auto geometry = fs::track_geometry(*format);
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        auto scp = fs::save_scp_image(geometry.value(), image_.bytes());
+        if (!scp.ok()) {
+            return scp.error();
+        }
+        written = write_file(temp, scp.value());
+    } else if (floppy_file_kind(file) == FloppyFileKind::d88 || floppy_file_kind(file) == FloppyFileKind::fdi) {
+        auto geometry = fs::pc98_geometry(image_.bytes());
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        auto encoded = floppy_file_kind(file) == FloppyFileKind::d88
+                           ? fs::encode_d88(image_.bytes(), geometry.value(), fs::d88_media(geometry.value()))
+                           : fs::encode_fdi(image_.bytes(), geometry.value());
+        if (!encoded.ok()) {
+            return encoded.error();
+        }
+        written = write_file(temp, encoded.value());
     } else if (floppy_file_kind(file) == FloppyFileKind::msa) {
         auto geometry = fs::floppy_geometry(image_.bytes());
         if (!geometry.ok()) {

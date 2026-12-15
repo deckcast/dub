@@ -59,6 +59,7 @@ enum class BrowseFileSystem {
     ensoniq,     ///< The disk of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD sampler or keyboard.
     d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
     emu_e4,      ///< The volume of an E-mu E4 sampler (EOS), as on an E-mu library CD-ROM.
+    cpm,         ///< A CP/M disk (IBM 8-inch, Amstrad CPC or PCW; see fs::cpm_formats()).
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 
@@ -258,10 +259,14 @@ private:
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_archive_browser(const std::filesystem::path& file,
                                                                                     const BrowseOptions& options);
 
-    /// Opens a floppy disk image that is not a plain file of sectors: an HFE file or an Atari ST MSA file (decoded to
-    /// their sectors), or a Commodore 1541 image (D64). It gives not_found when the file is none of these.
+    /// Opens a floppy disk image that is not a plain file of sectors: an HFE file, a KryoFlux dump, an SCP file, a
+    /// PC-98 image (D88, FDI or HDM) or an Atari ST MSA file (decoded to their sectors), a Commodore 1541 image (D64)
+    /// or a CP/M disk image. It gives not_found when the file is none of these.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_floppy_browser(const std::filesystem::path& image,
                                                                                    const BrowseOptions& options);
+
+    /// Opens a CP/M disk image (see open_floppy_browser()). It gives not_found when the file is not one.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_cpm_browser(const std::filesystem::path& image);
 
     /// Opens the HFS+ volume of source_ (also inside an HFS wrapper or an Apple partition map), else the HFS volume.
     [[nodiscard]] Result<void> open_hfs_volume();
