@@ -1,6 +1,6 @@
 # Roadmap
 
-DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters and Video CDs. It also reads CD+EG, CD+MIDI and Photo CD discs, and makes new Photo CDs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
+DeckCast Dub rips, burns, images and masters floppies, CDs and DVDs, and makes HDCD, DSD, SACD and DVD-Audio masters, Video CDs and MiniDiscs. It also reads CD+EG, CD+MIDI and Photo CD discs, and makes new Photo CDs. Before, its name was DeckCast Ripper, and it was only an audio CD ripper. This document gives the milestones from the ripper to the full program.
 
 ## Reference designs
 
@@ -23,7 +23,7 @@ The design canvas (draft 2) gives this layout. Each milestone puts its work in t
 
 - **Start page.** Four choices: Create, Copy, Burn and Explore. Below them, the discs that Dub finds in the drives, each with a suggested task, and the recent projects. The setting "Show this page when Dub starts" is in Settings › General. When it is off, Dub opens the last tab.
 - **File menu.** Open, Open folder, Open recent, Save, Save as, Import CUE sheet, Export, Close and Quit.
-- **Create.** Audio CD (milestone 6), DVD-Video menus and DVD programming (milestone 7), Data disc (milestone 3), Floppy (milestone 5), Image file (milestone 4), SACD and DSD masters and DVD-Audio (milestone 8), Video CD and Super Video CD (milestone 9), and Folder (see [Create from a folder](#create-from-a-folder)).
+- **Create.** Audio CD (milestone 6), DVD-Video menus and DVD programming (milestone 7), Data disc (milestone 3), Floppy (milestone 5), Image file (milestone 4), SACD and DSD masters and DVD-Audio (milestone 8), Video CD and Super Video CD (milestone 9), MiniDisc (milestone 11), and Folder (see [Create from a folder](#create-from-a-folder)).
 - **Copy.** A CD, DVD or floppy to files, to an image, to another disc, or to more than one of these in one job. Optional verification: AccurateRip and CTDB, test and copy, and a compare of each written disc with the original. Floppies through a drive, a Greaseweazle or a KryoFlux.
 - **Burn.** An image or a Dub project to a CD, DVD, BD or floppy drive, or to one or more USB drives.
 - **Explore.** Open a disc, a drive or an image, and read or change it. **Files** shows the live files, the deleted files and the files that only an earlier session has. Add, replace, rename and delete files and folders. **Sessions** shows a map of the sessions and tracks, the sessions that a later session hides or writes over, and the unreadable sectors. Add a session to an appendable disc, close a session, finalize the disc, and blank a rewritable disc (quick or full). **Lost files** searches free space for files by their headers. **Checksums** (done) writes checksum files for files, groups of files and folders, and checks files against checksum files; the file manager menus open it. Milestone 4 adds the other pages of this tab, with the forensics and the builders of core. See [Changes in Explore](#changes-in-explore).
@@ -168,6 +168,8 @@ Core has the DDP 2.00 fileset, the PQ sheet and the export of a mastered album (
 | 5 | Export: write the disc (milestone 2), WAV and CUE, a DDP fileset with the PQ sheet. Import CUE sheets |
 | 6 | Time formats: CD time, SMPTE, samples, seconds |
 
+Status: core has the disc timeline (`dc_mastering`: `timeline.hpp`, `timeline_render.hpp`, `timeline_disc.hpp` and `timeline_project.hpp`). It has steps 1 to 6 in the engine: the events on two layers, ripple edits, snap and the named undo history, the five fade shapes, the envelopes, the crossfades and the effects, the shuttle and the clip check, the Red Book check, ISRC, the catalogue number and CD-Text, the DDP and WAV and CUE exports, the CUE import and the time formats. Dub has the project (`cd_project.hpp`, `.dubcd` files) and the command-line program (`cd-project`). The window page **Create › Audio CD** has the timeline editor, the transport with the shuttle, the clip check, and the exports to DDP, to WAV and CUE, and to the Burn page. See [window.md](window.md#master-an-audio-cd).
+
 ## Milestone 7: DVD mastering (reference design: `dub-re-dvda`)
 
 | Step | Contents |
@@ -246,6 +248,29 @@ Dub writes discs that work with existing Photo CD readers and players. The `CDI`
 Status: steps 1, 2, 4 to 6 and 9 are done, and step 7 makes the disc image. The viewer of step 9 runs on an emulated 68000 in CI; a test on a CD-i player (MAME with player firmware, or a real player) is still open. Core decodes CD+EG and CD+MIDI packs (`deckcast/cd/subcode_modes.hpp`), and the rip writes `.cdg` files for CD+EG and `.mid` files for CD+MIDI. Core reads Photo CDs (`deckcast/fs/photo_cd.hpp`): Base/16 to 16Base, without 64Base. The command-line program (`photocd`) and the page **Copy › Photo CD** copy the pictures to PNG or TIFF, and the disc image rip keeps the disc as BIN/CUE. Core writes Photo CDs (`deckcast/fs/photo_cd_writer.hpp` and `cd_sector.hpp`), and a new disc image is the same, byte for byte, as the clean-room sample disc. The `photocd-make` command and the page **Create › Photo CD** make a BIN/CUE image from pictures. The burn of step 7 waits for milestone 2, and a new session on a multisession Photo CD waits for a sample disc (the clean-room note does not know the `INFO.PCD` session records). Explore (milestone 4) does not show Photo CDs yet. Step 3 waits for the CD+G burn of milestone 2. No real CD+EG, CD+MIDI or Photo CD disc was tested.
 
 Karaoke authoring (CD+G and CD+EG) belongs to DeckCast Vox. Dub writes these discs only.
+
+## Milestone 11: MiniDisc mastering and ripping
+
+Clean room: `dub/clean-room/minidisc-format.md` in the project files. It describes the NetMD USB protocol, the UTOC, the titles and groups, the track sizes and AEA files. Its sources are the public NetMD and MiniDisc TOC notes, the public AV/C specification and a study of the NetMD files of SonicStage 4.3 (from the SonicStage archive on archive.org). Do not read the source code of other MiniDisc programs.
+
+A NetMD recorder connects through USB. Dub uses NetMD to read and change the disc (titles, groups, track order), to control the deck, and to send or get audio. Recording on a MiniDisc is always in real time, or through the encrypted NetMD download. Getting audio back is in real time, except on the MZ-RH1.
+
+| Step | Contents |
+| --- | --- |
+| 1 | **Done (core PR 198).** Core `dc_minidisc`: the disc title with groups, half-width titles and the title cells, UTOC sectors 0 to 2, the track layout of a disc (SP, SP mono, LP2, LP4, clusters), AEA files, the NetMD device list, the USB control transport, the command frames and the device class for titles, track data, editing and playback. Tests on an emulated device. Benchmarks |
+| 2 | Core: the USB transport of each platform (libusb on Linux and macOS, WinUSB on Windows). On Windows the device needs the WinUSB driver; the Sony driver does not let other programs open it. NetMD devices in the Devices rail. The reply layouts that only a device can confirm (capacity, track length, LP4 codes, full-width titles) |
+| 3 | **Explore › MiniDisc**: the disc title, the groups and the tracks with their titles, lengths and modes. Rename, group, move, erase, join and divide tracks. Full-width titles when step 2 confirms the descriptor |
+| 4 | **Create › MiniDisc**: a project of tracks from audio files or from the CD mastering timeline (milestone 6). The mode, the titles and the groups, a capacity meter (`plan_disc`), and a warning when a title is changed to half-width |
+| 5 | **Burn › MiniDisc, real time**: Dub plays the project to an optical or analogue output of the sound card, and drives the deck with NetMD (record, pause, a track mark at each track). Then it writes the titles and the groups. No encryption is needed |
+| 6 | **Burn › MiniDisc, digital download**: the NetMD secure commands send the audio to the device faster than real time, in SP, LP2 or LP4. Core part **in review (core PR 198)**: `download_track` in `dc_minidisc`. The keys come from a build-time secret (see below). The Dub page needs step 2 and an ATRAC3 encoder for LP2 and LP4. For SP, the device encodes the PCM |
+| 7 | **Copy › MiniDisc, real time**: Dub plays each track with NetMD, records the optical or analogue input, cuts the tracks at the lengths that the device gives, and writes tagged FLAC files with the disc and track titles |
+| 8 | **Copy › MiniDisc, digital**: the MZ-RH1 gives the recorded data over USB. Study the `NetMDImport2Object` commands of SonicStage. Dub keeps SP tracks as AEA files and LP tracks as ATRAC3 WAV files, and decodes them to FLAC with the FFmpeg ATRAC decoders |
+| 9 | Hi-MD: discs in Hi-MD mode are USB mass storage with a FAT file system. Study `HiMD.dll` of SonicStage for the track index and the audio files. Read and write Hi-MD discs |
+| 10 | Tests on real devices: an older NetMD model (MZ-N707 or similar), a Hi-MD model (MZ-NH700 or MZ-RH10) and the MZ-RH1 (needs hardware) |
+
+Decision for step 6: the download uses the published key exchange that open-source NetMD programs use. A separate clean-room pass wrote its description (`dub/clean-room/netmd-download.md` in the project files). The keys are not in the source tree: the build reads them from a key file, and CI gets the file from the `NETMD_KEYS` secret of `deckcast/core`. A build without the keys records MiniDiscs in real time only (step 5).
+
+Status: step 1 and the core part of step 6 are in review. The real-time paths (steps 5 and 7) need no encryption.
 
 ## Convert menu
 

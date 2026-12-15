@@ -10,6 +10,7 @@ dub_add_library(engine
     src/disc_verify.cpp
     src/dat_verify.cpp
     src/cd_master.cpp
+    src/cd_project.cpp
     src/cover_art.cpp
     src/ctdb.cpp
     src/cue_burn.cpp
@@ -78,6 +79,7 @@ dub_add_library(engine
     tests/cd_copy_test.cpp
     tests/disc_verify_test.cpp
     tests/cd_master_test.cpp
+    tests/cd_project_test.cpp
     tests/cover_art_test.cpp
     tests/ctdb_test.cpp
     tests/cue_burn_test.cpp

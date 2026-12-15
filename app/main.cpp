@@ -12,6 +12,8 @@
 //   --photo-cd-image F  Open a Photo CD image (CUE, BIN or ISO) on the page Copy › Photo CD.
 //   --photo-cd-pictures D  Add the pictures of a folder on the page Create › Photo CD.
 //   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
+//   --cd-project FILE   Open a CD project (.dubcd), import a CUE sheet or add an audio file on the page Create ›
+//                       Audio CD.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --explore-image F   Open a disc image on the page Explore › Files.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
@@ -73,6 +75,7 @@ struct Args {
     std::string photo_cd_image;
     std::string photo_cd_pictures;
     std::string burn_cue;
+    std::string cd_project;
     std::string menu_action;              ///< "checksums" for --checksums, "convert" for --convert, or empty.
     std::vector<std::string> menu_items;  ///< The items of --checksums, --convert or --gather.
     bool gather{false};                   ///< --gather: collect the items of other processes first.
@@ -100,6 +103,8 @@ Args parse_args(int argc, char** argv) {
             a.photo_cd_pictures = argv[++i];
         } else if (std::strcmp(argv[i], "--burn-cue") == 0 && i + 1 < argc) {
             a.burn_cue = argv[++i];
+        } else if (std::strcmp(argv[i], "--cd-project") == 0 && i + 1 < argc) {
+            a.cd_project = argv[++i];
         } else if (std::strcmp(argv[i], "--convert-image") == 0 && i + 1 < argc) {
             a.convert_image = argv[++i];
         } else if (std::strcmp(argv[i], "--explore-image") == 0 && i + 1 < argc) {
@@ -240,6 +245,12 @@ int screenshot(const Args& a) {
         window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
         window.burn_page().wait_for_worker();
         drain();
+    } else if (!a.cd_project.empty()) {
+        window.show_page(app::Page::create_audio_cd);
+        window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
+        window.cd_audio_page().wait_for_worker();
+        drain();
+        window.cd_audio_page().view().set_cursor(75 * 10);
     } else if (!a.explore_image.empty()) {
         window.show_page(app::Page::explore_files);
         window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
@@ -263,6 +274,7 @@ int screenshot(const Args& a) {
         drain();
         window.show_sample_progress();
     }
+    window.shell().pin_sub_tabs(true);  // The pictures of the docs show the sub-tabs.
     const ui::Size size{1280, 800};
     root.layout(size);
     root.tick(0.0);
@@ -343,6 +355,9 @@ int main(int argc, char** argv) {
     } else if (!a.burn_cue.empty()) {
         main_window.show_page(app::Page::burn_disc);
         main_window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
+    } else if (!a.cd_project.empty()) {
+        main_window.show_page(app::Page::create_audio_cd);
+        main_window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
     } else if (!a.explore_image.empty()) {
         main_window.show_page(app::Page::explore_files);
         main_window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));

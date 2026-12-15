@@ -10,6 +10,7 @@
 #include <deckcast/dub/audio_convert.hpp>
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
+#include <deckcast/dub/cd_project.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
@@ -42,6 +43,7 @@ enum class Command {
     rip,            ///< Rip the disc.
     sacd,           ///< Copy the tracks of an SACD image to DSF, DSDIFF or FLAC files.
     master,         ///< Master audio files to an audio CD master: 16-bit WAV files, a CUE sheet and DDP.
+    cd_project,     ///< Open, check and export a CD mastering project: a project file, a CUE sheet or audio files.
     photocd,        ///< Copy the pictures of a Photo CD image, or one Image Pac, to PNG or TIFF files.
     photocd_make,   ///< Make a Photo CD disc image (BIN and CUE) from pictures.
     burn,           ///< Write an audio CD from a CUE sheet.
@@ -72,6 +74,21 @@ enum class Command {
 inline constexpr const char* kSharedLibrary = "shared";
 
 /// The parsed command line.
+/// The settings of the cd-project command.
+struct CdProjectOptions {
+    std::vector<std::filesystem::path> inputs;     ///< One project file, one CUE sheet, or audio files.
+    std::optional<std::filesystem::path> ddp_dir;  ///< Write a DDP fileset into this folder.
+    std::optional<std::filesystem::path> wav_dir;  ///< Write one WAV file and a CUE sheet into this folder.
+    std::string wav_name{"disc"};                  ///< The name of the WAV file and the CUE sheet.
+    std::optional<std::filesystem::path> save;     ///< Save the project to this file.
+    mastering::TimeFormat time_format{mastering::TimeFormat::cd_time};  ///< The time format of the track list.
+    bool check_clips{true};          ///< Stop an export when the clip check finds a clip.
+    std::optional<s32> cd_minutes;   ///< The target disc length: 74 or 80 minutes.
+    std::optional<f64> pause_s;      ///< The pause between appended files, in seconds.
+    std::optional<f64> master_lufs;  ///< Run the mastering chain to this loudness.
+    bool hdcd{false};                ///< With the mastering chain: HDCD in place of dither.
+};
+
 struct Options {
     Command command{Command::help};
     std::string drive;         ///< The drive. Empty uses the first drive.
@@ -97,6 +114,8 @@ struct Options {
     SacdCopySettings sacd;
     /// The settings of the master command. The output folder and overwrite come from --out and --overwrite.
     CdMasterSettings master;
+    /// The settings of the cd-project command.
+    CdProjectOptions cd_project;
     /// The disc image (CUE, BIN or ISO) or the Image Pac file (.PCD) of the photocd command.
     std::filesystem::path photo_cd_input;
     /// The settings of the photocd command. The output folder, the pictures (--tracks) and overwrite come from
