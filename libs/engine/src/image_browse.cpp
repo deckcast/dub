@@ -7,6 +7,7 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/apple2.hpp>
 #include <deckcast/fs/archive.hpp>
@@ -278,6 +279,7 @@ struct ImageBrowser::Volume {
     std::optional<fs::CpmVolume> cpm;              ///< The CP/M disk, when the browser reads it.
     std::optional<fs::AmigaVolume> amiga;          ///< The Amiga disk, when the browser reads it.
     std::optional<fs::Apple2Volume> apple2;        ///< The Apple II disk, when the browser reads it.
+    std::optional<fs::AdfsVolume> adfs;            ///< The Acorn ADFS disk, when the browser reads it.
     std::unique_ptr<fs::LogicalEvidence> logical;  ///< The logical evidence, when the browser reads it.
     std::unique_ptr<fs::Archive> archive;          ///< The archive, when the browser reads one.
     /// The entries in each folder of the archive, by entry index. The last list is the root folder.
@@ -350,6 +352,9 @@ struct ImageBrowser::Volume {
         if (apple2) {
             return apple2->root();
         }
+        if (adfs) {
+            return adfs->root();
+        }
         return udf ? udf->root() : hfs->root();
     }
     /// Lists a folder of the open volume.
@@ -403,6 +408,9 @@ struct ImageBrowser::Volume {
         }
         if (apple2) {
             return apple2->list(folder);
+        }
+        if (adfs) {
+            return adfs->list(folder);
         }
         return udf ? udf->list(folder) : hfs->list(folder);
     }
@@ -466,6 +474,9 @@ struct ImageBrowser::Volume {
         if (apple2) {
             return apple2->read(file, offset, out);
         }
+        if (adfs) {
+            return adfs->read(file, offset, out);
+        }
         return udf ? udf->read(file, offset, out) : hfs->read(file, offset, out);
     }
 };
@@ -491,6 +502,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::cpm: return "CP/M";
         case BrowseFileSystem::amiga: return "Amiga";
         case BrowseFileSystem::apple2: return "Apple II";
+        case BrowseFileSystem::adfs: return "Acorn ADFS";
         case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
@@ -993,7 +1005,8 @@ bool d64_size(const std::filesystem::path& file) {
 
 /// Opens an HFE file, a KryoFlux dump (a trackCC.H.raw file and the other track files of its folder), an SCP file, a
 /// PC-98 image or an Atari ST MSA file through its decoded sectors (then FAT, Ensoniq and the other disk file systems),
-/// a D64 file (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks, or a CP/M disk image.
+/// a D64 file (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks, an Acorn ADFS image, an
+/// Amiga ADF image, an Apple II image or a CP/M disk image.
 Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const std::filesystem::path& image,
                                                                         const BrowseOptions& options) {
     const bool hfe = fs::is_hfe_file(image);
@@ -1029,6 +1042,9 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
             return opened.error();
         }
         return browser;
+    }
+    if (auto adfs = open_adfs_browser(image); adfs.ok() || adfs.error().code != ErrorCode::not_found) {
+        return adfs;
     }
     if (adf_file(image)) {
         auto source = fs::FileSource::open(image, fs::kAmigaBlockBytes);
@@ -1124,6 +1140,46 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_apple2_browser(const st
     browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     browser->source_ = std::move(source.value());
     browser->volume_->apple2.emplace(std::move(volume.value()));
+    return browser;
+}
+
+/// Opens an Acorn ADFS disk image: a .adf, .adl, .ads, .adm or .adx file, or a file of the size of an ADFS floppy,
+/// with an ADFS map and root directory. It gives not_found for any other file, so that an Amiga ADF still opens.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_adfs_browser(const std::filesystem::path& image) {
+    std::string ext = path_to_utf8(image.extension());
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(image, ec);
+    const bool named = ext == ".adf" || ext == ".adl" || ext == ".ads" || ext == ".adm" || ext == ".adx";
+    const bool sized = size == 163840 || size == 327680 || size == 655360 || size == 819200 || size == 1638400;
+    if (ec || (!named && !sized)) {
+        return fail(ErrorCode::not_found, "The file is not an ADFS disk image");
+    }
+    auto source = fs::FileSource::open(image, 1);
+    if (!source.ok()) {
+        return source.error();
+    }
+    if (!fs::has_adfs(*source.value())) {
+        return fail(ErrorCode::not_found, "The file is not an ADFS disk image");
+    }
+    auto volume = fs::open_adfs(*source.value());
+    if (!volume.ok()) {
+        return volume.error();
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.format = fs::ImageFormat::unknown;
+    browser->info_.file_system = BrowseFileSystem::adfs;
+    browser->info_.label = volume.value().info().label;
+    browser->info_.session = 1;
+    browser->info_.sessions = 1;
+    browser->info_.track = 1;
+    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    browser->source_ = std::move(source.value());
+    browser->volume_->adfs.emplace(std::move(volume.value()));
     return browser;
 }
 
@@ -1393,7 +1449,8 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     auto table = fs::read_partitions(*source_);
     if (!table.ok() || table.value().scheme == fs::PartitionScheme::none) {
         if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_) || fs::has_ensoniq(*source_) ||
-            fs::has_emu_e4(*source_) || fs::has_amiga(*source_) || fs::detect_cpm_format(*source_).ok()) {
+            fs::has_emu_e4(*source_) || fs::has_amiga(*source_) || fs::has_adfs(*source_) ||
+            fs::detect_cpm_format(*source_).ok()) {
             return open_part_volume(nullptr);
         }
         return why;
@@ -1510,6 +1567,16 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.file_system = BrowseFileSystem::amiga;
         info_.label = amiga.value().info().label;
         volume_->amiga.emplace(std::move(amiga.value()));
+        return {};
+    }
+    if (fs::has_adfs(source)) {
+        auto adfs = fs::open_adfs(source);
+        if (!adfs.ok()) {
+            return adfs.error();
+        }
+        info_.file_system = BrowseFileSystem::adfs;
+        info_.label = adfs.value().info().label;
+        volume_->adfs.emplace(std::move(adfs.value()));
         return {};
     }
     if (auto format = fs::detect_cpm_format(source); format.ok() && !fs::has_hfsplus(source) && !fs::has_hfs(source)) {
