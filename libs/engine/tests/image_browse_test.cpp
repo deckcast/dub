@@ -8,6 +8,7 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_convert.hpp>
+#include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/apple2.hpp>
@@ -1478,6 +1479,32 @@ TEST(ImageBrowser, OpensAnAppleIIDisk) {
         EXPECT_EQ(read_file(out / "HELLO"), hello);
     }
     EXPECT_FALSE(open_image_browser(dir.path() / "blank.do").ok());
+}
+
+/// Opens Acorn ADFS disks: an L disk (old map, .adl), an E disk (new map, .adf) and an L disk without the extension,
+/// and extracts the files with their RISC OS names.
+TEST(ImageBrowser, OpensAnAcornAdfsDisk) {
+    TestDir dir;
+    const auto text = pattern(5000, 3);
+    const std::vector<fs::AdfsNewFile> files{
+        {"Games", true, {}, 0xFFD, 0},
+        {"Games/Read.Me", false, text, 0xFFF, 0},
+    };
+    write_bytes(dir.path() / "arcade.adl", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
+    write_bytes(dir.path() / "arcade.img", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
+    write_bytes(dir.path() / "riscos.adf", fs::make_adfs_image(fs::AdfsFormat::e, "Arcade", files).value());
+    for (const char* name : {"arcade.adl", "arcade.img", "riscos.adf"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::adfs) << name;
+        EXPECT_STREQ(to_string(b.info().file_system), "Acorn ADFS");
+        EXPECT_EQ(b.info().label, "Arcade");
+        const auto out = dir.path() / (std::string("out-") + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "Games" / "Read.Me"), text);
+    }
 }
 
 }  // namespace
