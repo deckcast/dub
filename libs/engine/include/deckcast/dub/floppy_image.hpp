@@ -25,14 +25,16 @@ namespace dc::dub {
 
 /// The kinds of floppy image file.
 enum class FloppyFileKind {
-    sectors,  ///< The sectors as they are: .ima, .img, .vfd, .flp, .dsk and other names.
+    sectors,  ///< The sectors as they are: .ima, .img, .vfd, .flp, .dsk, .st and other names.
     imz,      ///< A ZIP file with one image: .imz.
+    msa,      ///< An Atari ST MSA file (Magic Shadow Archiver): .msa.
 };
 
-/// Gives the kind of a floppy image file from its extension (.imz is imz, other names are sectors).
+/// Gives the kind of a floppy image file from its extension (.imz is imz, .msa is msa, other names are sectors).
 [[nodiscard]] FloppyFileKind floppy_file_kind(const std::filesystem::path& file);
 
-/// Tells if the extension is one of the floppy image extensions: .ima, .img, .vfd, .flp, .dsk or .imz (any case).
+/// Tells if the extension is one of the floppy image extensions: .ima, .img, .vfd, .flp, .dsk, .st, .msa or .imz
+/// (any case).
 [[nodiscard]] bool is_floppy_image_file(const std::filesystem::path& file);
 
 /// A FAT12 or FAT16 floppy image in memory, with the changes that are not saved yet.
@@ -45,8 +47,9 @@ public:
     /// the file cannot be read, with parse when it has no FAT volume and with unsupported for FAT32.
     [[nodiscard]] static Result<FloppyImage> open(const std::filesystem::path& file);
 
-    /// Writes the image to a file: an IMZ file for the .imz extension, else the sectors. The file is written under a
-    /// temporary name and renamed at the end. After the write, changed() is false and file() is the new file.
+    /// Writes the image to a file: an IMZ file for the .imz extension, an MSA file for the .msa extension (with the
+    /// geometry of the boot sector), else the sectors. The file is written under a temporary name and renamed at the
+    /// end. After the write, changed() is false and file() is the new file.
     [[nodiscard]] Result<void> save(const std::filesystem::path& file);
 
     /// Lists a folder of the image ("" or "/" is the root folder): folders first, then files, as fs::FatVolume does.

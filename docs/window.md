@@ -216,12 +216,12 @@ When you add only checksum files, the page checks them. The table shows each lin
 ## Make or change a floppy image
 
 1. Click **Create**, then **Floppy**.
-2. To make a new image, select the format and type a label, then click **New**. To change an image file, click **Open...** and select an IMA, IMG, VFD, FLP, DSK or IMZ file.
+2. To make a new image, select the format and type a label, then click **New**. To change an image file, click **Open...** and select an IMA, IMG, VFD, FLP, DSK, ST, MSA or IMZ file.
 3. The table shows a folder of the image. Double-click a folder to open it. **Up** shows the folder above. The line above the table gives the format, FAT12 or FAT16, the free space, the label and the file.
 4. **Inject files...** and **Inject folder...** copy files and folders of the computer into the shown folder. **Extract...** copies the selected files and folders into a folder of the computer. **Delete** deletes the selected files, and folders with their contents.
 5. Type a name in **Name**, then click **Rename** (the selected file or folder), **New folder** or **Set label**.
 6. **Load boot sector...** puts the boot code of a 512-byte file in the boot sector and keeps the BIOS parameter block. **Save boot sector...** writes the boot sector to a file.
-7. Click **Save** to write the changes to the file, or **Save as...** to write another file. The extension `.imz` writes an IMZ file (a ZIP file with one image); the other extensions write the sectors.
+7. Click **Save** to write the changes to the file, or **Save as...** to write another file. The extension `.imz` writes an IMZ file (a ZIP file with one image), and `.msa` writes an Atari ST MSA file; the other extensions write the sectors.
 
 The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy-images)).
 

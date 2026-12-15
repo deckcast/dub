@@ -6,6 +6,7 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/volume_header.hpp>
 
@@ -150,14 +151,16 @@ Result<std::vector<u8>> read_imz(const std::filesystem::path& file) {
 
 }  // namespace
 
-/// Compares the extension with ".imz".
+/// Compares the extension with ".imz" and ".msa".
 FloppyFileKind floppy_file_kind(const std::filesystem::path& file) {
-    return lower_extension(file) == ".imz" ? FloppyFileKind::imz : FloppyFileKind::sectors;
+    const std::string ext = lower_extension(file);
+    return ext == ".imz" ? FloppyFileKind::imz : ext == ".msa" ? FloppyFileKind::msa : FloppyFileKind::sectors;
 }
 
 /// Looks for the extension in the list of floppy image extensions.
 bool is_floppy_image_file(const std::filesystem::path& file) {
-    static constexpr std::array<std::string_view, 6> kExtensions{".ima", ".img", ".vfd", ".flp", ".dsk", ".imz"};
+    static constexpr std::array<std::string_view, 8> kExtensions{".ima", ".img", ".vfd", ".flp",
+                                                                 ".dsk", ".st",  ".msa", ".imz"};
     const std::string ext = lower_extension(file);
     return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end();
 }
@@ -183,11 +186,19 @@ Result<FloppyImage> FloppyImage::create(std::string_view format, const fs::Flopp
     return FloppyImage(std::move(image).value(), {}, true);
 }
 
-/// Reads the sectors or the IMZ entry and opens the FAT volume.
+/// Reads the sectors, the IMZ entry or the decoded MSA tracks, and opens the FAT volume.
 Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
-    auto bytes = floppy_file_kind(file) == FloppyFileKind::imz ? read_imz(file) : read_file(file);
+    const auto kind = floppy_file_kind(file);
+    auto bytes = kind == FloppyFileKind::imz ? read_imz(file) : read_file(file);
     if (!bytes.ok()) {
         return bytes.error();
+    }
+    if (kind == FloppyFileKind::msa) {
+        auto disk = fs::decode_msa(bytes.value());
+        if (!disk.ok()) {
+            return disk.error();
+        }
+        bytes = std::move(disk.value().image);
     }
     auto image = fs::FatImage::open(std::move(bytes).value());
     if (!image.ok()) {
@@ -210,6 +221,16 @@ Result<void> FloppyImage::save(const std::filesystem::path& file) {
         inner.replace_extension(".IMA");
         options.inner_name = inner;
         written = fs::write_packed_image(temp, source, options);
+    } else if (floppy_file_kind(file) == FloppyFileKind::msa) {
+        auto geometry = fs::floppy_geometry(image_.bytes());
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        auto msa = fs::encode_msa(image_.bytes(), geometry.value().first, geometry.value().second);
+        if (!msa.ok()) {
+            return msa.error();
+        }
+        written = write_file(temp, msa.value());
     } else {
         written = write_file(temp, image_.bytes());
     }

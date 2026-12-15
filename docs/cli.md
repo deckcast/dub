@@ -34,7 +34,7 @@
 | `menus [ACTION]` | Shows (`status`, the default), adds (`install`) or removes (`remove`) the right-click menu items of the file managers. See [file-manager.md](file-manager.md) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `samples FILE...` | Saves the samples of E-mu sampler files (E4 banks, Emulator X banks and sample files) as WAV files. See [E-mu samples](#e-mu-samples) |
-| `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK or IMZ). See [Floppy images](#floppy-images) |
+| `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK, ST, MSA or IMZ). See [Floppy images](#floppy-images) |
 | `help` | Shows the options |
 
 ## Options
@@ -205,7 +205,7 @@ Put `--disc` in the place of IMAGE to read the disc in the drive (CD, DVD or BD)
 
 The program opens the last session that has a data track, because that session also holds the files of the earlier sessions. On a UDF bridge volume it reads UDF. On an ISO 9660 volume it reads the Rock Ridge names, then the Joliet names, then the ISO 9660 names. A Mac disc with only HFS (Mac OS Standard) opens as HFS. A hybrid Mac and PC disc (ISO 9660 and HFS in an Apple partition map) opens as ISO 9660, or as HFS with `--hfs`. An HFS name that has `/` shows `:` in its place, as the Finder shows it. `extract` writes the data fork of each HFS file; it does not write the resource fork or the Finder type and creator. HFS+ is not read yet.
 
-A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partition table (MBR, GPT or Apple partition map). The program opens the first partition with FAT12, FAT16, FAT32, NTFS, exFAT or HFS, or the partition of `--partition`. `files` names each partition with its type, its file system and its size. A disk with one FAT, NTFS or exFAT volume and no partition table (for example a floppy disk or the image of a USB drive) opens as that volume. A floppy image file (IMG, IMA, VFD, FLP or DSK) of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD opens too. An HFE file (a floppy image of the HxC Floppy Emulator or Greaseweazle) opens through its decoded sectors, as FAT or as an Ensoniq disk. A Commodore 1541 disk image (D64, also with the extension IMG, as for E-mu SP-12 disks) opens with its files. The volume of an E-mu E4 sampler (EOS), for example in the ISO or BIN file of an E-mu sound library CD-ROM, opens with its folders and banks (.E4B). On NTFS, the program reads compressed and sparse files, and it does not show the short (DOS) names, the alternate data streams or the system files (`$MFT` and the others). On exFAT, the bytes after the valid data length of a file read as zeros. HFS+ partitions are not read yet.
+A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partition table (MBR, GPT or Apple partition map). The program opens the first partition with FAT12, FAT16, FAT32, NTFS, exFAT or HFS, or the partition of `--partition`. `files` names each partition with its type, its file system and its size. A disk with one FAT, NTFS or exFAT volume and no partition table (for example a floppy disk or the image of a USB drive) opens as that volume. A floppy image file (IMG, IMA, VFD, FLP or DSK) of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD opens too. An HFE file (a floppy image of the HxC Floppy Emulator or Greaseweazle) opens through its decoded sectors, as FAT or as an Ensoniq disk. An Atari ST image opens too: a plain `.st` file, or an MSA file (Magic Shadow Archiver) through its decoded tracks. A Commodore 1541 disk image (D64, also with the extension IMG, as for E-mu SP-12 disks) opens with its files. The volume of an E-mu E4 sampler (EOS), for example in the ISO or BIN file of an E-mu sound library CD-ROM, opens with its folders and banks (.E4B). On NTFS, the program reads compressed and sparse files, and it does not show the short (DOS) names, the alternate data streams or the system files (`$MFT` and the others). On exFAT, the bytes after the valid data length of a file read as zeros. HFS+ partitions are not read yet.
 
 | Option | Effect |
 | --- | --- |
@@ -223,7 +223,7 @@ Each line of a text list gives the date, the size (or `<folder>`) and the path. 
 
 ### Floppy images
 
-`deckcast-dub-cli floppy ACTION IMAGE [ARG...]` makes or changes a FAT12 or FAT16 floppy image. IMAGE is a file of sectors (IMA, IMG, VFD, FLP or DSK) or an IMZ file (a ZIP file with one image). An action that changes the image writes it back in the same format.
+`deckcast-dub-cli floppy ACTION IMAGE [ARG...]` makes or changes a FAT12 or FAT16 floppy image. IMAGE is a file of sectors (IMA, IMG, VFD, FLP, DSK, or ST of an Atari ST), an Atari ST MSA file (Magic Shadow Archiver), or an IMZ file (a ZIP file with one image). An MSA file gets the geometry from the boot sector of the image. An action that changes the image writes it back in the same format.
 
 | Action | Effect |
 | --- | --- |

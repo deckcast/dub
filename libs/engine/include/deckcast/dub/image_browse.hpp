@@ -258,8 +258,8 @@ private:
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_archive_browser(const std::filesystem::path& file,
                                                                                     const BrowseOptions& options);
 
-    /// Opens a floppy disk image that is not a plain file of sectors: an HFE file (decoded to its sectors) or a
-    /// Commodore 1541 image (D64). It gives not_found when the file is neither.
+    /// Opens a floppy disk image that is not a plain file of sectors: an HFE file or an Atari ST MSA file (decoded to
+    /// their sectors), or a Commodore 1541 image (D64). It gives not_found when the file is none of these.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_floppy_browser(const std::filesystem::path& image,
                                                                                    const BrowseOptions& options);
 
