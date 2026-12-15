@@ -51,6 +51,7 @@ endif()
 add_library(dub_test_support INTERFACE)
 target_include_directories(dub_test_support INTERFACE
   "${PROJECT_SOURCE_DIR}/external/core/libs/cd/tests"
+  "${PROJECT_SOURCE_DIR}/external/core/libs/formats/tests"
   "${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests"
   "${PROJECT_SOURCE_DIR}/libs/engine/tests")
 

@@ -960,6 +960,21 @@ void ExploreFilesPage::start_preview(usize row) {
                 } else {
                     result->problem = "The presets cannot be listed: " + presets.error().message;
                 }
+            } else if (data.kind == PreviewKind::bank) {
+                auto bank = preview_bank(data.bytes);
+                if (bank.ok()) {
+                    result->bank = std::move(bank).value();
+                    // The play button plays the first sample of the bank.
+                    if (!result->bank->first_sample_wav.empty()) {
+                        auto wav = std::make_shared<const std::vector<u8>>(std::move(result->bank->first_sample_wav));
+                        auto reader = audio::open_memory_reader(wav, "sample.wav", kPreviewRate, 2);
+                        if (reader.ok()) {
+                            result->reader = std::move(reader).value();
+                        }
+                    }
+                } else {
+                    result->problem = "The bank cannot be listed: " + bank.error().message;
+                }
             } else if (data.kind == PreviewKind::audio) {
                 auto bytes = std::make_shared<const std::vector<u8>>(data.bytes);
                 auto reader = audio::open_memory_reader(bytes, name, kPreviewRate, 2);
@@ -993,13 +1008,18 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
     std::string facts = std::string(to_string(shown)) + " · " + format_size(preview_->size);
     preview_image_->clear_image();
     preview_image_->set_visible(shown == PreviewKind::picture);
-    play_row_->set_visible(shown == PreviewKind::audio);
+    play_row_->set_visible(shown == PreviewKind::audio || (shown == PreviewKind::bank && result->reader));
     preview_text_->set_visible(shown == PreviewKind::text || shown == PreviewKind::bytes ||
-                               shown == PreviewKind::presets);
+                               shown == PreviewKind::presets || shown == PreviewKind::bank);
     if (shown == PreviewKind::picture && result->image) {
         facts += " · " + std::to_string(result->image->width) + " × " + std::to_string(result->image->height);
         preview_image_->set_image(std::move(*result->image));
-    } else if (shown == PreviewKind::audio && result->reader) {
+    } else if ((shown == PreviewKind::audio || shown == PreviewKind::bank) && result->reader) {
+        if (shown == PreviewKind::bank && result->bank) {
+            facts += " · " + std::to_string(result->bank->presets) + " presets · " +
+                     std::to_string(result->bank->samples) + " samples · plays " + result->bank->first_sample_name;
+            preview_text_->set_text(result->bank->text);
+        }
         if (!player_) {
             audio::PlayerConfig config;
             config.sample_rate = kPreviewRate;
@@ -1024,6 +1044,10 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
             facts += " · " + std::to_string(result->presets->bad_checksums) + " bad";
         }
         preview_text_->set_text(result->presets->text);
+    } else if (shown == PreviewKind::bank && result->bank) {
+        facts += " · " + std::to_string(result->bank->presets) + " presets · " + std::to_string(result->bank->samples) +
+                 " samples";
+        preview_text_->set_text(result->bank->text);
     } else {
         std::string dump;
         for (const auto& line : hex_dump(preview_->bytes)) {

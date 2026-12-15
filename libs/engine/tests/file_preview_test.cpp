@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "emu_bank_writer.hpp"
+
 namespace dc::dub {
 namespace {
 
@@ -131,6 +133,40 @@ TEST(FilePreview, ListsThePresetsOfASysexFile) {
     EXPECT_EQ(list.value().bad_checksums, 1U);
     EXPECT_EQ(list.value().text.substr(0, 42), "064  Sound 0  (bad checksum)\n065  Sound 1\n");
     EXPECT_FALSE(preview_presets(bytes_of("\xF0\x18\x04")).ok());
+}
+
+/// Lists the presets and samples of an E4 bank, with the facts of each sample, and makes a WAV file of the first one.
+TEST(FilePreview, ListsTheItemsOfAnE4Bank) {
+    formats::test::TestSample pad{
+        "Pad", std::vector<s16>(22050, 1000), std::vector<s16>(22050, -1000), 44100, true, 100, 20000};
+    formats::test::TestSample hit{"Hit", std::vector<s16>(1000, 500), {}, 22050, false, 0, 0};
+    const auto bank = formats::test::build_emu_bank({"Strings"}, {pad, hit});
+    EXPECT_EQ(preview_kind("Strings.E4B", bank), PreviewKind::bank);
+    EXPECT_STREQ(to_string(PreviewKind::bank), "Bank");
+    const auto data = read_preview("Strings.E4B", bank.size(), memory_reader(bank));
+    ASSERT_TRUE(data.ok()) << data.error().message;
+    EXPECT_EQ(data.value().kind, PreviewKind::bank);
+    EXPECT_FALSE(data.value().truncated);
+    const auto list = preview_bank(data.value().bytes);
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    EXPECT_EQ(list.value().presets, 1U);
+    EXPECT_EQ(list.value().samples, 2U);
+    EXPECT_EQ(list.value().text,
+              "Preset 000  Strings\n"
+              "Sample 001  Pad  · 44.1 kHz · stereo · 0.50 s · loop\n"
+              "Sample 002  Hit  · 22.1 kHz · mono · 0.05 s\n");
+    EXPECT_EQ(list.value().first_sample_name, "Pad");
+    ASSERT_GE(list.value().first_sample_wav.size(), 44U + 22050U * 4U);
+    EXPECT_EQ(std::string(list.value().first_sample_wav.begin(), list.value().first_sample_wav.begin() + 4), "RIFF");
+    // Only the start of the bank: the items show, but no sample facts and no WAV file.
+    const auto start = preview_bank(std::span<const u8>(bank).first(200));
+    ASSERT_TRUE(start.ok()) << start.error().message;
+    EXPECT_EQ(start.value().samples, 2U);
+    EXPECT_EQ(start.value().text, "Preset 000  Strings\nSample 001  Pad\nSample 002  Hit\n");
+    EXPECT_TRUE(start.value().first_sample_wav.empty());
+    EXPECT_FALSE(preview_bank(bytes_of("FORM\0\0\0\x10"
+                                       "E4B0"))
+                     .ok());
 }
 
 }  // namespace

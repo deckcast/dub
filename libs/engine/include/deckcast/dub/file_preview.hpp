@@ -26,10 +26,11 @@ enum class PreviewKind {
     picture,  ///< Show it: JPEG or PNG.
     text,     ///< Show the text: UTF-8 (or ASCII) without control characters other than tab and line ends.
     presets,  ///< List the presets: a MIDI SysEx file of E-mu preset dumps (.syx, .EMU), see preview_presets().
+    bank,     ///< List the presets and samples of an E-mu E4 bank (.E4B) and play a sample, see preview_bank().
     bytes,    ///< Show the bytes in hexadecimal, with the ASCII characters.
 };
 
-/// Gives "Audio", "Picture", "Text", "Presets" or "Bytes".
+/// Gives "Audio", "Picture", "Text", "Presets", "Bank" or "Bytes".
 [[nodiscard]] const char* to_string(PreviewKind kind) noexcept;
 
 /// Finds how to show a file from its first bytes (at least 16 are best) and, when the bytes do not tell, from the
@@ -42,7 +43,9 @@ struct PreviewLimits {
     u64 picture_bytes{u64{64} << 20U};  ///< A picture file.
     u64 text_bytes{u64{64} << 10U};     ///< The start of a text file.
     u64 presets_bytes{u64{4} << 20U};   ///< A SysEx file of presets (a Proteus bank of 64 presets has 16,960 bytes).
-    u64 dump_bytes{u64{4} << 10U};      ///< The start of another file, for the byte view.
+    /// An E4 bank. A larger bank shows the list of its items, and the facts of the samples in the bytes read.
+    u64 bank_bytes{u64{256} << 20U};
+    u64 dump_bytes{u64{4} << 10U};  ///< The start of another file, for the byte view.
 };
 
 /// Reads bytes of a file from a byte offset, and gives the number of bytes read (0 at the end).
@@ -72,6 +75,22 @@ struct PresetList {
 
 /// Lists the E-mu preset dumps of a SysEx file. It fails with parse for a damaged file.
 [[nodiscard]] Result<PresetList> preview_presets(std::span<const u8> bytes);
+
+/// The items of an E4 bank, for the bank view.
+struct BankList {
+    usize presets{0};  ///< The presets.
+    usize samples{0};  ///< The samples.
+    /// One line for each preset and sample: the kind, the number (3 digits) and the name. A sample line also gives
+    /// the sample rate, the channels, the length and the loop, when the sample is in the bytes.
+    std::string text;
+    /// The first sample of the bank as a 16-bit WAV file, for the play button. Empty when no sample is in the bytes.
+    std::vector<u8> first_sample_wav;
+    std::string first_sample_name;  ///< The name of that sample.
+};
+
+/// Lists the presets and samples of an E4 bank (see formats::read_emu_bank()). The bytes can be only the start of the
+/// bank. It fails with parse for a damaged bank.
+[[nodiscard]] Result<BankList> preview_bank(std::span<const u8> bytes);
 
 /// Gives the bytes as text for the text view: valid UTF-8 stays, CR LF and CR become LF, and each byte that is not
 /// valid UTF-8 or is a control character (other than tab and LF) becomes U+FFFD. A UTF-8 byte order mark is removed.
