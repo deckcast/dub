@@ -304,6 +304,9 @@ void ExploreFilesPage::build() {
     files_button_->set_tooltip("Show the folders of the image again");
     files_button_->on_click([this] { show_files(); });
     files_button_->set_visible(false);
+    list_button_ = &path_row.emplace<ui::Button>("Save list...");
+    list_button_->set_tooltip("Write the list of the files below this folder as text, HTML or XML");
+    list_button_->on_click([this] { choose_list_file(); });
 
     auto& body = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
     body.set_flex(1);
@@ -1196,6 +1199,58 @@ void ExploreFilesPage::close_preview() {
     relayout();
 }
 
+/// Collects and writes the list on the worker thread, then shows the count or the error.
+void ExploreFilesPage::start_save_list(const std::filesystem::path& file) {
+    if (state_ != State::ready || !browser_ || recovering_) {
+        return;
+    }
+    set_state(State::extracting);
+    progress_text_->set_text("Listing the files");
+    show_notice(ui::NoticeKind::info, "Writing the list of " + folder_, path_to_utf8(file));
+    auto* browser = browser_.get();
+    run_worker([this, browser, file, folder = folder_, title = source_name()] {
+        auto saved = save_file_list(*browser, folder, title, file, true, &cancel_);
+        auto result = std::make_shared<Result<std::vector<FileListEntry>>>(std::move(saved));
+        post_([this, result, file] {
+            set_state(State::ready);
+            progress_text_->set_text("");
+            if (!result->ok()) {
+                show_notice(ui::NoticeKind::error, "The list could not be written", result->error().message);
+                return;
+            }
+            list_count_ = result->value().size();
+            show_notice(ui::NoticeKind::success, "Wrote the list of " + std::to_string(*list_count_) + " entries",
+                        path_to_utf8(file));
+        });
+    });
+}
+
+/// Shows the save dialog for a text, HTML or XML file, then writes the list.
+void ExploreFilesPage::choose_list_file() {
+    if (state_ != State::ready || !browser_) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::save;
+    options.title = "Save the list of files";
+    options.filters = {{"Text", {"*.txt"}}, {"HTML", {"*.htm", "*.html"}}, {"XML", {"*.xml"}}};
+    options.folder = destination_field_->text().empty() ? settings_.output_dir : destination();
+    options.file_name = safe_file_name(source_name()) + ".txt";
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        auto file = result.paths.front();
+        if (!file_list_format(file)) {
+            file += ".txt";
+        }
+        start_save_list(file);
+    });
+}
+
 /// Tells if the pane shows a bank of a file of the folders.
 bool ExploreFilesPage::can_save_samples() const noexcept {
     return preview_ && preview_->kind == PreviewKind::bank && !preview_path_.empty() && save_samples_button_->visible();
@@ -1323,6 +1378,7 @@ void ExploreFilesPage::set_state(State state) {
     recover_button_->set_enabled(ready);
     lost_box_->set_enabled(ready);
     files_button_->set_enabled(ready);
+    list_button_->set_enabled(ready && !recovering_);
     back_button_->set_enabled(!busy && !parents_.empty());
     table_->set_enabled(ready);
     destination_field_->set_enabled(!busy);

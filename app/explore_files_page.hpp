@@ -15,12 +15,15 @@
 /// shows a JPEG or PNG picture, or shows the text or the bytes of the file (dub/file_preview.hpp). For an E-mu bank or
 /// sample file, "Save samples as WAV" writes each sample to a WAV file in the destination folder
 /// (dub/emu_samples.hpp); for an Emulator X bank, it also copies out the sample files of its SamplePool folder.
+/// "Save list..." writes the list of the files below the folder on the screen as text, HTML or XML
+/// (dub/file_list.hpp).
 
 #include <deckcast/audio/output.hpp>
 #include <deckcast/audio/player.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -100,6 +103,9 @@ public:
     void start_extract_selected();
     /// Extracts all files of the image on the worker thread.
     void start_extract_all();
+    /// Writes the list of the files below the folder on the screen to the file on the worker thread: text (.txt),
+    /// HTML (.htm or .html) or XML (.xml), from the extension. A file that is there is replaced.
+    void start_save_list(const std::filesystem::path& file);
     /// Searches the open volume for deleted files and files of earlier sessions on the worker thread, and for lost
     /// files when lost is true, then shows them in the table (recovering() becomes true).
     void start_recover_scan(bool lost);
@@ -159,6 +165,8 @@ public:
     [[nodiscard]] std::optional<BrowseInfo> info() const;
     /// Gives the report of the last extract, if there is one.
     [[nodiscard]] const std::optional<ExtractReport>& last_report() const noexcept { return report_; }
+    /// Gives the number of entries of the last list that start_save_list() wrote, if there is one.
+    [[nodiscard]] const std::optional<usize>& last_list_count() const noexcept { return list_count_; }
     /// Gives the report of the last save of samples, if there is one.
     [[nodiscard]] const std::optional<EmuSampleReport>& last_samples() const noexcept { return samples_; }
     /// Gives the model of the file table.
@@ -230,6 +238,8 @@ private:
     void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for an image with the file dialog, then opens it.
     void choose_image();
+    /// Asks for the list file with the save dialog, then writes the list.
+    void choose_list_file();
     /// Asks for the destination folder with the folder dialog.
     void choose_destination();
     /// Asks for a layout and a repaint.
@@ -256,6 +266,7 @@ private:
     std::optional<PreviewData> preview_;      // The file in the preview pane.
     std::string preview_path_;                // The path of the file in the pane, or empty for a recovered file.
     std::optional<EmuSampleReport> samples_;  // The report of the last save of samples.
+    std::optional<usize> list_count_;         // The entries of the last file list.
     audio::Backend audio_backend_{audio::Backend::automatic};
     std::unique_ptr<audio::Player> player_;  // Before output_: the output renders the player.
     std::unique_ptr<audio::AudioOutput> output_;
@@ -288,6 +299,7 @@ private:
     ui::Button* recover_button_{nullptr};
     ui::CheckBox* lost_box_{nullptr};
     ui::Button* files_button_{nullptr};
+    ui::Button* list_button_{nullptr};
     ui::Button* preview_button_{nullptr};
     ui::Stack* preview_pane_{nullptr};
     ui::Label* preview_title_{nullptr};

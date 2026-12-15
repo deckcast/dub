@@ -174,6 +174,7 @@ struct Options {
     std::vector<std::string> browse_paths;  ///< files and extract: the paths in the image. Empty: the root folder.
     BrowseOptions browse;                   ///< files and extract: --session and --iso.
     bool browse_recursive{false};           ///< files --recursive: list the folders below too.
+    std::filesystem::path browse_list;      ///< files --list: write the list of all files to this file.
     std::filesystem::path forensic_source;  ///< forensic: the disc image, folder or file to write.
     std::filesystem::path forensic_output;  ///< forensic and forensic-verify: the image to write or to check.
     bool forensic_format_given{false};      ///< True when --format sets the kind of forensic image.

@@ -22,6 +22,7 @@
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/folder_scan.hpp>
@@ -1565,6 +1566,20 @@ int run_files(const dub::cli::Options& o) {
         }
     }
     const auto path = o.browse_paths.empty() ? std::string("/") : o.browse_paths.front();
+    if (!o.browse_list.empty()) {
+        const auto title = o.browse_disc ? (info.label.empty() ? std::string("Disc") : info.label)
+                                         : dc::path_to_utf8(o.browse_image.filename());
+        auto saved = dub::save_file_list(*browser.value(), path, title, o.browse_list, o.settings.overwrite);
+        if (!saved.ok()) {
+            note("deckcast-dub-cli: " + saved.error().message);
+            return 1;
+        }
+        if (!o.quiet) {
+            note("Wrote the list of " + std::to_string(saved.value().size()) + " entries to " +
+                 dc::path_to_utf8(o.browse_list));
+        }
+        return 0;
+    }
     return print_folder(*browser.value(), path, o.browse_recursive) ? 0 : 1;
 }
 
