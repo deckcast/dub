@@ -56,6 +56,7 @@ enum class BrowseFileSystem {
     fat32,       ///< FAT32, as on a USB drive or a memory card.
     ntfs,        ///< NTFS, as on a Windows hard disk, with compressed and sparse files.
     exfat,       ///< exFAT, as on a large memory card or a USB drive.
+    ensoniq,     ///< The disk of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD sampler or keyboard.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 

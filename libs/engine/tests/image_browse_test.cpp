@@ -22,6 +22,7 @@
 #include <deckcast/fs/virtual_disk.hpp>
 
 #include <atomic>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -1180,6 +1181,72 @@ TEST(ImageBrowser, OpensAMacintoshFileWithItsResourceFork) {
     auto again = open_image_browser(dir.path() / "out" / "._Sim Game");
     ASSERT_TRUE(again.ok()) << again.error().message;
     EXPECT_EQ(again.value()->info().archive_format, "AppleDouble");
+}
+
+/// Makes a double density Ensoniq disk (1600 blocks of 512 bytes) with the label "SAMPLES", an instrument "PIANO" of
+/// two blocks in two places and a folder "SONGS" with a song "TUNE" of one block.
+std::vector<u8> make_ensoniq_disk(const std::vector<u8>& piano, const std::vector<u8>& tune) {
+    constexpr usize kB = 512;
+    std::vector<u8> img(1600 * kB, 0);
+    /// Writes a big-endian value of n bytes.
+    const auto put = [&img](usize at, u32 v, usize n) {
+        for (usize i = 0; i < n; ++i) {
+            img[at + i] = static_cast<u8>(v >> (8 * (n - 1 - i)));
+        }
+    };
+    /// Sets the FAT entry of a block.
+    const auto fat = [&put](u32 block, u32 next) { put((5 + block / 170) * kB + (block % 170) * 3, next, 3); };
+    /// Writes a directory entry: the type, the name, the blocks, the contiguous blocks and the first block.
+    const auto entry = [&img, &put](usize at, u8 type, const char* name, u32 blocks, u32 contiguous, u32 first) {
+        img[at + 1] = type;
+        std::fill_n(img.begin() + static_cast<std::ptrdiff_t>(at + 2), 12, u8{' '});
+        std::copy_n(name, std::strlen(name), img.begin() + static_cast<std::ptrdiff_t>(at + 2));
+        put(at + 14, blocks, 2);
+        put(at + 16, contiguous, 2);
+        put(at + 18, first, 4);
+    };
+    put(kB + 10, 512, 4);
+    put(kB + 14, 1600, 4);
+    img[kB + 30] = 0xFF;
+    std::copy_n("SAMPLESID", 9, img.begin() + kB + 31);
+    std::copy_n("OS", 2, img.begin() + 2 * kB + 28);
+    entry(3 * kB, 3, "PIANO", 2, 1, 20);
+    std::copy_n(piano.begin(), kB, img.begin() + 20 * kB);
+    std::copy_n(piano.begin() + kB, kB, img.begin() + 400 * kB);
+    fat(20, 400);
+    fat(400, 1);
+    entry(3 * kB + 26, 2, "SONGS", 2, 2, 50);
+    fat(50, 51);
+    fat(51, 1);
+    entry(50 * kB, 8, "PARENT", 2, 2, 3);
+    entry(50 * kB + 26, 6, "TUNE", 1, 1, 60);
+    std::copy_n(tune.begin(), kB, img.begin() + 60 * kB);
+    fat(60, 1);
+    return img;
+}
+
+/// Opens an Ensoniq floppy image, lists it and extracts its files.
+TEST(ImageBrowser, OpensAnEnsoniqFloppy) {
+    TestDir dir;
+    const auto piano = pattern(1024, 3);
+    const auto tune = pattern(512, 5);
+    write_bytes(dir.path() / "eps.img", make_ensoniq_disk(piano, tune));
+    auto browser = open_image_browser(dir.path() / "eps.img");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::ensoniq);
+    EXPECT_STREQ(to_string(b.info().file_system), "Ensoniq");
+    EXPECT_EQ(b.info().label, "SAMPLES");
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    ASSERT_EQ(top.value().size(), 2U);
+    EXPECT_EQ(top.value()[0].name, "SONGS");
+    EXPECT_EQ(top.value()[1].name, "PIANO");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(all.value().files, 2U);
+    EXPECT_EQ(read_file(dir.path() / "out" / "PIANO"), piano);
+    EXPECT_EQ(read_file(dir.path() / "out" / "SONGS" / "TUNE"), tune);
 }
 
 }  // namespace
