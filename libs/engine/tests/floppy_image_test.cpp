@@ -5,6 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/floppy_image.hpp>
+#include <deckcast/dub/image_browse.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -53,9 +54,20 @@ TEST(FloppyImage, KnowsTheFileKinds) {
     EXPECT_FALSE(is_floppy_image_file("a.iso"));
     EXPECT_EQ(floppy_file_kind("A.IMZ"), FloppyFileKind::imz);
     EXPECT_EQ(floppy_file_kind("a.img"), FloppyFileKind::sectors);
+    EXPECT_TRUE(is_floppy_image_file("a.ST"));
+    EXPECT_TRUE(is_floppy_image_file("a.msa"));
+    EXPECT_EQ(floppy_file_kind("a.MSA"), FloppyFileKind::msa);
+    EXPECT_EQ(floppy_file_kind("a.st"), FloppyFileKind::sectors);
+    EXPECT_TRUE(is_floppy_image_file("a.D88"));
+    EXPECT_TRUE(is_floppy_image_file("a.98d"));
+    EXPECT_TRUE(is_floppy_image_file("a.fdi"));
+    EXPECT_EQ(floppy_file_kind("a.d77"), FloppyFileKind::d88);
+    EXPECT_EQ(floppy_file_kind("a.FDI"), FloppyFileKind::fdi);
+    EXPECT_EQ(floppy_file_kind("a.scp"), FloppyFileKind::scp);
 }
 
-/// Makes an image, injects a tree, saves it as IMA and IMZ, opens both and extracts the tree again.
+/// Makes an image, injects a tree, saves it as IMA, IMZ, ST, MSA, D88 and FDI, opens each one (also in the image
+/// browser) and extracts the tree again.
 TEST(FloppyImage, InjectsSavesOpensAndExtracts) {
     test::TestDir dir;
     const auto tree = make_tree(dir.path() / "source");
@@ -70,7 +82,7 @@ TEST(FloppyImage, InjectsSavesOpensAndExtracts) {
     EXPECT_EQ(names(image, "/Drum kit/Snares"), std::vector<std::string>{"SNARE1.RAW"});
     EXPECT_EQ(image.label(), "SAMPLES");
 
-    for (const char* name : {"disk.ima", "disk.imz"}) {
+    for (const char* name : {"disk.ima", "disk.imz", "disk.st", "disk.msa", "disk.d88", "disk.fdi"}) {
         const auto file = dir.path() / name;
         ASSERT_TRUE(image.save(file).ok()) << name;
         EXPECT_FALSE(image.changed());
@@ -80,6 +92,12 @@ TEST(FloppyImage, InjectsSavesOpensAndExtracts) {
         EXPECT_EQ(opened.value().bytes(), image.bytes()) << name;
         ASSERT_NE(opened.value().format(), nullptr);
         EXPECT_EQ(opened.value().format()->name, "1.44 MB");
+        auto browser = open_image_browser(file);
+        ASSERT_TRUE(browser.ok()) << name << ": " << (browser.ok() ? "" : browser.error().message);
+        auto root = browser.value()->list("/");
+        ASSERT_TRUE(root.ok()) << name;
+        ASSERT_EQ(root.value().size(), 1u) << name;
+        EXPECT_EQ(root.value()[0].name, "Drum kit") << name;
 
         const auto out = dir.path() / (std::string("out_") + name);
         ASSERT_TRUE(opened.value().extract("/Drum kit", out).ok());

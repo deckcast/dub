@@ -6,7 +6,12 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/greaseweazle.hpp>
+#include <deckcast/fs/kryoflux.hpp>
+#include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/packed_image.hpp>
+#include <deckcast/fs/pc98.hpp>
+#include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/volume_header.hpp>
 
 #include <algorithm>
@@ -150,21 +155,46 @@ Result<std::vector<u8>> read_imz(const std::filesystem::path& file) {
 
 }  // namespace
 
-/// Compares the extension with ".imz".
+/// Compares the extension with ".imz", ".msa", ".scp", ".fdi" and the D88 extensions, and the name with the form of
+/// a KryoFlux track file.
 FloppyFileKind floppy_file_kind(const std::filesystem::path& file) {
-    return lower_extension(file) == ".imz" ? FloppyFileKind::imz : FloppyFileKind::sectors;
+    if (fs::is_kryoflux_track_name(file)) {
+        return FloppyFileKind::kryoflux;
+    }
+    static constexpr std::array<std::string_view, 5> kD88{".d88", ".d77", ".88d", ".d98", ".98d"};
+    const std::string ext = lower_extension(file);
+    if (std::find(kD88.begin(), kD88.end(), ext) != kD88.end()) {
+        return FloppyFileKind::d88;
+    }
+    return ext == ".imz"   ? FloppyFileKind::imz
+           : ext == ".msa" ? FloppyFileKind::msa
+           : ext == ".scp" ? FloppyFileKind::scp
+           : ext == ".fdi" ? FloppyFileKind::fdi
+                           : FloppyFileKind::sectors;
 }
 
 /// Looks for the extension in the list of floppy image extensions.
 bool is_floppy_image_file(const std::filesystem::path& file) {
-    static constexpr std::array<std::string_view, 6> kExtensions{".ima", ".img", ".vfd", ".flp", ".dsk", ".imz"};
+    static constexpr std::array<std::string_view, 15> kExtensions{".ima", ".img", ".vfd", ".flp", ".dsk",
+                                                                  ".st",  ".msa", ".imz", ".scp", ".fdi",
+                                                                  ".d88", ".d77", ".88d", ".d98", ".98d"};
     const std::string ext = lower_extension(file);
-    return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end();
+    return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end() ||
+           fs::is_kryoflux_track_name(file);
 }
 
 /// Keeps the image, its file and its state.
 FloppyImage::FloppyImage(fs::FatImage image, std::filesystem::path file, bool changed)
     : image_(std::move(image)), file_(std::move(file)), changed_(changed) {}
+
+/// Opens the sectors with the FAT reader and keeps them as a changed image.
+Result<FloppyImage> FloppyImage::from_sectors(std::vector<u8> sectors, std::filesystem::path file) {
+    auto image = fs::FatImage::open(std::move(sectors));
+    if (!image.ok()) {
+        return image.error();
+    }
+    return FloppyImage(std::move(image).value(), std::move(file), true);
+}
 
 /// Finds the format by name and formats an image of it.
 Result<FloppyImage> FloppyImage::create(std::string_view format, const fs::FloppyOptions& options) {
@@ -183,11 +213,49 @@ Result<FloppyImage> FloppyImage::create(std::string_view format, const fs::Flopp
     return FloppyImage(std::move(image).value(), {}, true);
 }
 
-/// Reads the sectors or the IMZ entry and opens the FAT volume.
+/// Reads the sectors, the IMZ entry or the decoded MSA tracks, and opens the FAT volume.
 Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
-    auto bytes = floppy_file_kind(file) == FloppyFileKind::imz ? read_imz(file) : read_file(file);
+    const auto kind = floppy_file_kind(file);
+    if (kind == FloppyFileKind::kryoflux) {
+        auto dump = fs::read_kryoflux_dump(file);
+        if (!dump.ok()) {
+            return dump.error();
+        }
+        auto image = fs::FatImage::open(std::move(dump.value().image));
+        if (!image.ok()) {
+            return image.error();
+        }
+        return FloppyImage(std::move(image).value(), file, false);
+    }
+    auto bytes = kind == FloppyFileKind::imz ? read_imz(file) : read_file(file);
     if (!bytes.ok()) {
         return bytes.error();
+    }
+    if (kind == FloppyFileKind::msa) {
+        auto disk = fs::decode_msa(bytes.value());
+        if (!disk.ok()) {
+            return disk.error();
+        }
+        bytes = std::move(disk.value().image);
+    } else if (kind == FloppyFileKind::scp) {
+        auto scp = fs::decode_scp(bytes.value());
+        if (!scp.ok()) {
+            return scp.error();
+        }
+        auto report = fs::read_scp_image(scp.value());
+        if (!report.ok()) {
+            return report.error();
+        }
+        bytes = std::move(report.value().image);
+    } else if (kind == FloppyFileKind::d88 || kind == FloppyFileKind::fdi) {
+        auto disk = fs::is_d88(bytes.value()) ? fs::decode_d88(bytes.value())
+                    : fs::is_fdi(bytes.value())
+                        ? fs::decode_fdi(bytes.value())
+                        : Result<fs::Pc98Disk>(fail(ErrorCode::parse, "The file is not a D88 or FDI image"));
+        if (!disk.ok()) {
+            return disk.error();
+        }
+        bytes = std::move(disk.value().image);
     }
     auto image = fs::FatImage::open(std::move(bytes).value());
     if (!image.ok()) {
@@ -198,6 +266,23 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
 
 /// Writes a temporary file next to the target and renames it.
 Result<void> FloppyImage::save(const std::filesystem::path& file) {
+    if (floppy_file_kind(file) == FloppyFileKind::kryoflux) {
+        const auto* format = this->format();
+        if (format == nullptr) {
+            return fail(ErrorCode::invalid_argument, "The image does not have the size of a floppy format");
+        }
+        auto geometry = fs::track_geometry(*format);
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        const auto folder = file.has_parent_path() ? file.parent_path() : std::filesystem::path(".");
+        if (auto saved = fs::save_kryoflux_image(folder, geometry.value(), image_.bytes()); !saved.ok()) {
+            return saved;
+        }
+        file_ = file;
+        changed_ = false;
+        return {};
+    }
     std::filesystem::path temp = file;
     temp += ".part";
     Result<void> written;
@@ -210,6 +295,42 @@ Result<void> FloppyImage::save(const std::filesystem::path& file) {
         inner.replace_extension(".IMA");
         options.inner_name = inner;
         written = fs::write_packed_image(temp, source, options);
+    } else if (floppy_file_kind(file) == FloppyFileKind::scp) {
+        const auto* format = this->format();
+        if (format == nullptr) {
+            return fail(ErrorCode::invalid_argument, "The image does not have the size of a floppy format");
+        }
+        auto geometry = fs::track_geometry(*format);
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        auto scp = fs::save_scp_image(geometry.value(), image_.bytes());
+        if (!scp.ok()) {
+            return scp.error();
+        }
+        written = write_file(temp, scp.value());
+    } else if (floppy_file_kind(file) == FloppyFileKind::d88 || floppy_file_kind(file) == FloppyFileKind::fdi) {
+        auto geometry = fs::pc98_geometry(image_.bytes());
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        auto encoded = floppy_file_kind(file) == FloppyFileKind::d88
+                           ? fs::encode_d88(image_.bytes(), geometry.value(), fs::d88_media(geometry.value()))
+                           : fs::encode_fdi(image_.bytes(), geometry.value());
+        if (!encoded.ok()) {
+            return encoded.error();
+        }
+        written = write_file(temp, encoded.value());
+    } else if (floppy_file_kind(file) == FloppyFileKind::msa) {
+        auto geometry = fs::floppy_geometry(image_.bytes());
+        if (!geometry.ok()) {
+            return geometry.error();
+        }
+        auto msa = fs::encode_msa(image_.bytes(), geometry.value().first, geometry.value().second);
+        if (!msa.ok()) {
+            return msa.error();
+        }
+        written = write_file(temp, msa.value());
     } else {
         written = write_file(temp, image_.bytes());
     }

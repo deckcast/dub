@@ -275,7 +275,7 @@ void MainWindow::build() {
     checksum_page_ = std::make_unique<ChecksumPage>(root_, *shell_, post_, settings_);
     explore_files_page_ = std::make_unique<ExploreFilesPage>(root_, *shell_, post_, *source_, settings_);
     forensic_page_ = std::make_unique<ForensicPage>(root_, *shell_, post_);
-    floppy_page_ = std::make_unique<FloppyPage>(root_, *shell_, settings_);
+    floppy_page_ = std::make_unique<FloppyPage>(root_, *shell_, post_, settings_);
     photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *shell_, post_, settings_);
     photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *shell_, post_, settings_);
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);

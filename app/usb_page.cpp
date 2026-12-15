@@ -69,7 +69,7 @@ void UsbPage::build() {
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Write an image to a USB drive", ui::TextRole::heading);
-    image_field_ = &header.emplace<ui::TextField>("", "Image file (.iso, .img)");
+    image_field_ = &header.emplace<ui::TextField>("", "Image file (.iso, .img, .vhd)");
     image_field_->set_flex(1);
     image_field_->on_change([this](const std::string& /*text*/) { set_state(state_); });
     browse_button_ = &header.emplace<ui::Button>("Browse...");
@@ -112,6 +112,8 @@ void UsbPage::build() {
     verify_box_->set_flex(1);
     cancel_button_ = &write_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel(); });
+    read_button_ = &write_row.emplace<ui::Button>("Read to image...");
+    read_button_->on_click([this] { choose_read_image(); });
     write_button_ = &write_row.emplace<ui::Button>("Write", ui::ButtonKind::primary);
     write_button_->on_click([this] { confirm_write(); });
 
@@ -139,7 +141,7 @@ void UsbPage::wait_for_worker() {
 
 /// Asks the source for the drives, keeps the chosen drives that are still there, and preselects the only drive.
 void UsbPage::refresh_drives() {
-    if (state_ == State::writing) {
+    if (state_ == State::writing || state_ == State::reading) {
         return;
     }
     drives_ = source_.usb_drives();
@@ -332,7 +334,7 @@ void UsbPage::start_write() {
 
 /// Asks the worker to stop after the next part.
 void UsbPage::cancel() {
-    if (state_ == State::writing) {
+    if (state_ == State::writing || state_ == State::reading) {
         cancel_ = true;
         progress_text_->set_text("Cancelling...");
     }
@@ -432,8 +434,9 @@ void UsbPage::set_state(State state) {
     refresh_button_->set_enabled(idle);
     table_->set_enabled(idle);
     verify_box_->set_enabled(idle);
-    cancel_button_->set_enabled(state == State::writing);
+    cancel_button_->set_enabled(state == State::writing || state == State::reading);
     write_button_->set_enabled(can_write());
+    read_button_->set_enabled(can_read());
     write_button_->set_text(chosen_.size() > 1 ? "Write to " + std::to_string(chosen_.size()) + " drives" : "Write");
     relayout();
 }
@@ -465,7 +468,9 @@ void UsbPage::choose_image() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
     options.title = "Choose the image to write";
-    options.filters = {{"Images", {"*.iso", "*.img", "*.bin", "*.raw"}}, {"All files", {"*"}}};
+    options.filters = {{"Images", {"*.iso", "*.img", "*.bin", "*.raw"}},
+                       {"Virtual disks", {"*.vhd", "*.vhdx", "*.vmdk", "*.vdi", "*.qcow2"}},
+                       {"All files", {"*"}}};
     if (!image_field_->text().empty()) {
         options.folder = path_from_utf8(image_field_->text()).parent_path();
     }
@@ -478,6 +483,103 @@ void UsbPage::choose_image() {
         }
         set_image(result.paths.front());
     });
+}
+
+/// Tells if one drive is chosen and the page is idle.
+bool UsbPage::can_read() const noexcept {
+    return state_ == State::idle && chosen_.size() == 1;
+}
+
+/// Shows the save dialog for drive images, then reads the drive into the chosen file.
+void UsbPage::choose_read_image() {
+    if (!can_read()) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::save;
+    options.title = "Read the drive to an image";
+    options.filters = {{"Drive image (IMG)", {"*.img"}},
+                       {"Virtual disks", {"*.vhd", "*.vhdx", "*.vmdk", "*.vdi", "*.qcow2"}},
+                       {"All files", {"*"}}};
+    options.file_name = path_to_utf8(path_from_utf8(chosen_.front()).filename()) + ".img";
+    ui::show_file_dialog(root_.context(), std::move(options),
+                         /// Reads the drive into the chosen file.
+                         [this](ui::FileDialogResult result) {
+                             if (result.status == ui::FileDialogStatus::failed) {
+                                 show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+                             }
+                             if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+                                 return;
+                             }
+                             start_read(result.paths.front());
+                         });
+}
+
+/// Reads on the worker thread, with the progress in the bar and in the job of the shell.
+void UsbPage::start_read(const std::filesystem::path& image) {
+    if (!can_read()) {
+        return;
+    }
+    const std::string device = chosen_.front();
+    const bool verify = verify_box_->checked();
+    read_result_.reset();
+    for (usize i = 0; i < drives_.size(); ++i) {
+        status_[i] = drives_[i].device == device ? "Reading" : "";
+    }
+    update_rows();
+    set_state(State::reading);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Reading");
+    /// Shows the progress of the read on the UI thread.
+    auto progress = [this, verify](f64 fraction) {
+        post_([this, verify, fraction] {
+            if (state_ != State::reading) {
+                return;
+            }
+            const std::string step = verify && fraction >= 0.8 ? "Verifying" : "Reading";
+            progress_->set_progress(static_cast<f32>(fraction));
+            progress_text_->set_text(step + " " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+            shell_.set_job("USB drive", step, static_cast<f32>(fraction));
+            root_.context().invalidate();
+        });
+    };
+    shell_.set_job("USB drive", "Starting", 0.0f);
+    run_worker(
+        /// Reads the drive, then shows the result on the UI thread.
+        [this, device, image, verify, progress] {
+            auto result = source_.read_usb(device, image, drive_image_format_of(image), verify, progress, &cancel_);
+            post_([this, result = std::move(result), image]() mutable { apply_read(std::move(result), image); });
+        });
+}
+
+/// Shows the size, the MD5 and the verify of the read.
+void UsbPage::apply_read(Result<DriveImageResult> result, const std::filesystem::path& image) {
+    shell_.set_job("", "", 0.0f);
+    set_state(State::idle);
+    for (auto& s : status_) {
+        s.clear();
+    }
+    update_rows();
+    if (!result.ok()) {
+        progress_text_->set_text("");
+        const bool cancelled = cancel_ && result.error().code == ErrorCode::conflict;
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The read was cancelled" : "The read failed", result.error().message);
+        return;
+    }
+    read_result_ = std::move(result).value();
+    progress_->set_progress(1.0f);
+    progress_text_->set_text("Done");
+    const std::string detail =
+        path_to_utf8(image.filename()) + ", " + format_size(read_result_->bytes) + ", MD5 " + read_result_->drive_md5;
+    const bool verify = !read_result_->image_md5.empty();
+    if (!verify || read_result_->verified) {
+        show_notice(ui::NoticeKind::success, verify ? "Read and verified" : "Read", detail);
+    } else {
+        show_notice(ui::NoticeKind::error, "The image is not the same as the drive",
+                    detail + ". MD5 of the image: " + read_result_->image_md5);
+    }
 }
 
 /// Asks for a layout and a repaint.

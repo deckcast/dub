@@ -25,8 +25,11 @@ dub_add_library(engine
     src/folder_scan.cpp
     src/emu_samples.cpp
     src/file_list.cpp
+    src/floppy_batch.cpp
+    src/floppy_drive.cpp
     src/floppy_image.cpp
     src/forensic_image.cpp
+    src/drive_image.cpp
     src/usb_write.cpp
     src/cue_sheet.cpp
     src/demo_disc.cpp
@@ -87,6 +90,8 @@ dub_add_library(engine
     tests/recover_browse_test.cpp
     tests/emu_samples_test.cpp
     tests/file_list_test.cpp
+    tests/floppy_batch_test.cpp
+    tests/floppy_drive_test.cpp
     tests/floppy_image_test.cpp
     tests/forensic_image_test.cpp
     tests/image_formats_test.cpp
@@ -94,6 +99,7 @@ dub_add_library(engine
     tests/data_session_test.cpp
     tests/drive_tools_test.cpp
     tests/folder_scan_test.cpp
+    tests/drive_image_test.cpp
     tests/usb_write_test.cpp
     tests/cue_sheet_test.cpp
     tests/disc_test.cpp

@@ -504,6 +504,18 @@ TEST(Options, Usb) {
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_TRUE(o.value().usb_split_wim);
     EXPECT_FALSE(parse_options({"usb", "live.iso", "--to", "/dev/sdb", "--mode", "bios"}).ok());
+    o = parse_options({"usb", "stick.vhdx", "--from", "/dev/sdc"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().usb_from, "/dev/sdc");
+    EXPECT_FALSE(o.value().usb_format.has_value());
+    o = parse_options({"usb", "stick.img", "--from", "/dev/sdc", "--format", "qcow2", "--no-verify"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().usb_format, DriveImageFormat::qcow2);
+    EXPECT_FALSE(o.value().usb_verify);
+    EXPECT_FALSE(parse_options({"usb", "--from", "/dev/sdc"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "a.img", "--from", "/dev/sdc", "--to", "/dev/sdb"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "a.img", "--to", "/dev/sdb", "--format", "vhd"}).ok());
+    EXPECT_FALSE(parse_options({"usb", "a.img", "--from", "/dev/sdc", "--format", "iso"}).ok());
     EXPECT_FALSE(parse_options({"usb", "rescue.img"}).ok());
     EXPECT_FALSE(parse_options({"usb", "--to", "/dev/sdb"}).ok());
     EXPECT_FALSE(parse_options({"burn", "a.iso", "--to", "/dev/sdb"}).ok());
@@ -788,6 +800,61 @@ TEST(Options, ParsesFloppy) {
     EXPECT_FALSE(parse_options({"floppy", "list"}).ok());
     EXPECT_FALSE(parse_options({"floppy", "new", "disk.ima", "extra"}).ok());
     EXPECT_FALSE(parse_options({"rip", "--replace"}).ok());
+}
+
+/// Reads the drive actions of the floppy command and their options.
+TEST(Options, ParsesFloppyDrive) {
+    auto r = parse_options({"floppy", "read", "disk.msa", "--port", "COM5", "--unit", "1", "--bus", "shugart",
+                            "--double-step", "--retries", "5", "--revs", "3"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().floppy_action, "read");
+    EXPECT_EQ(r.value().floppy_image, "disk.msa");
+    EXPECT_EQ(r.value().floppy_port, "COM5");
+    EXPECT_EQ(r.value().floppy_unit, 1U);
+    EXPECT_TRUE(r.value().floppy_shugart);
+    EXPECT_TRUE(r.value().floppy_double_step);
+    EXPECT_EQ(r.value().floppy_retries, 5);
+    EXPECT_EQ(r.value().floppy_revs, 3U);
+    EXPECT_FALSE(r.value().floppy_format_given);
+
+    auto w = parse_options({"floppy", "write", "track00.0.raw", "--no-verify", "--format", "720 KB"});
+    ASSERT_TRUE(w.ok()) << w.error().message;
+    EXPECT_FALSE(w.value().floppy_verify);
+    EXPECT_TRUE(w.value().floppy_format_given);
+    EXPECT_EQ(w.value().floppy_retries, -1);
+    EXPECT_TRUE(parse_options({"floppy", "adapters"}).ok());
+    auto d = parse_options({"floppy", "read", "disk.img", "--device", "/dev/sdc", "--stop-on-error"});
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_EQ(d.value().floppy_device, "/dev/sdc");
+    EXPECT_TRUE(d.value().floppy_stop_on_error);
+
+    EXPECT_FALSE(parse_options({"floppy", "read"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "b.ima"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "--bus", "apple"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "--unit", "4"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "read", "a.ima", "--retries", "x"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "adapters", "extra"}).ok());
+}
+
+/// Reads the batch action of the floppy command and its options.
+TEST(Options, ParsesFloppyBatch) {
+    auto r = parse_options({"floppy", "batch", "disks/disk###.img", "--device", "/dev/fd0", "--first", "7", "--count",
+                            "20", "--overwrite"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().floppy_action, "batch");
+    EXPECT_EQ(r.value().floppy_image, "disks/disk###.img");
+    EXPECT_EQ(r.value().floppy_first, 7U);
+    EXPECT_EQ(r.value().floppy_count, 20U);
+    EXPECT_TRUE(r.value().settings.overwrite);
+    auto d = parse_options({"floppy", "batch", "{label}.img"});
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_EQ(d.value().floppy_first, 1U);
+    EXPECT_EQ(d.value().floppy_count, 0U);
+
+    EXPECT_FALSE(parse_options({"floppy", "batch"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "b.img"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--first", "x"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--count", "123456"}).ok());
 }
 
 }  // namespace dc::dub::cli

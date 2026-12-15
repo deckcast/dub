@@ -7,19 +7,24 @@
 /// VFD, FLP, DSK or IMZ file. The page shows a folder of the image, injects files and folders, extracts them,
 /// deletes and renames them, makes folders, sets the label, and loads or saves the boot sector. Save writes the
 /// image as a file of sectors or as an IMZ file. dc::dub::FloppyImage does the work. A floppy image has at most a few
-/// MiB, so each action runs on the UI thread.
+/// MiB, so each action runs on the UI thread. The floppy drive row reads a disk into a new image and writes the image
+/// to a disk with a Greaseweazle adapter (dc::dub::floppy_drive.hpp); these jobs run on a worker thread.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "sacd_page.hpp"
 #include "shell.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace dc::dub::app {
@@ -29,9 +34,27 @@ class FloppyPage {
 public:
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    FloppyPage(ui::Root& root, Shell& shell, AppSettings& settings);
+    /// post runs a function on the UI thread.
+    FloppyPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
     FloppyPage(const FloppyPage&) = delete;
     FloppyPage& operator=(const FloppyPage&) = delete;
+    /// Stops a drive job and waits for it.
+    ~FloppyPage();
+
+    /// Lists the Greaseweazle adapters again.
+    void refresh_adapters();
+    /// Reads the disk in the drive into a new image on the worker thread. The format comes from the boot sector.
+    void start_read();
+    /// Writes the image to the disk in the drive on the worker thread, with a verify pass.
+    void start_write();
+    /// Asks the drive job to stop.
+    void cancel_drive();
+    /// Waits for the worker thread (tests).
+    void wait_for_worker();
+    /// Tells if a drive job runs.
+    [[nodiscard]] bool busy() const noexcept { return busy_; }
+    /// Gives the names in the adapter list: the first entry picks the first board.
+    [[nodiscard]] std::vector<std::string> adapter_names() const { return adapter_list_->options(); }
 
     /// Makes a new image of the format at the index of fs::floppy_formats(), with the label.
     void new_image(usize format, const std::string& label);
@@ -100,28 +123,46 @@ private:
     void choose_boot(bool load);
     /// Asks for a layout and a repaint.
     void relayout();
+    /// Gives the drive settings of the adapter list.
+    [[nodiscard]] FloppyDriveSettings drive_settings() const;
+    /// Marks a drive job as running or done, and enables the controls.
+    void set_busy(bool busy);
+    /// Starts a job on the worker thread.
+    void run_worker(std::function<void()> job);
 
     ui::Root& root_;
     Shell& shell_;
+    Poster post_;
     AppSettings& settings_;
-    std::optional<FloppyImage> image_;             ///< The open image.
-    std::string folder_{"/"};                      ///< The shown folder.
-    std::vector<fs::Entry> entries_;               ///< The entries of the shown folder, in the order of the rows.
-    std::shared_ptr<ui::StringTableModel> model_;  ///< The rows of the table.
-    ui::Dropdown* format_list_{nullptr};           ///< The format of a new image.
-    ui::TextField* label_field_{nullptr};          ///< The label of a new image, or the new label.
-    ui::Button* new_button_{nullptr};              ///< Makes a new image.
-    ui::Button* open_button_{nullptr};             ///< Opens an image file.
-    ui::Button* save_button_{nullptr};             ///< Saves to the open file.
-    ui::Button* save_as_button_{nullptr};          ///< Saves to another file.
-    std::vector<ui::Notice*> notices_;             ///< One notice for each kind.
-    ui::Label* status_label_{nullptr};             ///< The format, the label, the free space and the file.
-    ui::Label* folder_label_{nullptr};             ///< The shown folder.
-    ui::Button* up_button_{nullptr};               ///< Shows the folder above.
-    ui::Table* table_{nullptr};                    ///< The entries of the shown folder.
-    ui::TextField* name_field_{nullptr};           ///< The name for Rename, New folder and Set label.
-    std::vector<ui::Button*> image_buttons_;       ///< The buttons that need an open image.
-    std::vector<ui::Button*> selection_buttons_;   ///< The buttons that need a selection.
+    std::thread worker_;                             ///< The drive job.
+    std::atomic<bool> cancel_{false};                ///< Asks the drive job to stop.
+    bool busy_{false};                               ///< A drive job runs.
+    std::vector<fs::SerialPortInfo> adapters_;       ///< The adapters of the list, after the first entry.
+    std::vector<fs::RemovableDrive> system_drives_;  ///< The floppy drives of the system, after the adapters.
+    ui::CheckBox* stop_box_{nullptr};                ///< Stop on disk reading error.
+    ui::Dropdown* adapter_list_{nullptr};            ///< The adapter of the drive.
+    ui::Button* read_button_{nullptr};               ///< Reads the disk.
+    ui::Button* write_button_{nullptr};              ///< Writes the image to the disk.
+    ui::Button* cancel_button_{nullptr};             ///< Stops the drive job.
+    ui::Label* drive_label_{nullptr};                ///< The progress of the drive job.
+    std::optional<FloppyImage> image_;               ///< The open image.
+    std::string folder_{"/"};                        ///< The shown folder.
+    std::vector<fs::Entry> entries_;                 ///< The entries of the shown folder, in the order of the rows.
+    std::shared_ptr<ui::StringTableModel> model_;    ///< The rows of the table.
+    ui::Dropdown* format_list_{nullptr};             ///< The format of a new image.
+    ui::TextField* label_field_{nullptr};            ///< The label of a new image, or the new label.
+    ui::Button* new_button_{nullptr};                ///< Makes a new image.
+    ui::Button* open_button_{nullptr};               ///< Opens an image file.
+    ui::Button* save_button_{nullptr};               ///< Saves to the open file.
+    ui::Button* save_as_button_{nullptr};            ///< Saves to another file.
+    std::vector<ui::Notice*> notices_;               ///< One notice for each kind.
+    ui::Label* status_label_{nullptr};               ///< The format, the label, the free space and the file.
+    ui::Label* folder_label_{nullptr};               ///< The shown folder.
+    ui::Button* up_button_{nullptr};                 ///< Shows the folder above.
+    ui::Table* table_{nullptr};                      ///< The entries of the shown folder.
+    ui::TextField* name_field_{nullptr};             ///< The name for Rename, New folder and Set label.
+    std::vector<ui::Button*> image_buttons_;         ///< The buttons that need an open image.
+    std::vector<ui::Button*> selection_buttons_;     ///< The buttons that need a selection.
 };
 
 }  // namespace dc::dub::app

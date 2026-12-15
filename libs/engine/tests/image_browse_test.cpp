@@ -1356,5 +1356,41 @@ TEST(ImageBrowser, OpensAnEmuE4Volume) {
     EXPECT_EQ(read_file(dir.path() / "out" / "Strings" / "Violins.E4B"), bank);
 }
 
+/// Opens a CP/M disk of the Amstrad CPC data format (a plain image file) with a file of user 0 and a file of user 4.
+TEST(ImageBrowser, OpensACpmDisk) {
+    TestDir dir;
+    std::vector<u8> img(40 * 9 * 512, 0xE5);
+    const auto text = pattern(256, 4);
+    const auto game = pattern(128, 6);
+    /// Writes a directory entry of one block.
+    const auto entry = [&img](usize index, u8 user, const char* name, u8 records, u8 block) {
+        u8* e = img.data() + index * 32;
+        std::fill(e, e + 32, u8{0});
+        e[0] = user;
+        std::copy_n(name, 11, e + 1);
+        e[15] = records;
+        e[16] = block;
+    };
+    entry(0, 0, "HELLO   TXT", 2, 2);
+    entry(1, 4, "GAME    BAS", 1, 3);
+    std::copy(text.begin(), text.end(), img.begin() + 2 * 1024);
+    std::copy(game.begin(), game.end(), img.begin() + 3 * 1024);
+    write_bytes(dir.path() / "cpc.img", img);
+    auto browser = open_image_browser(dir.path() / "cpc.img");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::cpm);
+    EXPECT_STREQ(to_string(b.info().file_system), "CP/M");
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    ASSERT_EQ(top.value().size(), 2U);
+    EXPECT_EQ(top.value()[0].name, "USER 4");
+    EXPECT_EQ(top.value()[1].name, "HELLO.TXT");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(read_file(dir.path() / "out" / "HELLO.TXT"), text);
+    EXPECT_EQ(read_file(dir.path() / "out" / "USER 4" / "GAME.BAS"), game);
+}
+
 }  // namespace
 }  // namespace dc::dub

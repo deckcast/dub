@@ -57,6 +57,8 @@ struct UsbImageFacts {
     bool bios_loader{false};               ///< The root folder has bootmgr, so a uefi drive also boots with BIOS.
     std::vector<std::string> large_files;  ///< The files of 4 GiB or more.
     usize wim_parts{0};  ///< The .swm parts of sources/install.wim in uefi mode, or 0 when the large files go to NTFS.
+    std::string virtual_disk;  ///< The format of a virtual disk image (for example "VHD"), else empty. bytes is
+                               ///< then the size of the disk, and the image is written as it is (its sectors).
 
     /// Gives the mode that fits the image: as_is for a hybrid image or an image without a volume of files, and uefi
     /// for an ISO with a UEFI boot file and no partition table.
@@ -122,7 +124,9 @@ struct UsbWriteResult {
 /// in the order of the writes. uefi mode fails with invalid_argument for an image without an ISO 9660 or UDF
 /// volume and for a drive that is too small for FAT32 or for the files.
 ///
-/// In as_is mode, it writes the image to each drive from byte 0, in parts of 4 MiB: each part goes to each drive in
+/// In as_is mode, it writes the image to each drive from byte 0, in parts of 4 MiB. A virtual disk (VHD, VHDX, VMDK,
+/// VDI or QCOW2, also differencing) is written as its sectors; a disk that is larger than the smallest drive is cut
+/// to the drive when the bytes after it are zeros (a VHD rounds up to its geometry). Each part goes to each drive in
 /// turn, so the image is read one time. The last part gets zeros to a whole sector. A drive that fails is noted in its
 /// result and the others continue. Then each drive writes its cache, and with verify, each drive is read again
 /// and compared with the image (MD5 and the first difference). The progress gives 0 to 1. It fails with

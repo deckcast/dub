@@ -123,6 +123,44 @@ TEST(UsbPage, WritesAndVerifies) {
     EXPECT_NE(page.notice_text().find("Written and verified: 2 drives"), std::string::npos) << page.notice_text();
 }
 
+/// Writes an image to the memory card, reads the card to a VHD file, and writes the VHD file to the USB stick.
+TEST(UsbPage, ReadsADriveToAVirtualDisk) {
+    Fixture f;
+    UsbPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.set_image(f.image(1024 * 1024 + 300));
+    f.settle(page);
+    page.choose_drives({"demo-usb-2"});
+    page.start_write();
+    f.settle(page);
+    ASSERT_TRUE(page.last_result().has_value() && page.last_result()->ok());
+
+    page.choose_drives({"demo-usb-1", "demo-usb-2"});
+    EXPECT_FALSE(page.can_read());
+    page.choose_drives({"demo-usb-2"});
+    ASSERT_TRUE(page.can_read());
+    const auto vhd = f.dir.path() / "card.vhd";
+    page.start_read(vhd);
+    EXPECT_EQ(page.state(), UsbPage::State::reading);
+    f.settle(page);
+    EXPECT_EQ(page.state(), UsbPage::State::idle);
+    ASSERT_TRUE(page.last_read().has_value()) << page.notice_text();
+    EXPECT_TRUE(page.last_read()->verified);
+    EXPECT_EQ(page.last_read()->bytes, u64{8} << 20U);
+    EXPECT_NE(page.notice_text().find("Read and verified"), std::string::npos) << page.notice_text();
+
+    page.set_image(vhd);
+    f.settle(page);
+    ASSERT_TRUE(page.facts().has_value());
+    EXPECT_EQ(page.facts()->virtual_disk, "VHD");
+    page.choose_drives({"demo-usb-1"});
+    page.start_write();
+    f.settle(page);
+    ASSERT_TRUE(page.last_result().has_value()) << page.notice_text();
+    EXPECT_TRUE(page.last_result()->ok());
+    // A VHD rounds its size up to its geometry, so the written image can end with some more zeros.
+    EXPECT_GE(page.last_result()->image_bytes, u64{8} << 20U);
+}
+
 /// An image larger than a drive fails before the write, and no verify gives "Written".
 TEST(UsbPage, TooLargeAndNoVerify) {
     Fixture f;

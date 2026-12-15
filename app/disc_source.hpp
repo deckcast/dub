@@ -19,6 +19,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disc_verify.hpp>
+#include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_burn.hpp>
@@ -155,6 +156,11 @@ public:
                                                            const UsbWriteSettings& settings,
                                                            const std::function<void(f64)>& progress,
                                                            const std::atomic<bool>* cancel) = 0;
+    /// Reads a whole removable drive into an image file. See read_drive_device().
+    [[nodiscard]] virtual Result<DriveImageResult> read_usb(const std::string& device,
+                                                            const std::filesystem::path& image, DriveImageFormat format,
+                                                            bool verify, const std::function<void(f64)>& progress,
+                                                            const std::atomic<bool>* cancel) = 0;
 };
 
 /// Makes the cover of the demo album: a PNG image of 320 by 320 pixels.

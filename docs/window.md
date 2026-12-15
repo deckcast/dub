@@ -154,7 +154,7 @@ A disc image (`.ccd`, `.mds`, `.nrg`, `.cdi`, `.dmg`, `.toast`, `.cdr`, or a CUE
 ## Write an image to a USB drive
 
 1. Click **Burn**, then **USB drive**. The table shows the USB drives and memory cards: the device, the model, the bus, the size and the mounted volumes. The drive of the system is never in the table. Click **Refresh** after you connect a drive.
-2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image). The line next to the mode list gives the facts of the image: the volume, the files, the partition table, the UEFI boot file and the BIOS boot file. Dub selects the mode that fits the image:
+2. Click **Browse...** and select the image file (`.iso`, `.img` or another raw image, or a virtual disk: `.vhd`, `.vhdx`, `.vmdk`, `.vdi` or `.qcow2`). Dub writes the sectors of a virtual disk. The line next to the mode list gives the facts of the image: the volume, the files, the partition table, the UEFI boot file and the BIOS boot file. Dub selects the mode that fits the image:
    - **As it is** writes the image from the first sector. Use it for a hybrid ISO (most Linux ISOs) and for a drive image.
    - **Bootable copy for UEFI (FAT32)** makes a FAT32 partition and copies the files of the ISO to it. Dub reads the files from UDF when the ISO has UDF (as a Windows ISO does), else from ISO 9660. A computer with UEFI starts the drive. FAT32 cannot keep a file of 4 GiB or more. When the ISO has one, Dub tells you. For `sources/install.wim` of a Windows ISO, Dub splits it into parts (`install.swm`, `install2.swm`, ...) on the FAT32 partition, and Windows Setup reads the parts. For other files, Dub makes two partitions: a FAT32 boot partition with the files that boot, and an NTFS partition with all the files. When the ISO has `bootmgr` (a Windows ISO), the drive also starts a computer with BIOS (legacy boot). The facts line then shows **BIOS boot file bootmgr**.
 3. Select the drives to write. Ctrl+click (Command+click on macOS) selects more than one drive.
@@ -162,6 +162,14 @@ A disc image (`.ccd`, `.mds`, `.nrg`, `.cdi`, `.dmg`, `.toast`, `.cdr`, or a CUE
 5. Click **Write**. Dub shows each drive and its volumes and asks you again, because the write removes all data on the drives. Click **Write to the drive**.
 
 In the mode **As it is**, Dub writes the image from the first sector to all selected drives at the same time. In the UEFI mode, Dub makes each drive in turn and reads each file back. The **Status** column shows the result of each drive, and the notice gives the size and the MD5 of the image. **Cancel** gives a drive that you cannot use until you write it again. See [cli.md](cli.md#usb-drives).
+
+### Read a drive to an image
+
+1. Click **Burn**, then **USB drive**, and select one drive in the table.
+2. Click **Read to image...** and type the name of the image file. The extension gives the format: `.img` (the sectors as they are), `.vhd` (a dynamic VHD), `.vhdx`, `.vmdk`, `.vdi` or `.qcow2`. A virtual disk keeps only the parts of the drive that are not zeros.
+3. With **Verify each drive after the write** on, Dub opens the new image again and compares its MD5 with the MD5 of the drive. The notice gives the size and the MD5.
+
+To restore the image, select it with **Browse...** and write it to a drive as in the steps above.
 
 ## Copy an audio CD
 
@@ -237,12 +245,13 @@ When you add only checksum files, the page checks them. The table shows each lin
 ## Make or change a floppy image
 
 1. Click **Create**, then **Floppy**.
-2. To make a new image, select the format and type a label, then click **New**. To change an image file, click **Open...** and select an IMA, IMG, VFD, FLP, DSK or IMZ file.
+2. To make a new image, select the format and type a label, then click **New**. To change an image file, click **Open...** and select an IMA, IMG, VFD, FLP, DSK, ST, MSA, IMZ, SCP, D88 or FDI file, or a track file of a KryoFlux dump (`trackCC.H.raw`).
 3. The table shows a folder of the image. Double-click a folder to open it. **Up** shows the folder above. The line above the table gives the format, FAT12 or FAT16, the free space, the label and the file.
 4. **Inject files...** and **Inject folder...** copy files and folders of the computer into the shown folder. **Extract...** copies the selected files and folders into a folder of the computer. **Delete** deletes the selected files, and folders with their contents.
 5. Type a name in **Name**, then click **Rename** (the selected file or folder), **New folder** or **Set label**.
 6. **Load boot sector...** puts the boot code of a 512-byte file in the boot sector and keeps the BIOS parameter block. **Save boot sector...** writes the boot sector to a file.
-7. Click **Save** to write the changes to the file, or **Save as...** to write another file. The extension `.imz` writes an IMZ file (a ZIP file with one image); the other extensions write the sectors.
+7. Click **Save** to write the changes to the file, or **Save as...** to write another file. The extension `.imz` writes an IMZ file (a ZIP file with one image), `.msa` writes an Atari ST MSA file, `.scp` writes an SCP flux image, and `.d88` or `.fdi` writes a PC-98 image. A name of the form `trackCC.H.raw` (for example `track00.0.raw`) writes a KryoFlux dump: one file for each track side, in the folder of the name. The other extensions write the sectors.
+8. To use a floppy drive on a Greaseweazle USB adapter, select the adapter in the **Floppy drive** row (**Refresh** lists the adapters again). **Read disk** reads the disk in drive A into a new image; Dub finds the format from the boot sector, tries bad tracks again, and gives the bad sectors in the notice. Then save the image. **Write to disk** writes the open image to the disk in drive A and reads each track back to verify it. **Cancel** stops the job after the current track. The list also has the floppy drives of the system that have a disk (a USB floppy drive or a built-in drive): Dub reads and writes them one track at a time and names each bad sector. With **Stop on disk reading error**, the job stops at the first sector that stays bad.
 
 The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy-images)).
 

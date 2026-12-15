@@ -144,7 +144,8 @@ std::string usage() {
            "  verify CUE     Compare the disc in the drive with a CUE sheet, sector by sector, with MD5\n"
            "  media          Show the writable disc: blank, appendable or closed, CD-R or CD-RW, free space\n"
            "  erase          Erase the CD-RW in the drive\n"
-           "  usb [IMAGE]    List the USB drives, or write an image to the USB drives of --to\n"
+           "  usb [IMAGE]    List the USB drives, write an image to the USB drives of --to, or read\n"
+           "                 the drive of --from into an image\n"
            "  scan FOLDER    Examine a folder: DVD-Video, DVD-Audio, Blu-ray, a CD image, audio, video or data,\n"
            "                 and the tasks that agree with it\n"
            "  drive [TOOL [VALUE]]  Run a drive tool (default: info). TOOL is info, lock, unlock, rezero,\n"
@@ -182,6 +183,9 @@ std::string usage() {
            "                 delete PATH..., rename PATH NAME, mkdir PATH..., label [TEXT],\n"
            "                 boot-load FILE, boot-save FILE and save OUTPUT (for example IMA to IMZ).\n"
            "                 \"floppy formats\" lists the formats of --format (default: \"1.44 MB\")\n"
+           "                 read and write use a drive (--port, --device); \"floppy batch PATTERN\" reads\n"
+           "                 many disks into files named by PATTERN (# is the number, {label} the label;\n"
+           "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -290,8 +294,11 @@ std::string usage() {
            "                       when the ISO has a file of 4 GiB or more other than sources/install.wim)\n"
            "  --split-wim          uefi mode: split sources/install.wim into .swm parts even when it is\n"
            "                       smaller than 4 GiB (always done when it is 4 GiB or more)\n"
-           "  --no-verify          Do not read each drive again after the write\n"
+           "  --no-verify          Do not read each drive again after the write (or the image after a read)\n"
            "  --yes                Do not ask before the write\n"
+           "  --from DEV           Read the whole drive into IMAGE instead of a write\n"
+           "  --format F           The format of a read: raw, vhd-fixed, vhd-dynamic, vhdx, vmdk, vdi or\n"
+           "                       qcow2 (default: from the extension of IMAGE; .vhd is vhd-dynamic)\n"
            "\n"
            "Options of files and extract (extract also takes --out and --quiet):\n"
            "  --session N          Open the file system of session N (default: the last data session)\n"
@@ -546,16 +553,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.command = Command::samples;
         } else if (c == "floppy") {
             o.command = Command::floppy;
-            static constexpr std::array<std::string_view, 13> kActions{
-                "formats", "new",   "list",      "add",       "extract", "delete", "rename",
-                "mkdir",   "label", "boot-load", "boot-save", "save",    "info"};
+            static constexpr std::array<std::string_view, 17> kActions{
+                "formats",   "new",       "list", "add",  "extract", "delete", "rename", "mkdir",   "label",
+                "boot-load", "boot-save", "save", "info", "read",    "write",  "batch",  "adapters"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(ErrorCode::invalid_argument,
                             "floppy takes formats, new, info, list, add, extract, delete, rename, mkdir, label, "
-                            "boot-load, boot-save or save");
+                            "boot-load, boot-save, save, read, write, batch or adapters");
             }
             o.floppy_action = args[1];
-            if (o.floppy_action != "formats") {
+            if (o.floppy_action != "formats" && o.floppy_action != "adapters") {
                 if (args.size() < 3 || args[2].starts_with("-")) {
                     return fail(ErrorCode::invalid_argument, "floppy " + o.floppy_action + " needs the image file");
                 }
@@ -617,18 +624,20 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         }
         if (o.command == Command::floppy) {
-            for (i = o.floppy_action == "formats" ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+            const bool no_image = o.floppy_action == "formats" || o.floppy_action == "adapters";
+            for (i = no_image ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.floppy_args.push_back(args[i]);
             }
             const auto& act = o.floppy_action;
             const usize n = o.floppy_args.size();
-            const bool good = act == "formats" || act == "new" || act == "info"           ? n == 0
-                              : act == "list"                                             ? n <= 1
-                              : act == "rename"                                           ? n == 2
-                              : act == "label"                                            ? n <= 1
-                              : act == "boot-load" || act == "boot-save" || act == "save" ? n == 1
-                              : act == "extract"                                          ? true
-                                                                                          : n >= 1;
+            const bool good =
+                no_image || act == "new" || act == "info" || act == "read" || act == "write" || act == "batch" ? n == 0
+                : act == "list"                                                                                ? n <= 1
+                : act == "rename"                                                                              ? n == 2
+                : act == "label"                                                                               ? n <= 1
+                : act == "boot-load" || act == "boot-save" || act == "save"                                    ? n == 1
+                : act == "extract"                                                                             ? true
+                                                                                                               : n >= 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
             }
@@ -706,6 +715,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
 
     for (; i < args.size(); ++i) {
         const std::string& a = args[i];
+        bool known = true;
         if (a == "--help" || a == "-h") {
             o.command = Command::help;
         } else if (a == "--version") {
@@ -718,14 +728,92 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.drive = v.value();
+        } else if (a == "--from" && o.command == Command::usb) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.usb_from = v.value();
+        } else if (a == "--format" && o.command == Command::usb) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto format = parse_drive_image_format(v.value());
+            if (!format.ok()) {
+                return format.error();
+            }
+            o.usb_format = format.value();
         } else if (o.command == Command::floppy && (a == "--format" || a == "--label" || a == "--to")) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
             }
             (a == "--format" ? o.floppy_format : a == "--label" ? o.floppy_label : o.floppy_to) = v.value();
+            o.floppy_format_given = o.floppy_format_given || a == "--format";
         } else if (a == "--replace" && o.command == Command::floppy) {
             o.floppy_replace = true;
+        } else if (o.command == Command::floppy && a == "--device") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.floppy_device = v.value();
+        } else if (o.command == Command::floppy && a == "--stop-on-error") {
+            o.floppy_stop_on_error = true;
+        } else if (o.command == Command::floppy && a == "--port") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.floppy_port = v.value();
+        } else if (o.command == Command::floppy && a == "--bus") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (v.value() != "ibm" && v.value() != "shugart") {
+                return fail(ErrorCode::invalid_argument, "--bus takes ibm or shugart");
+            }
+            o.floppy_shugart = v.value() == "shugart";
+        } else if (o.command == Command::floppy && (a == "--unit" || a == "--retries" || a == "--revs")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const std::string& t = v.value();
+            if (t.empty() || t.size() > 2 ||
+                !std::all_of(t.begin(), t.end(),  /// Tells if a character is a digit.
+                             [](char c) { return c >= '0' && c <= '9'; })) {
+                return fail(ErrorCode::invalid_argument, a + " takes a number from 0 to 99");
+            }
+            const auto n = static_cast<u32>(std::stoul(t));
+            if (a == "--unit") {
+                if (n > 3) {
+                    return fail(ErrorCode::invalid_argument, "--unit takes 0 to 3");
+                }
+                o.floppy_unit = n;
+            } else if (a == "--retries") {
+                o.floppy_retries = static_cast<s32>(n);
+            } else {
+                o.floppy_revs = std::max<u32>(n, 1);
+            }
+        } else if (o.command == Command::floppy && (a == "--first" || a == "--count")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const std::string& t = v.value();
+            if (t.empty() || t.size() > 5 ||
+                !std::all_of(t.begin(), t.end(),  /// Tells if a character is a digit.
+                             [](char c) { return c >= '0' && c <= '9'; })) {
+                return fail(ErrorCode::invalid_argument, a + " takes a number from 0 to 99999");
+            }
+            (a == "--first" ? o.floppy_first : o.floppy_count) = static_cast<u32>(std::stoul(t));
+        } else if (o.command == Command::floppy && a == "--double-step") {
+            o.floppy_double_step = true;
+        } else if (o.command == Command::floppy && a == "--no-verify") {
+            o.floppy_verify = false;
         } else if (a == "--out") {
             auto v = value(a);
             if (!v.ok()) {
@@ -1172,7 +1260,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "Unknown format: " + v.value());
             }
             o.settings.codec = *f;
-        } else if (a == "--level") {
+        } else {
+            known = false;
+        }
+        if (known) {
+            continue;
+        }
+        // The options are in two chains of else-if: one long chain is too deeply nested for MSVC (C1061).
+        if (a == "--level") {
             auto n = number(a, 0, 12);
             if (!n.ok()) {
                 return n.error();
@@ -1499,7 +1594,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         o.photo_cd_make.output = o.settings.output_dir / o.photo_cd_name;
         o.photo_cd_make.overwrite = o.settings.overwrite;
     }
-    if (o.command == Command::usb && o.usb_image.empty() != o.usb_targets.empty()) {
+    if (o.command == Command::usb && !o.usb_from.empty()) {
+        if (o.usb_image.empty() || !o.usb_targets.empty() || o.usb_mode) {
+            return fail(ErrorCode::invalid_argument, "usb --from needs the image to write, and no --to or --mode");
+        }
+    } else if (o.command == Command::usb && o.usb_format) {
+        return fail(ErrorCode::invalid_argument, "usb --format needs --from");
+    } else if (o.command == Command::usb && o.usb_image.empty() != o.usb_targets.empty()) {
         return fail(ErrorCode::invalid_argument, o.usb_image.empty() ? "usb --to needs the image to write"
                                                                      : "usb IMAGE needs one or more --to drives");
     }

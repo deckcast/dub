@@ -20,11 +20,14 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_read.hpp>
+#include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/floppy_batch.hpp>
+#include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/forensic_image.hpp>
@@ -53,8 +56,10 @@
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1297,7 +1302,49 @@ int run_drive(const dub::cli::Options& o) {
     return 0;
 }
 
-/// Lists the USB drives, or writes the image to the drives of --to after a question, and verifies them.
+/// Gives the progress function of a drive job on stderr, or an empty function with --quiet.
+std::function<void(f64)> drive_job_progress(const dub::cli::Options& o, const char* verb) {
+    if (o.quiet) {
+        return {};
+    }
+    return  /// Writes the percent of the job.
+        [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
+}
+
+/// Reads the drive of --from into the image (usb IMAGE --from DEV).
+int run_usb_read(const dub::cli::Options& o, const std::vector<dc::fs::RemovableDrive>& drives) {
+    const bool listed =
+        std::any_of(drives.begin(), drives.end(),
+                    /// Tells if the drive is the one of --from.
+                    [&o](const auto& d) { return d.device == o.usb_from || "/dev/" + d.device == o.usb_from; });
+    if (!listed) {
+        note("deckcast-dub-cli: " + o.usb_from + " is not a USB drive or memory card. Run 'deckcast-dub-cli usb'");
+        return 1;
+    }
+    const auto format = o.usb_format.value_or(dub::drive_image_format_of(o.usb_image));
+    std::signal(SIGINT, on_interrupt);
+    auto result = dub::read_drive_device(o.usb_from, o.usb_image, format, o.usb_verify,
+                                         drive_job_progress(o, "Reading"), &g_cancel);
+    if (!o.quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return 1;
+    }
+    const auto& r = result.value();
+    std::printf("Drive: %s, %llu bytes, MD5 %s\n", o.usb_from.c_str(), static_cast<unsigned long long>(r.bytes),
+                r.drive_md5.c_str());
+    const std::string check = !o.usb_verify ? std::string()
+                              : r.verified  ? std::string(", verified")
+                                            : ", VERIFY FAILED (MD5 " + r.image_md5 + ")";
+    std::printf("Image: %s, %s%s\n", dc::path_to_utf8(o.usb_image).c_str(), dub::drive_image_format_name(format),
+                check.c_str());
+    return !o.usb_verify || r.verified ? 0 : 2;
+}
+
+/// Lists the USB drives, writes the image to the drives of --to after a question and verifies them, or reads the
+/// drive of --from into the image.
 int run_usb(const dub::cli::Options& o) {
     const auto drives = dc::fs::list_removable_drives();
     if (o.usb_image.empty()) {
@@ -1308,6 +1355,9 @@ int run_usb(const dub::cli::Options& o) {
             std::printf("%s\n", dub::describe_removable_drive(d).c_str());
         }
         return 0;
+    }
+    if (!o.usb_from.empty()) {
+        return run_usb_read(o, drives);
     }
     for (const auto& target : o.usb_targets) {
         const bool listed = std::any_of(drives.begin(), drives.end(), [&](const auto& d) {
@@ -2089,6 +2139,151 @@ void print_floppy_folder(const std::vector<dc::fs::Entry>& entries) {
     }
 }
 
+/// Gives the drive settings of the floppy options.
+dub::FloppyDriveSettings floppy_drive_settings(const dub::cli::Options& o) {
+    dub::FloppyDriveSettings settings;
+    settings.port = o.floppy_port;
+    settings.device = o.floppy_device;
+    settings.stop_on_error = o.floppy_stop_on_error;
+    if (o.floppy_format_given) {
+        settings.format = o.floppy_format;
+    }
+    settings.drive.bus = o.floppy_shugart ? dc::fs::FloppyBus::shugart : dc::fs::FloppyBus::ibm_pc;
+    settings.drive.unit = static_cast<dc::u8>(o.floppy_unit);
+    settings.drive.double_step = o.floppy_double_step;
+    settings.revolutions = o.floppy_revs;
+    settings.verify = o.floppy_verify;
+    if (o.floppy_retries >= 0) {
+        settings.retries = static_cast<dc::u32>(o.floppy_retries);
+    } else if (o.floppy_action == "write") {
+        settings.retries = 2;
+    }
+    return settings;
+}
+
+/// Reads a disk into an image file or writes an image file to a disk with a Greaseweazle adapter. It gives 2 when
+/// sectors stay bad.
+int run_floppy_drive(const dub::cli::Options& o) {
+    const auto settings = floppy_drive_settings(o);
+    const auto kind = dub::floppy_file_kind(o.floppy_image);
+    /// Shows the track side that the drive works on.
+    const auto progress = [&o](dc::u32 cylinder, dc::u32 head) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\rCylinder %2u, head %u", unsigned{cylinder}, unsigned{head});
+            std::fflush(stderr);
+        }
+    };
+    /// Ends the progress line and prints the bad sectors. It gives the exit code.
+    const auto finish = [&o](const dc::fs::FloppyReport& report) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        for (const auto& line : dub::describe_bad_sectors(report)) {
+            note(line);
+        }
+        return report.bad.empty() ? 0 : 2;
+    };
+    if (o.floppy_action == "read") {
+        std::error_code ec;
+        if (std::filesystem::exists(o.floppy_image, ec) && !o.settings.overwrite) {
+            note("deckcast-dub-cli: " + dc::path_to_utf8(o.floppy_image) + " is there already (use --overwrite)");
+            return 2;
+        }
+        auto read = dub::read_floppy_drive(settings, progress);
+        if (!read.ok()) {
+            note("deckcast-dub-cli: " + read.error().message);
+            return read.error().code == dc::ErrorCode::conflict ? 2 : 1;
+        }
+        const int code = finish(read.value().report);
+        auto image = dub::FloppyImage::from_sectors(read.value().report.image, o.floppy_image);
+        dc::Result<void> saved;
+        if (image.ok()) {
+            saved = image.value().save(o.floppy_image);
+        } else if (kind == dub::FloppyFileKind::sectors) {
+            // A disk without a FAT volume (for example an Ensoniq disk) is saved as its sectors.
+            std::ofstream out(o.floppy_image, std::ios::binary | std::ios::trunc);
+            const auto& bytes = read.value().report.image;
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            saved = out ? dc::Result<void>{} : dc::fail(dc::ErrorCode::io, "Cannot write the image file");
+        } else {
+            saved = image.error();
+        }
+        if (!saved.ok()) {
+            note("deckcast-dub-cli: " + saved.error().message);
+            return 1;
+        }
+        if (!o.quiet) {
+            note(dc::path_to_utf8(o.floppy_image) + ": " + std::string(read.value().format->name) + ", " +
+                 std::to_string(read.value().report.bad.size()) + " bad sectors");
+        }
+        return code;
+    }
+    std::vector<dc::u8> bytes;
+    auto opened = dub::FloppyImage::open(o.floppy_image);
+    if (opened.ok()) {
+        bytes = opened.value().bytes();
+    } else if (kind == dub::FloppyFileKind::sectors) {
+        std::ifstream in(o.floppy_image, std::ios::binary);
+        if (!in) {
+            note("deckcast-dub-cli: Cannot open " + dc::path_to_utf8(o.floppy_image));
+            return 1;
+        }
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    } else {
+        note("deckcast-dub-cli: " + opened.error().message);
+        return 1;
+    }
+    auto written = dub::write_floppy_drive(settings, bytes, progress);
+    if (!written.ok()) {
+        note("deckcast-dub-cli: " + written.error().message);
+        return written.error().code == dc::ErrorCode::conflict ? 2 : 1;
+    }
+    return finish(written.value());
+}
+
+/// Reads many disks into image files with names from the pattern. Before each disk it asks the user to put the disk
+/// in the drive. It gives 2 when a disk was not saved or has bad sectors.
+int run_floppy_batch(const dub::cli::Options& o) {
+    dub::FloppyBatchSettings settings;
+    settings.drive = floppy_drive_settings(o);
+    settings.pattern = o.floppy_image;
+    settings.first = o.floppy_first;
+    settings.count = o.floppy_count;
+    settings.overwrite = o.settings.overwrite;
+    bool all_good = true;
+    /// Asks for the next disk and waits for Enter. "q" or the end of the input stops the batch.
+    const auto next = [](dc::u32 number) {
+        std::fprintf(stderr, "Put disk %u in the drive and press Enter (q to stop): ", unsigned{number});
+        std::fflush(stderr);
+        const auto answer = read_answer();
+        if (answer.empty() && std::feof(stdin)) {
+            return false;
+        }
+        return answer != "q" && answer != "Q";
+    };
+    /// Prints the result of one disk.
+    const auto done = [&o, &all_good](const dub::FloppyBatchDisk& disk) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        all_good = all_good && disk.ok();
+        note(dub::describe_batch_disk(disk));
+    };
+    /// Shows the track side that the drive works on.
+    const auto progress = [&o](dc::u32 cylinder, dc::u32 head) {
+        if (!o.quiet) {
+            std::fprintf(stderr, "\rCylinder %2u, head %u", unsigned{cylinder}, unsigned{head});
+            std::fflush(stderr);
+        }
+    };
+    auto result = dub::run_floppy_batch(settings, next, done, progress);
+    if (!result.ok()) {
+        note("deckcast-dub-cli: " + result.error().message);
+        return result.error().code == dc::ErrorCode::conflict ? 2 : 1;
+    }
+    return all_good ? 0 : 2;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2105,6 +2300,21 @@ int run_floppy(const dub::cli::Options& o) {
         note("deckcast-dub-cli: " + e.message);
         return e.code == dc::ErrorCode::conflict ? 2 : 1;
     };
+    if (act == "adapters") {
+        for (const auto& port : dub::list_floppy_adapters()) {
+            std::printf("%s%s%s\n", port.path.c_str(), port.description.empty() ? "" : "  ", port.description.c_str());
+        }
+        for (const auto& drive : dub::list_system_floppy_drives()) {
+            std::printf("%s  floppy drive (--device)\n", dub::describe_removable_drive(drive).c_str());
+        }
+        return 0;
+    }
+    if (act == "read" || act == "write") {
+        return run_floppy_drive(o);
+    }
+    if (act == "batch") {
+        return run_floppy_batch(o);
+    }
     std::optional<dub::FloppyImage> image;
     if (act == "new") {
         std::error_code ec;

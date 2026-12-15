@@ -6,13 +6,18 @@
 
 #include <gtest/gtest.h>
 
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "app_settings.hpp"
 #include "floppy_page.hpp"
+#include "greaseweazle_emulator.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
 
@@ -36,12 +41,46 @@ usize format_index(std::string_view name) {
     return formats.size();
 }
 
+/// A queue of posted functions that the test runs on its own thread, as the event loop does.
+class PostQueue {
+public:
+    /// Gives the post function of the queue.
+    Poster poster() {
+        /// Adds a function to the queue.
+        return [this](std::function<void()> fn) {
+            const std::lock_guard lock(mutex_);
+            queue_.push_back(std::move(fn));
+        };
+    }
+
+    /// Runs the posted functions until the queue is empty.
+    void drain() {
+        for (;;) {
+            std::function<void()> fn;
+            {
+                const std::lock_guard lock(mutex_);
+                if (queue_.empty()) {
+                    return;
+                }
+                fn = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            fn();
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    std::deque<std::function<void()>> queue_;
+};
+
 /// The window parts that the page needs.
 struct Fixture {
     test::TestDir dir;
     ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
     Shell shell{root, {}, true};
     AppSettings settings;
+    PostQueue posts;
 };
 
 /// Makes an image, injects a tree, opens folders, renames, deletes, saves as IMZ and opens the file again.
@@ -50,7 +89,7 @@ TEST(FloppyPage, MakesChangesAndSavesAnImage) {
     put(f.dir.path() / "Kit" / "Kick drum.raw", 2000);
     put(f.dir.path() / "Kit" / "Snares" / "SN1.RAW", 900);
     put(f.dir.path() / "readme.txt", 10);
-    FloppyPage page(f.root, f.shell, f.settings);
+    FloppyPage page(f.root, f.shell, f.posts.poster(), f.settings);
     EXPECT_FALSE(page.image().has_value());
 
     page.new_image(format_index("720 KB"), "SOUNDS");
@@ -87,7 +126,7 @@ TEST(FloppyPage, MakesChangesAndSavesAnImage) {
     EXPECT_NE(page.notice_text().find("Saved"), std::string::npos);
     EXPECT_FALSE(page.image()->changed());
 
-    FloppyPage other(f.root, f.shell, f.settings);
+    FloppyPage other(f.root, f.shell, f.posts.poster(), f.settings);
     other.open_image(file);
     ASSERT_TRUE(other.image().has_value());
     EXPECT_EQ(other.image()->bytes(), page.image()->bytes());
@@ -98,7 +137,7 @@ TEST(FloppyPage, MakesChangesAndSavesAnImage) {
 TEST(FloppyPage, ShowsErrorsAndHandlesTheBootSector) {
     Fixture f;
     put(f.dir.path() / "bad.img", 1000);
-    FloppyPage page(f.root, f.shell, f.settings);
+    FloppyPage page(f.root, f.shell, f.posts.poster(), f.settings);
     page.open_image(f.dir.path() / "bad.img");
     EXPECT_FALSE(page.image().has_value());
     EXPECT_NE(page.notice_text().find("could not be opened"), std::string::npos);
@@ -113,6 +152,45 @@ TEST(FloppyPage, ShowsErrorsAndHandlesTheBootSector) {
     EXPECT_EQ(page.image()->bytes()[200], 0x90);
     page.save_boot_sector(f.dir.path() / "saved.bin");
     EXPECT_EQ(std::filesystem::file_size(f.dir.path() / "saved.bin"), 512U);
+}
+
+/// Reads a disk from an emulated Greaseweazle board into a new image, then writes the changed image back.
+TEST(FloppyPage, ReadsAndWritesADisk) {
+    Fixture f;
+    fs::test::GwEmulatorState board;
+    /// Opens the emulated board on any port.
+    set_greaseweazle_opener([&board](const std::string&) {
+        return fs::Greaseweazle::open(std::make_unique<fs::test::GwEmulatorPort>(board));
+    });
+    auto source = FloppyImage::create("720 KB", {"ONDISK", 0x42, "MSDOS5.0"});
+    ASSERT_TRUE(source.ok());
+    fs::test::load_gw_disk(board, fs::track_geometry(*fs::find_floppy_format("720 KB")).value(),
+                           source.value().bytes());
+
+    FloppyPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    EXPECT_EQ(page.adapter_names().front(), "First Greaseweazle");
+    page.start_read();
+    EXPECT_TRUE(page.busy());
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_FALSE(page.busy());
+    ASSERT_TRUE(page.image().has_value()) << page.notice_text();
+    EXPECT_EQ(page.image()->label(), "ONDISK");
+    EXPECT_NE(page.notice_text().find("Read the 720 KB disk"), std::string::npos) << page.notice_text();
+
+    page.set_label("CHANGED");
+    page.start_write();
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_NE(page.notice_text().find("Wrote and verified"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(board.writes, 160);
+
+    board.write_protected = true;
+    page.start_write();
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_NE(page.notice_text().find("could not be written"), std::string::npos) << page.notice_text();
+    set_greaseweazle_opener({});
 }
 
 }  // namespace

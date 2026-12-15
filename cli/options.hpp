@@ -15,6 +15,7 @@
 #include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
@@ -66,7 +67,7 @@ enum class Command {
     /// Check a forensic image against its stored MD5 and SHA-1 digests.
     forensic_verify,
     samples,  ///< Save the samples of E-mu sampler files (E4B, EXB with its SamplePool, EBL) as WAV files.
-    floppy,   ///< Make or change a floppy image: new, list, add, extract, delete, rename, mkdir, label, boot sector.
+    floppy,   ///< Make or change a floppy image, or read or write a disk on a Greaseweazle floppy adapter.
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -145,7 +146,10 @@ struct Options {
     bool usb_ntfs{false};                  ///< The usb command: --ntfs, an NTFS partition with all the files.
     bool usb_split_wim{false};             ///< The usb command: --split-wim, install.wim as .swm parts.
     std::optional<UsbWriteMode>
-        usb_mode;  ///< The usb command: the mode of --mode. Empty: the mode that fits the image.
+        usb_mode;          ///< The usb command: the mode of --mode. Empty: the mode that fits the image.
+    std::string usb_from;  ///< The usb command: the drive of --from, to read into the image.
+    std::optional<DriveImageFormat>
+        usb_format;  ///< The usb command: the format of --format for a read. Empty: from the extension.
     /// True when --verify-offset sets the read offset of the verification. Else --offset sets it, or for a
     /// copy with one drive the read offset of the drive.
     bool verify_offset_given{false};
@@ -207,6 +211,18 @@ struct Options {
     std::string floppy_label;                         ///< floppy new --label: the volume label.
     std::string floppy_to{"/"};                       ///< floppy add --to: the folder of the image.
     bool floppy_replace{false};                       ///< floppy add --replace: overwrite files with the same name.
+    bool floppy_format_given{false};                  ///< floppy: --format was given (read finds the format else).
+    std::string floppy_port;                          ///< floppy read/write --port: the port of the Greaseweazle.
+    std::string floppy_device;  ///< floppy read/write --device: a floppy drive of the system instead of a Greaseweazle.
+    bool floppy_stop_on_error{false};  ///< floppy read/write --stop-on-error: stop at the first bad sector.
+    u32 floppy_unit{0};                ///< floppy read/write --unit: the drive unit (0 is A).
+    bool floppy_shugart{false};        ///< floppy read/write --bus shugart: a Shugart bus.
+    bool floppy_double_step{false};    ///< floppy read/write --double-step: 40 tracks in 80.
+    s32 floppy_retries{-1};            ///< floppy read/write --retries: the tries (-1: the default).
+    u32 floppy_revs{2};                ///< floppy read --revs: the revolutions of each read.
+    bool floppy_verify{true};          ///< floppy write --no-verify: false.
+    u32 floppy_first{1};               ///< floppy batch --first: the number of the first disk.
+    u32 floppy_count{0};               ///< floppy batch --count: the disks to read (0: until the user stops).
 };
 
 /// Gives the usage text.
