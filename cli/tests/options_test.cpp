@@ -709,4 +709,37 @@ TEST(Options, ForensicImages) {
     EXPECT_FALSE(parse_options({"rip", "--examiner", "Sam"}).ok());
 }
 
+/// Reads the floppy command, its actions, their arguments and options, and refuses bad counts.
+TEST(Options, ParsesFloppy) {
+    auto n = parse_options({"floppy", "new", "disk.imz", "--format", "720 KB", "--label", "SOUNDS"});
+    ASSERT_TRUE(n.ok()) << n.error().message;
+    EXPECT_EQ(n.value().command, Command::floppy);
+    EXPECT_EQ(n.value().floppy_action, "new");
+    EXPECT_EQ(n.value().floppy_image, "disk.imz");
+    EXPECT_EQ(n.value().floppy_format, "720 KB");
+    EXPECT_EQ(n.value().floppy_label, "SOUNDS");
+
+    auto a = parse_options({"floppy", "add", "disk.ima", "kit", "readme.txt", "--to", "/Samples", "--replace"});
+    ASSERT_TRUE(a.ok()) << a.error().message;
+    EXPECT_EQ(a.value().floppy_args, (std::vector<std::string>{"kit", "readme.txt"}));
+    EXPECT_EQ(a.value().floppy_to, "/Samples");
+    EXPECT_TRUE(a.value().floppy_replace);
+
+    auto r = parse_options({"floppy", "rename", "disk.ima", "/a.txt", "b.txt"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().floppy_args.size(), 2U);
+    auto x = parse_options({"floppy", "extract", "disk.ima", "--out", "out"});
+    ASSERT_TRUE(x.ok()) << x.error().message;
+    EXPECT_TRUE(x.value().floppy_args.empty());
+    EXPECT_TRUE(parse_options({"floppy", "formats"}).ok());
+
+    EXPECT_FALSE(parse_options({"floppy"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "format", "disk.ima"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "add", "disk.ima"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "rename", "disk.ima", "a"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "list"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "new", "disk.ima", "extra"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--replace"}).ok());
+}
+
 }  // namespace dc::dub::cli

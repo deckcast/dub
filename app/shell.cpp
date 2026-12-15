@@ -27,9 +27,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "text. Milestone 7 of the roadmap adds this page."},
     {Page::create_data, Tab::create, "create-data", "Data disc", ""},
     {Page::create_photo_cd, Tab::create, "create-photo-cd", "Photo CD", ""},
-    {Page::create_floppy, Tab::create, "create-floppy", "Floppy",
-     "Make a floppy image: FAT12 and FAT16, the floppy format table, boot sectors, and files in and out. "
-     "Milestone 5 of the roadmap adds this page."},
+    {Page::create_floppy, Tab::create, "create-floppy", "Floppy", ""},
     {Page::create_image, Tab::create, "create-image", "Image file",
      "Open a disc image, see its sessions, tracks and files, and extract files. Convert › Disc image converts "
      "an image to other formats. Milestone 4 of the roadmap adds this page."},

@@ -1,0 +1,552 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "floppy_page.hpp"
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/dub/time_format.hpp>
+
+#include <cstdio>
+#include <utility>
+
+namespace dc::dub::app {
+
+namespace {
+
+/// Gives the table columns: the name, the size, the date and the kind.
+std::vector<ui::Column> entry_columns() {
+    /// Makes one column that cannot sort, so that the rows keep the order of the folder list.
+    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
+        ui::Column c;
+        c.title = std::move(title);
+        c.width = width;
+        c.flex = flex;
+        c.numeric = numeric;
+        c.sortable = false;
+        return c;
+    };
+    return {col("Name", 280, 1, false), col("Size", 110, 0, true), col("Modified", 150, 0, false),
+            col("Kind", 90, 0, false)};
+}
+
+/// Gives the names of the floppy formats, in the order of fs::floppy_formats().
+std::vector<std::string> format_names() {
+    std::vector<std::string> out;
+    for (const auto& f : fs::floppy_formats()) {
+        out.emplace_back(f.name);
+    }
+    return out;
+}
+
+/// Gives the index of the 1.44 MB format, the usual new floppy.
+usize default_format() {
+    const auto formats = fs::floppy_formats();
+    for (usize i = 0; i < formats.size(); ++i) {
+        if (formats[i].name == "1.44 MB") {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/// Joins a folder of the image and a name with one '/'.
+std::string join(const std::string& folder, const std::string& name) {
+    return folder == "/" ? "/" + name : folder + "/" + name;
+}
+
+/// Gives a date as "YYYY-MM-DD hh:mm", or an empty text.
+std::string date_text(const fs::DateTime& d) {
+    if (!d.valid()) {
+        return {};
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
+    return text;
+}
+
+/// The file dialog filters of floppy images.
+std::vector<ui::FileFilter> image_filters() {
+    return {{"Floppy images", {"*.ima", "*.img", "*.vfd", "*.flp", "*.dsk", "*.imz"}}, {"All files", {"*"}}};
+}
+
+}  // namespace
+
+/// Keeps the references and makes the widgets.
+FloppyPage::FloppyPage(ui::Root& root, Shell& shell, AppSettings& settings)
+    : root_(root), shell_(shell), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
+    build();
+    update_controls();
+}
+
+/// Lays out the page from the top: header, notices, status, folder bar, table, action rows.
+void FloppyPage::build() {
+    auto& page = shell_.page(Page::create_floppy);
+    page.set_gap(12.0f);
+
+    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    header.set_align(ui::Align::center);
+    header.emplace<ui::Label>("Floppy image", ui::TextRole::heading);
+    format_list_ = &header.emplace<ui::Dropdown>(format_names(), default_format());
+    format_list_->set_fixed_size({260, 0});
+    format_list_->set_tooltip("The floppy format of a new image");
+    label_field_ = &header.emplace<ui::TextField>("", "Label");
+    label_field_->set_fixed_size({160, 0});
+    new_button_ = &header.emplace<ui::Button>("New", ui::ButtonKind::primary);
+    new_button_->on_click([this] { new_image(format_list_->selected(), label_field_->text()); });
+    header.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
+    open_button_ = &header.emplace<ui::Button>("Open...");
+    open_button_->on_click([this] { choose_image(); });
+    save_button_ = &header.emplace<ui::Button>("Save");
+    save_button_->on_click([this] {
+        if (image_ && !image_->file().empty()) {
+            save_image(image_->file());
+        } else {
+            choose_save();
+        }
+    });
+    save_as_button_ = &header.emplace<ui::Button>("Save as...");
+    save_as_button_->set_tooltip("Save as IMA, IMG, VFD, FLP or DSK (the sectors) or as IMZ (a ZIP file)");
+    save_as_button_->on_click([this] { choose_save(); });
+
+    for (const auto kind :
+         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
+        auto& n = page.emplace<ui::Notice>(kind, "");
+        n.set_visible(false);
+        notices_.push_back(&n);
+    }
+
+    status_label_ = &page.emplace<ui::Label>("Make a new floppy image or open an image file.", ui::TextRole::body);
+    status_label_->set_wrap(true);
+
+    auto& folder_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    folder_row.set_align(ui::Align::center);
+    up_button_ = &folder_row.emplace<ui::Button>("Up");
+    up_button_->on_click([this] { go_up(); });
+    folder_label_ = &folder_row.emplace<ui::Label>("/", ui::TextRole::body);
+    folder_label_->set_flex(1);
+
+    table_ = &page.emplace<ui::Table>(entry_columns(), model_, ui::SelectionMode::multiple);
+    table_->set_flex(1);
+    table_->on_activate([this](usize row) { activate_row(row); });
+    table_->on_selection_change([this] { update_controls(); });
+
+    auto& file_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    file_row.set_align(ui::Align::center);
+    auto& inject_files = file_row.emplace<ui::Button>("Inject files...");
+    inject_files.on_click([this] { choose_inject(false); });
+    auto& inject_folder = file_row.emplace<ui::Button>("Inject folder...");
+    inject_folder.on_click([this] { choose_inject(true); });
+    auto& extract = file_row.emplace<ui::Button>("Extract...");
+    extract.on_click([this] { choose_extract(); });
+    auto& remove = file_row.emplace<ui::Button>("Delete");
+    remove.on_click([this] { delete_selected(); });
+    file_row.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
+    auto& boot_load = file_row.emplace<ui::Button>("Load boot sector...");
+    boot_load.on_click([this] { choose_boot(true); });
+    auto& boot_save = file_row.emplace<ui::Button>("Save boot sector...");
+    boot_save.on_click([this] { choose_boot(false); });
+
+    auto& name_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    name_row.set_align(ui::Align::center);
+    name_field_ = &name_row.emplace<ui::TextField>("", "Name");
+    name_field_->set_flex(1);
+    auto& rename = name_row.emplace<ui::Button>("Rename");
+    rename.on_click([this] { rename_selected(name_field_->text()); });
+    auto& mkdir = name_row.emplace<ui::Button>("New folder");
+    mkdir.on_click([this] { make_folder(name_field_->text()); });
+    auto& label = name_row.emplace<ui::Button>("Set label");
+    label.on_click([this] { set_label(name_field_->text()); });
+
+    image_buttons_ = {save_as_button_, up_button_, &inject_files, &inject_folder,
+                      &boot_load,      &boot_save, &mkdir,        &label};
+    selection_buttons_ = {&extract, &remove, &rename};
+}
+
+/// Formats a new image and shows its root folder.
+void FloppyPage::new_image(usize format, const std::string& label) {
+    const auto formats = fs::floppy_formats();
+    if (format >= formats.size()) {
+        return;
+    }
+    fs::FloppyOptions options;
+    options.label = label;
+    options.volume_id = static_cast<u32>(std::chrono::system_clock::now().time_since_epoch().count());
+    auto made = FloppyImage::create(formats[format].name, options);
+    if (!report(made.ok() ? Result<void>{} : Result<void>(made.error()), "The image could not be made")) {
+        return;
+    }
+    image_.emplace(std::move(made).value());
+    folder_ = "/";
+    refresh();
+}
+
+/// Reads the file and shows its root folder.
+void FloppyPage::open_image(const std::filesystem::path& file) {
+    auto opened = FloppyImage::open(file);
+    if (!report(opened.ok() ? Result<void>{} : Result<void>(opened.error()), "The image could not be opened")) {
+        return;
+    }
+    image_.emplace(std::move(opened).value());
+    folder_ = "/";
+    refresh();
+}
+
+/// Writes the file and shows a success notice.
+void FloppyPage::save_image(const std::filesystem::path& file) {
+    if (!image_) {
+        return;
+    }
+    if (report(image_->save(file), "The image could not be saved")) {
+        show_notice(ui::NoticeKind::success, "Saved", path_to_utf8(file));
+        refresh();
+    }
+}
+
+/// Lists the folder, or shows the error and keeps the old folder.
+void FloppyPage::show_folder(const std::string& folder) {
+    if (!image_) {
+        return;
+    }
+    auto listed = image_->list(folder);
+    if (!report(listed.ok() ? Result<void>{} : Result<void>(listed.error()), "The folder could not be opened")) {
+        return;
+    }
+    folder_ = folder.empty() ? "/" : folder;
+    refresh();
+}
+
+/// Cuts the last name of the shown folder.
+void FloppyPage::go_up() {
+    if (folder_ == "/") {
+        return;
+    }
+    const auto slash = folder_.rfind('/');
+    show_folder(slash == 0 || slash == std::string::npos ? "/" : folder_.substr(0, slash));
+}
+
+/// Opens a folder row; a file row does nothing.
+void FloppyPage::activate_row(usize row) {
+    if (row < entries_.size() && entries_[row].folder) {
+        show_folder(join(folder_, entries_[row].name));
+    }
+}
+
+/// Selects the row in the table.
+void FloppyPage::select_row(usize row) {
+    if (row < entries_.size()) {
+        table_->select(root_.context(), row);
+        update_controls();
+    }
+}
+
+/// Injects each source, and stops at the first error.
+void FloppyPage::inject(const std::vector<std::filesystem::path>& sources, bool replace) {
+    if (!image_) {
+        return;
+    }
+    for (const auto& source : sources) {
+        if (!report(image_->inject(source, folder_, replace), "Not injected: " + path_to_utf8(source.filename()))) {
+            break;
+        }
+    }
+    refresh();
+}
+
+/// Extracts each selected entry, and stops at the first error.
+void FloppyPage::extract_selected(const std::filesystem::path& target) {
+    if (!image_) {
+        return;
+    }
+    const auto paths = selected_paths();
+    for (const auto& path : paths) {
+        if (!report(image_->extract(path, target), "Not extracted: " + path)) {
+            return;
+        }
+    }
+    if (!paths.empty()) {
+        show_notice(ui::NoticeKind::success, "Extracted",
+                    std::to_string(paths.size()) + " items to " + path_to_utf8(target));
+    }
+}
+
+/// Deletes each selected entry.
+void FloppyPage::delete_selected() {
+    if (!image_) {
+        return;
+    }
+    for (const auto& path : selected_paths()) {
+        if (!report(image_->remove(path), "Not deleted: " + path)) {
+            break;
+        }
+    }
+    refresh();
+}
+
+/// Renames the first selected entry.
+void FloppyPage::rename_selected(const std::string& name) {
+    const auto paths = selected_paths();
+    if (!image_ || paths.empty() || name.empty()) {
+        return;
+    }
+    report(image_->rename(paths.front(), name), "Not renamed");
+    refresh();
+}
+
+/// Makes the folder in the shown folder.
+void FloppyPage::make_folder(const std::string& name) {
+    if (!image_ || name.empty()) {
+        return;
+    }
+    report(image_->make_folder(join(folder_, name)), "The folder could not be made");
+    refresh();
+}
+
+/// Sets the label.
+void FloppyPage::set_label(const std::string& label) {
+    if (!image_) {
+        return;
+    }
+    report(image_->set_label(label), "The label could not be set");
+    refresh();
+}
+
+/// Loads the boot code.
+void FloppyPage::load_boot_sector(const std::filesystem::path& file) {
+    if (!image_) {
+        return;
+    }
+    if (report(image_->load_boot_sector(file), "The boot sector could not be loaded")) {
+        show_notice(ui::NoticeKind::success, "Boot sector loaded", "The BIOS parameter block of the image stays.");
+    }
+    refresh();
+}
+
+/// Writes the boot sector.
+void FloppyPage::save_boot_sector(const std::filesystem::path& file) {
+    if (image_ && report(image_->save_boot_sector(file), "The boot sector could not be saved")) {
+        show_notice(ui::NoticeKind::success, "Boot sector saved", path_to_utf8(file));
+    }
+}
+
+/// Gives the first cell of each row.
+std::vector<std::string> FloppyPage::row_names() const {
+    std::vector<std::string> out;
+    for (usize i = 0; i < model_->row_count(); ++i) {
+        out.emplace_back(model_->cell(i, 0));
+    }
+    return out;
+}
+
+/// Gives the text of the status label.
+std::string FloppyPage::status_text() const {
+    return status_label_->text();
+}
+
+/// Gives the accessible name of the visible notice: its title and detail.
+std::string FloppyPage::notice_text() const {
+    for (const auto* n : notices_) {
+        if (n->visible()) {
+            return n->accessible_name();
+        }
+    }
+    return {};
+}
+
+/// Lists the shown folder (the root folder when it is gone), and updates the rows, the status and the controls.
+void FloppyPage::refresh() {
+    const usize old_count = model_->row_count();
+    entries_.clear();
+    std::vector<std::vector<std::string>> rows;
+    if (image_) {
+        auto listed = image_->list(folder_);
+        if (!listed.ok() && folder_ != "/") {
+            folder_ = "/";
+            listed = image_->list(folder_);
+        }
+        if (listed.ok()) {
+            entries_ = std::move(listed).value();
+        }
+        for (const auto& e : entries_) {
+            rows.push_back({e.name, e.folder ? std::string() : std::to_string(e.size), date_text(e.modified),
+                            e.folder ? "Folder" : "File"});
+        }
+        const auto* format = image_->format();
+        std::string status = std::string(format != nullptr ? format->name : std::string_view("Other size")) + ", " +
+                             (image_->fat12() ? "FAT12" : "FAT16") + ", " + format_size(image_->free_bytes()) + " free";
+        const std::string label = image_->label();
+        if (!label.empty()) {
+            status += ", label " + label;
+        }
+        status += image_->file().empty() ? std::string(", not saved") : ", " + path_to_utf8(image_->file());
+        if (image_->changed() && !image_->file().empty()) {
+            status += " (changed)";
+        }
+        status_label_->set_text(status);
+    }
+    folder_label_->set_text(folder_);
+    model_->set_rows(std::move(rows));
+    if (model_->row_count() != old_count) {
+        table_->rows_changed(root_.context());
+    }
+    update_controls();
+}
+
+/// Hides the notices for a good result, else shows the error. Gives true for a good result.
+bool FloppyPage::report(const Result<void>& result, const std::string& what) {
+    if (result.ok()) {
+        show_notice(ui::NoticeKind::info, "", "");
+        return true;
+    }
+    show_notice(ui::NoticeKind::error, what, result.error().message);
+    return false;
+}
+
+/// Shows the notice of the kind with the text, and hides the others.
+void FloppyPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+    for (auto* n : notices_) {
+        const bool show = !title.empty() && n->kind() == kind;
+        n->set_visible(show);
+        if (show) {
+            n->set_text(title, detail);
+        }
+    }
+    relayout();
+}
+
+/// Enables Save when the image has changes or no file, and the other buttons when an image or a selection is there.
+void FloppyPage::update_controls() {
+    save_button_->set_enabled(image_.has_value() && (image_->changed() || image_->file().empty()));
+    for (auto* b : image_buttons_) {
+        b->set_enabled(image_.has_value());
+    }
+    up_button_->set_enabled(image_.has_value() && folder_ != "/");
+    const bool selected = image_.has_value() && !table_->selected_rows().empty();
+    for (auto* b : selection_buttons_) {
+        b->set_enabled(selected);
+    }
+    relayout();
+}
+
+/// Joins the shown folder and the name of each selected row.
+std::vector<std::string> FloppyPage::selected_paths() const {
+    std::vector<std::string> out;
+    for (const usize row : table_->selected_rows()) {
+        if (row < entries_.size()) {
+            out.push_back(join(folder_, entries_[row].name));
+        }
+    }
+    return out;
+}
+
+/// Shows the open dialog, then opens the chosen image.
+void FloppyPage::choose_image() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::open;
+    options.title = "Open a floppy image";
+    options.filters = image_filters();
+    if (image_ && !image_->file().empty()) {
+        options.folder = image_->file().parent_path();
+    }
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+            open_image(result.paths.front());
+        }
+    });
+}
+
+/// Shows the save dialog, then saves the image.
+void FloppyPage::choose_save() {
+    if (!image_) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::save;
+    options.title = "Save the floppy image";
+    options.filters = image_filters();
+    options.folder = image_->file().empty() ? settings_.output_dir : image_->file().parent_path();
+    options.file_name = image_->file().empty() ? std::string("floppy.ima") : path_to_utf8(image_->file().filename());
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+            save_image(result.paths.front());
+        }
+    });
+}
+
+/// Shows the open dialog for files, or the folder dialog, then injects the choice.
+void FloppyPage::choose_inject(bool folders) {
+    if (!image_) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = folders ? ui::FileDialogMode::folder : ui::FileDialogMode::open;
+    options.title = folders ? "Inject a folder" : "Inject files";
+    options.accept_label = "Inject";
+    options.multiple = !folders;
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen) {
+            inject(result.paths);
+        }
+    });
+}
+
+/// Shows the folder dialog, then extracts the selected entries into the chosen folder.
+void FloppyPage::choose_extract() {
+    if (!image_ || selected_paths().empty()) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::folder;
+    options.title = "Extract to a folder";
+    options.accept_label = "Extract here";
+    options.folder = settings_.output_dir;
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+            extract_selected(result.paths.front());
+        }
+    });
+}
+
+/// Shows the open or the save dialog for a boot sector file, then loads or saves it.
+void FloppyPage::choose_boot(bool load) {
+    if (!image_) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = load ? ui::FileDialogMode::open : ui::FileDialogMode::save;
+    options.title = load ? "Load a boot sector (512 bytes)" : "Save the boot sector";
+    options.file_name = load ? std::string() : std::string("bootsect.bin");
+    options.filters = {{"Boot sectors", {"*.bin", "*.bs", "*.sec"}}, {"All files", {"*"}}};
+    ui::show_file_dialog(root_.context(), std::move(options), [this, load](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        if (load) {
+            load_boot_sector(result.paths.front());
+        } else {
+            save_boot_sector(result.paths.front());
+        }
+    });
+}
+
+/// Asks for a layout and a repaint.
+void FloppyPage::relayout() {
+    root_.context().invalidate_layout();
+    root_.context().invalidate();
+}
+
+}  // namespace dc::dub::app

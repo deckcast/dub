@@ -5,6 +5,8 @@
 
 #include "options.hpp"
 
+#include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <string_view>
@@ -169,6 +171,12 @@ std::string usage() {
            "                 as L01. The extension of OUTPUT or --format selects the format\n"
            "  forensic-verify IMAGE  Check an E01, Ex01, L01 or Lx01 image: each chunk, the stored MD5 and\n"
            "                 SHA-1 digests and, for L01, the MD5 digest of each file\n"
+           "  floppy ACTION IMAGE [ARG...]  Make or change a FAT floppy image (IMA, IMG, VFD, FLP, DSK or\n"
+           "                 IMZ). ACTION is one of: new (--format, --label), info, list [FOLDER],\n"
+           "                 add SOURCE... (--to FOLDER, --replace), extract [PATH...] (--out, --overwrite),\n"
+           "                 delete PATH..., rename PATH NAME, mkdir PATH..., label [TEXT],\n"
+           "                 boot-load FILE, boot-save FILE and save OUTPUT (for example IMA to IMZ).\n"
+           "                 \"floppy formats\" lists the formats of --format (default: \"1.44 MB\")\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -513,6 +521,23 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "forensic-verify needs the image (.E01, .Ex01 or .L01)");
             }
             o.forensic_output = args[1];
+        } else if (c == "floppy") {
+            o.command = Command::floppy;
+            static constexpr std::array<std::string_view, 13> kActions{
+                "formats", "new",   "list",      "add",       "extract", "delete", "rename",
+                "mkdir",   "label", "boot-load", "boot-save", "save",    "info"};
+            if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
+                return fail(ErrorCode::invalid_argument,
+                            "floppy takes formats, new, info, list, add, extract, delete, rename, mkdir, label, "
+                            "boot-load, boot-save or save");
+            }
+            o.floppy_action = args[1];
+            if (o.floppy_action != "formats") {
+                if (args.size() < 3 || args[2].starts_with("-")) {
+                    return fail(ErrorCode::invalid_argument, "floppy " + o.floppy_action + " needs the image file");
+                }
+                o.floppy_image = args[2];
+            }
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -559,6 +584,23 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         if (o.command == Command::menus && args.size() >= 2 && !args[1].starts_with("-")) {
             i = 2;
+        }
+        if (o.command == Command::floppy) {
+            for (i = o.floppy_action == "formats" ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.floppy_args.push_back(args[i]);
+            }
+            const auto& act = o.floppy_action;
+            const usize n = o.floppy_args.size();
+            const bool good = act == "formats" || act == "new" || act == "info"           ? n == 0
+                              : act == "list"                                             ? n <= 1
+                              : act == "rename"                                           ? n == 2
+                              : act == "label"                                            ? n <= 1
+                              : act == "boot-load" || act == "boot-save" || act == "save" ? n == 1
+                              : act == "extract"                                          ? true
+                                                                                          : n >= 1;
+            if (!good) {
+                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
+            }
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
             i = drive_tool_has_value(o.drive_tool.tool) ? 3 : 2;
@@ -637,6 +679,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return v.error();
             }
             o.drive = v.value();
+        } else if (o.command == Command::floppy && (a == "--format" || a == "--label" || a == "--to")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            (a == "--format" ? o.floppy_format : a == "--label" ? o.floppy_label : o.floppy_to) = v.value();
+        } else if (a == "--replace" && o.command == Command::floppy) {
+            o.floppy_replace = true;
         } else if (a == "--out") {
             auto v = value(a);
             if (!v.ok()) {

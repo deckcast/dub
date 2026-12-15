@@ -33,6 +33,7 @@
 | `checksum PATH...` | Writes checksum files for files, groups of files and folders, or checks the files of checksum files with `--check`. See [Checksum files](#checksum-files) |
 | `menus [ACTION]` | Shows (`status`, the default), adds (`install`) or removes (`remove`) the right-click menu items of the file managers. See [file-manager.md](file-manager.md) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
+| `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK or IMZ). See [Floppy images](#floppy-images) |
 | `help` | Shows the options |
 
 ## Options
@@ -215,6 +216,28 @@ A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partit
 | `--recursive`, `-r` | `files`: also list the folders below |
 
 `extract` writes a symbolic link (Rock Ridge) as a small text file that holds the target. A name that is not safe on the computer (for example `..` or a name with `/`, `\` or `:`) gets `_` in place of the bad characters. When a file cannot be read, the program names it and goes on; the exit status is then 2. For example: `deckcast-dub-cli extract game.cue /DATA --out ~/game`.
+
+### Floppy images
+
+`deckcast-dub-cli floppy ACTION IMAGE [ARG...]` makes or changes a FAT12 or FAT16 floppy image. IMAGE is a file of sectors (IMA, IMG, VFD, FLP or DSK) or an IMZ file (a ZIP file with one image). An action that changes the image writes it back in the same format.
+
+| Action | Effect |
+| --- | --- |
+| `formats` | Lists the floppy formats: 160 KB to 2.88 MB, the two DMF formats of 1.68 MB, and the extra formats with more tracks or more sectors. It takes no IMAGE |
+| `new IMAGE` | Makes an empty image of the format of `--format` (default: `"1.44 MB"`) with the label of `--label`. With `--overwrite`, it replaces a file that is there |
+| `info IMAGE` | Shows the format, FAT12 or FAT16, the size, the free bytes and the label |
+| `list IMAGE [FOLDER]` | Lists a folder (default: the root folder) |
+| `add IMAGE SOURCE...` | Copies files and folders of the computer into the folder of `--to` (default: the root folder). `--replace` overwrites files with the same name |
+| `extract IMAGE [PATH...]` | Copies files and folders of the image into the folder of `--out` (default: the current folder). Without a PATH, it copies all files. `--overwrite` replaces files that are there |
+| `delete IMAGE PATH...` | Deletes files, and folders with their contents |
+| `rename IMAGE PATH NAME` | Gives a new name to a file or a folder in its folder |
+| `mkdir IMAGE PATH...` | Makes folders, and the missing folders of each path |
+| `label IMAGE [TEXT]` | Sets the label (up to 11 characters). Without TEXT, it shows the label |
+| `boot-load IMAGE FILE` | Puts the boot code of a 512-byte file in the boot sector. The BIOS parameter block of the image stays |
+| `boot-save IMAGE FILE` | Writes the boot sector to a file |
+| `save IMAGE OUTPUT` | Writes the image to another file, for example an IMA file as an IMZ file |
+
+Long names are written as VFAT entries. The file dates come with the files in both directions. For example: `deckcast-dub-cli floppy new kit.imz --format "720 KB" --label DRUMS`, then `deckcast-dub-cli floppy add kit.imz Samples/Kick.raw --to /`.
 
 ### Read a disc to an image
 

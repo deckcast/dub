@@ -35,6 +35,7 @@
 #include "data_disc_page.hpp"
 #include "disc_source.hpp"
 #include "explore_files_page.hpp"
+#include "floppy_page.hpp"
 #include "folder_page.hpp"
 #include "forensic_page.hpp"
 #include "photo_cd_make_page.hpp"
@@ -106,6 +107,8 @@ public:
     [[nodiscard]] ChecksumPage& checksum_page() noexcept { return *checksum_page_; }
     /// Gives the Explore › Files page.
     [[nodiscard]] ExploreFilesPage& explore_files_page() noexcept { return *explore_files_page_; }
+    /// Gives the Create › Floppy page.
+    [[nodiscard]] FloppyPage& floppy_page() noexcept { return *floppy_page_; }
     /// Gives the Explore › Forensic image page.
     [[nodiscard]] ForensicPage& forensic_page() noexcept { return *forensic_page_; }
     /// Gives the Convert › Audio files page.
@@ -333,7 +336,8 @@ private:
     std::unique_ptr<ConvertAudioPage> convert_audio_page_;  ///< The Convert › Audio files page. It is destroyed before
                                                             ///< the shell.
     std::unique_ptr<ExploreFilesPage>
-        explore_files_page_;  ///< The Explore › Files page. It is destroyed before the shell.
+        explore_files_page_;                   ///< The Explore › Files page. It is destroyed before the shell.
+    std::unique_ptr<FloppyPage> floppy_page_;  ///< The Create › Floppy page. It is destroyed before the shell.
     std::unique_ptr<ForensicPage>
         forensic_page_;  ///< The Explore › Forensic image page. It is destroyed before the shell.
     std::unique_ptr<ChecksumPage> checksum_page_;  ///< The Explore › Checksums page. It is destroyed before the shell.
