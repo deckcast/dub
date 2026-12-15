@@ -1915,7 +1915,6 @@ int run_build(const dub::cli::Options& o) {
     return 0;
 }
 
-/// Parses the command line and runs the command.
 /// Saves the samples of each E-mu file as WAV files in the folder of --out (default: the current folder).
 int run_samples(const dub::cli::Options& o) {
     const auto to = o.out_given ? o.settings.output_dir : std::filesystem::current_path();
@@ -2073,6 +2072,7 @@ int run_floppy(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
     auto options = dub::cli::parse_options(args);
