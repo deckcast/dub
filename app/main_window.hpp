@@ -29,6 +29,7 @@
 
 #include "app_settings.hpp"
 #include "burn_page.hpp"
+#include "cd_audio_page.hpp"
 #include "checksum_page.hpp"
 #include "convert_audio_page.hpp"
 #include "convert_image_page.hpp"
@@ -107,6 +108,8 @@ public:
     [[nodiscard]] ChecksumPage& checksum_page() noexcept { return *checksum_page_; }
     /// Gives the Explore › Files page.
     [[nodiscard]] ExploreFilesPage& explore_files_page() noexcept { return *explore_files_page_; }
+    /// Gives the Create › Audio CD page.
+    [[nodiscard]] CdAudioPage& cd_audio_page() noexcept { return *cd_audio_page_; }
     /// Gives the Create › Floppy page.
     [[nodiscard]] FloppyPage& floppy_page() noexcept { return *floppy_page_; }
     /// Gives the Explore › Forensic image page.
@@ -348,7 +351,9 @@ private:
     std::unique_ptr<BurnPage> burn_page_;      ///< The Burn › Disc or floppy page. It is destroyed before the shell.
     std::unique_ptr<UsbPage> usb_page_;        ///< The Burn › USB drive page. It is destroyed before the shell.
     std::unique_ptr<FolderPage> folder_page_;  ///< The Create › Folder page. It is destroyed before the shell.
-    std::function<void()> quit_;               ///< The action of File › Quit.
+    std::unique_ptr<CdAudioPage> cd_audio_page_;  ///< The Create › Audio CD page. It is destroyed before the shell
+                                                  ///< and the Burn page.
+    std::function<void()> quit_;                  ///< The action of File › Quit.
     std::shared_ptr<TrackModel> model_;
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* read_button_{nullptr};

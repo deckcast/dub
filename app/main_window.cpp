@@ -259,6 +259,11 @@ void MainWindow::build() {
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);
     burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
     usb_page_ = std::make_unique<UsbPage>(root_, *shell_, post_, *source_, settings_);
+    cd_audio_page_ = std::make_unique<CdAudioPage>(root_, *shell_, post_, settings_);
+    cd_audio_page_->set_burn_action([this](const std::filesystem::path& cue) {
+        shell_->show(Page::burn_disc);
+        burn_page_->open_cue(cue);
+    });
     folder_page_ = std::make_unique<FolderPage>(root_, *shell_, post_, settings_);
     folder_page_->set_action([this](const FolderScan& scan, FolderOffer offer) {
         if (offer == FolderOffer::open_cue) {

@@ -16,9 +16,7 @@ namespace {
 /// The facts of the pages, in the order of the sub-tabs.
 constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::start, Tab::start, "start", "Start", ""},
-    {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD",
-     "Master an audio CD: a disc timeline with track and index markers, pauses, fades, ISRC, CD-Text, and "
-     "export to a disc, to WAV and CUE, or to a DDP fileset. Milestone 6 of the roadmap adds this page."},
+    {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD", ""},
     {Page::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus",
      "Design DVD menus that Dub draws itself: pages, buttons, highlights, themes, titles and chapters, with a "
      "preview that operates like a DVD player. Milestone 7 of the roadmap adds this page."},

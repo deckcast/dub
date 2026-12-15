@@ -102,13 +102,34 @@ The command-line program has the same options. See [cli.md](cli.md#data-images).
 | `AUDIO_TS` with AOB files | DVD-Audio | **Burn as it is**, **Make an image**, **Open as a data disc** |
 | `BDMV` and `CERTIFICATE` | Blu-ray | **Burn as it is**, **Make an image**, **Open as a data disc** |
 | A CUE sheet with its BIN or audio files | CD image | **Open the CUE sheet**, **Open as a data disc** |
-| Audio files only | Audio | **Open as a data disc**, **Make an image**. The Audio CD project comes in milestone 6 |
+| Audio files only | Audio | **Open as a data disc**, **Make an image**. To master an audio CD, add the files on **Create › Audio CD** |
 | Video files | Video | **Open as a data disc**, **Make an image**, **Write to a USB drive**. The DVD-Video project comes in milestone 7 |
 | Other files | Data | **Open as a data disc**, **Burn as it is**, **Make an image**, **Write to a USB drive** |
 
 Covers, playlists, logs and checksum files do not change the kind of an audio folder or a CD image. When you select a `VIDEO_TS`, `AUDIO_TS` or `BDMV` folder itself, Dub uses the folder above it.
 
 The tasks open **Create › Data disc** with the folder and the file systems of its kind: UDF 1.02 with ISO 9660 for DVD-Video and DVD-Audio (as players need), UDF 2.50 alone for Blu-ray, and ISO 9660, Joliet and UDF for the other kinds. **Make an image** then builds the image. **Burn as it is** selects the smallest disc that the image fits on, builds the image and opens it on **Burn › Disc or floppy**. **Write to a USB drive** builds the image and opens it on **Burn › USB drive**. **Open the CUE sheet** opens the first CUE sheet on **Burn › Disc or floppy**. See [cli.md](cli.md#examine-a-folder).
+
+## Master an audio CD
+
+![Create › Audio CD with a CUE sheet of three tracks](images/audio-cd-page-light.png)
+
+**Create › Audio CD** masters an audio CD on a disc timeline. Dub decodes each file to 44.1 kHz stereo in memory, on a worker thread.
+
+1. Click **Add audio files...**. Each file goes to the end of the disc with a track marker. The title and the performer come from the tags. Or click **Import CUE...** to replace the timeline with a CUE sheet, or **Open...** to open a Dub CD project (`.dubcd`).
+2. Edit the timeline:
+   - Click an event to select it. Drag it to move it, also to the other layer. Drag an edge to trim it. Where two events on different layers overlap, Dub makes a crossfade.
+   - Drag a track marker (the numbered flag) or an index marker (the triangle). The grey area before a track marker is its pause.
+   - Click the ruler or an empty area to set the cursor. **Split** (S), **Track marker** (T) and **Index marker** (I) use the cursor. **Delete** removes the selection.
+   - **Snap** snaps to the edges of events, the markers and the cursor. **Ripple** moves the events after an event that you move, trim at the end or delete.
+   - Ctrl and the wheel zoom. The wheel scrolls. **Fit** shows the whole disc.
+3. Set the gain, the mute and the fades (linear, fast, slow, smooth or sharp) of the selected event, then click **Apply**. Add effects to the event: **EQ (3 bands)** (low shelf at 200 Hz, peak at 1 kHz, high shelf at 5 kHz) or an effect of the DJ effects (filter, echo, reverb, flanger, phaser, gate or bitcrusher).
+4. Click a row of the track list, or a track marker, then set the title, the performer, the ISRC, the pause and the flags of the track, and click **Apply**. Set the album title, the performer, the UPC/EAN, CD-Text and the disc length (74 or 80 minutes) in the disc row.
+5. Click **Play** (Space) to listen from the cursor. Drag **Shuttle** to play from 2× backward to 2× forward. A double click on the shuttle gives 1×.
+6. Click **Check clips** to find runs of full-scale samples. Red lines on the timeline show them.
+7. Click **Export DDP...** for a DDP 2.00 fileset with the PQ sheet, **Export WAV + CUE...**, or **Burn...**. **Burn...** writes WAV and CUE to `Audio CD` in the output folder and opens **Burn › Disc or floppy** with the CUE sheet. An export stops when the clip check finds a clip.
+
+Each edit is a named step: the **Undo** and **Redo** buttons show the names (Ctrl+Z, Ctrl+Y). The time format list sets the format of the ruler, the track list and the fields: CD time (mm:ss:ff), SMPTE (24, 25, 29.97 non-drop and drop-frame, 30), samples, seconds or hh:mm:ss.mmm. The status line gives **Project Time Remaining** on the disc. See [engine.md](engine.md) for the project file and [cli.md](cli.md#cd-projects) for the `cd-project` command.
 
 ## Write an audio CD
 
@@ -273,6 +294,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--sacd-image FILE` | Opens an SACD image on **Copy › SACD image**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
+| `--cd-project FILE` | Opens a CD project (`.dubcd`), imports a CUE sheet, or adds an audio file on **Create › Audio CD**. With `--screenshot`: draws that page in place of the rip |
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--explore-image FILE` | Opens a disc image on **Explore › Files**. With `--screenshot`: draws that page in place of the rip |
@@ -292,6 +314,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/main.cpp` | The options, the native window and the screenshot mode |
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
+| `app/cd_audio_page.cpp` | The page Create › Audio CD: the project, the edit rows, the transport (an audio output with the timeline player) and the worker thread for decode, clip check and export |
+| `app/cd_timeline_view.cpp` | The disc timeline widget: the ruler, the markers, the two layers, and the drags that move, trim and mark |
 | `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |
 | `app/convert_image_page.cpp` | The page Convert › Disc image: the read of the image and the conversion on its own worker thread |
 | `app/explore_files_page.cpp` | The page Explore › Files: the open of the image and the extract on its own worker thread, and the folder list on the UI thread |

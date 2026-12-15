@@ -168,7 +168,7 @@ Core has the DDP 2.00 fileset, the PQ sheet and the export of a mastered album (
 | 5 | Export: write the disc (milestone 2), WAV and CUE, a DDP fileset with the PQ sheet. Import CUE sheets |
 | 6 | Time formats: CD time, SMPTE, samples, seconds |
 
-Status: core has the disc timeline (`dc_mastering`: `timeline.hpp`, `timeline_render.hpp`, `timeline_disc.hpp` and `timeline_project.hpp`). It has steps 1 to 6 in the engine: the events on two layers, ripple edits, snap and the named undo history, the five fade shapes, the envelopes, the crossfades and the effects, the shuttle and the clip check, the Red Book check, ISRC, the catalogue number and CD-Text, the DDP and WAV and CUE exports, the CUE import and the time formats. Dub has the project (`cd_project.hpp`, `.dubcd` files) and the command-line program (`cd-project`). The window page **Create › Audio CD** comes next.
+Status: core has the disc timeline (`dc_mastering`: `timeline.hpp`, `timeline_render.hpp`, `timeline_disc.hpp` and `timeline_project.hpp`). It has steps 1 to 6 in the engine: the events on two layers, ripple edits, snap and the named undo history, the five fade shapes, the envelopes, the crossfades and the effects, the shuttle and the clip check, the Red Book check, ISRC, the catalogue number and CD-Text, the DDP and WAV and CUE exports, the CUE import and the time formats. Dub has the project (`cd_project.hpp`, `.dubcd` files) and the command-line program (`cd-project`). The window page **Create › Audio CD** has the timeline editor, the transport with the shuttle, the clip check, and the exports to DDP, to WAV and CUE, and to the Burn page. See [window.md](window.md#master-an-audio-cd).
 
 ## Milestone 7: DVD mastering (reference design: `dub-re-dvda`)
 
