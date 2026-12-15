@@ -106,8 +106,8 @@ PreviewKind preview_kind(std::string_view name, std::span<const u8> head) {
     if (head.size() >= 5 && head[0] == 0xF0 && head[1] == 0x18 && head[4] == 0x01) {
         return PreviewKind::presets;
     }
-    // An E4 bank: an IFF FORM of type "E4B0".
-    if (starts_with(head, "FORM") && starts_with(head, "E4B0", 8)) {
+    // An E4 bank, or an Emulator X bank or sample file: an IFF FORM of type "E4B0" or "E5B0".
+    if (starts_with(head, "FORM") && (starts_with(head, "E4B0", 8) || starts_with(head, "E5B0", 8))) {
         return PreviewKind::bank;
     }
     if (starts_with(head, "\xFF\xD8\xFF") || starts_with(head, "\x89PNG\r\n\x1A\n")) {
@@ -189,16 +189,20 @@ Result<BankList> preview_bank(std::span<const u8> bytes) {
     }
     BankList out;
     for (const auto& item : bank.value().items) {
-        const bool preset = item.type == "E4P1";
-        const bool sample = item.type == "E3S1";
-        if (!preset && !sample) {
+        const auto kind = formats::emu_item_kind(item.type);
+        const bool preset = kind == formats::EmuItemKind::preset;
+        if (kind == formats::EmuItemKind::other) {
             continue;
         }
-        char line[160];
+        char line[200];
         std::snprintf(line, sizeof line, "%s %03u  %s", preset ? "Preset" : "Sample", item.number, item.name.c_str());
         out.text += line;
         if (preset) {
             ++out.presets;
+        } else if (kind == formats::EmuItemKind::sample_link) {
+            // The sample of an Emulator X bank is a file of the SamplePool folder.
+            ++out.samples;
+            out.text += "  · in SamplePool";
         } else {
             ++out.samples;
             if (auto info = formats::emu_sample_info(bytes, item); info.ok()) {

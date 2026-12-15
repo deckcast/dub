@@ -33,6 +33,7 @@
 | `checksum PATH...` | Writes checksum files for files, groups of files and folders, or checks the files of checksum files with `--check`. See [Checksum files](#checksum-files) |
 | `menus [ACTION]` | Shows (`status`, the default), adds (`install`) or removes (`remove`) the right-click menu items of the file managers. See [file-manager.md](file-manager.md) |
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
+| `samples FILE...` | Saves the samples of E-mu sampler files (E4 banks, Emulator X banks and sample files) as WAV files. See [E-mu samples](#e-mu-samples) |
 | `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK or IMZ). See [Floppy images](#floppy-images) |
 | `help` | Shows the options |
 
@@ -238,6 +239,10 @@ A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partit
 | `save IMAGE OUTPUT` | Writes the image to another file, for example an IMA file as an IMZ file |
 
 Long names are written as VFAT entries. The file dates come with the files in both directions. For example: `deckcast-dub-cli floppy new kit.imz --format "720 KB" --label DRUMS`, then `deckcast-dub-cli floppy add kit.imz Samples/Kick.raw --to /`.
+
+### E-mu samples
+
+`deckcast-dub-cli samples FILE...` writes each sample of E-mu sampler files as a 16-bit WAV file in the folder of `--out` (default: the current folder). A FILE is an E4 bank (.E4B), an Emulator X bank (.exb) or an Emulator X sample file (.ebl). For an Emulator X bank, the program reads the samples from the `SamplePool` folder next to the bank (`BANKSL001.ebl` and on). Each WAV file has the name "NNN NAME.wav", with the sample number of the bank. A sample with a loop gets a `smpl` chunk with the loop. `--overwrite` replaces WAV files that are there. A missing sample file gives a line and exit status 2. Give each bank its own `--out` folder, because two banks can use the same numbers.
 
 ### Read a disc to an image
 
