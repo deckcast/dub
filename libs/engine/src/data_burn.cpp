@@ -67,6 +67,12 @@ Result<DataImage> read_data_image(const std::filesystem::path& file) {
     return image;
 }
 
+/// Closes the disc and lets the drive pick the write type: track at once with Mode 1 on a CD.
+void apply_mp3_disc_preset(DataBurnSettings& settings) {
+    settings.keep_appendable = false;
+    settings.mode = cd::DataWriteMode::automatic;
+}
+
 /// Compares the extension with .iso and .udf.
 bool is_data_image_name(const std::filesystem::path& file) {
     std::string extension = file.extension().string();

@@ -26,6 +26,7 @@
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <filesystem>

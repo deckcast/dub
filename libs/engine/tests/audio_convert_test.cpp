@@ -12,6 +12,7 @@
 
 #include "test_dir.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <string>

@@ -16,6 +16,7 @@ dub_add_library(engine
     src/cue_burn.cpp
     src/data_build.cpp
     src/data_burn.cpp
+    src/mp3_disc.cpp
     src/file_preview.cpp
     src/image_browse.cpp
     src/image_formats.cpp
@@ -84,6 +85,7 @@ dub_add_library(engine
     tests/ctdb_test.cpp
     tests/cue_burn_test.cpp
     tests/data_build_test.cpp
+    tests/mp3_disc_test.cpp
     tests/data_burn_test.cpp
     tests/file_preview_test.cpp
     tests/image_browse_test.cpp

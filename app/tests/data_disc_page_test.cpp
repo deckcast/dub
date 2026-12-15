@@ -247,5 +247,48 @@ TEST(DataDiscPage, UnreadItemsAndClear) {
     EXPECT_EQ(page.space_text(), "Empty");
 }
 
+/// Writes an MP3 file of MPEG-1 Layer III frames that change between 128 and 192 kbit/s: a VBR file.
+void write_vbr_mp3(const std::filesystem::path& file) {
+    std::filesystem::create_directories(file.parent_path());
+    std::vector<u8> bytes;
+    for (int i = 0; i < 6; ++i) {
+        const bool high = i % 2 == 1;
+        const usize at = bytes.size();
+        bytes.resize(at + (high ? 626 : 417), 0x55);
+        bytes[at] = 0xFF;
+        bytes[at + 1] = 0xFB;
+        bytes[at + 2] = high ? 0xB0 : 0x90;
+        bytes[at + 3] = 0x40;
+    }
+    std::ofstream out(file, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+/// Turns the MP3 disc preset on: the plan has the check and the page shows the VBR file as a warning, the file
+/// systems are ISO 9660 and Joliet, and "Add session..." is off. Off again removes the warning.
+TEST(DataDiscPage, Mp3Disc) {
+    Fixture f;
+    write_vbr_mp3(f.dir.path() / "Music" / "Song.mp3");
+    DataDiscPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    page.set_mp3(true);
+    f.finish(page);
+    EXPECT_TRUE(page.mp3());
+    EXPECT_TRUE(f.settings.data_mp3);
+
+    page.add_items({f.dir.path() / "Music"});
+    f.finish(page);
+    ASSERT_TRUE(page.plan().has_value()) << page.notice_text();
+    ASSERT_TRUE(page.plan()->mp3.has_value());
+    EXPECT_EQ(page.plan()->mp3->vbr_files, 1U);
+    EXPECT_NE(page.notice_text().find("variable bit rate"), std::string::npos) << page.notice_text();
+    EXPECT_NE(page.notice_text().find("/01 - Song.mp3"), std::string::npos) << page.notice_text();
+
+    page.set_mp3(false);
+    f.finish(page);
+    ASSERT_TRUE(page.plan().has_value());
+    EXPECT_FALSE(page.plan()->mp3.has_value());
+    EXPECT_EQ(page.notice_text().find("variable bit rate"), std::string::npos) << page.notice_text();
+}
+
 }  // namespace
 }  // namespace dc::dub::app

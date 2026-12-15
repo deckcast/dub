@@ -136,6 +136,12 @@ public:
     void open_folder(const DataBuildSettings& settings, AfterOpen after);
     /// Sets the UDF revision.
     void set_udf(fs::UdfRevision revision);
+    /// Turns the MP3 disc preset on or off, and plans again. With it, the image has ISO 9660 level 1 and Joliet,
+    /// play numbers in front of the file names, and no boot images. The plan shows the issues of MP3 players as a
+    /// warning, and the burn closes the disc.
+    void set_mp3(bool on);
+    /// Tells if the MP3 disc preset is on.
+    [[nodiscard]] bool mp3() const noexcept { return settings_.data_mp3; }
     /// Sets the function that writes a built image to USB drives.
     void set_usb_action(std::function<void(const std::filesystem::path&)> usb) { usb_ = std::move(usb); }
 
@@ -171,6 +177,10 @@ public:
     /// Tells if the build buttons are enabled.
     [[nodiscard]] bool can_build() const noexcept;
 
+protected:
+    /// Forgets that the notice gives the MP3 issues.
+    void notice_shown(ui::NoticeKind kind, const std::string& title, const std::string& detail) override;
+
 private:
     /// Makes the widgets.
     void build();
@@ -186,6 +196,8 @@ private:
     void apply_report(Result<DataBuildReport> report, bool burn);
     /// Makes the rows of the item table again, and the summary.
     void update_rows();
+    /// Shows the MP3 issues of the plan as a warning, or removes the warning of an earlier plan.
+    void show_mp3_issues();
     /// Shows the space bar and its text.
     void update_space();
     /// Enables the controls that fit the state.
@@ -222,6 +234,8 @@ private:
     ui::ProgressBar* space_bar_{nullptr};
     ui::Label* space_label_{nullptr};
     ui::TextField* label_field_{nullptr};
+    ui::CheckBox* mp3_box_{nullptr};  ///< "MP3 disc": the preset of a disc for MP3 players.
+    bool mp3_notice_{false};          ///< The notice on the screen gives the MP3 issues of the plan.
     ui::Dropdown* systems_{nullptr};
     ui::Dropdown* udf_{nullptr};
     ui::Button* header_button_{nullptr};

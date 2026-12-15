@@ -48,6 +48,7 @@
 #include "deckcast/dub/image_burn.hpp"
 #include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
+#include "deckcast/dub/mp3_disc.hpp"
 #include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
 #include "deckcast/dub/photo_cd_make.hpp"
@@ -1067,5 +1068,54 @@ void BM_CheckImage16MiB(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_CheckImage16MiB)->Unit(benchmark::kMillisecond);
+
+/// Checks 250 MP3 files of 64 KiB each (CBR frames without a tag, the slowest scan), as the plan of an MP3 disc
+/// does each time the list changes.
+void BM_CheckMp3Disc250Files(benchmark::State& state) {
+    const BenchDir dir("dub_bench_mp3_disc");
+    std::vector<dc::u8> frames;
+    while (frames.size() + 417 <= 64 * 1024) {
+        const usize at = frames.size();
+        frames.resize(at + 417, 0x55);
+        frames[at] = 0xFF;
+        frames[at + 1] = 0xFB;
+        frames[at + 2] = 0x90;
+        frames[at + 3] = 0x40;
+    }
+    std::vector<std::string> folders;
+    std::vector<std::pair<std::string, std::filesystem::path>> files;
+    for (int i = 0; i < 250; ++i) {
+        const std::string folder = "/Album " + std::to_string(i / 12);
+        if (i % 12 == 0) {
+            folders.push_back(folder);
+        }
+        const auto disk = dir.path() / ("song" + std::to_string(i) + ".mp3");
+        std::ofstream(disk, std::ios::binary)
+            .write(reinterpret_cast<const char*>(frames.data()), static_cast<std::streamsize>(frames.size()));
+        files.emplace_back(folder + "/" + dub::numbered_name("Song.mp3", static_cast<usize>(i % 12), 12), disk);
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::check_mp3_disc(folders, files));
+    }
+    state.SetItemsProcessed(state.iterations() * 250);
+}
+BENCHMARK(BM_CheckMp3Disc250Files)->Unit(benchmark::kMillisecond);
+
+/// Sorts 1000 file names in natural order and gives each its play number.
+void BM_NumberMp3Names1000(benchmark::State& state) {
+    std::vector<std::string> names;
+    for (int i = 0; i < 1000; ++i) {
+        names.push_back("Artist - Track " + std::to_string((i * 7919) % 1000) + ".mp3");
+    }
+    for (auto _ : state) {
+        auto sorted = names;
+        std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return dub::natural_less(a, b); });
+        for (usize i = 0; i < sorted.size(); ++i) {
+            benchmark::DoNotOptimize(dub::numbered_name(sorted[i], i, sorted.size()));
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * 1000);
+}
+BENCHMARK(BM_NumberMp3Names1000);
 
 }  // namespace

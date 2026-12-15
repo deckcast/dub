@@ -184,6 +184,8 @@ void DataDiscPage::build() {
     options_row.set_align(ui::Align::center);
     label_field_ = &options_row.emplace<ui::TextField>("", "Volume label (automatic)");
     label_field_->set_fixed_size({220, 0});
+    mp3_box_ = &options_row.emplace<ui::CheckBox>("MP3 disc", settings_.data_mp3);
+    mp3_box_->on_change([this](bool on) { set_mp3(on); });
     systems_ =
         &options_row.emplace<ui::Dropdown>(system_names(), clamp_index(settings_.data_systems, kSystems.size(), 3));
     systems_->set_fixed_size({220, 0});
@@ -252,6 +254,9 @@ DataBuildSettings DataDiscPage::make_settings() const {
     }
     s.hybrid = boot_.hybrid;
     s.hybrid_code = boot_.hybrid_code;
+    if (settings_.data_mp3) {
+        apply_mp3_disc_preset(s);
+    }
     return s;
 }
 
@@ -399,6 +404,7 @@ void DataDiscPage::apply_plan(Result<DataBuildReport> plan) {
     if (plan.ok()) {
         plan_ = std::move(plan).value();
         plan_error_.clear();
+        show_mp3_issues();
     } else {
         plan_.reset();
         plan_error_ = items_.empty() ? std::string() : plan.error().message;
@@ -491,6 +497,32 @@ void DataDiscPage::set_medium(usize index) {
     medium_->set_selected(i);
     update_space();
     set_state(state_);
+}
+
+/// Keeps the choice in the settings, shows the file systems of the preset, and plans again.
+void DataDiscPage::set_mp3(bool on) {
+    settings_.data_mp3 = on;
+    mp3_box_->set_checked(on);
+    if (!on && mp3_notice_) {
+        show_notice(ui::NoticeKind::info, "", "");
+    }
+    set_state(state_);
+    start_plan();
+}
+
+/// Shows the MP3 issues of the plan as one warning: a line for each issue. A plan without issues removes the
+/// warning of an earlier plan.
+void DataDiscPage::show_mp3_issues() {
+    if (plan_ && plan_->mp3 && !plan_->mp3->ok()) {
+        std::string detail;
+        for (const auto& issue : plan_->mp3->issues) {
+            detail += (detail.empty() ? "" : "\n") + describe_mp3_issue(issue);
+        }
+        show_notice(ui::NoticeKind::warning, "Some MP3 players can have problems with this disc", detail);
+        mp3_notice_ = true;
+    } else if (mp3_notice_) {
+        show_notice(ui::NoticeKind::info, "", "");
+    }
 }
 
 /// Keeps the fields and plans again.
@@ -798,11 +830,16 @@ void DataDiscPage::set_state(State state) {
     remove_button_->set_enabled(idle && !items_.empty());
     clear_button_->set_enabled(idle && !items_.empty());
     label_field_->set_enabled(idle);
-    systems_->set_enabled(idle);
-    udf_->set_enabled(idle && has_udf(kSystems[clamp_index(settings_.data_systems, kSystems.size(), 3)]));
+    const bool mp3 = settings_.data_mp3;
+    mp3_box_->set_enabled(idle);
+    systems_->set_enabled(idle && !mp3);
+    const auto joliet = std::find(kSystems.begin(), kSystems.end(), FileSystems::iso9660_joliet);
+    systems_->set_selected(mp3 ? static_cast<usize>(joliet - kSystems.begin())
+                               : clamp_index(settings_.data_systems, kSystems.size(), 3));
+    udf_->set_enabled(idle && !mp3 && has_udf(kSystems[clamp_index(settings_.data_systems, kSystems.size(), 3)]));
     medium_->set_enabled(idle);
     header_button_->set_enabled(idle);
-    boot_button_->set_enabled(idle);
+    boot_button_->set_enabled(idle && !mp3);
     boot_button_->set_text(boot_.bootable() ? "Boot: on..." : "Boot...");
     overwrite_box_->set_enabled(idle);
     output_field_->set_enabled(idle);
@@ -810,9 +847,14 @@ void DataDiscPage::set_state(State state) {
     cancel_button_->set_enabled(state == State::building);
     build_button_->set_enabled(can_build());
     burn_button_->set_enabled(can_build() && fits());
-    session_button_->set_enabled(can_build());
+    session_button_->set_enabled(can_build() && !mp3);  // MP3 players read one closed session.
     space_label_->set_text(space_text());
     relayout();
+}
+
+/// Forgets that the notice gives the MP3 issues, because a new notice replaces it.
+void DataDiscPage::notice_shown(ui::NoticeKind /*kind*/, const std::string& /*title*/, const std::string& /*detail*/) {
+    mp3_notice_ = false;
 }
 
 /// Shows the file dialog for files (more than one), then adds them.
