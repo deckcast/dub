@@ -228,6 +228,28 @@ void MainWindow::build() {
             show_database_dialog();
         }
     };
+    // New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD, the one document of
+    // Dub. They show that page first.
+    actions.new_file = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->new_project();
+    };
+    actions.open = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->ask_open();
+    };
+    actions.save = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->save();
+    };
+    actions.save_as = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->ask_save_as();
+    };
+    actions.import_cue = [this] {
+        shell_->show(Page::create_audio_cd);
+        cd_audio_page_->ask_import_cue();
+    };
     actions.about = [this] { show_about(); };
     actions.menus = [this] { show_menus_dialog(); };
     actions.quit = [this] {

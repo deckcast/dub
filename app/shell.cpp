@@ -204,6 +204,7 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
 void Shell::build_menu(ui::Stack& frame) {
     std::vector<ui::MenuTitle> menus;
     menus.emplace_back("File", std::vector<ui::MenuItem>{
+                                   command("New", actions_.new_file, "Ctrl+N"),
                                    command("Open...", actions_.open, "Ctrl+O"),
                                    command("Open folder...", actions_.open_folder, "Ctrl+Shift+O"),
                                    ui::MenuItem::separator(),
@@ -386,6 +387,7 @@ bool Shell::handle_key(const ui::KeyEvent& event) {
     const bool shift = (event.modifiers & ui::mod_shift) != 0;
     const std::function<void()>* action = nullptr;
     switch (event.character) {
+        case 'n': action = shift ? nullptr : &actions_.new_file; break;
         case 'o': action = shift ? &actions_.open_folder : &actions_.open; break;
         case 's': action = shift ? &actions_.save_as : &actions_.save; break;
         case 'q': action = shift ? nullptr : &actions_.quit; break;

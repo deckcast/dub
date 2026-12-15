@@ -53,7 +53,9 @@ TEST(Shell, CallsTheFileMenuShortcuts) {
     int open = 0;
     int folder = 0;
     int quit = 0;
+    int fresh = 0;
     ShellActions actions;
+    actions.new_file = [&] { ++fresh; };
     actions.open = [&] { ++open; };
     actions.open_folder = [&] { ++folder; };
     actions.quit = [&] { ++quit; };
@@ -67,6 +69,8 @@ TEST(Shell, CallsTheFileMenuShortcuts) {
     key.modifiers = ui::mod_control;
     key.character = 'q';
     EXPECT_TRUE(shell.handle_key(key));
+    key.character = 'n';
+    EXPECT_TRUE(shell.handle_key(key));
     key.character = 's';
     EXPECT_FALSE(shell.handle_key(key));
     key.modifiers = ui::mod_none;
@@ -75,6 +79,7 @@ TEST(Shell, CallsTheFileMenuShortcuts) {
     EXPECT_EQ(open, 1);
     EXPECT_EQ(folder, 1);
     EXPECT_EQ(quit, 1);
+    EXPECT_EQ(fresh, 1);
 }
 
 /// Checks that the jobs rail shows "No jobs" with no job, and the name of a job.

@@ -10,7 +10,7 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (Open, Open folder, Save, Save as, Import CUE sheet, Quit), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
 | Sub-tabs | The pages of the tab. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
@@ -116,7 +116,7 @@ The tasks open **Create › Data disc** with the folder and the file systems of 
 
 **Create › Audio CD** masters an audio CD on a disc timeline. Dub decodes each file to 44.1 kHz stereo in memory, on a worker thread.
 
-1. Click **Add audio files...**. Each file goes to the end of the disc with a track marker. The title and the performer come from the tags. Or click **Import CUE...** to replace the timeline with a CUE sheet, or **Open...** to open a Dub CD project (`.dubcd`).
+1. Click **Add audio files...**. Each file goes to the end of the disc with a track marker. The title and the performer come from the tags. Or click **Import CUE...** to replace the timeline with a CUE sheet. **File › New** (Ctrl+N), **File › Open...** (Ctrl+O), **File › Save** (Ctrl+S) and **File › Save as...** (Ctrl+Shift+S) start, open and save a Dub CD project (`.dubcd`). These commands show this page first.
 2. Edit the timeline:
    - Click an event to select it. Drag it to move it, also to the other layer. Drag an edge to trim it. Where two events on different layers overlap, Dub makes a crossfade.
    - Drag a track marker (the numbered flag) or an index marker (the triangle). The grey area before a track marker is its pause.

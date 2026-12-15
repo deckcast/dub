@@ -85,6 +85,14 @@ public:
     /// Decodes audio files on the worker thread and appends each to the end of the disc with a track marker.
     void add_files(const std::vector<std::filesystem::path>& files);
 
+    /// File › Open: asks for a project file with the file dialog and opens it.
+    void ask_open();
+    /// File › Save: saves to the project file, or asks for one when the project has none.
+    void save();
+    /// File › Save as: asks for a project file with the file dialog and saves to it.
+    void ask_save_as();
+    /// File › Import CUE sheet: asks for a CUE sheet with the file dialog and imports it.
+    void ask_import_cue();
     /// Opens a path by its extension: a project file (.dubcd) opens, a CUE sheet imports, and an audio file is added.
     void open_path(const std::filesystem::path& path);
 
@@ -237,7 +245,6 @@ private:
     ui::Label* position_label_{nullptr};
     ui::Label* rate_label_{nullptr};
     ui::Label* selection_label_{nullptr};
-    ui::Button* save_button_{nullptr};
     ui::Button* undo_button_{nullptr};
     ui::Button* redo_button_{nullptr};
     ui::Button* play_button_{nullptr};

@@ -240,45 +240,9 @@ void CdAudioPage::build_top(ui::Stack& page) {
         choose(std::move(o), [this](const auto& paths) { add_files(paths); });
     });
     auto& cue = header.emplace<ui::Button>("Import CUE...");
-    cue.on_click([this] {
-        ui::FileDialogOptions o;
-        o.mode = ui::FileDialogMode::open;
-        o.title = "Import a CUE sheet";
-        o.filters = {{"CUE sheets", {"*.cue"}}, {"All files", {"*"}}};
-        choose(std::move(o), [this](const auto& paths) { import_cue(paths.front()); });
-    });
+    cue.on_click([this] { ask_import_cue(); });
     header.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
-    auto& fresh = header.emplace<ui::Button>("New");
-    fresh.on_click([this] { new_project(); });
-    auto& open = header.emplace<ui::Button>("Open...");
-    open.on_click([this] {
-        ui::FileDialogOptions o;
-        o.mode = ui::FileDialogMode::open;
-        o.title = "Open a CD project";
-        o.filters = project_filters();
-        choose(std::move(o), [this](const auto& paths) { open_project(paths.front()); });
-    });
-    save_button_ = &header.emplace<ui::Button>("Save");
-    /// Asks for a project file name.
-    auto save_as = [this] {
-        ui::FileDialogOptions o;
-        o.mode = ui::FileDialogMode::save;
-        o.title = "Save the CD project";
-        o.filters = project_filters();
-        o.folder = project_.file().empty() ? settings_.output_dir : project_.file().parent_path();
-        o.file_name = file_stem(project_.timeline().disc().title) + std::string(kCdProjectExtension);
-        choose(std::move(o), [this](const auto& paths) { save_project(paths.front()); });
-    };
-    save_button_->on_click([this, save_as] {
-        if (project_.file().empty()) {
-            save_as();
-        } else {
-            save_project(project_.file());
-        }
-    });
-    auto& save_as_button = header.emplace<ui::Button>("Save as...");
-    save_as_button.on_click(save_as);
-    project_controls_ = {&add, &cue, &fresh, &open, save_button_, &save_as_button};
+    project_controls_ = {&add, &cue};
 
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
@@ -609,6 +573,56 @@ void CdAudioPage::add_files(const std::vector<std::filesystem::path>& files) {
             view_->zoom_to_fit();
         });
     });
+}
+
+/// Shows the open dialog for a project file, then opens it.
+void CdAudioPage::ask_open() {
+    if (state_ != State::idle) {
+        return;
+    }
+    ui::FileDialogOptions o;
+    o.mode = ui::FileDialogMode::open;
+    o.title = "Open a CD project";
+    o.filters = project_filters();
+    if (!project_.file().empty()) {
+        o.folder = project_.file().parent_path();
+    }
+    choose(std::move(o), [this](const auto& paths) { open_project(paths.front()); });
+}
+
+/// Saves to the project file, or asks for a file when the project has none.
+void CdAudioPage::save() {
+    if (project_.file().empty()) {
+        ask_save_as();
+    } else {
+        save_project(project_.file());
+    }
+}
+
+/// Shows the save dialog with the disc title as the name, then saves the project.
+void CdAudioPage::ask_save_as() {
+    if (state_ != State::idle) {
+        return;
+    }
+    ui::FileDialogOptions o;
+    o.mode = ui::FileDialogMode::save;
+    o.title = "Save the CD project";
+    o.filters = project_filters();
+    o.folder = project_.file().empty() ? settings_.output_dir : project_.file().parent_path();
+    o.file_name = file_stem(project_.timeline().disc().title) + std::string(kCdProjectExtension);
+    choose(std::move(o), [this](const auto& paths) { save_project(paths.front()); });
+}
+
+/// Shows the open dialog for a CUE sheet, then imports it.
+void CdAudioPage::ask_import_cue() {
+    if (state_ != State::idle) {
+        return;
+    }
+    ui::FileDialogOptions o;
+    o.mode = ui::FileDialogMode::open;
+    o.title = "Import a CUE sheet";
+    o.filters = {{"CUE sheets", {"*.cue"}}, {"All files", {"*"}}};
+    choose(std::move(o), [this](const auto& paths) { import_cue(paths.front()); });
 }
 
 /// Compares the extension, without case, and calls the action for it.
@@ -1082,7 +1096,6 @@ void CdAudioPage::update_controls() {
     for (auto* w : project_controls_) {
         w->set_enabled(idle);
     }
-    save_button_->set_enabled(idle && (project_.modified() || project_.file().empty()));
     undo_button_->set_enabled(idle && project_.timeline().can_undo());
     redo_button_->set_enabled(idle && project_.timeline().can_redo());
     const bool event = idle && view_->selection() == CdSelection::event;

@@ -246,6 +246,12 @@ TEST(CdAudioPage, EditsTheDiscTimeline) {
     page.save_project(f.dir.path() / "tones");
     EXPECT_TRUE(std::filesystem::exists(file)) << page.notice_text();
     EXPECT_NE(page.status_text().find("tones.dubcd"), std::string::npos);
+    // File › Save writes to the same file after a change.
+    page.view().set_cursor(75);
+    page.add_index_marker();
+    EXPECT_NE(page.status_text().find("(changed)"), std::string::npos) << page.notice_text();
+    page.save();
+    EXPECT_EQ(page.status_text().find("(changed)"), std::string::npos);
     page.new_project();
     EXPECT_TRUE(page.project().timeline().events().empty());
     page.open_project(file);
