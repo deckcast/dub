@@ -260,15 +260,15 @@ A NetMD recorder connects through USB. Dub uses NetMD to read and change the dis
 | 3 | **Explore › MiniDisc**: the disc title, the groups and the tracks with their titles, lengths and modes. Rename, group, move, erase, join and divide tracks. Full-width titles when step 2 confirms the descriptor |
 | 4 | **Create › MiniDisc**: a project of tracks from audio files or from the CD mastering timeline (milestone 6). The mode, the titles and the groups, a capacity meter (`plan_disc`), and a warning when a title is changed to half-width |
 | 5 | **Burn › MiniDisc, real time**: Dub plays the project to an optical or analogue output of the sound card, and drives the deck with NetMD (record, pause, a track mark at each track). Then it writes the titles and the groups. No encryption is needed |
-| 6 | **Burn › MiniDisc, digital download**: the NetMD secure commands send the audio to the device faster than real time, in SP, LP2 or LP4. This needs a decision (see below) and an ATRAC encoder for LP2 and LP4 (or the encoder in the device, on models that have it) |
+| 6 | **Burn › MiniDisc, digital download**: the NetMD secure commands send the audio to the device faster than real time, in SP, LP2 or LP4. Core part **in review (core PR 198)**: `download_track` in `dc_minidisc`. The keys come from a build-time secret (see below). The Dub page needs step 2 and an ATRAC3 encoder for LP2 and LP4. For SP, the device encodes the PCM |
 | 7 | **Copy › MiniDisc, real time**: Dub plays each track with NetMD, records the optical or analogue input, cuts the tracks at the lengths that the device gives, and writes tagged FLAC files with the disc and track titles |
 | 8 | **Copy › MiniDisc, digital**: the MZ-RH1 gives the recorded data over USB. Study the `NetMDImport2Object` commands of SonicStage. Dub keeps SP tracks as AEA files and LP tracks as ATRAC3 WAV files, and decodes them to FLAC with the FFmpeg ATRAC decoders |
 | 9 | Hi-MD: discs in Hi-MD mode are USB mass storage with a FAT file system. Study `HiMD.dll` of SonicStage for the track index and the audio files. Read and write Hi-MD discs |
 | 10 | Tests on real devices: an older NetMD model (MZ-N707 or similar), a Hi-MD model (MZ-NH700 or MZ-RH10) and the MZ-RH1 (needs hardware) |
 
-Decision for step 6: the download uses Sony keys and encryption. Two ways are possible. (a) A clean-room description of the published key exchange that open-source NetMD programs use. (b) A study of the OpenMG module of SonicStage. Until there is a decision, Dub records MiniDiscs in real time (step 5).
+Decision for step 6: the download uses the published key exchange that open-source NetMD programs use. A separate clean-room pass wrote its description (`dub/clean-room/netmd-download.md` in the project files). The keys are not in the source tree: the build reads them from a key file, and CI gets the file from the `NETMD_KEYS` secret of `deckcast/core`. A build without the keys records MiniDiscs in real time only (step 5).
 
-Status: step 1 is in review. The real-time paths (steps 5 and 7) need no encryption and come first.
+Status: step 1 and the core part of step 6 are in review. The real-time paths (steps 5 and 7) need no encryption.
 
 ## Convert menu
 
