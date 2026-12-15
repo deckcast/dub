@@ -21,9 +21,6 @@ constexpr std::array<s64, 14> kRulerSteps{1, 5, 15, 75, 150, 375, 750, 1500, 225
 /// The least distance between two ruler labels, in pixels.
 constexpr f32 kRulerSpacing = 96.0f;
 
-/// The least drag in pixels before a press becomes a drag.
-constexpr f32 kDragThreshold = 3.0f;
-
 /// The text style of the ruler and the marker labels.
 ui::TextStyle small_style(const ui::Theme& t) {
     return {t.metrics.small_size, 400, 100, true};
