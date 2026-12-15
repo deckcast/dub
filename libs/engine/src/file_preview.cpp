@@ -250,10 +250,12 @@ Result<PresetList> preview_presets(std::span<const u8> bytes) {
     if (!items.value().empty()) {
         const auto& first = items.value().front();
         out.product = first.model.empty() ? first.maker : first.maker + " " + first.model;
-        out.unit = first.kind == "preset"   ? "presets"
-                   : first.kind == "voice"  ? "voices"
-                   : first.kind == "sample" ? "samples"
-                                            : "messages";
+        out.unit = first.kind == "preset"        ? "presets"
+                   : first.kind == "voice"       ? "voices"
+                   : first.kind == "program"     ? "programs"
+                   : first.kind == "combination" ? "combinations"
+                   : first.kind == "sample"      ? "samples"
+                                                 : "messages";
     }
     usize sample_index = 0;
     for (const auto& item : items.value()) {
@@ -273,7 +275,8 @@ Result<PresetList> preview_presets(std::span<const u8> bytes) {
                     out.first_sample_name = "Sample " + std::to_string(s.number);
                 }
             }
-        } else if (!item.name.empty() && (item.kind == "voice" || item.kind == "preset")) {
+        } else if (!item.name.empty() && (item.kind == "voice" || item.kind == "preset" || item.kind == "program" ||
+                                          item.kind == "combination")) {
             std::snprintf(line, sizeof line, "%03u  ", item.number);
             out.text += line;
             out.text += item.name;
