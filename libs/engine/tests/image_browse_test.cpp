@@ -10,6 +10,7 @@
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/amiga_track.hpp>
+#include <deckcast/fs/apple2.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -1435,6 +1436,48 @@ TEST(ImageBrowser, OpensAnAmigaDisk) {
         ASSERT_TRUE(all.ok()) << all.error().message;
         EXPECT_EQ(read_file(out / "Samples" / "Kick.raw"), kick);
     }
+}
+
+/// Opens a ProDOS disk as a PO file and as a DSK file, and refuses a DO file without a volume.
+TEST(ImageBrowser, OpensAnAppleIIDisk) {
+    TestDir dir;
+    const auto hello = pattern(700, 8);
+    std::vector<u8> img(fs::kApple2DiskBytes, 0);
+    u8* h = img.data() + 2 * 512 + 4;
+    h[0] = 0xF5;
+    std::copy_n("GAMES", 5, h + 1);
+    h[0x1F] = 0x27;
+    h[0x20] = 0x0D;
+    h[0x23] = 6;
+    h[0x25] = static_cast<u8>(280 & 0xFF);
+    h[0x26] = static_cast<u8>(280 >> 8);
+    u8* e = h + 39;
+    e[0] = 0x25;  // A sapling file of 5 characters.
+    std::copy_n("HELLO", 5, e + 1);
+    e[0x10] = 0x06;
+    e[0x11] = 8;
+    e[0x15] = static_cast<u8>(hello.size() & 0xFF);
+    e[0x16] = static_cast<u8>(hello.size() >> 8);
+    img[8 * 512] = 9;
+    img[8 * 512 + 1] = 10;
+    std::copy_n(hello.begin(), 512, img.begin() + 9 * 512);
+    std::copy(hello.begin() + 512, hello.end(), img.begin() + 10 * 512);
+    write_bytes(dir.path() / "games.po", img);
+    write_bytes(dir.path() / "games.dsk", img);
+    write_bytes(dir.path() / "blank.do", std::vector<u8>(fs::kApple2DiskBytes, 0));
+    for (const char* name : {"games.po", "games.dsk"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::apple2);
+        EXPECT_STREQ(to_string(b.info().file_system), "Apple II");
+        EXPECT_EQ(b.info().label, "GAMES");
+        const auto out = dir.path() / (std::string("out-") + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "HELLO"), hello);
+    }
+    EXPECT_FALSE(open_image_browser(dir.path() / "blank.do").ok());
 }
 
 }  // namespace

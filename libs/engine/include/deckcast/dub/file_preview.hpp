@@ -25,7 +25,7 @@ enum class PreviewKind {
     audio,    ///< Play it: WAV, AIFF, FLAC, MP3, Ogg, M4A and the other audio formats that FFmpeg reads.
     picture,  ///< Show it: JPEG or PNG.
     text,     ///< Show the text: UTF-8 (or ASCII) without control characters other than tab and line ends.
-    presets,  ///< List the presets: a MIDI SysEx file of E-mu preset dumps (.syx, .EMU), see preview_presets().
+    presets,  ///< List the patches of a MIDI SysEx file (.syx, .EMU), see preview_presets().
     bank,     ///< List the presets and samples of an E-mu E4 bank (.E4B) or an Emulator X bank (.exb) or sample file
               ///< (.ebl), and play a sample, see preview_bank().
     bytes,    ///< Show the bytes in hexadecimal, with the ASCII characters.
@@ -66,15 +66,23 @@ struct PreviewData {
 [[nodiscard]] Result<PreviewData> read_preview(std::string_view name, u64 size, const PreviewReader& read,
                                                const PreviewLimits& limits = {});
 
-/// The presets of a SysEx file, for the preset view.
+/// The patches and messages of a SysEx file, for the preset view.
 struct PresetList {
-    std::string product;     ///< The product of the first preset ("Proteus"), or "E-mu" when it is not known.
-    usize count{0};          ///< The presets.
-    usize bad_checksums{0};  ///< The presets whose checksum is bad.
-    std::string text;        ///< One line for each preset: the number (3 digits) and the name.
+    std::string product;          ///< The maker and model of the first item ("E-mu Proteus", "Yamaha DX7"), or "SysEx".
+    std::string unit{"presets"};  ///< What the items are: "presets", "voices", "samples" or "messages".
+    usize count{0};               ///< The items.
+    usize bad_checksums{0};       ///< The items whose checksum is bad.
+    /// One line for each item: the number (3 digits) and the name, or the kind and the model of a message without a
+    /// name. A Sample Dump Standard sample also gives its rate, bits and length.
+    std::string text;
+    /// The first sample of a Sample Dump Standard dump as a 16-bit WAV file, for the play button, or empty.
+    std::vector<u8> first_sample_wav;
+    std::string first_sample_name;  ///< The name of that sample, for example "Sample 5".
 };
 
-/// Lists the E-mu preset dumps of a SysEx file. It fails with parse for a damaged file.
+/// Lists the patches of a SysEx file: E-mu presets, Yamaha voices, Roland and Korg messages, Sample Dump Standard
+/// samples and the messages of other makers (see formats::read_sysex_items()). It fails with parse for a damaged
+/// file.
 [[nodiscard]] Result<PresetList> preview_presets(std::span<const u8> bytes);
 
 /// The items of an E4 bank or an Emulator X file, for the bank view.

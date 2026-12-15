@@ -1043,6 +1043,15 @@ void ExploreFilesPage::start_preview(usize row) {
                 auto presets = preview_presets(data.bytes);
                 if (presets.ok()) {
                     result->presets = std::move(presets).value();
+                    // The play button plays the first sample of a sample dump.
+                    if (!result->presets->first_sample_wav.empty()) {
+                        auto wav =
+                            std::make_shared<const std::vector<u8>>(std::move(result->presets->first_sample_wav));
+                        auto reader = audio::open_memory_reader(wav, "sample.wav", kPreviewRate, 2);
+                        if (reader.ok()) {
+                            result->reader = std::move(reader).value();
+                        }
+                    }
                 } else {
                     result->problem = "The presets cannot be listed: " + presets.error().message;
                 }
@@ -1095,18 +1104,25 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
     std::string facts = std::string(to_string(shown)) + " · " + format_size(preview_->size);
     preview_image_->clear_image();
     preview_image_->set_visible(shown == PreviewKind::picture);
-    play_row_->set_visible(shown == PreviewKind::audio || (shown == PreviewKind::bank && result->reader));
+    play_row_->set_visible(shown == PreviewKind::audio ||
+                           ((shown == PreviewKind::bank || shown == PreviewKind::presets) && result->reader));
     save_samples_button_->set_visible(shown == PreviewKind::bank && !preview_path_.empty());
     preview_text_->set_visible(shown == PreviewKind::text || shown == PreviewKind::bytes ||
                                shown == PreviewKind::presets || shown == PreviewKind::bank);
     if (shown == PreviewKind::picture && result->image) {
         facts += " · " + std::to_string(result->image->width) + " × " + std::to_string(result->image->height);
         preview_image_->set_image(std::move(*result->image));
-    } else if ((shown == PreviewKind::audio || shown == PreviewKind::bank) && result->reader) {
+    } else if ((shown == PreviewKind::audio || shown == PreviewKind::bank || shown == PreviewKind::presets) &&
+               result->reader) {
         if (shown == PreviewKind::bank && result->bank) {
             facts += " · " + std::to_string(result->bank->presets) + " presets · " +
                      std::to_string(result->bank->samples) + " samples · plays " + result->bank->first_sample_name;
             preview_text_->set_text(result->bank->text);
+        }
+        if (shown == PreviewKind::presets && result->presets) {
+            facts += " · " + result->presets->product + " · " + std::to_string(result->presets->count) + " " +
+                     result->presets->unit + " · plays " + result->presets->first_sample_name;
+            preview_text_->set_text(result->presets->text);
         }
         if (!player_) {
             audio::PlayerConfig config;
@@ -1127,7 +1143,8 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
     } else if (shown == PreviewKind::text) {
         preview_text_->set_text(preview_text(preview_->bytes));
     } else if (shown == PreviewKind::presets && result->presets) {
-        facts += " · " + result->presets->product + " · " + std::to_string(result->presets->count) + " presets";
+        facts += " · " + result->presets->product + " · " + std::to_string(result->presets->count) + " " +
+                 result->presets->unit;
         if (result->presets->bad_checksums > 0) {
             facts += " · " + std::to_string(result->presets->bad_checksums) + " bad";
         }
