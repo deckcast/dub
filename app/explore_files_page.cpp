@@ -953,6 +953,13 @@ void ExploreFilesPage::start_preview(usize row) {
                 } else {
                     result->problem = "The picture cannot be shown: " + image.error().message;
                 }
+            } else if (data.kind == PreviewKind::presets) {
+                auto presets = preview_presets(data.bytes);
+                if (presets.ok()) {
+                    result->presets = std::move(presets).value();
+                } else {
+                    result->problem = "The presets cannot be listed: " + presets.error().message;
+                }
             } else if (data.kind == PreviewKind::audio) {
                 auto bytes = std::make_shared<const std::vector<u8>>(data.bytes);
                 auto reader = audio::open_memory_reader(bytes, name, kPreviewRate, 2);
@@ -987,7 +994,8 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
     preview_image_->clear_image();
     preview_image_->set_visible(shown == PreviewKind::picture);
     play_row_->set_visible(shown == PreviewKind::audio);
-    preview_text_->set_visible(shown == PreviewKind::text || shown == PreviewKind::bytes);
+    preview_text_->set_visible(shown == PreviewKind::text || shown == PreviewKind::bytes ||
+                               shown == PreviewKind::presets);
     if (shown == PreviewKind::picture && result->image) {
         facts += " · " + std::to_string(result->image->width) + " × " + std::to_string(result->image->height);
         preview_image_->set_image(std::move(*result->image));
@@ -1010,6 +1018,12 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
         }
     } else if (shown == PreviewKind::text) {
         preview_text_->set_text(preview_text(preview_->bytes));
+    } else if (shown == PreviewKind::presets && result->presets) {
+        facts += " · " + result->presets->product + " · " + std::to_string(result->presets->count) + " presets";
+        if (result->presets->bad_checksums > 0) {
+            facts += " · " + std::to_string(result->presets->bad_checksums) + " bad";
+        }
+        preview_text_->set_text(result->presets->text);
     } else {
         std::string dump;
         for (const auto& line : hex_dump(preview_->bytes)) {

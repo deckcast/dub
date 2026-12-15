@@ -198,6 +198,7 @@ private:
         Result<PreviewData> data{PreviewData{}};     ///< The bytes, or the read error.
         std::optional<ui::Image> image;              ///< The decoded picture.
         std::unique_ptr<audio::FrameReader> reader;  ///< The decoded audio, at the rate of the player.
+        std::optional<PresetList> presets;           ///< The presets of a SysEx file.
         std::string problem;                         ///< Why the picture or the audio could not be decoded.
     };
     /// Shows what the worker read for the preview.

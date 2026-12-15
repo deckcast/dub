@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/dub/file_preview.hpp>
+#include <deckcast/formats/sysex.hpp>
 
 #include <algorithm>
 #include <string>
@@ -94,6 +95,42 @@ TEST(FilePreview, MakesTheViews) {
               "a\xEF\xBF\xBD"
               "b\xEF\xBF\xBD"
               "c\xC3\xA9");
+}
+
+/// Makes a SysEx bank of Proteus presets 64 to 64 + count - 1, named "Sound 0", "Sound 1" and so on.
+std::vector<u8> make_preset_bank(usize count) {
+    std::vector<u8> bank;
+    for (usize i = 0; i < count; ++i) {
+        formats::EmuPreset p;
+        p.product = 0x04;
+        p.params.assign(128, 0);
+        const std::string name = "Sound " + std::to_string(i);
+        for (usize k = 0; k < 12; ++k) {
+            p.params[k] = static_cast<u16>(k < name.size() ? name[k] : ' ');
+        }
+        const auto m = formats::write_emu_preset(p, static_cast<u32>(64 + i), 0);
+        bank.insert(bank.end(), m.begin(), m.end());
+    }
+    return bank;
+}
+
+/// Reads a SysEx file of E-mu presets whole and lists its presets.
+TEST(FilePreview, ListsThePresetsOfASysexFile) {
+    auto bank = make_preset_bank(64);
+    EXPECT_EQ(preview_kind("P1_V01.EMU", bank), PreviewKind::presets);
+    EXPECT_STREQ(to_string(PreviewKind::presets), "Presets");
+    const auto data = read_preview("P1_V01.EMU", bank.size(), memory_reader(bank));
+    ASSERT_TRUE(data.ok()) << data.error().message;
+    EXPECT_EQ(data.value().kind, PreviewKind::presets);
+    EXPECT_FALSE(data.value().truncated);
+    bank[100] ^= 1;
+    const auto list = preview_presets(bank);
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    EXPECT_EQ(list.value().product, "Proteus");
+    EXPECT_EQ(list.value().count, 64U);
+    EXPECT_EQ(list.value().bad_checksums, 1U);
+    EXPECT_EQ(list.value().text.substr(0, 42), "064  Sound 0  (bad checksum)\n065  Sound 1\n");
+    EXPECT_FALSE(preview_presets(bytes_of("\xF0\x18\x04")).ok());
 }
 
 }  // namespace
