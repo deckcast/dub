@@ -3,9 +3,14 @@
 
 #include "deckcast/dub/file_preview.hpp"
 
+#include <deckcast/formats/emu_bank.hpp>
+#include <deckcast/formats/sysex.hpp>
+#include <deckcast/formats/wav.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 
 namespace dc::dub {
@@ -88,6 +93,8 @@ const char* to_string(PreviewKind kind) noexcept {
         case PreviewKind::audio: return "Audio";
         case PreviewKind::picture: return "Picture";
         case PreviewKind::text: return "Text";
+        case PreviewKind::presets: return "Presets";
+        case PreviewKind::bank: return "Bank";
         case PreviewKind::bytes: break;
     }
     return "Bytes";
@@ -95,6 +102,14 @@ const char* to_string(PreviewKind kind) noexcept {
 
 /// Checks the magic numbers of the picture and audio formats, then the extension, then the text test.
 PreviewKind preview_kind(std::string_view name, std::span<const u8> head) {
+    // An E-mu preset dump: F0h, the E-mu ID 18h, the product, the device and the command 01h.
+    if (head.size() >= 5 && head[0] == 0xF0 && head[1] == 0x18 && head[4] == 0x01) {
+        return PreviewKind::presets;
+    }
+    // An E4 bank: an IFF FORM of type "E4B0".
+    if (starts_with(head, "FORM") && starts_with(head, "E4B0", 8)) {
+        return PreviewKind::bank;
+    }
     if (starts_with(head, "\xFF\xD8\xFF") || starts_with(head, "\x89PNG\r\n\x1A\n")) {
         return PreviewKind::picture;
     }
@@ -150,11 +165,91 @@ Result<PreviewData> read_preview(std::string_view name, u64 size, const PreviewR
         }
     } else if (out.kind == PreviewKind::text) {
         limit = limits.text_bytes;
+    } else if (out.kind == PreviewKind::presets) {
+        limit = limits.presets_bytes;
+        if (size > limit) {
+            out.kind = PreviewKind::bytes;
+            limit = limits.dump_bytes;
+        }
+    } else if (out.kind == PreviewKind::bank) {
+        limit = limits.bank_bytes;
     }
     if (auto r = read_start(limit); !r.ok()) {
         return r.error();
     }
     out.truncated = out.bytes.size() < size;
+    return out;
+}
+
+/// Reads the TOC, writes a line for each preset and sample, and makes a WAV file of the first sample in the bytes.
+Result<BankList> preview_bank(std::span<const u8> bytes) {
+    auto bank = formats::read_emu_bank(bytes);
+    if (!bank.ok()) {
+        return bank.error();
+    }
+    BankList out;
+    for (const auto& item : bank.value().items) {
+        const bool preset = item.type == "E4P1";
+        const bool sample = item.type == "E3S1";
+        if (!preset && !sample) {
+            continue;
+        }
+        char line[160];
+        std::snprintf(line, sizeof line, "%s %03u  %s", preset ? "Preset" : "Sample", item.number, item.name.c_str());
+        out.text += line;
+        if (preset) {
+            ++out.presets;
+        } else {
+            ++out.samples;
+            if (auto info = formats::emu_sample_info(bytes, item); info.ok()) {
+                const auto& v = info.value();
+                const double seconds = v.sample_rate > 0 ? static_cast<double>(v.frames) / v.sample_rate : 0.0;
+                std::snprintf(line, sizeof line, "  · %.1f kHz · %s · %.2f s%s", v.sample_rate / 1000.0,
+                              v.channels == 2 ? "stereo" : "mono", seconds, v.loop ? " · loop" : "");
+                out.text += line;
+                if (out.first_sample_wav.empty()) {
+                    auto audio = formats::decode_emu_sample(bytes, item);
+                    auto wav = audio.ok() ? formats::encode_wav(audio.value(), formats::SampleFormat::int16)
+                                          : Result<std::vector<std::byte>>(audio.error());
+                    if (wav.ok()) {
+                        const auto* p = reinterpret_cast<const u8*>(wav.value().data());
+                        out.first_sample_wav.assign(p, p + wav.value().size());
+                        out.first_sample_name = item.name;
+                    }
+                }
+            }
+        }
+        out.text += '\n';
+    }
+    return out;
+}
+
+/// Reads the preset dumps and writes a line for each one.
+Result<PresetList> preview_presets(std::span<const u8> bytes) {
+    auto presets = formats::read_emu_presets(bytes);
+    if (!presets.ok()) {
+        return presets.error();
+    }
+    PresetList out;
+    out.count = presets.value().size();
+    out.product = "E-mu";
+    if (!presets.value().empty()) {
+        const char* product = formats::emu_product_name(presets.value().front().product);
+        if (*product != '\0') {
+            out.product = product;
+        }
+    }
+    for (const auto& p : presets.value()) {
+        char number[16];
+        std::snprintf(number, sizeof number, "%03u  ", p.number);
+        out.text += number;
+        out.text += p.name;
+        if (!p.checksum_ok) {
+            out.text += "  (bad checksum)";
+            ++out.bad_checksums;
+        }
+        out.text += '\n';
+    }
     return out;
 }
 

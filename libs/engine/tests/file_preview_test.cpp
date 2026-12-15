@@ -3,10 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/dub/file_preview.hpp>
+#include <deckcast/formats/sysex.hpp>
 
 #include <algorithm>
 #include <string>
 #include <vector>
+
+#include "emu_bank_writer.hpp"
 
 namespace dc::dub {
 namespace {
@@ -94,6 +97,76 @@ TEST(FilePreview, MakesTheViews) {
               "a\xEF\xBF\xBD"
               "b\xEF\xBF\xBD"
               "c\xC3\xA9");
+}
+
+/// Makes a SysEx bank of Proteus presets 64 to 64 + count - 1, named "Sound 0", "Sound 1" and so on.
+std::vector<u8> make_preset_bank(usize count) {
+    std::vector<u8> bank;
+    for (usize i = 0; i < count; ++i) {
+        formats::EmuPreset p;
+        p.product = 0x04;
+        p.params.assign(128, 0);
+        const std::string name = "Sound " + std::to_string(i);
+        for (usize k = 0; k < 12; ++k) {
+            p.params[k] = static_cast<u16>(k < name.size() ? name[k] : ' ');
+        }
+        const auto m = formats::write_emu_preset(p, static_cast<u32>(64 + i), 0);
+        bank.insert(bank.end(), m.begin(), m.end());
+    }
+    return bank;
+}
+
+/// Reads a SysEx file of E-mu presets whole and lists its presets.
+TEST(FilePreview, ListsThePresetsOfASysexFile) {
+    auto bank = make_preset_bank(64);
+    EXPECT_EQ(preview_kind("P1_V01.EMU", bank), PreviewKind::presets);
+    EXPECT_STREQ(to_string(PreviewKind::presets), "Presets");
+    const auto data = read_preview("P1_V01.EMU", bank.size(), memory_reader(bank));
+    ASSERT_TRUE(data.ok()) << data.error().message;
+    EXPECT_EQ(data.value().kind, PreviewKind::presets);
+    EXPECT_FALSE(data.value().truncated);
+    bank[100] ^= 1;
+    const auto list = preview_presets(bank);
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    EXPECT_EQ(list.value().product, "Proteus");
+    EXPECT_EQ(list.value().count, 64U);
+    EXPECT_EQ(list.value().bad_checksums, 1U);
+    EXPECT_EQ(list.value().text.substr(0, 42), "064  Sound 0  (bad checksum)\n065  Sound 1\n");
+    EXPECT_FALSE(preview_presets(bytes_of("\xF0\x18\x04")).ok());
+}
+
+/// Lists the presets and samples of an E4 bank, with the facts of each sample, and makes a WAV file of the first one.
+TEST(FilePreview, ListsTheItemsOfAnE4Bank) {
+    formats::test::TestSample pad{
+        "Pad", std::vector<s16>(22050, 1000), std::vector<s16>(22050, -1000), 44100, true, 100, 20000};
+    formats::test::TestSample hit{"Hit", std::vector<s16>(1000, 500), {}, 22050, false, 0, 0};
+    const auto bank = formats::test::build_emu_bank({"Strings"}, {pad, hit});
+    EXPECT_EQ(preview_kind("Strings.E4B", bank), PreviewKind::bank);
+    EXPECT_STREQ(to_string(PreviewKind::bank), "Bank");
+    const auto data = read_preview("Strings.E4B", bank.size(), memory_reader(bank));
+    ASSERT_TRUE(data.ok()) << data.error().message;
+    EXPECT_EQ(data.value().kind, PreviewKind::bank);
+    EXPECT_FALSE(data.value().truncated);
+    const auto list = preview_bank(data.value().bytes);
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    EXPECT_EQ(list.value().presets, 1U);
+    EXPECT_EQ(list.value().samples, 2U);
+    EXPECT_EQ(list.value().text,
+              "Preset 000  Strings\n"
+              "Sample 001  Pad  · 44.1 kHz · stereo · 0.50 s · loop\n"
+              "Sample 002  Hit  · 22.1 kHz · mono · 0.05 s\n");
+    EXPECT_EQ(list.value().first_sample_name, "Pad");
+    ASSERT_GE(list.value().first_sample_wav.size(), 44U + 22050U * 4U);
+    EXPECT_EQ(std::string(list.value().first_sample_wav.begin(), list.value().first_sample_wav.begin() + 4), "RIFF");
+    // Only the start of the bank: the items show, but no sample facts and no WAV file.
+    const auto start = preview_bank(std::span<const u8>(bank).first(200));
+    ASSERT_TRUE(start.ok()) << start.error().message;
+    EXPECT_EQ(start.value().samples, 2U);
+    EXPECT_EQ(start.value().text, "Preset 000  Strings\nSample 001  Pad\nSample 002  Hit\n");
+    EXPECT_TRUE(start.value().first_sample_wav.empty());
+    EXPECT_FALSE(preview_bank(bytes_of("FORM\0\0\0\x10"
+                                       "E4B0"))
+                     .ok());
 }
 
 }  // namespace

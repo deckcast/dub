@@ -58,6 +58,7 @@ enum class BrowseFileSystem {
     exfat,       ///< exFAT, as on a large memory card or a USB drive.
     ensoniq,     ///< The disk of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD sampler or keyboard.
     d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
+    emu_e4,      ///< The volume of an E-mu E4 sampler (EOS), as on an E-mu library CD-ROM.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 

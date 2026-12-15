@@ -32,6 +32,7 @@
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
+#include "emu_bank_writer.hpp"
 #include "explore_files_page.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
@@ -459,7 +460,7 @@ usize row_of(const ExploreFilesPage& page, const std::string& name) {
 }
 
 /// Writes an ISO file with a WAV file (one second of a 440 Hz tone), a PNG picture (8 × 6), a text file with CR LF
-/// line ends, and bytes that are none of these.
+/// line ends, an E4 bank (one preset and one sample) and bytes that are none of these.
 void make_preview_iso(const std::filesystem::path& folder) {
     formats::PcmAudio tone;
     tone.sample_rate = 44100;
@@ -486,12 +487,16 @@ void make_preview_iso(const std::filesystem::path& folder) {
         builder.add_file("/README.TXT", text.size(), {}, fs::bytes_reader(std::vector<u8>(text.begin(), text.end())))
             .ok());
     ASSERT_TRUE(builder.add_file("/DATA.BIN", data.size(), {}, fs::bytes_reader(data)).ok());
+    const auto bank = formats::test::build_emu_bank(
+        {"Strings"}, {{"Pad", std::vector<s16>(4410, 1000), std::vector<s16>(4410, -1000), 44100, false, 0, 0}});
+    ASSERT_TRUE(builder.add_file("/BANK.E4B", bank.size(), {}, fs::bytes_reader(bank)).ok());
     auto sink = fs::FileSink::create(folder / "preview.iso", 2048);
     ASSERT_TRUE(sink.ok());
     ASSERT_TRUE(builder.build(*sink.value(), {}).ok());
 }
 
-/// Previews a picture, a text file, bytes and an audio file, plays the audio on the null device, and closes the pane.
+/// Previews a picture, a text file, bytes, an audio file and an E4 bank, plays the audio and the first sample of the
+/// bank on the null device, and closes the pane.
 TEST(ExploreFilesPage, PreviewsFiles) {
     Fixture f;
     ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
@@ -529,6 +534,15 @@ TEST(ExploreFilesPage, PreviewsFiles) {
     EXPECT_TRUE(page.preview_playing()) << page.notice_text();
     page.stop_preview();
     EXPECT_FALSE(page.preview_playing());
+
+    page.start_preview(row_of(page, "BANK.E4B"));
+    f.finish(page);
+    ASSERT_TRUE(page.preview().has_value());
+    EXPECT_EQ(page.preview()->kind, PreviewKind::bank);
+    EXPECT_EQ(page.preview_view_text(), "Preset 000  Strings\nSample 001  Pad  · 44.1 kHz · stereo · 0.10 s\n");
+    page.play_preview();
+    EXPECT_TRUE(page.preview_playing()) << page.notice_text();
+    page.stop_preview();
 
     page.close_preview();
     EXPECT_FALSE(page.preview().has_value());

@@ -31,6 +31,7 @@
 
 #include "arj_writer.hpp"
 #include "chm_writer.hpp"
+#include "emu_e4_image.hpp"
 #include "emulated_burner.hpp"
 #include "exfat_image.hpp"
 #include "hfe_writer.hpp"
@@ -1332,6 +1333,27 @@ TEST(ImageBrowser, OpensAD64Disk) {
     auto all = b.extract("/", dir.path() / "out");
     ASSERT_TRUE(all.ok()) << all.error().message;
     EXPECT_EQ(read_file(dir.path() / "out" / "BANK.prg"), bank);
+}
+
+/// Opens an E-mu E4 volume in an ISO file (as on an E-mu library CD-ROM) and extracts a bank from a folder.
+TEST(ImageBrowser, OpensAnEmuE4Volume) {
+    TestDir dir;
+    const auto bank = pattern(5000, 3);
+    auto img = fs::test::build_emu_e4({{"Strings", {{"Violins", "E4B0", bank, {}}}}});
+    img.resize((img.size() + 2047) / 2048 * 2048, 0);
+    write_bytes(dir.path() / "library.iso", img);
+    auto browser = open_image_browser(dir.path() / "library.iso");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::emu_e4);
+    EXPECT_STREQ(to_string(b.info().file_system), "E-mu E4");
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    ASSERT_EQ(top.value().size(), 1U);
+    EXPECT_EQ(top.value()[0].name, "Strings");
+    auto all = b.extract("/", dir.path() / "out");
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(read_file(dir.path() / "out" / "Strings" / "Violins.E4B"), bank);
 }
 
 }  // namespace
