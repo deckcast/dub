@@ -64,7 +64,7 @@ jobs:
     name: Format and doc summaries
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Check format
@@ -86,9 +86,9 @@ jobs:
       CDI_IMAGE_DIGEST: sha256:4255107109a81ce69f77d819eed84c9a8eb119a4e6ddb94a38d273d35ad25239
       CDI_SDK_COMMIT: 19a02fa4fc6a57e182de8c252e9601c7a606ffe2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Restore apt and pip packages
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/apt-cache
@@ -104,7 +104,7 @@ jobs:
           ~/viewer-venv/bin/pip install -q unicorn==2.1.4
       - name: Save apt and pip packages
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/apt-cache
@@ -114,7 +114,7 @@ jobs:
       # image (pinned by digest) and libcdi from a pinned cdi-sdk commit.
       - name: Restore the clang-retro toolchain
         id: clang-retro
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/clang-retro
           key: clang-retro-${{ env.CDI_IMAGE_DIGEST }}
@@ -127,12 +127,12 @@ jobs:
           docker rm "$id"
       - name: Save the clang-retro toolchain
         if: always() && steps.clang-retro.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/clang-retro
           key: clang-retro-${{ env.CDI_IMAGE_DIGEST }}
       - name: Get cdi-sdk
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: clang-retro/cdi-sdk
           ref: ${{ env.CDI_SDK_COMMIT }}
@@ -161,7 +161,7 @@ jobs:
           - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Make cache folders
@@ -183,9 +183,25 @@ jobs:
         run: choco install -y --no-progress ninja ccache
       - name: Set up the MSVC developer environment (Windows)
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
+        # This step runs vcvarsall.bat and keeps the variables that it changes.
+        # It replaces ilammy/msvc-dev-cmd, which uses the deprecated Node.js 20 runtime.
+        shell: pwsh
+        env:
+          MSVC_ARCH: ${{ matrix.msvc_arch }}
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio with the MSVC tools is not installed.' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          $lines = cmd /c "`"$vcvars`" $env:MSVC_ARCH >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat $env:MSVC_ARCH failed." }
+          foreach ($line in $lines) {
+            if ($line -match '^([^=]+)=(.*)$' -and $before[$Matches[1]] -cne $Matches[2]) {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
       - name: Use our vcpkg (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -194,7 +210,7 @@ jobs:
 
       - name: Restore vcpkg tool
         id: vcpkg-tool
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.VCPKG_ROOT }}
           key: vcpkg-tool-${{ env.VCPKG_TAG }}-${{ runner.os }}-${{ runner.arch }}
@@ -207,7 +223,7 @@ jobs:
 
       - name: Restore vcpkg packages
         id: vcpkg-pkgs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -223,7 +239,7 @@ jobs:
           echo "count=$(find vcpkg-cache vcpkg-downloads -type f | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
 
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ matrix.preset }}-${{ github.sha }}
@@ -237,7 +253,7 @@ jobs:
           ccache --zero-stats
       - name: Restore FetchContent sources
         id: deps
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build/${{ matrix.preset }}/_deps/*-src
@@ -259,14 +275,14 @@ jobs:
           fi
       - name: Upload golden-image failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-failures-${{ matrix.preset }}
           path: build/${{ matrix.preset }}/**/golden-failures
           if-no-files-found: ignore
       - name: Save FetchContent sources
         if: always() && env.SAVE_CACHES == 'true' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             build/${{ matrix.preset }}/_deps/*-src
@@ -278,7 +294,7 @@ jobs:
         run: ccache --show-stats
       - name: Save ccache
         if: always() && env.SAVE_CACHES == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ matrix.preset }}-${{ github.sha }}
@@ -291,7 +307,7 @@ jobs:
           echo "changed=$([ "$after" != "${{ steps.vcpkg-before.outputs.count }}" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Save vcpkg packages
         if: success() && steps.vcpkg-after.outputs.changed == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -299,7 +315,7 @@ jobs:
           key: vcpkg-pkgs-${{ env.VCPKG_TAG }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}-full
       - name: Save partial vcpkg packages
         if: (failure() || cancelled()) && steps.vcpkg-after.outputs.changed == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -314,7 +330,7 @@ jobs:
     name: benchmarks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Make cache folders
@@ -323,7 +339,7 @@ jobs:
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y ninja-build ccache nasm autoconf autoconf-archive automake libtool libx11-dev xvfb xauth libgl1-mesa-dri libwayland-dev wayland-protocols libxkbcommon-dev weston
       - name: Restore vcpkg tool
         id: vcpkg-tool
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.VCPKG_ROOT }}
           key: vcpkg-tool-${{ env.VCPKG_TAG }}-${{ runner.os }}-${{ runner.arch }}
@@ -333,7 +349,7 @@ jobs:
           git clone --depth 1 --branch "$VCPKG_TAG" https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
       - name: Restore vcpkg packages
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ github.workspace }}/vcpkg-cache
@@ -343,7 +359,7 @@ jobs:
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-${{ hashFiles('vcpkg.json') }}-
             vcpkg-pkgs-${{ env.VCPKG_TAG }}-x64-linux-
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-bench-${{ github.sha }}
@@ -368,7 +384,7 @@ jobs:
       - name: Restore the main baseline
         id: baseline
         if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: bench-main
           key: bench-main-${{ github.event.pull_request.base.sha }}
@@ -384,19 +400,19 @@ jobs:
         run: cp -r bench-new bench-main
       - name: Save the main baseline
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: bench-main
           key: bench-main-${{ github.sha }}
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmarks-${{ github.sha }}
           path: bench-new
 
       - name: Save ccache
         if: always() && env.SAVE_CACHES == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-bench-${{ github.sha }}
