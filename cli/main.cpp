@@ -1914,7 +1914,6 @@ int run_build(const dub::cli::Options& o) {
     return 0;
 }
 
-/// Parses the command line and runs the command.
 /// Prints the entries of a folder of a floppy image: the kind, the size, the date and the name.
 void print_floppy_folder(const std::vector<dc::fs::Entry>& entries) {
     for (const auto& e : entries) {
@@ -2051,6 +2050,7 @@ int run_floppy(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Parses the command line and runs the command.
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
     auto options = dub::cli::parse_options(args);
