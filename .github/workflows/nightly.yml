@@ -125,7 +125,8 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Package
         shell: bash
-        run: cpack --preset ${{ matrix.preset }} -B "build/${{ matrix.preset }}" -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE"
+        # cpack reads a relative -B path from the build folder, so give the full path.
+        run: cpack --preset ${{ matrix.preset }} -B "$GITHUB_WORKSPACE/build/${{ matrix.preset }}" -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE"
       - name: Check the package
         shell: bash
         # The command-line program must start from the unpacked archive and give its version.
