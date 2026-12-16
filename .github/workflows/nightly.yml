@@ -135,7 +135,8 @@ jobs:
         run: |
           mkdir check
           archive="build/${{ matrix.preset }}/$PACKAGE.${{ matrix.ext }}"
-          if [ "${{ matrix.ext }}" = zip ]; then unzip -q "$archive" -d check; else tar -xzf "$archive" -C check; fi
+          # cmake -E tar unpacks .zip and .tar.gz on all the runners. The Windows runner has no unzip.
+          (cd check && cmake -E tar xf "../$archive")
           ls -R check | head -50
           "check/$PACKAGE/bin/deckcast-dub-cli$EXE" --version
           test -f "check/$PACKAGE/bin/deckcast-dub$EXE"
