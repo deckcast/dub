@@ -48,7 +48,7 @@ The `*-release` presets and `cmake/DubPackaging.cmake` also make packages on you
 ```
 cmake --preset linux-release
 cmake --build --preset linux-release
-cpack --preset linux-release -B build/linux-release
+cpack --preset linux-release
 ```
 
 Use `macos-release` on macOS. On Windows, use `windows-release` from an x64 developer prompt. To add a version label, give `-D DUB_VERSION_SUFFIX=-mylabel` to the first command.

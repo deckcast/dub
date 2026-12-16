@@ -125,7 +125,8 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Package
         shell: bash
-        run: cpack --preset ${{ matrix.preset }} -B "build/${{ matrix.preset }}" -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE"
+        # cpack reads a relative -B path from the build folder, so give the full path.
+        run: cpack --preset ${{ matrix.preset }} -B "$GITHUB_WORKSPACE/build/${{ matrix.preset }}" -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE"
       - name: Check the package
         shell: bash
         # The command-line program must start from the unpacked archive and give its version.
@@ -134,7 +135,8 @@ jobs:
         run: |
           mkdir check
           archive="build/${{ matrix.preset }}/$PACKAGE.${{ matrix.ext }}"
-          if [ "${{ matrix.ext }}" = zip ]; then unzip -q "$archive" -d check; else tar -xzf "$archive" -C check; fi
+          # cmake -E tar unpacks .zip and .tar.gz on all the runners. The Windows runner has no unzip.
+          (cd check && cmake -E tar xf "../$archive")
           ls -R check | head -50
           "check/$PACKAGE/bin/deckcast-dub-cli$EXE" --version
           test -f "check/$PACKAGE/bin/deckcast-dub$EXE"
