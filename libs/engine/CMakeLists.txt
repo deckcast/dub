@@ -129,7 +129,7 @@ dub_add_library(engine
   BENCH_DEPS
     dub_test_support)
 
-target_compile_definitions(dub_engine PRIVATE DUB_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(dub_engine PRIVATE DUB_VERSION="${DUB_VERSION_FULL}")
 
 if(TARGET dub_engine_tests)
   # The DST frames of the core tests, for the decoded SACD copy.

@@ -81,6 +81,7 @@ ctest --preset dev
 | `DUB_BUILD_TESTS` | ON | Builds the test executables |
 | `DUB_BUILD_BENCHMARKS` | OFF (the presets set ON) | Builds the Google Benchmark executables |
 | `DUB_BUILD_APP` | ON | Builds the window program and `dc_ui` |
+| `DUB_VERSION_SUFFIX` | empty | Text after the version, for example `-nightly.20261216` |
 
 The options of core, for example `DC_FETCH_DEPS` and `DC_WARNINGS_AS_ERRORS`, also apply. The build does not build the tests, the benchmarks or the examples of core. The CI of core runs them.
 
@@ -103,3 +104,5 @@ CI builds and tests Dub on Windows (MSVC), Linux (GCC, clang and clang with Addr
 The benchmark job runs the benchmarks of each pull request and compares them with the last run on `main`. A slowdown of more than 15% gives a warning in the job summary.
 
 A change that touches only documentation (`docs/`, Markdown files and `LICENSE`) does not start CI.
+
+The CI workflow and the nightly workflow prepare the build with the same action, `.github/actions/setup-build`. The nightly workflow publishes the packages of the last tested commit. See [nightly.md](nightly.md).
