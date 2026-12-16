@@ -123,11 +123,7 @@ std::string data_size_text(u64 bytes) {
 
 /// Keeps the references, makes the widgets and shows the empty list.
 DataDiscPage::DataDiscPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
     update_space();
@@ -136,8 +132,7 @@ DataDiscPage::DataDiscPage(ui::Root& root, Shell& shell, Poster post, AppSetting
 
 /// Stops a build and waits for the worker.
 DataDiscPage::~DataDiscPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, summary, table, space, options, output, progress.
@@ -230,20 +225,6 @@ void DataDiscPage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void DataDiscPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void DataDiscPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Puts the items, the label, the file systems, the UDF revision and the output into the settings.
@@ -871,27 +852,9 @@ void DataDiscPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void DataDiscPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
+/// Forgets that the notice gives the MP3 issues, because a new notice replaces it.
+void DataDiscPage::notice_shown(ui::NoticeKind /*kind*/, const std::string& /*title*/, const std::string& /*detail*/) {
     mp3_notice_ = false;
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string DataDiscPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
 }
 
 /// Shows the file dialog for files (more than one), then adds them.
@@ -951,12 +914,6 @@ void DataDiscPage::choose_output() {
         }
         set_output(result.paths.front());
     });
-}
-
-/// Asks for a layout and a repaint.
-void DataDiscPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

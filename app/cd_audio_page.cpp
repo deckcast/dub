@@ -134,11 +134,7 @@ std::vector<ui::FileFilter> project_filters() {
 
 /// Keeps the references, makes the widgets and shows the empty project.
 CdAudioPage::CdAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     refresh();
 }
@@ -146,8 +142,7 @@ CdAudioPage::CdAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings&
 /// Stops the playback and the worker.
 CdAudioPage::~CdAudioPage() {
     close_preview();
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, edit row, timeline, transport, event, track, disc, export rows,
@@ -909,20 +904,6 @@ void CdAudioPage::cancel() {
     cancel_ = true;
 }
 
-/// Starts a job on a new worker thread, after the previous one ended.
-void CdAudioPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void CdAudioPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
-}
-
 /// Sets the busy state and the progress text, and runs the job with a progress function that posts each whole
 /// percent and gives false after Cancel.
 void CdAudioPage::start_job(const std::string& what, std::function<void(const std::function<bool(f64)>&)> job) {
@@ -1132,31 +1113,9 @@ std::string CdAudioPage::undo_text() const {
     return names.empty() ? std::string("Undo") : "Undo " + names.front();
 }
 
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string CdAudioPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Gives the position of the running player, or of the pause.
 f64 CdAudioPage::play_position() const noexcept {
     return source_ ? source_->position() : resume_at_;
-}
-
-/// Shows the notice of the kind with the text, and hides the others.
-void CdAudioPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
 }
 
 /// Formats a sample position in the time format of the page.
@@ -1313,12 +1272,6 @@ void CdAudioPage::choose(ui::FileDialogOptions options,
             fn(r.paths);
         }
     });
-}
-
-/// Asks for a layout and a repaint.
-void CdAudioPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

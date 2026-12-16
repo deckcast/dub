@@ -89,11 +89,7 @@ fs::FloppyProgress make_drive_progress(Poster post, ui::Label* label, const char
 
 /// Keeps the references and makes the widgets.
 FloppyPage::FloppyPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     refresh_adapters();
     update_controls();
@@ -101,22 +97,7 @@ FloppyPage::FloppyPage(ui::Root& root, Shell& shell, Poster post, AppSettings& s
 
 /// Stops the drive job and joins the worker thread.
 FloppyPage::~FloppyPage() {
-    cancel_ = true;
-    wait_for_worker();
-}
-
-/// Joins the worker thread.
-void FloppyPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
-}
-
-/// Joins an old worker and starts the job on a new one.
-void FloppyPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
+    stop_worker();
 }
 
 /// Lists the adapters after the entry that picks the first board, then the floppy drives of the system.
@@ -520,16 +501,6 @@ std::string FloppyPage::status_text() const {
     return status_label_->text();
 }
 
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string FloppyPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Lists the shown folder (the root folder when it is gone), and updates the rows, the status and the controls.
 void FloppyPage::refresh() {
     const usize old_count = model_->row_count();
@@ -577,18 +548,6 @@ bool FloppyPage::report(const Result<void>& result, const std::string& what) {
     }
     show_notice(ui::NoticeKind::error, what, result.error().message);
     return false;
-}
-
-/// Shows the notice of the kind with the text, and hides the others.
-void FloppyPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
 }
 
 /// Enables Save when the image has changes or no file, and the other buttons when an image or a selection is there.
@@ -724,12 +683,6 @@ void FloppyPage::choose_boot(bool load) {
             save_boot_sector(result.paths.front());
         }
     });
-}
-
-/// Asks for a layout and a repaint.
-void FloppyPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

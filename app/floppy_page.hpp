@@ -16,6 +16,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -30,7 +31,7 @@
 namespace dc::dub::app {
 
 /// The widgets and the logic of the Create › Floppy page.
-class FloppyPage {
+class FloppyPage : public PageBase, public BackgroundWorker {
 public:
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
@@ -49,8 +50,6 @@ public:
     void start_write();
     /// Asks the drive job to stop.
     void cancel_drive();
-    /// Waits for the worker thread (tests).
-    void wait_for_worker();
     /// Tells if a drive job runs.
     [[nodiscard]] bool busy() const noexcept { return busy_; }
     /// Gives the names in the adapter list: the first entry picks the first board.
@@ -95,8 +94,6 @@ public:
     [[nodiscard]] std::vector<std::string> row_names() const;
     /// Gives the text of the status line.
     [[nodiscard]] std::string status_text() const;
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
 
 private:
     /// Makes the widgets.
@@ -105,8 +102,6 @@ private:
     void refresh();
     /// Shows an error of an action, or hides the notices when the result is good. Gives true for a good result.
     bool report(const Result<void>& result, const std::string& what);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Enables the controls that need an image or a selection.
     void update_controls();
     /// Gives the image paths of the selected rows.
@@ -121,21 +116,12 @@ private:
     void choose_extract();
     /// Asks for a 512-byte file and loads or saves the boot sector.
     void choose_boot(bool load);
-    /// Asks for a layout and a repaint.
-    void relayout();
     /// Gives the drive settings of the adapter list.
     [[nodiscard]] FloppyDriveSettings drive_settings() const;
     /// Marks a drive job as running or done, and enables the controls.
     void set_busy(bool busy);
-    /// Starts a job on the worker thread.
-    void run_worker(std::function<void()> job);
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
-    std::thread worker_;                             ///< The drive job.
-    std::atomic<bool> cancel_{false};                ///< Asks the drive job to stop.
     bool busy_{false};                               ///< A drive job runs.
     std::vector<fs::SerialPortInfo> adapters_;       ///< The adapters of the list, after the first entry.
     std::vector<fs::RemovableDrive> system_drives_;  ///< The floppy drives of the system, after the adapters.
@@ -155,7 +141,6 @@ private:
     ui::Button* open_button_{nullptr};               ///< Opens an image file.
     ui::Button* save_button_{nullptr};               ///< Saves to the open file.
     ui::Button* save_as_button_{nullptr};            ///< Saves to another file.
-    std::vector<ui::Notice*> notices_;               ///< One notice for each kind.
     ui::Label* status_label_{nullptr};               ///< The format, the label, the free space and the file.
     ui::Label* folder_label_{nullptr};               ///< The shown folder.
     ui::Button* up_button_{nullptr};                 ///< Shows the folder above.

@@ -14,6 +14,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -29,7 +30,7 @@
 namespace dc::dub::app {
 
 /// The widgets and the logic of the Explore › Checksums page.
-class ChecksumPage {
+class ChecksumPage : public PageBase, public BackgroundWorker {
 public:
     /// What the main button does.
     enum class Mode {
@@ -62,8 +63,6 @@ public:
     void start();
     /// Asks the job to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Selects the kinds of checksum files to write.
     void set_kinds(const ChecksumKinds& kinds);
@@ -86,16 +85,12 @@ public:
     [[nodiscard]] const std::vector<ChecksumCheck>& last_checks() const noexcept { return checks_; }
     /// Gives the model of the file table.
     [[nodiscard]] const ui::TableModel& file_model() const noexcept { return *model_; }
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the main button is enabled.
     [[nodiscard]] bool can_start() const noexcept;
 
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Finds the files of the items on the worker thread.
     void start_plan();
     /// Keeps the plan, or shows its error.
@@ -110,14 +105,10 @@ private:
     void update_rows();
     /// Enables the controls that fit the state and the mode.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for files with the file dialog, then adds them.
     void choose_files();
     /// Asks for a folder with the folder dialog, then adds it.
     void choose_folder();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
     /// One row of the table.
     struct Row {
@@ -127,9 +118,6 @@ private:
         std::string digest;  ///< The digest that the row shows.
     };
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
     Mode mode_{Mode::create};
     State state_{State::idle};
@@ -142,13 +130,9 @@ private:
     int plan_request_{0};  ///< The number of the last plan request. Older plans are dropped.
     std::shared_ptr<ui::StringTableModel> model_;
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::Button* add_files_button_{nullptr};
     ui::Button* add_folder_button_{nullptr};
     ui::Button* clear_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Table* table_{nullptr};
     std::array<ui::CheckBox*, kChecksumKinds.size()> kind_boxes_{};
     ui::TextField* output_field_{nullptr};

@@ -75,6 +75,13 @@ inline constexpr std::array<ImageOutput, 25> kImageOutputs{
 /// Gives the extension of the main output file, for example ".ccd". The output file that a user selects has it.
 [[nodiscard]] const char* image_output_extension(ImageOutput output) noexcept;
 
+/// Tells if the container holds only the 2048-byte user data of one data track (ISO, Toast, CDR, DMG, compressed ISO
+/// and virtual disk containers).
+[[nodiscard]] bool image_output_user_data_only(ImageOutput output) noexcept;
+
+/// Tells if the container is a DMG file, which can be encrypted.
+[[nodiscard]] bool image_output_is_dmg(ImageOutput output) noexcept;
+
 /// Tells if this build can write a container. A DMG with bzip2, LZFSE or LZMA chunks needs its library.
 [[nodiscard]] bool image_output_available(ImageOutput output) noexcept;
 

@@ -14,6 +14,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -38,7 +39,7 @@ inline constexpr std::array<u32, 3> kConvertDsdRates{2'822'400, 5'644'800, 11'28
 [[nodiscard]] bool is_audio_file_name(const std::filesystem::path& file);
 
 /// The widgets and the logic of the Convert › Audio files page.
-class ConvertAudioPage {
+class ConvertAudioPage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -63,8 +64,6 @@ public:
     void start_convert();
     /// Asks the conversion to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Selects the output format. A format that the build cannot write is not selected.
     void choose_output(AudioOutput output);
@@ -89,34 +88,23 @@ public:
     [[nodiscard]] AudioConvertSettings current_settings() const;
     /// Gives the model of the file table.
     [[nodiscard]] const ui::TableModel& file_model() const noexcept { return *model_; }
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the Convert button is enabled.
     [[nodiscard]] bool can_convert() const noexcept;
 
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Shows the result of a conversion.
     void apply_report(Result<AudioConvertReport> report);
     /// Makes the rows of the file table again.
     void update_rows();
     /// Enables the controls that fit the state and the format.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for audio files with the file dialog, then adds them.
     void choose_files();
     /// Asks for the output folder with the folder dialog.
     void choose_output_folder();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
     State state_{State::idle};
     std::vector<AudioOutput> formats_;  ///< The formats of the format list: the formats that the build writes.
@@ -125,12 +113,8 @@ private:
     std::optional<AudioConvertReport> report_;
     std::shared_ptr<ui::StringTableModel> model_;
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::Button* add_button_{nullptr};
     ui::Button* clear_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Table* table_{nullptr};
     ui::Dropdown* format_{nullptr};
     ui::Dropdown* rate_{nullptr};

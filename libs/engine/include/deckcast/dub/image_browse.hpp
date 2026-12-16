@@ -19,6 +19,7 @@
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
+#include <deckcast/fs/volume.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -36,8 +37,6 @@ class Drive;
 
 namespace dc::fs {
 class BlockSource;
-class IsoVolume;
-class UdfVolume;
 }  // namespace dc::fs
 
 namespace dc::dub {
@@ -241,8 +240,6 @@ private:
     /// Lets open_drive_browser() fill the browser.
     friend Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                                     const BrowseOptions& options);
-    struct Volume;
-
     /// Makes an empty browser; the open functions fill it.
     ImageBrowser();
 
@@ -298,8 +295,8 @@ private:
     std::unique_ptr<cd::Drive> drive_;  // Before source_: a drive source reads through it until the end.
     std::unique_ptr<fs::DiscImage> image_;
     std::unique_ptr<fs::BlockSource> source_;
-    std::unique_ptr<fs::BlockSource> part_;  // After source_: the open partition reads through source_.
-    std::unique_ptr<Volume> volume_;
+    std::unique_ptr<fs::BlockSource> part_;       // After source_: the open partition reads through source_.
+    std::unique_ptr<fs::Volume> volume_;          // The open file system, of any kind (see fs::Volume).
     std::vector<u64> session_starts_;             // The first data sector of each session, from the TOC, for the scans.
     std::vector<fs::RecoveredFile> recovered_;    // The items of the last find_recoverable().
     fs::BlockSource* recovered_source_{nullptr};  // The source that the extents of recovered_ use.

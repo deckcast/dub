@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "deckcast/dub/disc_preset.hpp"
 #include "deckcast/dub/folder_scan.hpp"
 #include "test_dir.hpp"
 
@@ -165,6 +166,39 @@ TEST(FolderScan, Kinds) {
     EXPECT_FALSE(scan_folder(dir.path() / "missing").ok());
     EXPECT_STREQ(folder_kind_name(FolderKind::dvd_video), "DVD-Video");
     EXPECT_STREQ(folder_offer_label(FolderOffer::burn), "Burn as it is");
+}
+
+/// Each kind has one preset with the same kind and name, and the last preset (data) fits each folder.
+TEST(DiscPreset, EachKindHasOnePreset) {
+    const auto presets = disc_presets();
+    ASSERT_FALSE(presets.empty());
+    EXPECT_EQ(presets.back()->kind(), FolderKind::data);
+    for (const FolderKind kind : {FolderKind::empty, FolderKind::dvd_video, FolderKind::dvd_audio, FolderKind::bluray,
+                                  FolderKind::cd_image, FolderKind::audio, FolderKind::video, FolderKind::data}) {
+        EXPECT_EQ(disc_preset(kind).kind(), kind);
+        EXPECT_STREQ(folder_kind_name(kind), disc_preset(kind).name());
+        EXPECT_EQ(
+            std::count_if(presets.begin(), presets.end(), [kind](const DiscPreset* p) { return p->kind() == kind; }),
+            1);
+    }
+    FolderScan scan;
+    scan.files = 3;
+    EXPECT_TRUE(presets.back()->matches(scan, FolderFacts{}));
+}
+
+/// A Blu-ray preset gives UDF 2.50 alone and an upper-case label; the data preset keeps the name as it is.
+TEST(DiscPreset, BuildSettingsOfThePreset) {
+    FolderScan scan;
+    scan.folder = "/discs/My Movie";
+    scan.kind = FolderKind::bluray;
+    const auto bluray = folder_build_settings(scan);
+    EXPECT_EQ(bluray.systems, FileSystems::udf);
+    EXPECT_EQ(bluray.udf, fs::UdfRevision::r2_50);
+    scan.kind = FolderKind::data;
+    const auto data = folder_build_settings(scan);
+    EXPECT_EQ(data.systems, FileSystems::iso9660_joliet_udf);
+    EXPECT_EQ(data.label, "My Movie");
+    EXPECT_NE(bluray.label, data.label);
 }
 
 }  // namespace

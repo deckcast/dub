@@ -16,6 +16,7 @@
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -42,7 +43,7 @@ struct OpenPhotoCd {
 };
 
 /// The widgets and the logic of the Copy › Photo CD page.
-class PhotoCdPage {
+class PhotoCdPage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -66,8 +67,6 @@ public:
     void start_copy();
     /// Asks the copy to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Shows the thumbnail and the facts of a picture (index from 0).
     void preview(usize index);
@@ -88,16 +87,12 @@ public:
     [[nodiscard]] const ui::TableModel& picture_model() const noexcept { return *model_; }
     /// Gives the image of the preview, or nullptr.
     [[nodiscard]] const std::shared_ptr<const ui::Image>& preview_image() const noexcept { return preview_->image(); }
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the Copy button is enabled.
     [[nodiscard]] bool can_copy() const noexcept;
 
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Shows the disc that the worker read, or the error.
     void apply_disc(std::filesystem::path image, Result<OpenPhotoCd> disc);
     /// Shows the result of a copy.
@@ -106,18 +101,11 @@ private:
     void update_rows();
     /// Enables the controls that fit the state.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for an image with the file dialog, then opens it.
     void choose_image();
     /// Asks for the output folder with the folder dialog.
     void choose_output_folder();
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
     State state_{State::empty};
     std::filesystem::path image_;
@@ -126,13 +114,9 @@ private:
     std::vector<std::string> status_;
     std::shared_ptr<ui::StringTableModel> model_;
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::TextField* image_field_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::Button* read_button_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* disc_label_{nullptr};
     ui::Table* table_{nullptr};
     ui::ImageView* preview_{nullptr};

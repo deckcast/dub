@@ -13,7 +13,9 @@
 #include "test_dir.hpp"
 
 #include <fstream>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::dub {
@@ -376,6 +378,23 @@ TEST(ImageConvert, Refusals) {
     EXPECT_EQ(parse_image_output("ibp").value(), ImageOutput::isobuster);
     EXPECT_EQ(image_output_from_path("x.dmg"), std::optional<ImageOutput>{ImageOutput::dmg});
     EXPECT_FALSE(image_output_from_path("x.txt").has_value());
+}
+
+/// The output table gives each container a unique key, and the DMG and user-data flags match the containers.
+TEST(ImageConvert, OutputTableIsConsistent) {
+    std::set<std::string> keys;
+    for (const ImageOutput output : kImageOutputs) {
+        EXPECT_TRUE(keys.insert(image_output_key(output)).second) << image_output_key(output);
+        EXPECT_EQ(image_output_is_dmg(output), std::string_view(image_output_extension(output)) == ".dmg")
+            << image_output_key(output);
+        if (image_output_is_dmg(output)) {
+            EXPECT_TRUE(image_output_user_data_only(output)) << image_output_key(output);
+        }
+    }
+    EXPECT_FALSE(image_output_user_data_only(ImageOutput::bin_cue));
+    EXPECT_FALSE(image_output_user_data_only(ImageOutput::isobuster));
+    EXPECT_TRUE(image_output_user_data_only(ImageOutput::qcow2));
+    EXPECT_TRUE(image_output_user_data_only(ImageOutput::iso));
 }
 
 }  // namespace

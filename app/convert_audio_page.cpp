@@ -82,11 +82,7 @@ bool is_audio_file_name(const std::filesystem::path& file) {
 
 /// Keeps the references, finds the formats of the build, makes the widgets and shows the empty list.
 ConvertAudioPage::ConvertAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : root_(root),
-      shell_(shell),
-      post_(std::move(post)),
-      settings_(settings),
-      model_(std::make_shared<ui::StringTableModel>()) {
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     for (const auto o : kAudioOutputs) {
         if (can_write(o)) {
             formats_.push_back(o);
@@ -99,8 +95,7 @@ ConvertAudioPage::ConvertAudioPage(ui::Root& root, Shell& shell, Poster post, Ap
 
 /// Stops a conversion and waits for the worker.
 ConvertAudioPage::~ConvertAudioPage() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
 }
 
 /// Lays out the page from the top: header, notices, table, format row, output row, progress.
@@ -187,20 +182,6 @@ void ConvertAudioPage::build() {
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void ConvertAudioPage::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
-}
-
-/// Joins the worker thread.
-void ConvertAudioPage::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
-    }
 }
 
 /// Adds each file, and the audio files of each folder in name order, when they are not in the list.
@@ -453,28 +434,6 @@ void ConvertAudioPage::set_state(State state) {
     relayout();
 }
 
-/// Shows the notice of the kind with the text, and hides the others.
-void ConvertAudioPage::show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail) {
-    for (auto* n : notices_) {
-        const bool show = !title.empty() && n->kind() == kind;
-        n->set_visible(show);
-        if (show) {
-            n->set_text(title, detail);
-        }
-    }
-    relayout();
-}
-
-/// Gives the accessible name of the visible notice: its title and detail.
-std::string ConvertAudioPage::notice_text() const {
-    for (const auto* n : notices_) {
-        if (n->visible()) {
-            return n->accessible_name();
-        }
-    }
-    return {};
-}
-
 /// Shows the file dialog for audio files, then adds the chosen files.
 void ConvertAudioPage::choose_files() {
     ui::FileDialogOptions options;
@@ -517,12 +476,6 @@ void ConvertAudioPage::choose_output_folder() {
         }
         set_output_folder(result.paths.front());
     });
-}
-
-/// Asks for a layout and a repaint.
-void ConvertAudioPage::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

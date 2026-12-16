@@ -25,6 +25,7 @@
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -45,7 +46,7 @@ inline constexpr std::array<int, 8> kBurnSpeeds{4, 8, 10, 16, 24, 32, 40, 48};
 [[nodiscard]] u16 burn_speed_kbps(int choice) noexcept;
 
 /// The widgets and the logic of the Burn › Disc or floppy page.
-class BurnPage {
+class BurnPage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -127,8 +128,6 @@ public:
     void set_when_done(int choice);
     /// Shows the log of the jobs in a dialog, with a button that copies it to the clipboard.
     void show_log();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Gives the state.
     [[nodiscard]] State state() const noexcept { return state_; }
@@ -152,16 +151,16 @@ public:
     [[nodiscard]] const std::vector<std::string>& verify_lines() const noexcept { return verify_lines_; }
     /// Gives the model of the track table.
     [[nodiscard]] const ui::TableModel& track_model() const noexcept { return *model_; }
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the Write button is enabled.
     [[nodiscard]] bool can_burn() const noexcept;
+
+protected:
+    /// Adds the notice to the log of the burn.
+    void notice_shown(ui::NoticeKind kind, const std::string& title, const std::string& detail) override;
 
 private:
     /// Makes the widgets.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Shows the plan that the worker made.
     void apply_plan(std::filesystem::path cue, Result<CueBurnPlan> plan);
     /// Writes one copy on the worker thread.
@@ -208,18 +207,11 @@ private:
     void update_rows();
     /// Enables the controls that fit the state.
     void set_state(State state);
-    /// Shows a message above the table. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Asks for a CUE sheet with the file dialog.
     void choose_cue();
     /// Gives the selected drive, or an empty string.
     [[nodiscard]] std::string selected_drive() const;
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     DiscSource& source_;
     AppSettings& settings_;
     State state_{State::idle};
@@ -243,16 +235,12 @@ private:
     std::optional<DataBuildSettings> session_;   ///< The files of a new session, from Create › Data disc.
     std::optional<SessionAppend> last_session_;  ///< The result of the last new session.
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     ui::Button* open_button_{nullptr};
     ui::SegmentedControl* mode_{nullptr};
     ui::Stack* copy_row_{nullptr};
     ui::Dropdown* source_list_{nullptr};
     ui::TextField* temp_field_{nullptr};
     ui::CheckBox* keep_box_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* summary_label_{nullptr};
     ui::Table* table_{nullptr};
     ui::Label* notes_label_{nullptr};

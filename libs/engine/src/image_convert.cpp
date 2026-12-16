@@ -25,41 +25,241 @@ namespace dc::dub {
 
 namespace {
 
-/// The facts of one container.
+struct OutputInfo;
+
+/// Writes the main file (and its companion files) of one container.
+using OutputWriter = Result<void> (*)(const OutputInfo& info, const std::filesystem::path& main, fs::DiscImage& image,
+                                      const ImageConvertSettings& settings, const std::function<void(f64)>& progress,
+                                      const std::atomic<bool>* cancel);
+
+/// The facts of one container: its key, its name, its extension, its writer, and what it can hold.
 struct OutputInfo {
-    ImageOutput output;
-    const char* key;
-    const char* name;
-    const char* extension;
+    ImageOutput output{ImageOutput::bin_cue};     ///< The container.
+    const char* key{nullptr};                     ///< The key for the command line, for example "bin-cue".
+    const char* name{nullptr};                    ///< The name for people.
+    const char* extension{nullptr};               ///< The extension of the main file, with the dot.
+    OutputWriter write{nullptr};                  ///< The writer of the container.
+    bool user_data_only{false};                   ///< It holds only the user data of one data track.
+    std::array<const char*, 2> companions{};      ///< The extensions of the other files that it writes, or null.
+    std::optional<fs::DmgCompression> dmg{};      ///< The chunk compression of a DMG container.
+    std::optional<fs::PackedFormat> packed{};     ///< The format of a compressed ISO container.
+    std::optional<fs::VirtualDiskFormat> disk{};  ///< The format of a virtual disk container.
 };
 
-/// The facts of all containers, in the order of the enumeration.
+/// A writer of core (or write_bin_cue()) that takes only the image, the progress and the cancel flag.
+using PlainWriter = Result<void> (*)(const std::filesystem::path&, fs::DiscImage&, const std::function<void(f64)>&,
+                                     const std::atomic<bool>*);
+
+/// Calls a plain writer with the main file, the image, the progress and the cancel flag.
+template <PlainWriter Write>
+Result<void> write_plain(const OutputInfo& /*info*/, const std::filesystem::path& main, fs::DiscImage& image,
+                         const ImageConvertSettings& /*settings*/, const std::function<void(f64)>& progress,
+                         const std::atomic<bool>* cancel) {
+    return Write(main, image, progress, cancel);
+}
+
+/// Writes an IsoBuster image (IBP and IBQ) with the default options.
+Result<void> write_isobuster(const OutputInfo& /*info*/, const std::filesystem::path& main, fs::DiscImage& image,
+                             const ImageConvertSettings& /*settings*/, const std::function<void(f64)>& progress,
+                             const std::atomic<bool>* cancel) {
+    return fs::write_ibp(main, image, {}, progress, cancel);
+}
+
+/// Writes a DMG file with the compression of the container and the password of the settings.
+Result<void> write_dmg_image(const OutputInfo& info, const std::filesystem::path& main, fs::DiscImage& image,
+                             const ImageConvertSettings& settings, const std::function<void(f64)>& progress,
+                             const std::atomic<bool>* cancel) {
+    fs::DmgOptions options;
+    options.compression = *info.dmg;
+    options.password = settings.output_password;
+    options.key_bits = settings.output_key_bits;
+    return fs::write_dmg(main, image, options, progress, cancel);
+}
+
+/// Writes a compressed ISO in the format of the container.
+Result<void> write_packed(const OutputInfo& info, const std::filesystem::path& main, fs::DiscImage& image,
+                          const ImageConvertSettings& /*settings*/, const std::function<void(f64)>& progress,
+                          const std::atomic<bool>* cancel) {
+    fs::PackOptions options;
+    options.format = *info.packed;
+    return fs::write_packed_image(main, image, options, progress, cancel);
+}
+
+/// Writes a virtual disk in the format of the container.
+Result<void> write_disk(const OutputInfo& info, const std::filesystem::path& main, fs::DiscImage& image,
+                        const ImageConvertSettings& /*settings*/, const std::function<void(f64)>& progress,
+                        const std::atomic<bool>* cancel) {
+    fs::VirtualDiskOptions options;
+    options.format = *info.disk;
+    return fs::write_virtual_disk(main, image, options, progress, cancel);
+}
+
+/// The facts of all containers, in the order of the enumeration. Add a container here, not in a switch statement.
 constexpr std::array<OutputInfo, 25> kOutputs{{
-    {ImageOutput::bin_cue, "bin-cue", "BIN/CUE (BIN and CUE)", ".cue"},
-    {ImageOutput::clonecd, "ccd", "CloneCD (CCD, IMG, SUB)", ".ccd"},
-    {ImageOutput::alcohol, "mds", "Alcohol 120% (MDS, MDF)", ".mds"},
-    {ImageOutput::nero, "nrg", "Nero (NRG)", ".nrg"},
-    {ImageOutput::iso, "iso", "ISO (first data track)", ".iso"},
-    {ImageOutput::toast, "toast", "Roxio Toast (first data track)", ".toast"},
-    {ImageOutput::cdr, "cdr", "Apple CD/DVD master (CDR)", ".cdr"},
-    {ImageOutput::dmg, "dmg", "Apple disk image, compressed (DMG)", ".dmg"},
-    {ImageOutput::dmg_raw, "dmg-raw", "Apple disk image, not compressed (DMG)", ".dmg"},
-    {ImageOutput::discjuggler, "cdi", "DiscJuggler (CDI)", ".cdi"},
-    {ImageOutput::dmg_bzip2, "dmg-bzip2", "Apple disk image, bzip2 (DMG)", ".dmg"},
-    {ImageOutput::dmg_lzfse, "dmg-lzfse", "Apple disk image, LZFSE (DMG, macOS 10.11+)", ".dmg"},
-    {ImageOutput::dmg_lzma, "dmg-lzma", "Apple disk image, LZMA (DMG, macOS 10.15+)", ".dmg"},
-    {ImageOutput::cso, "cso", "Compressed ISO (CSO)", ".cso"},
-    {ImageOutput::zso, "zso", "Compressed ISO, LZ4 (ZSO)", ".zso"},
-    {ImageOutput::dax, "dax", "Compressed ISO (DAX)", ".dax"},
-    {ImageOutput::gzip, "gz", "ISO in gzip (GZ)", ".gz"},
-    {ImageOutput::bzip2, "bz2", "ISO in bzip2 (BZ2)", ".bz2"},
-    {ImageOutput::zip, "zip", "ISO in a ZIP archive (ZIP)", ".zip"},
-    {ImageOutput::vhd, "vhd", "Virtual PC disk (VHD)", ".vhd"},
-    {ImageOutput::vhdx, "vhdx", "Hyper-V disk (VHDX)", ".vhdx"},
-    {ImageOutput::vmdk, "vmdk", "VMware disk (VMDK)", ".vmdk"},
-    {ImageOutput::vdi, "vdi", "VirtualBox disk (VDI)", ".vdi"},
-    {ImageOutput::qcow2, "qcow2", "QEMU disk (QCOW2)", ".qcow2"},
-    {ImageOutput::isobuster, "ibp", "IsoBuster (IBP, IBQ)", ".ibp"},
+    OutputInfo{.output = ImageOutput::bin_cue,
+               .key = "bin-cue",
+               .name = "BIN/CUE (BIN and CUE)",
+               .extension = ".cue",
+               .write = write_plain<write_bin_cue>,
+               .companions = {".bin", nullptr}},
+    OutputInfo{.output = ImageOutput::clonecd,
+               .key = "ccd",
+               .name = "CloneCD (CCD, IMG, SUB)",
+               .extension = ".ccd",
+               .write = write_plain<fs::write_clonecd>,
+               .companions = {".img", ".sub"}},
+    OutputInfo{.output = ImageOutput::alcohol,
+               .key = "mds",
+               .name = "Alcohol 120% (MDS, MDF)",
+               .extension = ".mds",
+               .write = write_plain<fs::write_alcohol>,
+               .companions = {".mdf", nullptr}},
+    OutputInfo{.output = ImageOutput::nero,
+               .key = "nrg",
+               .name = "Nero (NRG)",
+               .extension = ".nrg",
+               .write = write_plain<fs::write_nero>},
+    OutputInfo{.output = ImageOutput::iso,
+               .key = "iso",
+               .name = "ISO (first data track)",
+               .extension = ".iso",
+               .write = write_plain<fs::write_user_data_image>,
+               .user_data_only = true},
+    OutputInfo{.output = ImageOutput::toast,
+               .key = "toast",
+               .name = "Roxio Toast (first data track)",
+               .extension = ".toast",
+               .write = write_plain<fs::write_user_data_image>,
+               .user_data_only = true},
+    OutputInfo{.output = ImageOutput::cdr,
+               .key = "cdr",
+               .name = "Apple CD/DVD master (CDR)",
+               .extension = ".cdr",
+               .write = write_plain<fs::write_user_data_image>,
+               .user_data_only = true},
+    OutputInfo{.output = ImageOutput::dmg,
+               .key = "dmg",
+               .name = "Apple disk image, compressed (DMG)",
+               .extension = ".dmg",
+               .write = write_dmg_image,
+               .user_data_only = true,
+               .dmg = fs::DmgCompression::zlib},
+    OutputInfo{.output = ImageOutput::dmg_raw,
+               .key = "dmg-raw",
+               .name = "Apple disk image, not compressed (DMG)",
+               .extension = ".dmg",
+               .write = write_dmg_image,
+               .user_data_only = true,
+               .dmg = fs::DmgCompression::raw},
+    OutputInfo{.output = ImageOutput::discjuggler,
+               .key = "cdi",
+               .name = "DiscJuggler (CDI)",
+               .extension = ".cdi",
+               .write = write_plain<fs::write_discjuggler>},
+    OutputInfo{.output = ImageOutput::dmg_bzip2,
+               .key = "dmg-bzip2",
+               .name = "Apple disk image, bzip2 (DMG)",
+               .extension = ".dmg",
+               .write = write_dmg_image,
+               .user_data_only = true,
+               .dmg = fs::DmgCompression::bzip2},
+    OutputInfo{.output = ImageOutput::dmg_lzfse,
+               .key = "dmg-lzfse",
+               .name = "Apple disk image, LZFSE (DMG, macOS 10.11+)",
+               .extension = ".dmg",
+               .write = write_dmg_image,
+               .user_data_only = true,
+               .dmg = fs::DmgCompression::lzfse},
+    OutputInfo{.output = ImageOutput::dmg_lzma,
+               .key = "dmg-lzma",
+               .name = "Apple disk image, LZMA (DMG, macOS 10.15+)",
+               .extension = ".dmg",
+               .write = write_dmg_image,
+               .user_data_only = true,
+               .dmg = fs::DmgCompression::lzma},
+    OutputInfo{.output = ImageOutput::cso,
+               .key = "cso",
+               .name = "Compressed ISO (CSO)",
+               .extension = ".cso",
+               .write = write_packed,
+               .user_data_only = true,
+               .packed = fs::PackedFormat::cso},
+    OutputInfo{.output = ImageOutput::zso,
+               .key = "zso",
+               .name = "Compressed ISO, LZ4 (ZSO)",
+               .extension = ".zso",
+               .write = write_packed,
+               .user_data_only = true,
+               .packed = fs::PackedFormat::zso},
+    OutputInfo{.output = ImageOutput::dax,
+               .key = "dax",
+               .name = "Compressed ISO (DAX)",
+               .extension = ".dax",
+               .write = write_packed,
+               .user_data_only = true,
+               .packed = fs::PackedFormat::dax},
+    OutputInfo{.output = ImageOutput::gzip,
+               .key = "gz",
+               .name = "ISO in gzip (GZ)",
+               .extension = ".gz",
+               .write = write_packed,
+               .user_data_only = true,
+               .packed = fs::PackedFormat::gzip},
+    OutputInfo{.output = ImageOutput::bzip2,
+               .key = "bz2",
+               .name = "ISO in bzip2 (BZ2)",
+               .extension = ".bz2",
+               .write = write_packed,
+               .user_data_only = true,
+               .packed = fs::PackedFormat::bzip2},
+    OutputInfo{.output = ImageOutput::zip,
+               .key = "zip",
+               .name = "ISO in a ZIP archive (ZIP)",
+               .extension = ".zip",
+               .write = write_packed,
+               .user_data_only = true,
+               .packed = fs::PackedFormat::zip},
+    OutputInfo{.output = ImageOutput::vhd,
+               .key = "vhd",
+               .name = "Virtual PC disk (VHD)",
+               .extension = ".vhd",
+               .write = write_disk,
+               .user_data_only = true,
+               .disk = fs::VirtualDiskFormat::vhd},
+    OutputInfo{.output = ImageOutput::vhdx,
+               .key = "vhdx",
+               .name = "Hyper-V disk (VHDX)",
+               .extension = ".vhdx",
+               .write = write_disk,
+               .user_data_only = true,
+               .disk = fs::VirtualDiskFormat::vhdx},
+    OutputInfo{.output = ImageOutput::vmdk,
+               .key = "vmdk",
+               .name = "VMware disk (VMDK)",
+               .extension = ".vmdk",
+               .write = write_disk,
+               .user_data_only = true,
+               .disk = fs::VirtualDiskFormat::vmdk},
+    OutputInfo{.output = ImageOutput::vdi,
+               .key = "vdi",
+               .name = "VirtualBox disk (VDI)",
+               .extension = ".vdi",
+               .write = write_disk,
+               .user_data_only = true,
+               .disk = fs::VirtualDiskFormat::vdi},
+    OutputInfo{.output = ImageOutput::qcow2,
+               .key = "qcow2",
+               .name = "QEMU disk (QCOW2)",
+               .extension = ".qcow2",
+               .write = write_disk,
+               .user_data_only = true,
+               .disk = fs::VirtualDiskFormat::qcow2},
+    OutputInfo{.output = ImageOutput::isobuster,
+               .key = "ibp",
+               .name = "IsoBuster (IBP, IBQ)",
+               .extension = ".ibp",
+               .write = write_isobuster,
+               .companions = {".ibq", nullptr}},
 }};
 
 /// Gives the facts of a container.
@@ -69,90 +269,28 @@ const OutputInfo& info_of(ImageOutput output) noexcept {
 
 /// Tells if a container holds only the user data of one data track.
 bool user_data_only(ImageOutput output) noexcept {
-    switch (output) {
-        case ImageOutput::iso:
-        case ImageOutput::toast:
-        case ImageOutput::cdr:
-        case ImageOutput::dmg:
-        case ImageOutput::dmg_raw:
-        case ImageOutput::dmg_bzip2:
-        case ImageOutput::dmg_lzfse:
-        case ImageOutput::dmg_lzma:
-        case ImageOutput::cso:
-        case ImageOutput::zso:
-        case ImageOutput::dax:
-        case ImageOutput::gzip:
-        case ImageOutput::bzip2:
-        case ImageOutput::zip:
-        case ImageOutput::vhd:
-        case ImageOutput::vhdx:
-        case ImageOutput::vmdk:
-        case ImageOutput::vdi:
-        case ImageOutput::qcow2: return true;
-        case ImageOutput::bin_cue:
-        case ImageOutput::clonecd:
-        case ImageOutput::alcohol:
-        case ImageOutput::nero:
-        case ImageOutput::discjuggler:
-        case ImageOutput::isobuster: return false;
-    }
-    return false;
+    return info_of(output).user_data_only;
 }
 
 /// Gives the chunk compression of a DMG container, or nothing for another container.
 std::optional<fs::DmgCompression> dmg_compression_of(ImageOutput output) noexcept {
-    switch (output) {
-        case ImageOutput::dmg: return fs::DmgCompression::zlib;
-        case ImageOutput::dmg_raw: return fs::DmgCompression::raw;
-        case ImageOutput::dmg_bzip2: return fs::DmgCompression::bzip2;
-        case ImageOutput::dmg_lzfse: return fs::DmgCompression::lzfse;
-        case ImageOutput::dmg_lzma: return fs::DmgCompression::lzma;
-        default: return std::nullopt;
-    }
+    return info_of(output).dmg;
 }
 
 /// Gives the compressed ISO format of a container, or nothing for another container.
 std::optional<fs::PackedFormat> packed_format_of(ImageOutput output) noexcept {
-    switch (output) {
-        case ImageOutput::cso: return fs::PackedFormat::cso;
-        case ImageOutput::zso: return fs::PackedFormat::zso;
-        case ImageOutput::dax: return fs::PackedFormat::dax;
-        case ImageOutput::gzip: return fs::PackedFormat::gzip;
-        case ImageOutput::bzip2: return fs::PackedFormat::bzip2;
-        case ImageOutput::zip: return fs::PackedFormat::zip;
-        default: return std::nullopt;
-    }
+    return info_of(output).packed;
 }
 
-/// Gives the virtual disk format of a container, or nothing for another container.
-std::optional<fs::VirtualDiskFormat> disk_format_of(ImageOutput output) noexcept {
-    switch (output) {
-        case ImageOutput::vhd: return fs::VirtualDiskFormat::vhd;
-        case ImageOutput::vhdx: return fs::VirtualDiskFormat::vhdx;
-        case ImageOutput::vmdk: return fs::VirtualDiskFormat::vmdk;
-        case ImageOutput::vdi: return fs::VirtualDiskFormat::vdi;
-        case ImageOutput::qcow2: return fs::VirtualDiskFormat::qcow2;
-        default: return std::nullopt;
-    }
-}
-
-/// Gives the files that a conversion writes: the main file first.
+/// Gives the files that a conversion writes: the main file first, then the companion files of the container.
 std::vector<std::filesystem::path> output_files(const std::filesystem::path& main, ImageOutput output) {
     std::vector<std::filesystem::path> files{main};
-    const auto with = [&main](const char* extension) {
-        auto p = main;
-        p.replace_extension(extension);
-        return p;
-    };
-    switch (output) {
-        case ImageOutput::bin_cue: files.push_back(with(".bin")); break;
-        case ImageOutput::clonecd:
-            files.push_back(with(".img"));
-            files.push_back(with(".sub"));
-            break;
-        case ImageOutput::alcohol: files.push_back(with(".mdf")); break;
-        case ImageOutput::isobuster: files.push_back(with(".ibq")); break;
-        default: break;
+    for (const char* extension : info_of(output).companions) {
+        if (extension != nullptr) {
+            auto p = main;
+            p.replace_extension(extension);
+            files.push_back(std::move(p));
+        }
     }
     return files;
 }
@@ -207,6 +345,16 @@ const char* image_output_name(ImageOutput output) noexcept {
 /// Gives the extension of the table.
 const char* image_output_extension(ImageOutput output) noexcept {
     return info_of(output).extension;
+}
+
+/// Gives the user-data flag of the table.
+bool image_output_user_data_only(ImageOutput output) noexcept {
+    return user_data_only(output);
+}
+
+/// Tells if the table gives a DMG chunk compression.
+bool image_output_is_dmg(ImageOutput output) noexcept {
+    return dmg_compression_of(output).has_value();
 }
 
 /// Asks core for the DMG compressions. The compressed ISOs use the same zlib and bzip2 libraries of dc_fs as DMG;
@@ -526,50 +674,8 @@ Result<ImageConvertReport> convert_image(const ImageConvertSettings& settings, c
     };
     const auto& main = report.files.front();
     Result<void> written;
-    switch (settings.format) {
-        case ImageOutput::bin_cue: written = write_bin_cue(main, image, step, cancel); break;
-        case ImageOutput::clonecd: written = fs::write_clonecd(main, image, step, cancel); break;
-        case ImageOutput::alcohol: written = fs::write_alcohol(main, image, step, cancel); break;
-        case ImageOutput::nero: written = fs::write_nero(main, image, step, cancel); break;
-        case ImageOutput::iso:
-        case ImageOutput::toast:
-        case ImageOutput::cdr: written = fs::write_user_data_image(main, image, step, cancel); break;
-        case ImageOutput::discjuggler: written = fs::write_discjuggler(main, image, step, cancel); break;
-        case ImageOutput::isobuster: written = fs::write_ibp(main, image, {}, step, cancel); break;
-        case ImageOutput::dmg:
-        case ImageOutput::dmg_raw:
-        case ImageOutput::dmg_bzip2:
-        case ImageOutput::dmg_lzfse:
-        case ImageOutput::dmg_lzma: {
-            fs::DmgOptions options;
-            options.compression = *dmg_compression_of(settings.format);
-            options.password = settings.output_password;
-            options.key_bits = settings.output_key_bits;
-            written = fs::write_dmg(main, image, options, step, cancel);
-            break;
-        }
-        case ImageOutput::cso:
-        case ImageOutput::zso:
-        case ImageOutput::dax:
-        case ImageOutput::gzip:
-        case ImageOutput::bzip2:
-        case ImageOutput::zip: {
-            fs::PackOptions options;
-            options.format = *packed_format_of(settings.format);
-            written = fs::write_packed_image(main, image, options, step, cancel);
-            break;
-        }
-        case ImageOutput::vhd:
-        case ImageOutput::vhdx:
-        case ImageOutput::vmdk:
-        case ImageOutput::vdi:
-        case ImageOutput::qcow2: {
-            fs::VirtualDiskOptions options;
-            options.format = *disk_format_of(settings.format);
-            written = fs::write_virtual_disk(main, image, options, step, cancel);
-            break;
-        }
-    }
+    const OutputInfo& info = info_of(settings.format);
+    written = info.write(info, main, image, settings, step, cancel);
     if (!written.ok()) {
         return written.error();
     }

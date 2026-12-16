@@ -20,6 +20,7 @@
 
 #include "app_settings.hpp"
 #include "cd_timeline_view.hpp"
+#include "page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 
@@ -58,7 +59,7 @@ struct CdEventSettings {
 };
 
 /// The widgets and the logic of the Create › Audio CD page.
-class CdAudioPage {
+class CdAudioPage : public PageBase, public BackgroundWorker {
 public:
     /// What the page does now.
     enum class State {
@@ -133,8 +134,6 @@ public:
     void burn();
     /// Asks the worker to stop.
     void cancel();
-    /// Waits until the worker thread stops. The tests use it.
-    void wait_for_worker();
 
     /// Plays from the cursor, or from the pause position.
     void play();
@@ -161,8 +160,6 @@ public:
     [[nodiscard]] std::string status_text() const;
     /// Gives the text of the undo button, for example "Undo Move Event", or "Undo" when there is nothing to undo.
     [[nodiscard]] std::string undo_text() const;
-    /// Gives the title and the detail of the notice on the screen, or an empty text.
-    [[nodiscard]] std::string notice_text() const;
     /// Tells if the playback runs.
     [[nodiscard]] bool playing() const noexcept { return playing_; }
     /// Gives the play position, in samples.
@@ -179,8 +176,6 @@ private:
     void build_top(ui::Stack& page);
     /// Makes the transport row, the event row, the track row, the disc row and the export row.
     void build_bottom(ui::Stack& page);
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Starts a worker job with a progress text. The job gets a progress function that posts the fraction.
     void start_job(const std::string& what, std::function<void(const std::function<bool(f64)>&)> job);
     /// Puts a project from the worker in place of the open project.
@@ -196,8 +191,6 @@ private:
     void fill_fields();
     /// Enables the controls that fit the state and the selection.
     void update_controls();
-    /// Shows a message above the timeline. An empty title hides the messages.
-    void show_notice(ui::NoticeKind kind, const std::string& title, const std::string& detail);
     /// Gives a sample position as text in the time format.
     [[nodiscard]] std::string time_text(s64 samples) const;
     /// Parses a time in the time format, in sectors, or gives nothing.
@@ -212,12 +205,7 @@ private:
     bool on_key(const ui::KeyEvent& event);
     /// Asks for files with the file dialog and calls a function with the choice.
     void choose(ui::FileDialogOptions options, std::function<void(const std::vector<std::filesystem::path>&)> fn);
-    /// Asks for a layout and a repaint.
-    void relayout();
 
-    ui::Root& root_;
-    Shell& shell_;
-    Poster post_;
     AppSettings& settings_;
     State state_{State::idle};
     CdProject project_;
@@ -229,9 +217,6 @@ private:
     std::vector<u64> row_tracks_;  ///< The track marker of each row of the track list.
     bool syncing_{false};          ///< The page changes the selection; do not react to it.
 
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
-
     audio::Backend audio_backend_{audio::Backend::automatic};
     std::unique_ptr<CdPreviewSource> source_;  // Before output_: the output renders the source.
     std::unique_ptr<audio::AudioOutput> output_;
@@ -240,7 +225,6 @@ private:
     f64 resume_at_{-1.0};  ///< The position of a pause, or -1.
 
     CdTimelineView* view_{nullptr};
-    std::vector<ui::Notice*> notices_;
     ui::Label* status_label_{nullptr};
     ui::Label* position_label_{nullptr};
     ui::Label* rate_label_{nullptr};
