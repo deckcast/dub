@@ -15,6 +15,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(DUB_BUILD_TESTS "Build the GoogleTest executables of Dub" ON)
 option(DUB_BUILD_BENCHMARKS "Build the Google Benchmark executables of Dub" OFF)
 option(DUB_BUILD_APP "Build the Dub window program" ON)
+# Text that the build adds after the version, for example "-nightly.20261216". The nightly workflow sets it.
+set(DUB_VERSION_SUFFIX "" CACHE STRING "Text added after the version of Dub, for example -nightly.20261216")
+set(DUB_VERSION_FULL "${PROJECT_VERSION}${DUB_VERSION_SUFFIX}")
 
 # Core is a git submodule. Its own tests, benchmarks and examples are not built here: core's CI
 # runs them. Its options are set as normal variables, which its option() calls keep (CMP0077).
@@ -64,17 +67,20 @@ endif()
 
 # The About data: the version, the repository, the licence text and the third-party components with their notices.
 # See external/core/docs/about.md.
-set(_dub_about_targets deckcast-dub-cli)
+set(DUB_PROGRAMS deckcast-dub-cli)
 if(DUB_BUILD_APP)
-  list(APPEND _dub_about_targets deckcast-dub)
+  list(APPEND DUB_PROGRAMS deckcast-dub)
 endif()
-foreach(_target IN LISTS _dub_about_targets)
+foreach(_target IN LISTS DUB_PROGRAMS)
   dc_add_about(${_target}
     FUNCTION dc::dub::about_info
     PRODUCT "DeckCast Dub"
-    VERSION ${PROJECT_VERSION}
+    VERSION ${DUB_VERSION_FULL}
     DESCRIPTION "Rip, burn, image and master floppies, CDs and DVDs"
     REPOSITORY https://github.com/deckcast/dub
     LICENSE GPL-3.0-or-later
     LICENSE_FILE ${PROJECT_SOURCE_DIR}/LICENSE)
 endforeach()
+
+# The install rules and the archives of the programs. See cmake/DubPackaging.cmake.
+include(DubPackaging)

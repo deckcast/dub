@@ -1,0 +1,54 @@
+# Nightly releases
+
+Each night, a GitHub workflow makes the packages of Dub from the newest tested commit of `main` and publishes them as the [`nightly` pre-release](https://github.com/deckcast/dub/releases/tag/nightly).
+
+Nightly builds are for tests only. They can have bugs that damage data. Do not use them to burn discs that you need.
+
+## Download
+
+| Platform | File |
+| --- | --- |
+| Linux x64 (Ubuntu 24.04 or newer, X11 or Wayland) | [deckcast-dub-nightly-linux-x64.tar.gz](https://github.com/deckcast/dub/releases/download/nightly/deckcast-dub-nightly-linux-x64.tar.gz) |
+| macOS on Apple silicon | [deckcast-dub-nightly-macos-arm64.zip](https://github.com/deckcast/dub/releases/download/nightly/deckcast-dub-nightly-macos-arm64.zip) |
+| Windows x64 | [deckcast-dub-nightly-windows-x64.zip](https://github.com/deckcast/dub/releases/download/nightly/deckcast-dub-nightly-windows-x64.zip) |
+
+The file names do not change, so these links always give the newest nightly build. `SHA256SUMS.txt` in the release has the SHA-256 checksum of each file.
+
+Each archive has one folder. The folder contains:
+
+- `bin/deckcast-dub`: the window program.
+- `bin/deckcast-dub-cli`: the command-line program.
+- On Windows, the DLLs that the programs use, and the MSVC run-time DLLs.
+- `LICENSE` and `README.md`.
+
+The programs are not signed. On macOS, run `xattr -dr com.apple.quarantine <folder>` on the unpacked folder before you open the programs. On Windows, SmartScreen can show a warning. Select **More info**, then **Run anyway**.
+
+## Version
+
+The version of a nightly build is the version of `CMakeLists.txt`, then `-nightly.` and the date (UTC). For example: `0.1.0-nightly.20261216`. The About box and `deckcast-dub-cli version` also show the git commit.
+
+## How the workflow works
+
+The workflow is `.github/workflows/nightly.yml`.
+
+1. The nightly run of the CI workflow (`ci.yml`) builds and tests all the code of `main` on all the platforms.
+2. When the CI run passes, the nightly workflow starts. If the `nightly` tag already points at the same commit, the workflow stops: `main` did not change.
+3. The workflow builds each platform with its `*-release` preset (Release, no tests and no benchmarks) and makes the archive with `cpack`.
+4. The workflow unpacks each archive and runs `deckcast-dub-cli --version` to make sure that the program starts.
+5. The workflow moves the `nightly` tag to the commit and replaces the files of the `nightly` pre-release.
+
+To publish a nightly build immediately, start the **Nightly** workflow manually in the **Actions** tab. A manual run publishes the newest commit of `main`. It does not wait for the CI tests.
+
+A pull request that changes the packaging (the nightly workflow, `.github/actions/setup-build`, `CMakePresets.json` or `cmake/DubPackaging.cmake`) also builds the packages. It keeps them as workflow artifacts and does not publish them.
+
+## Make a package on your computer
+
+The `*-release` presets and `cmake/DubPackaging.cmake` also make packages on your computer:
+
+```
+cmake --preset linux-release
+cmake --build --preset linux-release
+cpack --preset linux-release -B build/linux-release
+```
+
+Use `macos-release` on macOS. On Windows, use `windows-release` from an x64 developer prompt. To add a version label, give `-D DUB_VERSION_SUFFIX=-mylabel` to the first command.

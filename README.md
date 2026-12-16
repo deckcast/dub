@@ -8,4 +8,6 @@ Dub is free software under the [GNU GPL, version 3 or later](LICENSE).
 
 ![The main window](docs/images/main-window-light.png)
 
+To try the newest build, download a [nightly build](https://github.com/deckcast/dub/releases/tag/nightly). Nightly builds are for tests only. See [docs/nightly.md](docs/nightly.md).
+
 For the details, read [docs/](docs/README.md). For the plan of burning, imaging and mastering, read [docs/roadmap.md](docs/roadmap.md).

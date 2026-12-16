@@ -23,6 +23,16 @@
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
     },
     {
+      "name": "release",
+      "hidden": true,
+      "description": "Mixin for Release builds of the programs only, without tests or benchmarks. Put it first in inherits, so that its values win.",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DUB_BUILD_TESTS": "OFF",
+        "DUB_BUILD_BENCHMARKS": "OFF"
+      }
+    },
+    {
       "name": "dev",
       "displayName": "Local build without vcpkg (downloads missing libraries)",
       "inherits": "base",
@@ -148,10 +158,39 @@
     {
       "name": "linux-bench",
       "displayName": "Linux, GCC, Release, for benchmarks",
-      "inherits": "linux-gcc",
+      "inherits": [
+        "release",
+        "linux-gcc"
+      ],
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "DUB_BUILD_TESTS": "OFF"
+        "DUB_BUILD_BENCHMARKS": "ON"
+      }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Linux, GCC, Release, for the packages",
+      "inherits": [
+        "release",
+        "linux-gcc"
+      ]
+    },
+    {
+      "name": "macos-release",
+      "displayName": "macOS, Clang, Release, for the packages",
+      "inherits": [
+        "release",
+        "macos-clang"
+      ]
+    },
+    {
+      "name": "windows-release",
+      "displayName": "x64 Windows, MSVC and Ninja, Release, for the packages (run from an x64 developer prompt)",
+      "inherits": [
+        "release",
+        "windows-msvc-ninja"
+      ],
+      "cacheVariables": {
+        "X_VCPKG_APPLOCAL_DEPS_INSTALL": "ON"
       }
     }
   ],
@@ -210,6 +249,18 @@
     {
       "name": "linux-bench",
       "configurePreset": "linux-bench"
+    },
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release"
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos-release"
+    },
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release"
     }
   ],
   "testPresets": [
@@ -287,6 +338,29 @@
       "name": "tsan",
       "inherits": "base",
       "configurePreset": "tsan"
+    }
+  ],
+  "packagePresets": [
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release",
+      "generators": [
+        "TGZ"
+      ]
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos-release",
+      "generators": [
+        "ZIP"
+      ]
+    },
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release",
+      "generators": [
+        "ZIP"
+      ]
     }
   ]
 }
