@@ -2340,7 +2340,8 @@ dc::Result<std::pair<dc::u64, std::optional<dc::fs::ResizeLimits>>> new_partitio
         }
     } else if (act == "shrink") {
         if (!limits) {
-            return dc::fail(dc::ErrorCode::unsupported, "shrink without a size needs a FAT, exFAT or NTFS file system");
+            return dc::fail(dc::ErrorCode::unsupported,
+                            "shrink without a size needs a FAT, exFAT, NTFS, ext, HFS+ or Linux swap file system");
         }
         const dc::u64 align = std::max<dc::u64>(layout.alignment(), 1);
         sectors = ((limits->min_bytes + sector - 1) / sector + align - 1) / align * align;
@@ -2498,10 +2499,12 @@ int run_partition(const dub::cli::Options& o) {
         }
         const auto& [sectors, limits] = size.value();
         pushed = plan.push(dub::PartitionOp::move(number, entry->first, sectors, limits.has_value()));
-        warning = limits ? " Dub also makes the " + limits->file_system +
-                               " file system larger or smaller. Make a copy of the data first: if the resize stops "
-                               "(a power cut, a removed drive), the file system can be damaged."
-                         : " The file system in it does not change (Dub can resize only FAT, exFAT and NTFS).";
+        warning =
+            limits ? " Dub also makes the " + limits->file_system +
+                         " file system larger or smaller. Make a copy of the data first: if the resize stops "
+                         "(a power cut, a removed drive), the file system can be damaged."
+                   : " The file system in it does not change (Dub can resize only FAT, exFAT, NTFS, ext2, ext3, ext4, "
+                     "HFS+, XFS and Linux swap).";
     } else if (act == "copy") {
         dc::u64 first = 0;
         if (args.size() > 1) {

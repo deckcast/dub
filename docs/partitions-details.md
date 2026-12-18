@@ -38,7 +38,7 @@ The report reads the drive only. The volumes of the drive stay mounted. The repo
 | Create partition table | Replaces the table with an empty table of a type. The partitions of the old table can no longer be opened |
 | New | Adds a partition of a kind (`partition kinds` lists them) and a size, in the selected free space. With no size, it uses the rest of the free space |
 | Delete | Removes a partition from the table. Its data stays on the drive until something writes over it |
-| Resize/Move | Sets the free space before the partition and its size. When the start moves, Apply copies the data to the new place. A FAT12, FAT16, FAT32, exFAT or NTFS file system grows or shrinks with the partition. See [Grow and shrink](#grow-and-shrink) |
+| Resize/Move | Sets the free space before the partition and its size. When the start moves, Apply copies the data to the new place. A FAT, exFAT, NTFS, ext2, ext3, ext4, HFS+ or Linux swap file system grows or shrinks with the partition, and an XFS file system grows. See [Grow and shrink](#grow-and-shrink) |
 | Grow to the free space after it | Makes the partition and its file system as large as the free space after it allows |
 | Shrink to the smallest size | Makes the partition and its file system as small as the used data allows |
 | Copy, then Paste | Copy keeps the selected partition. Paste puts a new partition with the same type, name and data at the start of the selected free space. The copy is not smaller than the source |
@@ -66,11 +66,11 @@ The table and the rules of the comparison are in DeckCast core (`external/core/d
 
 ## Grow and shrink
 
-Dub grows and shrinks FAT12, FAT16, FAT32, exFAT and NTFS file systems with their partitions, as GParted does with fatresize and ntfsresize. The work is in DeckCast core (`external/core/docs/modules/fs-resize.md`).
+Dub grows and shrinks FAT12, FAT16, FAT32, exFAT, NTFS, ext2, ext3, ext4, HFS+ and HFSX file systems and Linux swap areas with their partitions, and grows XFS file systems, as GParted does with fatresize, ntfsresize, resize2fs and xfs_growfs. The work is in DeckCast core (`external/core/docs/modules/fs-resize.md`).
 
 * **Grow.** Apply makes the partition larger, copies the data when the start moves, then makes the file system larger. When FAT needs a larger table for the new clusters, the data area moves.
 * **Shrink.** Apply makes the file system smaller first: the data of the clusters after the new end moves to free clusters before it, and each reference changes. Then the partition becomes smaller.
-* **Limits.** The Resize/Move dialog shows the used space and the smallest size. A FAT volume keeps its type: FAT32 has at least 65,525 clusters (about 33 MB with clusters of 512 bytes), FAT16 at most 65,524 and FAT12 at most 4,084. NTFS must be clean (no dirty flag) and have no bad clusters. exFAT must have one FAT.
+* **Limits.** The Resize/Move dialog shows the used space and the smallest size. A FAT volume keeps its type: FAT32 has at least 65,525 clusters (about 33 MB with clusters of 512 bytes), FAT16 at most 65,524 and FAT12 at most 4,084. NTFS must be clean (no dirty flag) and have no bad clusters. exFAT must have one FAT. ext must be clean, with no orphan inodes and no bigalloc. HFS+ must be unmounted cleanly with an empty journal; the journal does not move. XFS must have a clean internal log, and its smallest size is its size now (XFS cannot shrink). Btrfs, APFS and encrypted volumes (LUKS, BitLocker) are not resized: the risk to the data is too high.
 * **Other file systems.** Dub changes only the table. Shrink the file system first with the tools of its system, and grow it after.
 
 The resize does not use a journal. If it stops (a power cut, a removed drive), the file system can be damaged. Make a copy of the data first. A cancel stops a shrink while the data is copied, and the file system stays valid.
@@ -106,7 +106,7 @@ TARGET is a disk image file, or a drive from `deckcast-dub-cli usb` (for example
 | `new TYPE` | Writes a new, empty table of a type from the table above. `--create SIZE` first makes TARGET as a new image file of SIZE (with `--overwrite` to replace a file) |
 | `add KIND [SIZE]` | Adds a partition. With no SIZE, the partition uses the rest of the free range. `--logical` adds a logical partition of an MBR or an Atari table |
 | `delete N` | Removes partition N from the table |
-| `resize N SIZE` | Sets the size of partition N, and of its FAT, exFAT or NTFS file system. Its first sector does not move |
+| `resize N SIZE` | Sets the size of partition N, and of its file system when Dub can resize it (see [Grow and shrink](#grow-and-shrink)). Its first sector does not move |
 | `grow N [SIZE]` | Makes partition N and its file system larger. With no SIZE, it uses the free space after the partition |
 | `shrink N [SIZE]` | Makes partition N and its file system smaller. With no SIZE, it uses the smallest size of the file system, rounded up to the alignment of the table |
 | `move N FIRST` | Moves partition N to the first sector FIRST (a size from the start of the drive, for example `16M`), and copies its data |

@@ -715,8 +715,8 @@ Result<void> PartitionPage::shrink_partition(u32 number) {
     const auto limits = volume_limits(number);
     if (!limits) {
         return fail(ErrorCode::unsupported,
-                    "Dub can shrink only FAT, exFAT and NTFS file systems, and only before "
-                    "other changes to the data of the partition");
+                    "Dub can shrink only FAT, exFAT, NTFS, ext2, ext3, ext4, HFS+ and Linux swap file systems, and "
+                    "only before other changes to the data of the partition");
     }
     const u64 sector = layout()->sector_bytes();
     const u64 align = std::max<u64>(layout()->alignment(), 1);
@@ -1330,8 +1330,9 @@ void PartitionPage::resize_dialog() {
         limits ? "Apply copies the data when the start moves, and makes the file system larger or smaller with the "
                  "partition. Make a copy of the data first: if the resize stops (a power cut, a removed drive), the "
                  "file system can be damaged."
-               : "Apply copies the data when the start moves. Dub can resize only FAT, exFAT and NTFS: another file "
-                 "system keeps its size. Shrink it first with the tools of its system, and grow it after.",
+               : "Apply copies the data when the start moves. Dub can resize only FAT, exFAT, NTFS, ext2, ext3, ext4, "
+                 "HFS+, XFS (grow only) and Linux swap: another file system keeps its size. Shrink it first with the "
+                 "tools of its system, and grow it after.",
         ui::TextRole::caption);
     note.set_wrap(true);
     show_form(

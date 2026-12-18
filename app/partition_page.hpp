@@ -89,7 +89,8 @@ public:
     /// Queues the delete of a partition.
     Result<void> remove_partition(u32 number);
     /// Queues a new size of a partition, from the same first sector. An empty size grows the partition to the next
-    /// partition or the end of the usable space. A FAT, exFAT or NTFS file system in it grows or shrinks too.
+    /// partition or the end of the usable space. A file system that Dub can resize (FAT, exFAT, NTFS, ext, HFS+, XFS,
+    /// swap) grows or shrinks too.
     Result<void> resize_partition(u32 number, std::string_view size);
     /// Queues the smallest size that the file system of a partition allows (rounded up to the alignment of the
     /// table). It fails with unsupported when Dub cannot resize the file system.
@@ -99,8 +100,8 @@ public:
     [[nodiscard]] std::optional<fs::ResizeLimits> volume_limits(u32 number) const;
     /// Queues a move and a new size of a partition, as the Resize/Move dialog of GParted does: free_before is the
     /// space between the partition before it (or the first usable sector) and the new start, and size the new size
-    /// (empty keeps the size). Apply copies the data to the new place, and grows or shrinks a FAT, exFAT or NTFS
-    /// file system in it.
+    /// (empty keeps the size). Apply copies the data to the new place, and grows or shrinks a FAT, exFAT, NTFS, ext,
+    /// HFS+, XFS or swap file system in it.
     Result<void> move_partition(u32 number, std::string_view free_before, std::string_view size);
     /// Queues a new file system on a partition.
     Result<void> format_partition(u32 number, const fs::FormatOptions& options);
