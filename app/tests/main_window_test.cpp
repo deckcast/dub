@@ -448,6 +448,7 @@ TEST(MainWindow, TurnsForensicModeOnAndOff) {
     const AppSettings saved = load_settings(file);
     EXPECT_TRUE(saved.forensic_mode);
     EXPECT_TRUE(saved.mount_block_restore.empty());
+    EXPECT_TRUE(saved.ask_admin_at_start);  // The default: Windows asks for administrator rights at the start.
     {
         PostQueue posts;
         MainWindow window(root, posts.poster(), make_demo_source(0), saved, file);

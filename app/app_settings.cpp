@@ -92,6 +92,7 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.burn_verify = v.get_bool("burn_verify", false);
     s.usb_verify = v.get_bool("usb_verify", true);
     s.forensic_mode = v.get_bool("forensic_mode", false);
+    s.ask_admin_at_start = v.get_bool("ask_admin_at_start", true);
     s.mount_block_restore = v.get_string("mount_block_restore", "");
     const auto when_done = v.get_int("burn_when_done", 0);
     s.burn_when_done = when_done >= 0 && when_done <= 2 ? static_cast<int>(when_done) : 0;
@@ -155,6 +156,7 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
     v.set("burn_verify", settings.burn_verify);
     v.set("usb_verify", settings.usb_verify);
     v.set("forensic_mode", settings.forensic_mode);
+    v.set("ask_admin_at_start", settings.ask_admin_at_start);
     v.set("mount_block_restore", settings.mount_block_restore);
     v.set("burn_when_done", settings.burn_when_done);
     v.set("convert_image_format", settings.convert_image_format);

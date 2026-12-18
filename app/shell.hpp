@@ -110,6 +110,7 @@ struct ShellActions {
     std::function<void()> database;           ///< Tools › Database... and the Database button.
     std::function<void()> menus;              ///< Tools › File manager menus...
     std::function<void()> forensic_mode;      ///< Tools › Forensic mode, and the Forensic mode button of the header.
+    std::function<void()> ask_admin;          ///< Tools › Ask for administrator rights at start (Windows only).
     std::function<void()> about;              ///< Help › About DeckCast Dub.
     std::function<void(bool)> start_setting;  ///< The box "Show this page when Dub starts" changed.
     std::function<void(Page)> page_changed;   ///< The user went to another page.
@@ -149,6 +150,10 @@ public:
 
     /// Shows forensic mode: the check mark of Tools › Forensic mode and the button in the header.
     void set_forensic_mode(bool on);
+
+    /// Sets the check mark of Tools › Ask for administrator rights at start. The item is on Windows only; on the
+    /// other systems the call does nothing.
+    void set_ask_admin(bool on);
 
     /// Tells if the shell shows forensic mode.
     [[nodiscard]] bool forensic_mode() const noexcept { return forensic_mode_; }

@@ -321,13 +321,17 @@ void Shell::build_menu(ui::Stack& frame) {
         }
     }
     menus.emplace_back("Convert", std::move(convert));
-    menus.emplace_back("Tools", std::vector<ui::MenuItem>{
-                                    command("Checksums...", [this] { go(Page::explore_checksums); }),
-                                    command("File manager menus...", actions_.menus),
-                                    command("Database...", actions_.database),
-                                    ui::MenuItem::separator(),
-                                    command("Forensic mode", actions_.forensic_mode),
-                                });
+    std::vector<ui::MenuItem> tools{
+        command("Checksums...", [this] { go(Page::explore_checksums); }),
+        command("File manager menus...", actions_.menus),
+        command("Database...", actions_.database),
+        ui::MenuItem::separator(),
+        command("Forensic mode", actions_.forensic_mode),
+    };
+#if defined(_WIN32)
+    tools.push_back(command("Ask for administrator rights at start", actions_.ask_admin));
+#endif
+    menus.emplace_back("Tools", std::move(tools));
     menus.emplace_back("Help", std::vector<ui::MenuItem>{command("About DeckCast Dub", actions_.about)});
     menu_bar_ = &frame.emplace<ui::MenuBar>(std::move(menus));
 }
@@ -373,6 +377,15 @@ void Shell::set_forensic_mode(bool on) {
     (void)menu_bar_->set_item_checked(kToolsMenu, kForensicItem, on);
     forensic_button_->set_visible(on);
     relayout();
+}
+
+/// Sets the check mark of the item after Forensic mode, which only Windows has.
+void Shell::set_ask_admin(bool on) {
+#if defined(_WIN32)
+    (void)menu_bar_->set_item_checked(kToolsMenu, kForensicItem + 1, on);
+#else
+    (void)on;
+#endif
 }
 
 /// Makes the start page: the three tasks, the devices with a suggestion, and the setting.

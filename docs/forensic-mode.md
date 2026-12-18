@@ -10,7 +10,7 @@ Click **Tools › Forensic mode** to turn it on or off. While it is on, the head
 
 | System | How the system stops the mounts | Rights |
 | --- | --- | --- |
-| Windows | SAN policy "Offline All", no automatic mounting, and write protection of USB storage | Start Dub as administrator |
+| Windows | SAN policy "Offline All", no automatic mounting, and write protection of USB storage | Administrator: click Yes in the UAC prompt when Dub starts |
 | Linux | A udev rule that tells udisks to ignore USB drives and memory cards | pkexec asks for your password |
 | macOS | Disk Arbitration refuses the mounts of external disks while Dub runs | None |
 

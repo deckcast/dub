@@ -49,6 +49,7 @@ struct AppSettings {
     bool burn_verify{false};    ///< Read each written disc again and compare it with the image.
     bool usb_verify{true};      ///< Read each USB drive again after Burn › USB drive and compare it with the image.
     bool forensic_mode{false};  ///< Tools › Forensic mode: no writes to drives, and the system does not mount them.
+    bool ask_admin_at_start{true};  ///< Windows: start again with the UAC prompt when Dub has no administrator rights.
     std::string mount_block_restore;  ///< The restore data of the active mount block (see
                                       ///< dc::fs::MountBlock::restore_data()). Not empty at a start: Dub crashed.
     int burn_when_done{0};        ///< After the last disc of Burn › Disc or floppy: 0 nothing, 1 eject, 2 close Dub.

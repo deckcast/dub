@@ -6,11 +6,13 @@
 
 ## Layout
 
+On Windows, Dub asks for administrator rights with the UAC prompt when it starts, because USB drives, memory cards, partitions and forensic mode need them. Click **Yes**. If you click **No**, Dub starts without them and shows a notice. To stop the question, clear **Tools › Ask for administrator rights at start**. `--no-elevate` starts Dub without the question one time.
+
 The window has these parts. See the interface plan in [roadmap.md](roadmap.md#interface-plan).
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode and, on Windows, Ask for administrator rights at start) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, **Forensic mode** (only while it is on; click it to turn it off) and **Database...** |
 | Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |

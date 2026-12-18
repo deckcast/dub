@@ -261,6 +261,13 @@ void MainWindow::build() {
     actions.about = [this] { show_about(); };
     actions.menus = [this] { show_menus_dialog(); };
     actions.forensic_mode = [this] { set_forensic_mode(!source_->forensic_mode()); };
+    actions.ask_admin = [this] {
+        settings_.ask_admin_at_start = !settings_.ask_admin_at_start;
+        shell_->set_ask_admin(settings_.ask_admin_at_start);
+        if (!settings_path_.empty()) {
+            save_settings(settings_, settings_path_);
+        }
+    };
     actions.quit = [this] {
         if (quit_) {
             quit_();
@@ -273,6 +280,7 @@ void MainWindow::build() {
         }
     };
     shell_ = std::make_unique<Shell>(root_, std::move(actions), settings_.show_start_page);
+    shell_->set_ask_admin(settings_.ask_admin_at_start);
     if (!settings_.show_start_page) {
         const auto last = page_from_key(settings_.last_page);
         shell_->show(last && *last != Page::start ? *last : Page::copy_disc);
@@ -532,6 +540,15 @@ void MainWindow::set_forensic_mode(bool on) {
         }
         post_([this, on, result, restore] { apply_forensic_result(on, result, restore); });
     });
+}
+
+/// Shows a warning with what needs the rights, and how to stop the question.
+void MainWindow::show_no_admin(const std::string& error) {
+    show_notice(ui::NoticeKind::warning, "Dub runs without administrator rights",
+                (error.empty() ? std::string() : error + ". ") +
+                    "USB drives, memory cards, partitions and forensic mode need them. Close Dub and start it "
+                    "again, then click Yes. To stop the question, clear Tools › Ask for administrator rights at "
+                    "start.");
 }
 
 /// Joins the forensic thread.

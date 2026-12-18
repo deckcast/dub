@@ -177,6 +177,10 @@ public:
     /// Waits until the forensic thread stops. The tests use it.
     void wait_for_forensic();
 
+    /// Tells that Dub runs without administrator rights because the user said no in the UAC prompt at the start,
+    /// or the restart failed (the message of the error, or empty text for a no).
+    void show_no_admin(const std::string& error);
+
     /// Gives the cover view next to the track table.
     [[nodiscard]] const ui::ImageView& cover_view() const noexcept { return *cover_view_; }
     /// Gives the model of the track table.
