@@ -8,6 +8,8 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_convert.hpp>
+#include <deckcast/formats/sp12.hpp>
+#include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/amiga_track.hpp>
@@ -33,7 +35,9 @@
 #include <fstream>
 #include <memory>
 #include <string>
+
 #include <vector>
+#include "sp12_writer.hpp"
 
 #include "arj_writer.hpp"
 #include "chm_writer.hpp"
@@ -1506,6 +1510,51 @@ TEST(ImageBrowser, OpensAnAcornAdfsDisk) {
         ASSERT_TRUE(all.ok()) << all.error().message;
         EXPECT_EQ(read_file(out / "Games" / "Read.Me"), text);
     }
+}
+
+/// Opens an E-mu SP-12 disk (a D64 image without 1541 files) as a folder of WAV files: one sound in each memory
+/// bank, with the 12-bit values as stored.
+TEST(ImageBrowser, OpensAnSp12DiskAsWavFiles) {
+    TestDir dir;
+    std::vector<u8> stream((683 - 19) * 256, 0);
+    /// Writes a 16-bit little-endian value into the stream.
+    const auto put16 = [&stream](usize at, u32 v) {
+        stream[at] = static_cast<u8>(v);
+        stream[at + 1] = static_cast<u8>(v >> 8U);
+    };
+    put16(0x163, 200);      // Sound 1: start 0, 200 samples.
+    put16(0x163 + 4, 100);  // Sound 2: start 0, 100 samples.
+    put16(0x189, 100);      // The end of bank 0.
+    put16(0x18B, 200);      // The end of bank 1.
+    for (usize k = 0; k < 8; ++k) {
+        stream[0x27F + k * 10 + 1] = static_cast<u8>(k == 0 ? 0x87 : 0x86);  // Sound 1 in bank 1, sound 2 in bank 0.
+        stream[0x27F + k * 10 + 8] = 0xFD;
+        stream[0x27F + k * 10 + 9] = 0xFF;
+    }
+    // Sample 6 of the data (the first sample of bank 1): 0xABC. It is the first of a pair: bytes 1289 and 1291.
+    stream[1280 + 9] = 0xAB;
+    stream[1280 + 11] = 0x0C;
+    write_bytes(dir.path() / "drums.d64", formats::make_sp12_image(stream));
+    auto browser = open_image_browser(dir.path() / "drums.d64");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::sp12);
+    EXPECT_STREQ(to_string(b.info().file_system), "E-mu SP-12");
+    auto files = b.list("/");
+    ASSERT_TRUE(files.ok()) << files.error().message;
+    ASSERT_EQ(files.value().size(), 2U);
+    EXPECT_EQ(files.value()[0].name, "001 Sound 1.wav");
+    EXPECT_EQ(files.value()[1].name, "002 Sound 2.wav");
+    const auto out = dir.path() / "out";
+    auto all = b.extract("/", out);
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    const auto wav = read_file(out / "001 Sound 1.wav");
+    EXPECT_EQ(wav.size(), files.value()[0].size);
+    auto audio = formats::read_wav(out / "001 Sound 1.wav");
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    EXPECT_EQ(audio.value().sample_rate, formats::kSp12SampleRate);
+    ASSERT_EQ(audio.value().frames(), 200U);
+    EXPECT_EQ(formats::float_to_int(audio.value().samples[0], 12), 0xABC - 2048);
 }
 
 }  // namespace
