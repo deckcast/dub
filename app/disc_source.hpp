@@ -150,10 +150,14 @@ public:
                                                                       const DriveToolRequest& request) = 0;
     /// Lists the removable drives that Burn › USB drive can write. See dc::fs::list_removable_drives().
     [[nodiscard]] virtual std::vector<fs::RemovableDrive> usb_drives() = 0;
+    /// Opens a removable drive for its sectors. With DriveAccess::read_only the volumes of the drive stay mounted;
+    /// with read_write they are unmounted first. See dc::fs::open_removable_drive().
+    [[nodiscard]] virtual Result<std::unique_ptr<fs::RawDrive>> open_usb(const std::string& device,
+                                                                         fs::DriveAccess access) = 0;
     /// Opens the file system of a removable drive for Explore › Files, for reads only: the volumes of the drive stay
-    /// mounted. See open_disk_browser().
-    [[nodiscard]] virtual Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device,
-                                                                           const BrowseOptions& options) = 0;
+    /// mounted. It opens the drive with open_usb(), then calls open_disk_browser().
+    [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device,
+                                                                   const BrowseOptions& options);
     /// Writes an image to removable drives from the first sector, and verifies them. See write_usb_devices().
     [[nodiscard]] virtual Result<UsbWriteResult> write_usb(const std::filesystem::path& image,
                                                            const std::vector<std::string>& devices,

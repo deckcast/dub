@@ -346,13 +346,9 @@ public:
     /// Lists the removable drives of the system.
     std::vector<fs::RemovableDrive> usb_drives() override { return fs::list_removable_drives(); }
 
-    /// Opens the drive for reads only and opens the file system of its disk. The browser keeps the drive.
-    Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device, const BrowseOptions& options) override {
-        auto opened = fs::open_removable_drive(device, fs::DriveAccess::read_only);
-        if (!opened.ok()) {
-            return opened.error();
-        }
-        return open_disk_browser(std::make_unique<fs::RawDriveSource>(std::move(opened.value())), options);
+    /// Opens the drive with dc::fs::open_removable_drive().
+    Result<std::unique_ptr<fs::RawDrive>> open_usb(const std::string& device, fs::DriveAccess access) override {
+        return fs::open_removable_drive(device, access);
     }
 
     /// Opens the drives and writes the image.
@@ -936,70 +932,54 @@ public:
                                      const std::atomic<bool>* cancel) override {
         std::vector<UsbTarget> targets;
         for (const auto& device : devices) {
-            const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
-            if (index == kDemoUsbSizes.size()) {
-                return fail(ErrorCode::not_found, "There is no demo drive " + device);
+            auto drive = demo_drive(device, false);
+            if (!drive.ok()) {
+                return drive.error();
             }
-            if (!usb_[index]) {
-                usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
-            }
-            targets.push_back({device, usb_[index].get()});
+            targets.push_back({device, drive.value()});
         }
         return write_usb_image(image, targets, settings, progress, cancel);
     }
 
-    /// Opens the file system of a demo drive. A drive that was never written gets an MBR and a FAT32 volume with one
-    /// file first, so that the demo shows a drive as it comes from a shop.
-    Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device, const BrowseOptions& options) override {
-        const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
-        if (index == kDemoUsbSizes.size()) {
-            return fail(ErrorCode::not_found, "There is no demo drive " + device);
+    /// Opens a demo drive. A drive that was never written gets an MBR and a FAT32 volume with one file first, so that
+    /// the demo shows a drive as it comes from a shop. The access has no effect on a drive in memory.
+    Result<std::unique_ptr<fs::RawDrive>> open_usb(const std::string& device, fs::DriveAccess /*access*/) override {
+        auto drive = demo_drive(device, true);
+        if (!drive.ok()) {
+            return drive.error();
         }
-        if (!usb_[index]) {
-            usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
-            if (auto formatted = format_demo_drive(*usb_[index]); !formatted.ok()) {
-                return formatted.error();
-            }
-        }
-        return open_disk_browser(std::make_unique<fs::RawDriveSource>(std::make_unique<BorrowedDrive>(*usb_[index])),
-                                 options);
+        return std::unique_ptr<fs::RawDrive>(std::make_unique<fs::BorrowedDrive>(*drive.value()));
     }
 
     /// Reads a demo drive in memory into the image. A drive that was never written is zeros.
     Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
                                       DriveImageFormat format, bool verify, const std::function<void(f64)>& progress,
                                       const std::atomic<bool>* cancel) override {
+        auto drive = demo_drive(device, false);
+        if (!drive.ok()) {
+            return drive.error();
+        }
+        return read_drive_image(*drive.value(), image, format, verify, progress, cancel);
+    }
+
+private:
+    /// Gives a demo drive by its device name. A drive that does not exist yet is made: zeros, or with the format of
+    /// format_demo_drive() when formatted is true. It fails with not_found for another name.
+    Result<fs::MemoryDrive*> demo_drive(const std::string& device, bool formatted) {
         const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
         if (index == kDemoUsbSizes.size()) {
             return fail(ErrorCode::not_found, "There is no demo drive " + device);
         }
         if (!usb_[index]) {
             usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
+            if (formatted) {
+                if (auto made = format_demo_drive(*usb_[index]); !made.ok()) {
+                    return made.error();
+                }
+            }
         }
-        return read_drive_image(*usb_[index], image, format, verify, progress, cancel);
+        return usb_[index].get();
     }
-
-private:
-    /// A drive that reads and writes another drive, which must live longer. It lets a browser use a demo drive that
-    /// the source keeps.
-    class BorrowedDrive final : public fs::RawDrive {
-    public:
-        /// Keeps the other drive.
-        explicit BorrowedDrive(fs::RawDrive& drive) noexcept : drive_(drive) {}
-        /// Gives the size of the other drive.
-        [[nodiscard]] u64 size() const noexcept override { return drive_.size(); }
-        /// Gives the sector size of the other drive.
-        [[nodiscard]] u32 sector_size() const noexcept override { return drive_.sector_size(); }
-        /// Writes the other drive.
-        Result<void> write(u64 offset, std::span<const u8> data) override { return drive_.write(offset, data); }
-        /// Reads the other drive.
-        Result<void> read(u64 offset, std::span<u8> data) override { return drive_.read(offset, data); }
-        /// Flushes the other drive.
-        Result<void> flush() override { return drive_.flush(); }
-
-    private:
-        fs::RawDrive& drive_;
-    };
 
     /// Puts an MBR with one FAT32 partition from sector 2048 on a demo drive, with the file README.TXT. A drive that
     /// is too small for FAT32 (the 8 MiB demo card) stays empty, as a card with no format.
@@ -1133,6 +1113,15 @@ private:
 };
 
 }  // namespace
+
+/// Opens the drive for reads only and gives its sectors to open_disk_browser().
+Result<std::unique_ptr<ImageBrowser>> DiscSource::browse_usb(const std::string& device, const BrowseOptions& options) {
+    auto opened = open_usb(device, fs::DriveAccess::read_only);
+    if (!opened.ok()) {
+        return opened.error();
+    }
+    return open_disk_browser(std::make_unique<fs::RawDriveSource>(std::move(opened).value()), options);
+}
 
 /// Draws rings of the suite colours on a dark ground, then reads the PNG file back as bytes.
 Result<CoverArt> demo_cover() {

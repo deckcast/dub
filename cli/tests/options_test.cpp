@@ -868,4 +868,41 @@ TEST(Options, ParsesFloppyBatch) {
     EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--count", "123456"}).ok());
 }
 
+/// Reads the actions of the partition command, their arguments and their options.
+TEST(Options, ParsesPartition) {
+    auto r = parse_options({"partition", "report", "/dev/sdb", "--deep", "--json"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().command, Command::partition);
+    EXPECT_EQ(r.value().partition_action, "report");
+    EXPECT_EQ(r.value().partition_target, "/dev/sdb");
+    EXPECT_TRUE(r.value().partition_deep);
+    EXPECT_TRUE(r.value().partition_json);
+
+    auto n = parse_options({"partition", "new", "disk.img", "gpt", "--create", "64M"});
+    ASSERT_TRUE(n.ok()) << n.error().message;
+    EXPECT_EQ(n.value().partition_args, (std::vector<std::string>{"gpt"}));
+    EXPECT_EQ(n.value().partition_create, "64M");
+
+    auto a = parse_options({"partition", "add", "disk.img", "fat32", "512M", "--logical", "--yes"});
+    ASSERT_TRUE(a.ok()) << a.error().message;
+    EXPECT_EQ(a.value().partition_args, (std::vector<std::string>{"fat32", "512M"}));
+    EXPECT_TRUE(a.value().partition_logical);
+    EXPECT_TRUE(a.value().yes);
+
+    auto f = parse_options({"partition", "format", "disk.img", "2", "exfat", "--label", "STICK"});
+    ASSERT_TRUE(f.ok()) << f.error().message;
+    EXPECT_EQ(f.value().partition_label, "STICK");
+    EXPECT_TRUE(parse_options({"partition", "kinds"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "add", "disk.img", "efi"}).ok());
+
+    EXPECT_FALSE(parse_options({"partition"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "wipe", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "show"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "show", "disk.img", "extra"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "add", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "resize", "disk.img", "1"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "format", "disk.img", "1"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--deep"}).ok());
+}
+
 }  // namespace dc::dub::cli

@@ -47,6 +47,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
      "of the roadmap adds this page."},
     {Page::explore_checksums, Tab::explore, "explore-checksums", "Checksums", ""},
     {Page::explore_forensic, Tab::explore, "explore-forensic", "Forensic image", ""},
+    {Page::explore_partitions, Tab::explore, "explore-partitions", "Partitions", ""},
     {Page::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
     {Page::convert_audio, Tab::convert, "convert-audio", "Audio files", ""},
     {Page::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",

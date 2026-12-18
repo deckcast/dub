@@ -186,6 +186,12 @@ std::string usage() {
            "                 read and write use a drive (--port, --device); \"floppy batch PATTERN\" reads\n"
            "                 many disks into files named by PATTERN (# is the number, {label} the label;\n"
            "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
+           "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
+           "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
+           "                 --json), show, new gpt|mbr (--create SIZE makes the image file), add KIND [SIZE]\n"
+           "                 (--logical), delete N, resize N SIZE and format N fat32|exfat|ntfs (--label).\n"
+           "                 SIZE is 512M, 4G, 2048s and so on; no SIZE uses the rest of the free space.\n"
+           "                 \"partition kinds\" lists the KINDs. Changes ask first (--yes does not ask)\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -573,6 +579,22 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 }
                 o.floppy_image = args[2];
             }
+        } else if (c == "partition") {
+            o.command = Command::partition;
+            static constexpr std::array<std::string_view, 8> kActions{"kinds", "report", "show",   "new",
+                                                                      "add",   "delete", "resize", "format"};
+            if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
+                return fail(ErrorCode::invalid_argument,
+                            "partition takes kinds, report, show, new, add, delete, resize or format");
+            }
+            o.partition_action = args[1];
+            if (o.partition_action != "kinds") {
+                if (args.size() < 3 || args[2].starts_with("-")) {
+                    return fail(ErrorCode::invalid_argument,
+                                "partition " + o.partition_action + " needs the drive or the disk image file");
+                }
+                o.partition_target = args[2];
+            }
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -645,6 +667,20 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                                                                                                                : n >= 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
+            }
+        }
+        if (o.command == Command::partition) {
+            const auto& act = o.partition_action;
+            for (i = act == "kinds" ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.partition_args.push_back(args[i]);
+            }
+            const usize n = o.partition_args.size();
+            const bool good = act == "kinds" || act == "report" || act == "show" ? n == 0
+                              : act == "add"                                     ? n == 1 || n == 2
+                              : act == "resize" || act == "format"               ? n == 2
+                                                                                 : n == 1;
+            if (!good) {
+                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for partition " + act);
             }
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
@@ -756,6 +792,18 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             (a == "--format" ? o.floppy_format : a == "--label" ? o.floppy_label : o.floppy_to) = v.value();
             o.floppy_format_given = o.floppy_format_given || a == "--format";
+        } else if (o.command == Command::partition && (a == "--label" || a == "--create")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            (a == "--label" ? o.partition_label : o.partition_create) = v.value();
+        } else if (o.command == Command::partition && a == "--json") {
+            o.partition_json = true;
+        } else if (o.command == Command::partition && a == "--deep") {
+            o.partition_deep = true;
+        } else if (o.command == Command::partition && a == "--logical") {
+            o.partition_logical = true;
         } else if (a == "--replace" && o.command == Command::floppy) {
             o.floppy_replace = true;
         } else if (o.command == Command::floppy && a == "--device") {
@@ -1448,8 +1496,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.usb_ntfs = true;
         } else if (a == "--split-wim" && o.command == Command::usb) {
             o.usb_split_wim = true;
-        } else if (a == "--yes" &&
-                   (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {
+        } else if (a == "--yes" && (o.command == Command::erase || o.command == Command::drive ||
+                                    o.command == Command::usb || o.command == Command::partition)) {
             o.yes = true;
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);

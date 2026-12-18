@@ -12,13 +12,13 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 | --- | --- |
 | Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
-| Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
+| Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Explore › Partitions** reports, changes and formats the partitions of a drive or a disk image, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -269,6 +269,10 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 7. To check an image, type it in **Verify**, or click **Browse...**. After **Make image**, the field has the new image. Click **Verify image**. The page reads each chunk and compares the MD5 and SHA-1 digests with the stored digests. For an L01 or Lx01 image, it also compares each file with its stored MD5 digest. The table shows the case facts, the chunks, the digests, and the files that do not agree. The notice tells **Verified**, **Not verified** or **No stored digest**.
 
 The page does not change the source. The command-line program does the same with `forensic` and `forensic-verify` (see `deckcast-dub-cli help`).
+
+## Partitions
+
+**Explore › Partitions** gives the forensic report of the partitions of a USB drive, a memory card or a disk image file. It also changes the partition table (GPT or MBR) and formats a partition as FAT32, exFAT or NTFS. The page asks before each write. See [partitions.md](partitions.md#in-the-window).
 
 ## File manager menus
 

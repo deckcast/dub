@@ -35,6 +35,7 @@
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/dub/partition_tools.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
@@ -45,6 +46,7 @@
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/file_drive.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/net/musicbrainz.hpp>
 
@@ -52,6 +54,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -64,6 +67,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "about_info.hpp"
@@ -2289,6 +2293,196 @@ int run_floppy_batch(const dub::cli::Options& o) {
     return all_good ? 0 : 2;
 }
 
+/// Asks the user to type yes before a change of the partitions, unless --yes was given. Gives true for yes.
+bool confirm_partition_change(const dub::cli::Options& o, const std::string& what) {
+    if (o.yes) {
+        return true;
+    }
+    std::fprintf(stderr, "%s\nType yes to go on: ", what.c_str());
+    if (read_answer() != "yes") {
+        note("Nothing was written");
+        return false;
+    }
+    return true;
+}
+
+/// Reads a partition number argument. Gives 0 for text that is not a number from 1.
+dc::u32 partition_number(const std::string& text) {
+    dc::u32 n = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), n);
+    return ec == std::errc{} && end == text.data() + text.size() ? n : 0;
+}
+
+/// Runs the partition command: kinds, report and show read; new, add, delete, resize and format change the drive or
+/// the image (after a question, unless --yes).
+int run_partition(const dub::cli::Options& o) {
+    const auto& act = o.partition_action;
+    const auto& args = o.partition_args;
+    auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return e.code == dc::ErrorCode::conflict ? 2 : 1;
+    };
+    if (act == "kinds") {
+        for (const auto& k : dc::fs::partition_kinds()) {
+            std::printf("%-10s %-24s MBR %02Xh  GPT %s\n", std::string(k.key).c_str(), std::string(k.name).c_str(),
+                        unsigned{k.mbr_type}, std::string(k.gpt_type).c_str());
+        }
+        return 0;
+    }
+    const bool reads = act == "report" || act == "show";
+    if (act == "new" && !o.partition_create.empty()) {
+        auto bytes = dub::parse_partition_size(o.partition_create, 512);
+        if (!bytes.ok() || bytes.value() == 0) {
+            return fail_with(bytes.ok() ? dc::Error{dc::ErrorCode::invalid_argument, "--create needs a size"}
+                                        : bytes.error());
+        }
+        std::error_code ec;
+        const auto file = dc::path_from_utf8(o.partition_target);
+        if (std::filesystem::exists(file, ec) && !o.settings.overwrite) {
+            note("deckcast-dub-cli: " + o.partition_target + " is there already (use --overwrite)");
+            return 2;
+        }
+        if (auto made = dc::fs::FileDrive::create(file, bytes.value() * 512); !made.ok()) {
+            return fail_with(made.error());
+        }
+    }
+    auto editor = dub::PartitionEditor::open_target(
+        o.partition_target, reads ? dc::fs::DriveAccess::read_only : dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& ed = editor.value();
+    if (act == "report") {
+        dc::fs::PartitionScanOptions options;
+        options.deep = o.partition_deep;
+        if (!o.quiet) {
+            options.progress = [](f64 p) { std::fprintf(stderr, "\rScanning: %3.0f%%", p * 100.0); };
+        }
+        auto report = ed.report(options);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!report.ok()) {
+            return fail_with(report.error());
+        }
+        const std::string text = o.partition_json ? dc::fs::partition_report_json(report.value())
+                                                  : dc::fs::partition_report_text(report.value());
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        return 0;
+    }
+    if (act == "new") {
+        const auto scheme = args[0] == "gpt"   ? dc::fs::PartitionScheme::gpt
+                            : args[0] == "mbr" ? dc::fs::PartitionScheme::mbr
+                                               : dc::fs::PartitionScheme::none;
+        if (scheme == dc::fs::PartitionScheme::none) {
+            note("deckcast-dub-cli: partition new takes gpt or mbr");
+            return 1;
+        }
+        auto layout = ed.new_layout(scheme);
+        if (!layout.ok()) {
+            return fail_with(layout.error());
+        }
+        if (o.partition_create.empty() &&
+            !confirm_partition_change(o, "A new, empty " + args[0] + " table replaces the partition table of " +
+                                             o.partition_target + ". The partitions on it can no longer be opened.")) {
+            return 1;
+        }
+        if (auto written = ed.write(layout.value()); !written.ok()) {
+            return fail_with(written.error());
+        }
+        std::printf("%s", dub::partition_layout_text(layout.value()).c_str());
+        return 0;
+    }
+    auto layout = ed.layout();
+    if (!layout.ok()) {
+        return fail_with(layout.error());
+    }
+    auto& table = layout.value();
+    if (act == "show") {
+        std::printf("%s", dub::partition_layout_text(table).c_str());
+        return 0;
+    }
+    std::string question;
+    if (act == "add") {
+        const auto* kind = dc::fs::find_partition_kind(args[0]);
+        if (kind == nullptr) {
+            note("deckcast-dub-cli: unknown partition kind " + args[0] + ". Run 'deckcast-dub-cli partition kinds'");
+            return 1;
+        }
+        auto sectors = dub::parse_partition_size(args.size() > 1 ? args[1] : "", table.sector_bytes());
+        if (!sectors.ok()) {
+            return fail_with(sectors.error());
+        }
+        dc::fs::LayoutEntry entry;
+        entry.sectors = sectors.value();
+        entry.mbr_type = kind->mbr_type;
+        entry.logical = o.partition_logical;
+        entry.type_guid = dc::fs::parse_guid(kind->gpt_type).value_or(std::array<dc::u8, 16>{});
+        if (auto added = table.add(entry); !added.ok()) {
+            return fail_with(added.error());
+        }
+        question = "Dub adds a " + std::string(kind->name) + " partition to the table of " + o.partition_target + ".";
+    } else {
+        const dc::u32 number = partition_number(args[0]);
+        if (table.find(number) == nullptr) {
+            note("deckcast-dub-cli: there is no partition " + args[0]);
+            return 1;
+        }
+        if (act == "delete") {
+            if (auto removed = table.remove(number); !removed.ok()) {
+                return fail_with(removed.error());
+            }
+            question = "Partition " + args[0] + " of " + o.partition_target + " is removed from the table.";
+        } else if (act == "resize") {
+            auto sectors = dub::parse_partition_size(args[1], table.sector_bytes());
+            if (!sectors.ok() || sectors.value() == 0) {
+                note("deckcast-dub-cli: resize needs a size, for example 4G");
+                return 1;
+            }
+            if (auto resized = table.resize(number, sectors.value()); !resized.ok()) {
+                return fail_with(resized.error());
+            }
+            question = "Partition " + args[0] + " of " + o.partition_target +
+                       " gets a new size. The file system in it does not change.";
+        } else {
+            auto kind = dc::fs::parse_volume_kind(args[1]);
+            if (!kind.ok()) {
+                return fail_with(kind.error());
+            }
+            if (!confirm_partition_change(o, "All data on partition " + args[0] + " of " + o.partition_target +
+                                                 " is removed. Dub writes a new " + dc::fs::to_string(kind.value()) +
+                                                 " file system on it.")) {
+                return 1;
+            }
+            dc::fs::FormatOptions options;
+            options.kind = kind.value();
+            options.label = o.partition_label;
+            std::function<void(f64)> progress;
+            if (!o.quiet) {
+                progress = [](f64 p) { std::fprintf(stderr, "\rFormatting: %3.0f%%", p * 100.0); };
+            }
+            auto entry = ed.format(number, options, progress);
+            if (!o.quiet) {
+                std::fprintf(stderr, "\n");
+            }
+            if (!entry.ok()) {
+                return fail_with(entry.error());
+            }
+            std::printf("Partition %u formatted as %s\n", static_cast<unsigned>(number),
+                        dc::fs::to_string(kind.value()));
+            return 0;
+        }
+    }
+    if (!confirm_partition_change(o, question + " The new table:\n" + dub::partition_layout_text(table))) {
+        return 1;
+    }
+    if (auto written = ed.write(table); !written.ok()) {
+        return fail_with(written.error());
+    }
+    std::printf("%s", dub::partition_layout_text(table).c_str());
+    return 0;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2469,6 +2663,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic: return run_forensic(options.value());
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::floppy: return run_floppy(options.value());
+        case dub::cli::Command::partition: return run_partition(options.value());
         case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());

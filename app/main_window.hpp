@@ -39,6 +39,7 @@
 #include "floppy_page.hpp"
 #include "folder_page.hpp"
 #include "forensic_page.hpp"
+#include "partition_page.hpp"
 #include "photo_cd_make_page.hpp"
 #include "photo_cd_page.hpp"
 #include "sacd_page.hpp"
@@ -114,6 +115,8 @@ public:
     [[nodiscard]] FloppyPage& floppy_page() noexcept { return *floppy_page_; }
     /// Gives the Explore › Forensic image page.
     [[nodiscard]] ForensicPage& forensic_page() noexcept { return *forensic_page_; }
+    /// Gives the Explore › Partitions page.
+    [[nodiscard]] PartitionPage& partition_page() noexcept { return *partition_page_; }
     /// Gives the Convert › Audio files page.
     [[nodiscard]] ConvertAudioPage& convert_audio_page() noexcept { return *convert_audio_page_; }
     /// Gives the Copy › Photo CD page.
@@ -343,6 +346,8 @@ private:
     std::unique_ptr<FloppyPage> floppy_page_;  ///< The Create › Floppy page. It is destroyed before the shell.
     std::unique_ptr<ForensicPage>
         forensic_page_;  ///< The Explore › Forensic image page. It is destroyed before the shell.
+    std::unique_ptr<PartitionPage>
+        partition_page_;  ///< The Explore › Partitions page. It is destroyed before the shell.
     std::unique_ptr<ChecksumPage> checksum_page_;  ///< The Explore › Checksums page. It is destroyed before the shell.
     std::unique_ptr<PhotoCdPage> photo_cd_page_;   ///< The Copy › Photo CD page. It is destroyed before the shell.
     std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;  ///< The Create › Photo CD page. It is destroyed before
