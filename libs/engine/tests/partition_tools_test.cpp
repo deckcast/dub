@@ -119,5 +119,38 @@ TEST(PartitionTools, OpensAnImageFile) {
     EXPECT_EQ(PartitionEditor::open_image(dir.path() / "missing.img").error().code, ErrorCode::not_found);
 }
 
+/// Reads each scheme key and the GNU Parted names, in any case, and writes a table of each scheme that the editor
+/// reads back. A Sun label keeps its label text through a second write (TableWriteOptions::previous).
+TEST(PartitionTools, WritesEachScheme) {
+    EXPECT_EQ(parse_partition_scheme("MSDOS").value(), fs::PartitionScheme::mbr);
+    EXPECT_EQ(parse_partition_scheme("dvh").value(), fs::PartitionScheme::sgi);
+    EXPECT_EQ(parse_partition_scheme("mac").value(), fs::PartitionScheme::apple);
+    EXPECT_FALSE(parse_partition_scheme("loop").ok());
+    EXPECT_EQ(partition_scheme_keys().size(), 9U);
+    EXPECT_STREQ(partition_scheme_name(fs::PartitionScheme::none), "no table");
+    for (const auto& k : partition_scheme_keys()) {
+        EXPECT_EQ(parse_partition_scheme(k.key).value(), k.scheme);
+        fs::MemoryDrive drive(64 * kMiB);
+        PartitionEditor editor(drive);
+        auto layout = editor.new_layout(k.scheme);
+        ASSERT_TRUE(layout.ok()) << k.key << ": " << layout.error().message;
+        fs::LayoutEntry entry;
+        entry.sectors = 8 * kMiB / 512;
+        entry.mbr_type = 0x83;
+        ASSERT_TRUE(layout.value().add(entry).ok()) << k.key;
+        ASSERT_TRUE(editor.write(layout.value()).ok()) << k.key;
+        auto again = editor.layout();
+        ASSERT_TRUE(again.ok()) << k.key << ": " << again.error().message;
+        EXPECT_EQ(again.value().scheme(), k.scheme) << k.key;
+        EXPECT_EQ(again.value().entries().size(), 1U) << k.key;
+        EXPECT_NE(partition_layout_text(again.value()).find(fs::to_string(k.scheme)), std::string::npos) << k.key;
+        if (k.scheme == fs::PartitionScheme::sun) {
+            const std::vector<u8> label(drive.bytes().begin(), drive.bytes().begin() + 128);
+            ASSERT_TRUE(editor.write(again.value()).ok());
+            EXPECT_TRUE(std::equal(label.begin(), label.end(), drive.bytes().begin()));
+        }
+    }
+}
+
 }  // namespace
 }  // namespace dc::dub

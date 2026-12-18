@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <fstream>
 #include <initializer_list>
 #include <utility>
@@ -17,18 +18,15 @@ namespace dc::dub::app {
 
 namespace {
 
-/// The file systems of the format list, in its order.
+/// The file systems of a format, in the order of the menus.
 constexpr std::array<fs::VolumeKind, 3> kVolumeKinds{fs::VolumeKind::fat32, fs::VolumeKind::exfat,
                                                      fs::VolumeKind::ntfs};
 
-/// The schemes of the new table list, in its order.
-constexpr std::array<fs::PartitionScheme, 2> kSchemes{fs::PartitionScheme::gpt, fs::PartitionScheme::mbr};
-
-/// The columns of the partitions table.
-enum PartCol : usize { kNumber, kStart, kSize, kType, kFileSystem, kLabel, kPartColumnCount };
-
 /// The columns of the findings table.
 enum FindCol : usize { kLevel, kFinding, kFindColumnCount };
+
+/// The width of the labels of the dialog forms, in pixels.
+constexpr f32 kFormLabelWidth = 150.0f;
 
 /// Gives a column with a title, a width and a flex.
 ui::Column column(const char* title, f32 width, f32 flex = 0.0f) {
@@ -51,18 +49,76 @@ void set_rows(ui::Root& root, ui::Table& table, ui::StringTableModel& model,
     root.context().invalidate();
 }
 
-/// Gives the sector after the end of the space after a partition: the next partition or the end of the usable
-/// sectors, rounded down to a whole MiB when that is past the end of the partition.
-u64 end_of_space_after(const fs::PartitionLayout& layout, const fs::LayoutEntry& entry) {
+/// Gives the sector after the end of the space after a place: the next partition of the same kind (primary or
+/// logical) or the end of the usable sectors, rounded down to the alignment of the layout when that is past the end.
+u64 end_of_space_after(const fs::PartitionLayout& layout, u32 number, u64 end, bool logical) {
     u64 limit = layout.last_usable() + 1;
     for (const auto& other : layout.entries()) {
-        if (other.number != entry.number && other.logical == entry.logical && other.first >= entry.end()) {
+        if (other.number != number && other.logical == logical && other.first >= end) {
             limit = std::min(limit, other.first);
         }
     }
-    const u64 align = fs::PartitionLayout::align_bytes / layout.sector_bytes();
+    const u64 align = std::max<u64>(layout.alignment(), 1);
     const u64 rounded = limit / align * align;
-    return rounded > entry.end() ? rounded : limit;
+    return rounded > end ? rounded : limit;
+}
+
+/// Gives the sector after the partition before a place, of the same kind, or the first usable sector.
+u64 end_of_partition_before(const fs::PartitionLayout& layout, u32 number, u64 first, bool logical) {
+    u64 start = layout.first_usable();
+    for (const auto& other : layout.entries()) {
+        if (other.number != number && other.logical == logical && other.end() <= first) {
+            start = std::max(start, other.end());
+        }
+    }
+    return start;
+}
+
+/// Reads a space as sectors: empty gives nothing, "0" gives 0, and other text is a size of parse_partition_size().
+Result<std::optional<u64>> parse_space(std::string_view text, u32 sector_bytes) {
+    if (text.find_first_not_of(' ') == std::string_view::npos) {
+        return std::optional<u64>{};
+    }
+    if (text.find_first_not_of("0 ") == std::string_view::npos) {
+        return std::optional<u64>{0};
+    }
+    auto sectors = parse_partition_size(text, sector_bytes);
+    if (!sectors.ok()) {
+        return sectors.error();
+    }
+    return std::optional<u64>{sectors.value()};
+}
+
+/// Rounds a sector up to a multiple of an alignment.
+u64 align_up(u64 sector, u64 align) {
+    return align <= 1 ? sector : (sector + align - 1) / align * align;
+}
+
+/// Adds a row of a label and a widget to a form, and gives the widget.
+template <class T, class... Args>
+T& form_row(ui::Stack& body, const char* label, Args&&... args) {
+    auto& row = body.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    row.set_align(ui::Align::center);
+    row.emplace<ui::Label>(label, ui::TextRole::body).set_fixed_size({kFormLabelWidth, 0});
+    auto& widget = row.emplace<T>(std::forward<Args>(args)...);
+    widget.set_flex(1);
+    return widget;
+}
+
+/// Gives a menu command that is enabled or not.
+ui::MenuItem command(std::string text, std::function<void()> action, bool enabled) {
+    ui::MenuItem item(std::move(text), std::move(action));
+    item.enabled = enabled;
+    return item;
+}
+
+/// Gives the names of the partition kinds, in their order.
+std::vector<std::string> kind_names() {
+    std::vector<std::string> names;
+    for (const auto& k : fs::partition_kinds()) {
+        names.emplace_back(k.name);
+    }
+    return names;
 }
 
 }  // namespace
@@ -72,9 +128,11 @@ PartitionPage::PartitionPage(ui::Root& root, Shell& shell, Poster post, DiscSour
     : PageBase(root, shell, std::move(post)),
       source_(source),
       partitions_(std::make_shared<ui::StringTableModel>()),
+      operations_(std::make_shared<ui::StringTableModel>()),
       findings_(std::make_shared<ui::StringTableModel>()) {
     build();
     refresh_drives();
+    update_partitions();
     set_state(State::idle);
 }
 
@@ -83,8 +141,8 @@ PartitionPage::~PartitionPage() {
     stop_worker();
 }
 
-/// Lays out the page from the top: the drive and the image, the read row, the notices and the summary, the
-/// partitions table, the edit row, the format row, the findings table and the progress.
+/// Lays out the page from the top, as GParted does: the device row, the toolbar, the notices, the summary line, the
+/// disk map, the partition list, the pending operations next to the findings, and the progress.
 void PartitionPage::build() {
     auto& page = shell_.page(Page::explore_partitions);
     page.set_gap(10.0f);
@@ -93,7 +151,7 @@ void PartitionPage::build() {
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Partitions", ui::TextRole::heading);
     drive_list_ = &header.emplace<ui::Dropdown>(std::vector<std::string>{"Image file"});
-    drive_list_->set_fixed_size({380, 0});
+    drive_list_->set_fixed_size({360, 0});
     drive_list_->on_change([this](usize) { set_state(state_); });
     refresh_button_ = &header.emplace<ui::Button>("Refresh");
     refresh_button_->on_click([this] { refresh_drives(); });
@@ -103,20 +161,14 @@ void PartitionPage::build() {
     image_field_->on_change([this](const std::string&) { set_state(state_); });
     image_button_ = &header.emplace<ui::Button>("Browse...");
     image_button_->on_click([this] { choose_image(); });
-
-    auto& read_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
-    read_row.set_align(ui::Align::center);
-    read_button_ = &read_row.emplace<ui::Button>("Read partitions", ui::ButtonKind::primary);
-    read_button_->set_tooltip("Read the tables and the file systems, and look for volumes in the free space");
-    read_button_->on_click([this] { start_report(); });
-    deep_box_ = &read_row.emplace<ui::CheckBox>("Deep scan of the free space");
+    deep_box_ = &header.emplace<ui::CheckBox>("Deep scan");
+    deep_box_->set_tooltip("Read each sector of the free space to find lost volumes");
     deep_box_->on_change([this](bool checked) { deep_ = checked; });
-    summary_ = &read_row.emplace<ui::Label>("", ui::TextRole::caption);
-    summary_->set_flex(1);
-    export_text_button_ = &read_row.emplace<ui::Button>("Export text...");
-    export_text_button_->on_click([this] { choose_export(false); });
-    export_json_button_ = &read_row.emplace<ui::Button>("Export JSON...");
-    export_json_button_->on_click([this] { choose_export(true); });
+    read_button_ = &header.emplace<ui::Button>("Read", ui::ButtonKind::primary);
+    read_button_->set_tooltip("Read the table and the file systems, and look for volumes in the free space");
+    read_button_->on_click([this] { start_report(); });
+
+    build_toolbar(page);
 
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
@@ -125,74 +177,38 @@ void PartitionPage::build() {
         notices_.push_back(&n);
     }
 
+    summary_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
+    map_ = &page.emplace<PartitionMapView>();
+    map_->on_select([this](usize index) { select_row(index); });
+    map_->on_activate([this](usize) { information_dialog(); });
+    map_->on_context([this](usize, ui::Point p) {
+        if (state_ == State::idle && report_) {
+            ui::Menu::open_at(root_.context(), p, partition_menu_items());
+        }
+    });
+
     table_ = &page.emplace<ui::Table>(
-        std::vector<ui::Column>{column("#", 48), column("Start", 110), column("Size", 100), column("Type", 200, 1),
-                                column("File system", 110), column("Label", 140)},
+        std::vector<ui::Column>{column("Partition", 110), column("File system", 110), column("Label", 140),
+                                column("Size", 100), column("Start", 110), column("Type", 200, 1),
+                                column("Flags", 160)},
         partitions_, ui::SelectionMode::single);
     table_->set_flex(2);
     table_->set_grid_lines(ui::GridLines::horizontal);
-    table_->on_selection_change([this] { set_state(state_); });
+    table_->on_selection_change([this] {
+        const auto rows = table_->selected_rows();
+        map_->select(rows.empty() ? PartitionMapView::npos : rows.front());
+        set_state(state_);
+    });
+    table_->on_activate([this](usize) { information_dialog(); });
 
-    auto& edit_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
-    edit_row.set_align(ui::Align::center);
-    scheme_list_ = &edit_row.emplace<ui::Dropdown>(std::vector<std::string>{"GPT", "MBR"});
-    scheme_list_->set_fixed_size({80, 0});
-    new_table_button_ = &edit_row.emplace<ui::Button>("New table");
-    new_table_button_->set_tooltip("Replace the table with an empty table. Nothing is written before Write table.");
-    new_table_button_->on_click([this] {
-        if (auto made = new_table(kSchemes[std::min(scheme_list_->selected(), kSchemes.size() - 1)]); !made.ok()) {
-            show_notice(ui::NoticeKind::error, "No new table", made.error().message);
-        }
-    });
-    std::vector<std::string> kinds;
-    for (const auto& k : fs::partition_kinds()) {
-        kinds.emplace_back(k.name);
-    }
-    kind_list_ = &edit_row.emplace<ui::Dropdown>(std::move(kinds));
-    kind_list_->set_fixed_size({170, 0});
-    size_field_ = &edit_row.emplace<ui::TextField>("", "Size: 512M, 4G, or empty for the rest");
-    size_field_->set_fixed_size({200, 0});
-    add_button_ = &edit_row.emplace<ui::Button>("Add");
-    add_button_->on_click([this] {
-        const auto kind = fs::partition_kinds()[std::min(kind_list_->selected(), fs::partition_kinds().size() - 1)];
-        if (auto added = add_partition(kind.key, size_field_->text()); !added.ok()) {
-            show_notice(ui::NoticeKind::error, "The partition was not added", added.error().message);
-        }
-    });
-    resize_button_ = &edit_row.emplace<ui::Button>("Resize");
-    resize_button_->set_tooltip("Set the size of the selected partition. The file system in it does not change.");
-    resize_button_->on_click([this] {
-        if (const auto number = selected_partition()) {
-            if (auto resized = resize_partition(*number, size_field_->text()); !resized.ok()) {
-                show_notice(ui::NoticeKind::error, "The partition was not resized", resized.error().message);
-            }
-        }
-    });
-    remove_button_ = &edit_row.emplace<ui::Button>("Delete");
-    remove_button_->on_click([this] {
-        if (const auto number = selected_partition()) {
-            if (auto removed = remove_partition(*number); !removed.ok()) {
-                show_notice(ui::NoticeKind::error, "The partition was not deleted", removed.error().message);
-            }
-        }
-    });
-    discard_button_ = &edit_row.emplace<ui::Button>("Undo changes");
-    discard_button_->on_click([this] { discard_changes(); });
-    write_button_ = &edit_row.emplace<ui::Button>("Write table...", ui::ButtonKind::primary);
-    write_button_->on_click([this] { confirm_write(); });
-
-    auto& format_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
-    format_row.set_align(ui::Align::center);
-    format_row.emplace<ui::Label>("Format the selected partition as", ui::TextRole::caption);
-    fs_list_ = &format_row.emplace<ui::Dropdown>(std::vector<std::string>{"FAT32", "exFAT", "NTFS"});
-    fs_list_->set_fixed_size({100, 0});
-    label_field_ = &format_row.emplace<ui::TextField>("", "Volume label");
-    label_field_->set_fixed_size({200, 0});
-    format_button_ = &format_row.emplace<ui::Button>("Format...");
-    format_button_->on_click([this] { confirm_format(); });
-
-    findings_table_ = &page.emplace<ui::Table>(std::vector<ui::Column>{column("Level", 90), column("Finding", 400, 1)},
-                                               findings_, ui::SelectionMode::single);
+    auto& lower = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    lower.set_flex(1);
+    operations_table_ = &lower.emplace<ui::Table>(std::vector<ui::Column>{column("Pending operations", 360, 1)},
+                                                  operations_, ui::SelectionMode::single);
+    operations_table_->set_flex(1);
+    operations_table_->set_grid_lines(ui::GridLines::horizontal);
+    findings_table_ = &lower.emplace<ui::Table>(std::vector<ui::Column>{column("Level", 80), column("Finding", 360, 1)},
+                                                findings_, ui::SelectionMode::single);
     findings_table_->set_flex(1);
     findings_table_->set_grid_lines(ui::GridLines::horizontal);
 
@@ -204,6 +220,144 @@ void PartitionPage::build() {
     progress_text_->set_fixed_size({220, 0});
     cancel_button_ = &progress_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel(); });
+}
+
+/// Makes the Device and Partition menu buttons, the buttons of the toolbar of GParted (New, Delete, Resize/Move,
+/// Format, Information, Undo, Clear and Apply).
+void PartitionPage::build_toolbar(ui::Stack& page) {
+    auto& bar = page.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+    bar.set_align(ui::Align::center);
+    device_button_ = &bar.emplace<ui::Button>("Device");
+    device_button_->set_tooltip("Read the drive, create a partition table, export the report");
+    device_button_->on_click([this] { open_menu(*device_button_, device_menu_items()); });
+    partition_button_ = &bar.emplace<ui::Button>("Partition");
+    partition_button_->set_tooltip("The operations on the selected partition or free space");
+    partition_button_->on_click([this] { open_menu(*partition_button_, partition_menu_items()); });
+    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({8, 0});
+    new_button_ = &bar.emplace<ui::Button>("New");
+    new_button_->set_tooltip("Create a partition in the selected free space");
+    new_button_->on_click([this] { new_partition_dialog(); });
+    delete_button_ = &bar.emplace<ui::Button>("Delete");
+    delete_button_->on_click([this] {
+        if (const auto n = selected_partition()) {
+            report_result(remove_partition(*n), "The partition was not deleted");
+        }
+    });
+    resize_button_ = &bar.emplace<ui::Button>("Resize/Move");
+    resize_button_->on_click([this] { resize_dialog(); });
+    format_button_ = &bar.emplace<ui::Button>("Format as");
+    format_button_->on_click([this] {
+        std::vector<ui::MenuItem> items;
+        for (const auto kind : kVolumeKinds) {
+            items.emplace_back(fs::to_string(kind), [this, kind] { format_dialog(kind); });
+        }
+        open_menu(*format_button_, std::move(items));
+    });
+    info_button_ = &bar.emplace<ui::Button>("Information");
+    info_button_->on_click([this] { information_dialog(); });
+    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({8, 0});
+    undo_button_ = &bar.emplace<ui::Button>("Undo");
+    undo_button_->set_tooltip("Remove the last pending operation");
+    undo_button_->on_click([this] { undo(); });
+    clear_button_ = &bar.emplace<ui::Button>("Clear");
+    clear_button_->set_tooltip("Remove all pending operations");
+    clear_button_->on_click([this] { clear_operations(); });
+    apply_button_ = &bar.emplace<ui::Button>("Apply...", ui::ButtonKind::primary);
+    apply_button_->set_tooltip("Do all pending operations on the drive");
+    apply_button_->on_click([this] { confirm_apply(); });
+}
+
+/// Opens the menu below the widget.
+void PartitionPage::open_menu(const ui::Widget& anchor, std::vector<ui::MenuItem> items) {
+    ui::PopupOptions options;
+    options.anchor = anchor.bounds();
+    ui::Menu::open(root_.context(), std::move(items), options);
+}
+
+/// Gives Read, Refresh, the submenu of the table types and the exports.
+std::vector<ui::MenuItem> PartitionPage::device_menu_items() {
+    const bool idle = state_ == State::idle;
+    std::vector<ui::MenuItem> tables;
+    for (const auto& k : partition_scheme_keys()) {
+        const auto scheme = k.scheme;
+        tables.push_back(command(
+            partition_scheme_name(scheme),
+            [this, scheme] { report_result(new_table(scheme), "No new partition table"); },
+            idle && report_.has_value()));
+    }
+    std::vector<ui::MenuItem> items;
+    items.push_back(command("Read partitions", [this] { start_report(); }, idle));
+    items.push_back(command("Refresh drives", [this] { refresh_drives(); }, idle));
+    items.push_back(ui::MenuItem::separator());
+    ui::MenuItem create("Create partition table", std::move(tables));
+    create.enabled = idle && report_.has_value();
+    items.push_back(std::move(create));
+    items.push_back(ui::MenuItem::separator());
+    items.push_back(command("Export report as text...", [this] { choose_export(false); }, idle && report_));
+    items.push_back(command("Export report as JSON...", [this] { choose_export(true); }, idle && report_));
+    return items;
+}
+
+/// Gives the operations of the selection: New for free space; Delete, Resize/Move, Format to, Name, Type, Boot flag
+/// and Information for a partition.
+std::vector<ui::MenuItem> PartitionPage::partition_menu_items() {
+    const bool idle = state_ == State::idle;
+    const auto number = selected_partition();
+    const bool part = idle && number.has_value();
+    const auto rows = table_->selected_rows();
+    const bool free =
+        idle && layout().has_value() && !rows.empty() && rows.front() < rows_.size() && rows_[rows.front()].number == 0;
+    const fs::LayoutEntry* entry = part && layout() ? layout()->find(*number) : nullptr;
+
+    std::vector<ui::MenuItem> formats;
+    for (const auto kind : kVolumeKinds) {
+        formats.push_back(command(fs::to_string(kind), [this, kind] { format_dialog(kind); }, part));
+    }
+    std::vector<ui::MenuItem> kinds;
+    for (const auto& k : fs::partition_kinds()) {
+        const std::string key(k.key);
+        kinds.push_back(command(
+            std::string(k.name),
+            [this, key] {
+                if (const auto n = selected_partition()) {
+                    report_result(set_partition_kind(*n, key), "The type was not changed");
+                }
+            },
+            part));
+    }
+    std::vector<ui::MenuItem> items;
+    items.push_back(command("New...", [this] { new_partition_dialog(); }, free));
+    items.push_back(command(
+        "Delete",
+        [this] {
+            if (const auto n = selected_partition()) {
+                report_result(remove_partition(*n), "The partition was not deleted");
+            }
+        },
+        part));
+    items.push_back(command("Resize/Move...", [this] { resize_dialog(); }, part));
+    items.push_back(ui::MenuItem::separator());
+    ui::MenuItem format("Format to", std::move(formats));
+    format.enabled = part;
+    items.push_back(std::move(format));
+    items.push_back(command("Name partition...", [this] { name_dialog(); }, part));
+    ui::MenuItem type("Change type", std::move(kinds));
+    type.enabled = part;
+    items.push_back(std::move(type));
+    auto boot = command(
+        "Boot flag",
+        [this] {
+            if (const auto n = selected_partition()) {
+                const auto* e = layout() ? layout()->find(*n) : nullptr;
+                report_result(set_bootable(*n, e == nullptr || !e->bootable), "The flag was not changed");
+            }
+        },
+        part);
+    boot.checked = entry != nullptr && entry->bootable;
+    items.push_back(std::move(boot));
+    items.push_back(ui::MenuItem::separator());
+    items.push_back(command("Information", [this] { information_dialog(); }, idle && number.has_value()));
+    return items;
 }
 
 /// Asks the source for the drives and puts them before the "Image file" entry. The selected drive stays selected.
@@ -298,7 +452,7 @@ Result<PartitionPage::Snapshot> PartitionPage::snapshot(PartitionEditor& editor,
     return snap;
 }
 
-/// Opens the target, runs the change, reads the drive again and posts the result.
+/// Opens the target, runs the change, reads the drive again (also after a failed change) and posts the result.
 void PartitionPage::run_job(
     State state, const std::string& job, fs::DriveAccess access,
     std::function<Result<std::string>(PartitionEditor&, const std::function<void(f64)>&)> change) {
@@ -314,32 +468,25 @@ void PartitionPage::run_job(
     shell_.set_job(job + " · " + chosen.value().text, "Starting", 0.0f);
     run_worker([this, t = std::move(chosen).value(), access, deep = deep_, change = std::move(change),
                 progress = progress_function(job)] {
-        auto result = [&]() -> Result<std::pair<Snapshot, std::string>> {
-            auto editor = open(t, access);
-            if (!editor.ok()) {
-                return editor.error();
-            }
-            std::string done;
+        std::string done;
+        std::optional<Error> change_error;
+        Result<Snapshot> snap = fail(ErrorCode::io, "The drive was not read");
+        auto editor = open(t, access);
+        if (!editor.ok()) {
+            snap = editor.error();
+        } else {
             if (change) {
                 auto changed = change(editor.value(), progress);
-                if (!changed.ok()) {
-                    return changed.error();
+                if (changed.ok()) {
+                    done = std::move(changed).value();
+                } else {
+                    change_error = changed.error();
                 }
-                done = std::move(changed).value();
             }
-            auto snap = snapshot(editor.value(), deep, change ? std::function<void(f64)>{} : progress);
-            if (!snap.ok()) {
-                return snap.error();
-            }
-            return std::pair{std::move(snap).value(), std::move(done)};
-        }();
-        post_([this, result = std::move(result)]() mutable {
-            if (!result.ok()) {
-                apply(result.error(), "");
-                return;
-            }
-            auto [snap, done] = std::move(result).value();
-            apply(std::move(snap), done);
+            snap = snapshot(editor.value(), deep, change ? std::function<void(f64)>{} : progress);
+        }
+        post_([this, snap = std::move(snap), done = std::move(done), change_error]() mutable {
+            apply(std::move(snap), done, change_error);
         });
     });
 }
@@ -352,38 +499,46 @@ void PartitionPage::start_report() {
     run_job(State::reading, "Partitions", fs::DriveAccess::read_only, {});
 }
 
-/// Ends the job, shows the error or keeps the report and the table, and shows the result.
-void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done) {
+/// Ends the job, shows the error or keeps the report and makes a new plan from the table of the drive, and shows the
+/// result.
+void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
+                          const std::optional<Error>& change_error) {
     const State was = state_;
     shell_.set_job("", "", 0.0f);
     set_state(State::idle);
+    const bool cancelled = cancel_ && ((change_error && change_error->code == ErrorCode::conflict) ||
+                                       (!snapshot.ok() && snapshot.error().code == ErrorCode::conflict));
     if (!snapshot.ok()) {
         progress_->set_progress(0.0f);
         progress_text_->set_text("");
-        const bool cancelled = cancel_ && snapshot.error().code == ErrorCode::conflict;
-        const char* title = was == State::writing      ? "The partition table was not written"
-                            : was == State::formatting ? "The partition was not formatted"
-                                                       : "The partitions could not be read";
-        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error, cancelled ? "Cancelled" : title,
-                    snapshot.error().message);
+        const Error& error = change_error ? *change_error : snapshot.error();
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled                ? "Cancelled"
+                    : was == State::applying ? "The operations were not applied"
+                                             : "The partitions could not be read",
+                    error.message);
         return;
     }
     progress_->set_progress(1.0f);
-    progress_text_->set_text("Done");
+    progress_text_->set_text(change_error ? "Stopped" : "Done");
     auto snap = std::move(snapshot).value();
     report_ = std::move(snap.report);
-    disk_ = snap.layout;
-    pending_ = std::move(snap.layout);
+    const u32 sector = snap.layout ? snap.layout->sector_bytes() : report_->sector_bytes;
+    plan_ = PartitionPlan(std::move(snap.layout), report_->disk_bytes, sector);
     layout_problem_ = std::move(snap.layout_problem);
-    changed_ = false;
     update_partitions();
+    update_operations();
     update_findings();
     set_state(State::idle);
-    if (!done.empty()) {
-        show_notice(ui::NoticeKind::success, done, "Dub read the drive again. The table shows the new state.");
+    if (change_error) {
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "Cancelled" : "The operations were not all applied",
+                    change_error->message + ". Dub read the drive again: the list shows the drive as it is now.");
+    } else if (!done.empty()) {
+        show_notice(ui::NoticeKind::success, done, "Dub read the drive again. The list shows the new state.");
     } else if (!layout_problem_.empty()) {
         show_notice(ui::NoticeKind::warning, "The table cannot be changed here",
-                    layout_problem_ + ". The findings tell more. New table replaces it.");
+                    layout_problem_ + ". The findings tell more. Device › Create partition table replaces it.");
     } else if (report_->cancelled) {
         show_notice(ui::NoticeKind::warning, "The scan was cancelled",
                     "The report has the facts that the scan found before it stopped.");
@@ -413,199 +568,247 @@ Result<void> PartitionPage::check_edit() const {
         return fail(ErrorCode::conflict, "Wait until the job ends");
     }
     if (!report_) {
-        return fail(ErrorCode::conflict, "Select Read partitions first");
+        return fail(ErrorCode::conflict, "Read the drive first");
     }
     return {};
 }
 
-/// Marks the change and shows the table.
-void PartitionPage::edited() {
-    changed_ = true;
-    update_partitions();
-    set_state(state_);
-    show_notice(ui::NoticeKind::info, "Changes wait", "Nothing is written to the drive before Write table.");
-}
-
-/// Makes the empty layout for the size of the drive in the report.
-Result<void> PartitionPage::new_table(fs::PartitionScheme scheme) {
-    if (auto ok = check_edit(); !ok.ok()) {
-        return ok;
-    }
-    const u32 sector = disk_ ? disk_->sector_bytes() : report_->sector_bytes;
-    auto made = fs::PartitionLayout::make(scheme, report_->disk_bytes, sector);
-    if (!made.ok()) {
-        return made.error();
-    }
-    pending_ = std::move(made).value();
-    edited();
-    return {};
-}
-
-/// Adds an entry of the kind with the MBR type and the GPT type of the kind.
-Result<u32> PartitionPage::add_partition(std::string_view kind, std::string_view size) {
+/// Checks the page, the table and the partition, and copies its entry.
+Result<fs::LayoutEntry> PartitionPage::check_partition(u32 number) const {
     if (auto ok = check_edit(); !ok.ok()) {
         return ok.error();
     }
-    if (!pending_) {
-        return fail(ErrorCode::conflict, "The drive has no partition table. Make a new table first.");
+    if (!layout()) {
+        return fail(ErrorCode::conflict, "The drive has no partition table. Create a partition table first.");
+    }
+    const auto* entry = layout()->find(number);
+    if (entry == nullptr) {
+        return fail(ErrorCode::not_found, "There is no partition " + std::to_string(number));
+    }
+    return *entry;
+}
+
+/// Pushes the operation, then shows the list, the map and the queue with the partition of the operation selected.
+Result<u32> PartitionPage::queue(PartitionOp op) {
+    if (auto ok = check_edit(); !ok.ok()) {
+        return ok.error();
+    }
+    auto number = plan_.push(std::move(op));
+    if (!number.ok()) {
+        return number;
+    }
+    update_partitions();
+    update_operations();
+    if (number.value() != 0) {
+        select_partition(number.value());
+    }
+    show_notice(ui::NoticeKind::info, "Operations wait",
+                std::to_string(plan_.operations().size()) + " pending. Nothing is written to the drive before Apply.");
+    return number;
+}
+
+/// Queues the new table.
+Result<void> PartitionPage::new_table(fs::PartitionScheme scheme) {
+    auto queued = queue(PartitionOp::new_table(scheme));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Queues an entry of the kind with the MBR type and the GPT type of the kind.
+Result<u32> PartitionPage::add_partition(std::string_view kind, std::string_view size, u64 first, bool logical) {
+    if (auto ok = check_edit(); !ok.ok()) {
+        return ok.error();
+    }
+    if (!layout()) {
+        return fail(ErrorCode::conflict, "The drive has no partition table. Create a partition table first.");
     }
     const auto* k = fs::find_partition_kind(kind);
     if (k == nullptr) {
         return fail(ErrorCode::invalid_argument, "Unknown partition kind: " + std::string(kind));
     }
-    auto sectors = parse_partition_size(size, pending_->sector_bytes());
+    auto sectors = parse_partition_size(size, layout()->sector_bytes());
     if (!sectors.ok()) {
         return sectors.error();
     }
     fs::LayoutEntry entry;
+    entry.first = first;
     entry.sectors = sectors.value();
+    entry.logical = logical;
     entry.mbr_type = k->mbr_type;
     entry.type_guid = fs::parse_guid(k->gpt_type).value_or(std::array<u8, 16>{});
-    auto number = pending_->add(entry);
-    if (!number.ok()) {
-        return number;
+    if (first != 0 && entry.sectors == 0) {
+        entry.sectors = end_of_space_after(*layout(), 0, first, logical) - first;
     }
-    edited();
-    select_partition(number.value());
-    return number;
+    return queue(PartitionOp::create(entry));
 }
 
-/// Removes the entry from the table that waits.
+/// Queues the delete.
 Result<void> PartitionPage::remove_partition(u32 number) {
-    if (auto ok = check_edit(); !ok.ok()) {
-        return ok;
+    if (auto entry = check_partition(number); !entry.ok()) {
+        return entry.error();
     }
-    if (!pending_) {
-        return fail(ErrorCode::conflict, "The drive has no partition table");
-    }
-    if (auto removed = pending_->remove(number); !removed.ok()) {
-        return removed;
-    }
-    edited();
-    return {};
+    auto queued = queue(PartitionOp::remove(number));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
 }
 
-/// Sets the new size. An empty size (0) grows the partition to the next partition or the end of the usable space.
+/// Queues a move to the same first sector with the new size. An empty size (0) grows the partition to the next
+/// partition or the end of the usable space.
 Result<void> PartitionPage::resize_partition(u32 number, std::string_view size) {
-    if (auto ok = check_edit(); !ok.ok()) {
-        return ok;
+    auto entry = check_partition(number);
+    if (!entry.ok()) {
+        return entry.error();
     }
-    if (!pending_) {
-        return fail(ErrorCode::conflict, "The drive has no partition table");
-    }
-    const auto* entry = pending_->find(number);
-    if (entry == nullptr) {
-        return fail(ErrorCode::not_found, "There is no partition " + std::to_string(number));
-    }
-    auto sectors = parse_partition_size(size, pending_->sector_bytes());
+    const auto& e = entry.value();
+    auto sectors = parse_partition_size(size, layout()->sector_bytes());
     if (!sectors.ok()) {
         return sectors.error();
     }
-    const u64 want = sectors.value() != 0 ? sectors.value() : end_of_space_after(*pending_, *entry) - entry->first;
-    if (auto resized = pending_->resize(number, want); !resized.ok()) {
-        return resized;
-    }
-    edited();
-    select_partition(number);
-    return {};
+    const u64 want =
+        sectors.value() != 0 ? sectors.value() : end_of_space_after(*layout(), number, e.end(), e.logical) - e.first;
+    auto queued = queue(PartitionOp::move(number, e.first, want));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
 }
 
-/// Puts the table of the drive back.
-void PartitionPage::discard_changes() {
+/// Puts the start at the end of the partition before plus the free space before, aligned up to the alignment of
+/// the layout, and queues the move with the new size.
+Result<void> PartitionPage::move_partition(u32 number, std::string_view free_before, std::string_view size) {
+    auto entry = check_partition(number);
+    if (!entry.ok()) {
+        return entry.error();
+    }
+    const auto& e = entry.value();
+    const u32 sector = layout()->sector_bytes();
+    auto before = parse_space(free_before, sector);
+    if (!before.ok()) {
+        return before.error();
+    }
+    auto sectors = parse_space(size, sector);
+    if (!sectors.ok()) {
+        return sectors.error();
+    }
+    u64 first = e.first;
+    if (before.value()) {
+        const u64 start = end_of_partition_before(*layout(), number, e.first, e.logical);
+        first = align_up(start + *before.value(), layout()->alignment());
+    }
+    u64 want = sectors.value().value_or(e.sectors);
+    if (want == 0) {
+        want = end_of_space_after(*layout(), number, first + 1, e.logical) - first;
+    }
+    auto queued = queue(PartitionOp::move(number, first, want));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Queues the format.
+Result<void> PartitionPage::format_partition(u32 number, const fs::FormatOptions& options) {
+    if (auto entry = check_partition(number); !entry.ok()) {
+        return entry.error();
+    }
+    auto queued = queue(PartitionOp::format_as(number, options));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Queues a change with the new name.
+Result<void> PartitionPage::set_partition_name(u32 number, const std::string& name) {
+    auto entry = check_partition(number);
+    if (!entry.ok()) {
+        return entry.error();
+    }
+    auto fields = entry.value();
+    fields.name = name;
+    auto queued = queue(PartitionOp::change(number, fields));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Queues a change with the types of the kind and no type of the label, so that the scheme takes the type of the
+/// label that agrees with them.
+Result<void> PartitionPage::set_partition_kind(u32 number, std::string_view kind) {
+    auto entry = check_partition(number);
+    if (!entry.ok()) {
+        return entry.error();
+    }
+    const auto* k = fs::find_partition_kind(kind);
+    if (k == nullptr) {
+        return fail(ErrorCode::invalid_argument, "Unknown partition kind: " + std::string(kind));
+    }
+    auto fields = entry.value();
+    fields.mbr_type = k->mbr_type;
+    fields.type_guid = fs::parse_guid(k->gpt_type).value_or(std::array<u8, 16>{});
+    fields.type_code = 0;
+    fields.type_id.clear();
+    auto queued = queue(PartitionOp::change(number, fields));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Queues a change with the flag.
+Result<void> PartitionPage::set_bootable(u32 number, bool bootable) {
+    auto entry = check_partition(number);
+    if (!entry.ok()) {
+        return entry.error();
+    }
+    auto fields = entry.value();
+    fields.bootable = bootable;
+    auto queued = queue(PartitionOp::change(number, fields));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Undoes the last operation and shows the result.
+bool PartitionPage::undo() {
+    if (state_ != State::idle || !plan_.undo()) {
+        return false;
+    }
+    update_partitions();
+    update_operations();
+    show_notice(ui::NoticeKind::info, "", "");
+    return true;
+}
+
+/// Clears the queue and shows the table of the drive.
+void PartitionPage::clear_operations() {
     if (state_ != State::idle) {
         return;
     }
-    pending_ = disk_;
-    changed_ = false;
+    plan_.clear();
     update_partitions();
-    set_state(state_);
+    update_operations();
     show_notice(ui::NoticeKind::info, "", "");
 }
 
-/// Shows the dialog with the drive and the table that waits.
-void PartitionPage::confirm_write() {
+/// Shows the dialog with the drive and the list of the operations.
+void PartitionPage::confirm_apply() {
     auto chosen = target();
-    if (state_ != State::idle || !changed_ || !pending_ || !chosen.ok()) {
+    if (state_ != State::idle || plan_.empty() || !chosen.ok()) {
         return;
     }
-    if (auto valid = pending_->validate(); !valid.ok()) {
-        show_notice(ui::NoticeKind::error, "The table is not valid", valid.error().message);
-        return;
+    std::string text = "Dub does these operations on " + chosen.value().text +
+                       ". Partitions that are deleted or formatted lose their data. Make a copy of the data that "
+                       "you need first.\n\n";
+    for (usize i = 0; i < plan_.operations().size(); ++i) {
+        text += std::to_string(i + 1) + ". " + plan_.operations()[i].text + "\n";
     }
-    const std::string text =
-        "Dub writes this partition table to " + chosen.value().text +
-        ". Partitions that are not in it can no longer be opened, and their data can be lost:\n\n" +
-        partition_layout_text(*pending_);
-    auto dialog = std::make_unique<ui::Dialog>("Write the partition table?", 600.0F);
+    if (plan_.preview()) {
+        text += "\nThe new table:\n" + partition_layout_text(*plan_.preview());
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Apply the pending operations?", 640.0F);
     auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
     label.set_wrap(true);
     dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
-    dialog->add_button("Write table", [this] { post_([this] { start_write(); }); }, ui::DialogButton::accept);
+    dialog->add_button("Apply", [this] { post_([this] { start_apply(); }); }, ui::DialogButton::accept);
     ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
-/// Writes the table that waits on the worker thread.
-void PartitionPage::start_write() {
-    if (state_ != State::idle || !pending_) {
+/// Applies a copy of the plan on the worker thread.
+void PartitionPage::start_apply() {
+    if (state_ != State::idle || plan_.empty()) {
         return;
     }
-    run_job(State::writing, "Write table", fs::DriveAccess::read_write,
-            [layout = *pending_](PartitionEditor& editor, const std::function<void(f64)>&) -> Result<std::string> {
-                if (auto written = editor.write(layout); !written.ok()) {
-                    return written.error();
+    const usize count = plan_.operations().size();
+    run_job(State::applying, "Apply", fs::DriveAccess::read_write,
+            [this, plan = plan_, count](PartitionEditor& editor,
+                                        const std::function<void(f64)>& progress) -> Result<std::string> {
+                if (auto applied = plan.apply(editor, progress, &cancel_); !applied.ok()) {
+                    return applied.error();
                 }
-                return std::string("Partition table written");
-            });
-}
-
-/// Shows the dialog with the partition, the file system and the label.
-void PartitionPage::confirm_format() {
-    const auto number = selected_partition();
-    auto chosen = target();
-    if (state_ != State::idle || !number || !pending_ || !chosen.ok()) {
-        return;
-    }
-    if (changed_) {
-        show_notice(ui::NoticeKind::warning, "Write the table first",
-                    "Changes to the table wait. Write the table or undo the changes, then format.");
-        return;
-    }
-    fs::FormatOptions options;
-    options.kind = kVolumeKinds[std::min(fs_list_->selected(), kVolumeKinds.size() - 1)];
-    options.label = label_field_->text();
-    const auto* entry = pending_->find(*number);
-    const std::string text = "All data on partition " + std::to_string(*number) + " (" +
-                             format_size(entry->sectors * pending_->sector_bytes()) + ") of " + chosen.value().text +
-                             " will be removed. Dub writes a new, empty " + fs::to_string(options.kind) +
-                             " file system on it and sets its partition type.";
-    auto dialog = std::make_unique<ui::Dialog>("Format this partition?", 560.0F);
-    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
-    label.set_wrap(true);
-    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
-    dialog->add_button(
-        "Format", [this, n = *number, options] { post_([this, n, options] { start_format(n, options); }); },
-        ui::DialogButton::accept);
-    ui::Dialog::show(root_.context(), std::move(dialog));
-}
-
-/// Formats the partition on the worker thread.
-void PartitionPage::start_format(u32 number, const fs::FormatOptions& options) {
-    if (state_ != State::idle) {
-        return;
-    }
-    if (changed_) {
-        show_notice(ui::NoticeKind::warning, "Write the table first",
-                    "Changes to the table wait. Write the table or undo the changes, then format.");
-        return;
-    }
-    run_job(State::formatting, "Format", fs::DriveAccess::read_write,
-            [this, number, options](PartitionEditor& editor,
-                                    const std::function<void(f64)>& progress) -> Result<std::string> {
-                auto entry = editor.format(number, options, progress, &cancel_);
-                if (!entry.ok()) {
-                    return entry.error();
-                }
-                return "Partition " + std::to_string(number) + " formatted as " + fs::to_string(options.kind);
+                return std::to_string(count) + (count == 1 ? " operation applied" : " operations applied");
             });
 }
 
@@ -631,80 +834,192 @@ Result<void> PartitionPage::export_report(const std::filesystem::path& file, boo
     return {};
 }
 
-/// Reads the partition of the selected row.
+/// Gives the facts of the entry, the file system of the report when the partition keeps its data, and the
+/// pending operations of the partition.
+std::string PartitionPage::partition_information(u32 number) const {
+    if (!layout() || layout()->find(number) == nullptr) {
+        return {};
+    }
+    const auto& table = *layout();
+    const auto& e = *table.find(number);
+    const u64 sector = table.sector_bytes();
+    std::string text = "Partition " + std::to_string(number) + (e.logical ? " (logical)" : "") + " of a " +
+                       partition_scheme_name(table.scheme()) + " table\n";
+    text += "Type: " + table.type_text(e) + "\n";
+    text += "First sector: " + std::to_string(e.first) + "\nLast sector: " + std::to_string(e.end() - 1) +
+            "\nSectors: " + std::to_string(e.sectors) + " (" + format_size(e.sectors * sector) + ")\n";
+    text += std::string("Aligned to 1 MiB: ") + ((e.first * sector) % (1024 * 1024) == 0 ? "yes" : "no") + "\n";
+    if (e.bootable) {
+        text += "Flags: boot\n";
+    }
+    if (!e.name.empty()) {
+        text += "Name: " + e.name + "\n";
+    }
+    if (table.scheme() == fs::PartitionScheme::gpt) {
+        text += "Type GUID: " + fs::guid_text(e.type_guid) + "\n";
+        if (std::any_of(e.guid.begin(), e.guid.end(), [](u8 b) { return b != 0; })) {
+            text += "Unique GUID: " + fs::guid_text(e.guid) + "\n";
+        }
+    }
+    const auto [file_system, label] = volume_of(number);
+    text += "File system: " + file_system + "\n";
+    if (!label.empty()) {
+        text += "Label: " + label + "\n";
+    }
+    if (plan_.keeps_data(number) && report_) {
+        for (const auto& d : report_->partitions) {
+            if (d.partition.number == number && d.volume && !d.volume->serial.empty()) {
+                text += "Serial: " + d.volume->serial + "\n";
+            }
+        }
+    }
+    std::string pending;
+    for (const auto& op : plan_.operations()) {
+        if (op.number == number) {
+            pending += "  " + op.text + "\n";
+        }
+    }
+    if (!pending.empty()) {
+        text += "Pending:\n" + pending;
+    }
+    return text;
+}
+
+/// Reads the row of the selected block, and gives nothing for free space or a drive with no table to change.
 std::optional<u32> PartitionPage::selected_partition() const {
-    const auto rows = table_->selected_rows();
-    if (rows.empty() || rows.front() >= row_numbers_.size() || row_numbers_[rows.front()] == 0) {
+    const usize row = map_->selected();
+    if (!layout() || row >= rows_.size() || rows_[row].number == 0) {
         return std::nullopt;
     }
-    return row_numbers_[rows.front()];
+    return rows_[row].number;
 }
 
 /// Finds the row of the partition and selects it.
 void PartitionPage::select_partition(u32 number) {
-    const auto it = std::find(row_numbers_.begin(), row_numbers_.end(), number);
-    if (it != row_numbers_.end() && number != 0) {
-        table_->preselect(static_cast<usize>(it - row_numbers_.begin()));
+    for (usize i = 0; i < rows_.size(); ++i) {
+        if (rows_[i].number == number && number != 0) {
+            select_row(i);
+            return;
+        }
+    }
+}
+
+/// Selects the row in the list and the block in the map.
+void PartitionPage::select_row(usize row) {
+    if (row < rows_.size()) {
+        table_->preselect(row);
+    }
+    map_->select(row);
+    set_state(state_);
+}
+
+/// A pending format gives its file system and label. A partition with the data of the drive gives the volume of the
+/// report. A new partition is unformatted.
+std::pair<std::string, std::string> PartitionPage::volume_of(u32 number) const {
+    if (const auto* format = plan_.pending_format(number)) {
+        return {fs::to_string(format->kind), format->label};
+    }
+    if (!plan_.keeps_data(number)) {
+        return {"Unformatted", ""};
+    }
+    if (report_) {
+        for (const auto& d : report_->partitions) {
+            if (d.partition.number == number && d.volume) {
+                return {d.volume->file_system, d.volume->label};
+            }
+        }
+    }
+    return {"Unknown", ""};
+}
+
+/// Makes one row and one block for each entry of the preview and each free range, in the order of the disk. With no
+/// table, the rows come from the report, or one free block is the whole drive.
+void PartitionPage::update_partitions() {
+    const std::optional<u32> keep = selected_partition();
+    std::vector<std::pair<Row, std::vector<std::string>>> sorted;
+    std::vector<PartitionBlock> blocks;
+    if (layout()) {
+        const auto& table = *layout();
+        const u64 sector = table.sector_bytes();
+        for (const auto& e : table.entries()) {
+            std::vector<std::string> row(column_count);
+            const auto [file_system, label] = volume_of(e.number);
+            row[col_partition] = "#" + std::to_string(e.number) + (e.logical ? " (logical)" : "");
+            row[col_file_system] = file_system;
+            row[col_label] = label;
+            row[col_size] = format_size(e.sectors * sector);
+            row[col_start] = std::to_string(e.first);
+            row[col_type] = table.type_text(e);
+            row[col_flags] = std::string(e.bootable ? "boot" : "") + (e.bootable && !e.name.empty() ? ", " : "") +
+                             (e.name.empty() ? "" : "\"" + e.name + "\"");
+            sorted.emplace_back(Row{e.first, e.end(), e.number}, std::move(row));
+        }
+        for (const auto& [first, end] : table.free_ranges()) {
+            std::vector<std::string> row(column_count);
+            row[col_partition] = "Free space";
+            row[col_size] = format_size((end - first) * sector);
+            row[col_start] = std::to_string(first);
+            sorted.emplace_back(Row{first, end, 0}, std::move(row));
+        }
+    } else if (report_) {
+        const u64 sector = std::max<u64>(report_->sector_bytes, 1);
+        for (const auto& d : report_->partitions) {
+            std::vector<std::string> row(column_count);
+            row[col_partition] = "#" + std::to_string(d.partition.number);
+            row[col_size] = format_size(d.partition.bytes);
+            row[col_start] = std::to_string(d.partition.offset / sector);
+            row[col_type] = d.partition.type;
+            if (d.volume) {
+                row[col_file_system] = d.volume->file_system;
+                row[col_label] = d.volume->label;
+            }
+            const u64 first = d.partition.offset / sector;
+            sorted.emplace_back(Row{first, first + d.partition.bytes / sector, d.partition.number}, std::move(row));
+        }
+        if (sorted.empty() && report_->disk_bytes >= sector) {
+            std::vector<std::string> row(column_count);
+            row[col_partition] = "Free space";
+            row[col_size] = format_size(report_->disk_bytes);
+            row[col_start] = "0";
+            row[col_type] = "No partition table";
+            sorted.emplace_back(Row{0, report_->disk_bytes / sector, 0}, std::move(row));
+        }
+    }
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const auto& a, const auto& b) { return a.first.first < b.first.first; });
+    rows_.clear();
+    std::vector<std::vector<std::string>> cells;
+    for (auto& [row, text] : sorted) {
+        PartitionBlock block;
+        block.first = row.first;
+        block.sectors = row.end - row.first;
+        block.number = row.number;
+        block.logical = text[col_partition].find("logical") != std::string::npos;
+        block.title = row.number == 0 ? "Free space" : "#" + std::to_string(row.number) + "  " + text[col_file_system];
+        block.detail = text[col_size] + (text[col_label].empty() ? "" : "  " + text[col_label]);
+        block.file_system = text[col_file_system];
+        blocks.push_back(std::move(block));
+        rows_.push_back(row);
+        cells.push_back(std::move(text));
+    }
+    map_->set_blocks(std::move(blocks));
+    set_rows(root_, *table_, *partitions_, std::move(cells));
+    if (keep) {
+        select_partition(*keep);
     }
     set_state(state_);
 }
 
-/// Makes one row for each entry of the table that waits, with the file system of the report when the partition is
-/// at the same place, and one row for each free range. With no table, the rows come from the report.
-void PartitionPage::update_partitions() {
+/// Makes one row for each pending operation, with its place in the queue.
+void PartitionPage::update_operations() {
     std::vector<std::vector<std::string>> rows;
-    row_numbers_.clear();
-    if (pending_) {
-        const u64 sector = pending_->sector_bytes();
-        std::vector<std::pair<u64, std::vector<std::string>>> sorted;
-        for (const auto& e : pending_->entries()) {
-            std::vector<std::string> row(kPartColumnCount);
-            row[kNumber] = std::to_string(e.number);
-            row[kStart] = std::to_string(e.first);
-            row[kSize] = format_size(e.sectors * sector);
-            row[kType] =
-                layout_entry_type(*pending_, e) + (e.logical ? ", logical" : "") + (e.bootable ? ", bootable" : "");
-            if (report_) {
-                for (const auto& d : report_->partitions) {
-                    if (d.partition.number == e.number && d.partition.offset == e.first * sector && d.volume) {
-                        row[kFileSystem] = d.volume->file_system;
-                        row[kLabel] = d.volume->label;
-                    }
-                }
-            }
-            sorted.emplace_back(e.first, std::move(row));
-        }
-        for (const auto& [first, end] : pending_->free_ranges()) {
-            std::vector<std::string> row(kPartColumnCount);
-            row[kStart] = std::to_string(first);
-            row[kSize] = format_size((end - first) * sector);
-            row[kType] = "Free space";
-            sorted.emplace_back(first, std::move(row));
-        }
-        std::stable_sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (auto& [first, row] : sorted) {
-            row_numbers_.push_back(row[kNumber].empty() ? 0 : static_cast<u32>(std::stoul(row[kNumber])));
-            rows.push_back(std::move(row));
-        }
-    } else if (report_) {
-        for (const auto& d : report_->partitions) {
-            std::vector<std::string> row(kPartColumnCount);
-            row[kNumber] = std::to_string(d.partition.number);
-            row[kStart] = std::to_string(d.partition.offset / report_->sector_bytes);
-            row[kSize] = format_size(d.partition.bytes);
-            row[kType] = d.partition.type;
-            if (d.volume) {
-                row[kFileSystem] = d.volume->file_system;
-                row[kLabel] = d.volume->label;
-            }
-            row_numbers_.push_back(0);
-            rows.push_back(std::move(row));
-        }
+    for (usize i = 0; i < plan_.operations().size(); ++i) {
+        rows.push_back({std::to_string(i + 1) + ". " + plan_.operations()[i].text});
     }
-    set_rows(root_, *table_, *partitions_, std::move(rows));
+    set_rows(root_, *operations_table_, *operations_, std::move(rows));
 }
 
-/// Makes one row for each finding and the summary line of the scheme, the size and the volumes found.
+/// Makes one row for each finding of the report.
 void PartitionPage::update_findings() {
     std::vector<std::vector<std::string>> rows;
     if (report_) {
@@ -714,15 +1029,6 @@ void PartitionPage::update_findings() {
             row[kFinding] = f.text;
             rows.push_back(std::move(row));
         }
-        std::string summary = std::string(partition_scheme_name(report_->table.scheme)) + ", " +
-                              format_size(report_->disk_bytes) + ", " + std::to_string(report_->partitions.size()) +
-                              (report_->partitions.size() == 1 ? " partition" : " partitions");
-        if (!report_->found.empty()) {
-            summary += ", " + std::to_string(report_->found.size()) + " volume(s) in the free space";
-        }
-        summary_->set_text(summary);
-    } else {
-        summary_->set_text("");
     }
     set_rows(root_, *findings_table_, *findings_, std::move(rows));
 }
@@ -734,29 +1040,189 @@ void PartitionPage::set_state(State state) {
     const bool image = drive_list_->selected() >= drives_.size();
     const bool has_target = !image || !image_field_->text().empty();
     const bool partition = selected_partition().has_value();
+    const usize row = map_->selected();
+    const bool free = layout().has_value() && row < rows_.size() && rows_[row].number == 0;
     drive_list_->set_enabled(idle);
     refresh_button_->set_enabled(idle);
     image_field_->set_enabled(idle && image);
     image_button_->set_enabled(idle);
     deep_box_->set_enabled(idle);
     read_button_->set_enabled(idle && has_target);
-    export_text_button_->set_enabled(idle && report_.has_value());
-    export_json_button_->set_enabled(idle && report_.has_value());
-    for (auto* w : std::initializer_list<ui::Widget*>{scheme_list_, new_table_button_}) {
-        w->set_enabled(idle && report_.has_value());
+    device_button_->set_enabled(idle);
+    partition_button_->set_enabled(idle && report_.has_value());
+    new_button_->set_enabled(idle && free);
+    for (auto* w : std::initializer_list<ui::Widget*>{delete_button_, resize_button_, format_button_, info_button_}) {
+        w->set_enabled(idle && partition);
     }
-    for (auto* w : std::initializer_list<ui::Widget*>{kind_list_, size_field_, add_button_}) {
-        w->set_enabled(idle && pending_.has_value());
+    for (auto* w : std::initializer_list<ui::Widget*>{undo_button_, clear_button_, apply_button_}) {
+        w->set_enabled(idle && changed());
     }
-    resize_button_->set_enabled(idle && partition);
-    remove_button_->set_enabled(idle && partition);
-    discard_button_->set_enabled(idle && changed_);
-    write_button_->set_enabled(idle && changed_);
-    fs_list_->set_enabled(idle);
-    label_field_->set_enabled(idle);
-    format_button_->set_enabled(idle && partition && !changed_);
     cancel_button_->set_enabled(!idle);
+    std::string summary;
+    if (report_) {
+        summary = std::string(partition_scheme_name(layout() ? layout()->scheme() : report_->table.scheme)) + ", " +
+                  format_size(report_->disk_bytes);
+        if (!report_->found.empty()) {
+            summary += ", " + std::to_string(report_->found.size()) + " volume(s) in the free space";
+        }
+        if (changed()) {
+            summary += ", " + std::to_string(plan_.operations().size()) + " pending";
+        }
+    }
+    summary_->set_text(summary);
     relayout();
+}
+
+/// Adds Cancel and the OK button, which runs the action, closes the dialog and shows a failure.
+void PartitionPage::show_form(std::unique_ptr<ui::Dialog> dialog, const std::string& ok,
+                              std::function<Result<void>()> action, const char* fail_title) {
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        ok, [this, action = std::move(action), fail_title] { report_result(action(), fail_title); },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows an error notice for a failure.
+void PartitionPage::report_result(const Result<void>& result, const char* title) {
+    if (!result.ok()) {
+        show_notice(ui::NoticeKind::error, title, result.error().message);
+    }
+}
+
+/// Asks for the space before, the size, the type, a logical partition (MBR and Atari) and a file system, as the
+/// Create new partition dialog of GParted does. The new partition and its format are two pending operations.
+void PartitionPage::new_partition_dialog() {
+    const usize row = map_->selected();
+    if (state_ != State::idle || !layout() || row >= rows_.size() || rows_[row].number != 0) {
+        return;
+    }
+    const Row space = rows_[row];
+    const u32 sector = layout()->sector_bytes();
+    const bool extended =
+        layout()->scheme() == fs::PartitionScheme::mbr || layout()->scheme() == fs::PartitionScheme::atari;
+    auto dialog = std::make_unique<ui::Dialog>("Create a new partition", 560.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    body.emplace<ui::Label>("Free space: " + format_size((space.end - space.first) * sector) + " from sector " +
+                                std::to_string(space.first),
+                            ui::TextRole::caption);
+    auto& before = form_row<ui::TextField>(body, "Free space before", "0", "0, 1M, 2048s...");
+    auto& size = form_row<ui::TextField>(body, "New size", "", "Empty: all of the free space");
+    const auto kinds = kind_names();
+    auto& kind = form_row<ui::Dropdown>(body, "Type", kinds, 0);
+    auto& fs_list = form_row<ui::Dropdown>(body, "File system",
+                                           std::vector<std::string>{"Unformatted", "FAT32", "exFAT", "NTFS"}, 1);
+    auto& label = form_row<ui::TextField>(body, "Label", "", "Volume label");
+    ui::CheckBox* logical =
+        extended ? &body.emplace<ui::CheckBox>("Logical partition (in the extended partition)") : nullptr;
+    show_form(
+        std::move(dialog), "Add",
+        [this, space, sector, &before, &size, &kind, &fs_list, &label, logical]() -> Result<void> {
+            auto gap = parse_space(before.text(), sector);
+            if (!gap.ok()) {
+                return gap.error();
+            }
+            const bool in_extended = logical != nullptr && logical->checked();
+            const u64 gap_sectors = gap.value().value_or(0);
+            // A logical partition with no space before it lets the layout leave room for its boot record.
+            const u64 first =
+                in_extended && gap_sectors == 0 ? 0 : align_up(space.first + gap_sectors, layout()->alignment());
+            const auto& k = fs::partition_kinds()[std::min(kind.selected(), fs::partition_kinds().size() - 1)];
+            auto number = add_partition(k.key, size.text(), first, in_extended);
+            if (!number.ok()) {
+                return number.error();
+            }
+            if (fs_list.selected() == 0) {
+                return {};
+            }
+            fs::FormatOptions options;
+            options.kind = kVolumeKinds[std::min(fs_list.selected() - 1, kVolumeKinds.size() - 1)];
+            options.label = label.text();
+            return format_partition(number.value(), options);
+        },
+        "The partition was not added");
+}
+
+/// Asks for the free space before and the new size, filled with the values of now.
+void PartitionPage::resize_dialog() {
+    const auto number = selected_partition();
+    if (state_ != State::idle || !number) {
+        return;
+    }
+    const auto& e = *layout()->find(*number);
+    const u32 sector = layout()->sector_bytes();
+    const u64 start = end_of_partition_before(*layout(), *number, e.first, e.logical);
+    const u64 limit = end_of_space_after(*layout(), *number, e.end(), e.logical);
+    auto dialog = std::make_unique<ui::Dialog>("Resize/Move partition " + std::to_string(*number), 560.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    body.emplace<ui::Label>("Most size: " + format_size((limit - start) * sector) + ". Sizes are 512M, 4G, 2048s...",
+                            ui::TextRole::caption);
+    auto& before =
+        form_row<ui::TextField>(body, "Free space before", std::to_string(e.first - start) + "s", "0, 1M, 2048s...");
+    auto& size = form_row<ui::TextField>(body, "New size", std::to_string(e.sectors) + "s", "Empty: grow to the end");
+    auto& note = body.emplace<ui::Label>(
+        "Apply copies the data when the start moves. The file system keeps its size: shrink it first with the tools "
+        "of its system, and grow it after.",
+        ui::TextRole::caption);
+    note.set_wrap(true);
+    show_form(
+        std::move(dialog), "Resize/Move",
+        [this, n = *number, &before, &size]() -> Result<void> {
+            const std::string text = size.text();
+            return move_partition(n, before.text(), text.empty() ? std::string_view("max") : std::string_view(text));
+        },
+        "The partition was not resized");
+}
+
+/// Asks for the label of the new file system.
+void PartitionPage::format_dialog(fs::VolumeKind kind) {
+    const auto number = selected_partition();
+    if (state_ != State::idle || !number) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>(
+        "Format partition " + std::to_string(*number) + " as " + fs::to_string(kind), 520.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    auto& label = form_row<ui::TextField>(body, "Label", "", "Volume label");
+    auto& note = body.emplace<ui::Label>("All data on the partition is lost when you apply this operation.",
+                                         ui::TextRole::caption);
+    note.set_wrap(true);
+    show_form(
+        std::move(dialog), "Format",
+        [this, n = *number, kind, &label]() -> Result<void> {
+            fs::FormatOptions options;
+            options.kind = kind;
+            options.label = label.text();
+            return format_partition(n, options);
+        },
+        "The format was not added");
+}
+
+/// Asks for the name, filled with the name of now.
+void PartitionPage::name_dialog() {
+    const auto number = selected_partition();
+    if (state_ != State::idle || !number) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Name partition " + std::to_string(*number), 480.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    auto& name = form_row<ui::TextField>(body, "Name", layout()->find(*number)->name, "Partition name");
+    show_form(
+        std::move(dialog), "Set name", [this, n = *number, &name]() { return set_partition_name(n, name.text()); },
+        "The name was not set");
+}
+
+/// Shows partition_information() of the selection.
+void PartitionPage::information_dialog() {
+    const auto number = selected_partition();
+    if (!number) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Information about partition " + std::to_string(*number), 560.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(partition_information(*number), ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Close", {}, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
 /// Shows the file dialog for a disk image, then selects it.

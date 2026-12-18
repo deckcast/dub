@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <system_error>
@@ -49,6 +50,7 @@
 #include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/mp3_disc.hpp"
+#include "deckcast/dub/partition_plan.hpp"
 #include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
 #include "deckcast/dub/photo_cd_make.hpp"
@@ -1117,5 +1119,40 @@ void BM_NumberMp3Names1000(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 1000);
 }
 BENCHMARK(BM_NumberMp3Names1000);
+
+/// Moves 64 MiB up by 1 MiB on a memory drive: the overlap makes copy_sectors() copy from the end.
+void BM_CopySectors64MiB(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(std::uint64_t{80} << 20);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::copy_sectors(drive, 2048, 4096, (std::uint64_t{64} << 20) / 512));
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{64} << 20));
+}
+BENCHMARK(BM_CopySectors64MiB)->Unit(benchmark::kMillisecond);
+
+/// Queues a new GPT, 32 partitions, a change of each and an undo of each change: the queue of the Partitions page.
+void BM_PartitionPlan32(benchmark::State& state) {
+    for (auto _ : state) {
+        dub::PartitionPlan plan(std::nullopt, std::uint64_t{1} << 30, 512);
+        (void)plan.push(dub::PartitionOp::new_table(dc::fs::PartitionScheme::gpt));
+        for (int i = 0; i < 32; ++i) {
+            dc::fs::LayoutEntry entry;
+            entry.sectors = 2048;
+            entry.mbr_type = 0x83;
+            (void)plan.push(dub::PartitionOp::create(entry));
+        }
+        for (dc::u32 n = 1; n <= 32; ++n) {
+            auto fields = *plan.preview()->find(n);
+            fields.name = "part";
+            (void)plan.push(dub::PartitionOp::change(n, fields));
+        }
+        for (int i = 0; i < 32; ++i) {
+            plan.undo();
+        }
+        auto entries = plan.preview()->entries().size();
+        benchmark::DoNotOptimize(entries);
+    }
+}
+BENCHMARK(BM_PartitionPlan32)->Unit(benchmark::kMillisecond);
 
 }  // namespace

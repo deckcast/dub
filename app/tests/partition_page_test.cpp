@@ -44,7 +44,7 @@ std::string cell(const PartitionPage& page, usize row, usize column) {
     return row < model.row_count() ? std::string(model.cell(row, column)) : std::string();
 }
 
-/// Reads the demo stick: one FAT32 partition with the label DEMO STICK, and the free space after it is not shown.
+/// Reads the demo stick: one FAT32 partition with the label DEMO STICK, in the list and in the disk map.
 TEST(PartitionPage, ReadsTheDemoStick) {
     Fixture f;
     PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
@@ -56,10 +56,22 @@ TEST(PartitionPage, ReadsTheDemoStick) {
     EXPECT_EQ(page.report()->table.scheme, fs::PartitionScheme::mbr);
     ASSERT_TRUE(page.layout().has_value());
     ASSERT_GE(page.partitions_model().row_count(), 1U);
-    EXPECT_EQ(cell(page, 0, 0), "1");
-    EXPECT_EQ(cell(page, 0, 4), "FAT32");
-    EXPECT_EQ(cell(page, 0, 5), "DEMO STICK");
+    EXPECT_EQ(cell(page, 0, PartitionPage::col_partition), "#1");
+    EXPECT_EQ(cell(page, 0, PartitionPage::col_file_system), "FAT32");
+    EXPECT_EQ(cell(page, 0, PartitionPage::col_label), "DEMO STICK");
     EXPECT_FALSE(page.changed());
+    ASSERT_EQ(page.map().blocks().size(), page.partitions_model().row_count());
+    EXPECT_EQ(page.map().blocks()[0].file_system, "FAT32");
+
+    page.select_partition(1);
+    EXPECT_EQ(page.map().selected(), 0U);
+    EXPECT_NE(page.partition_information(1).find("Label: DEMO STICK"), std::string::npos)
+        << page.partition_information(1);
+    const auto items = page.partition_menu_items();
+    ASSERT_FALSE(items.empty());
+    EXPECT_FALSE(items.front().enabled);  // New needs free space.
+    EXPECT_TRUE(items[1].enabled);        // Delete.
+    EXPECT_EQ(page.device_menu_items()[3].submenu.size(), 9U);
 
     const auto text = f.dir.path() / "report.txt";
     const auto json = f.dir.path() / "report.json";
@@ -70,7 +82,8 @@ TEST(PartitionPage, ReadsTheDemoStick) {
     EXPECT_NE(body.find("\"scheme\""), std::string::npos) << body.substr(0, 200);
 }
 
-/// Makes a GPT on the empty demo card with two partitions, writes it, then formats the second as exFAT.
+/// Queues a GPT on the empty demo card with two partitions, a resize, a format and a name, undoes and clears, then
+/// applies the queue in one go and reads the card again.
 TEST(PartitionPage, PartitionsAndFormatsTheDemoCard) {
     Fixture f;
     PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
@@ -80,6 +93,7 @@ TEST(PartitionPage, PartitionsAndFormatsTheDemoCard) {
     f.settle(page);
     ASSERT_TRUE(page.report().has_value()) << page.notice_text();
     EXPECT_FALSE(page.layout().has_value());
+    EXPECT_EQ(page.add_partition("fat32", "").error().code, ErrorCode::conflict);
 
     ASSERT_TRUE(page.new_table(fs::PartitionScheme::gpt).ok());
     auto first = page.add_partition("efi", "2M");
@@ -96,32 +110,91 @@ TEST(PartitionPage, PartitionsAndFormatsTheDemoCard) {
     ASSERT_TRUE(page.resize_partition(second.value(), "").ok());
     EXPECT_GT(page.layout()->find(second.value())->sectors, 2 * kMiB / 512);
 
-    page.start_write();
-    f.settle(page);
-    EXPECT_NE(page.notice_text().find("Partition table written"), std::string::npos) << page.notice_text();
-    EXPECT_FALSE(page.changed());
-    ASSERT_TRUE(page.layout().has_value());
-    EXPECT_EQ(page.layout()->scheme(), fs::PartitionScheme::gpt);
-    EXPECT_EQ(page.layout()->entries().size(), 2U);
-
     fs::FormatOptions options;
     options.kind = fs::VolumeKind::exfat;
     options.label = "CARD";
-    page.start_format(second.value(), options);
-    f.settle(page);
-    EXPECT_NE(page.notice_text().find("formatted as exFAT"), std::string::npos) << page.notice_text();
-    bool found = false;
+    ASSERT_TRUE(page.format_partition(second.value(), options).ok());
+    ASSERT_TRUE(page.set_partition_name(second.value(), "music").ok());
+    ASSERT_TRUE(page.set_bootable(first.value(), true).ok());
+    EXPECT_EQ(page.operations_model().row_count(), page.plan().operations().size());
+    EXPECT_EQ(page.plan().operations().size(), 8U);
+    bool shown = false;
     for (usize r = 0; r < page.partitions_model().row_count(); ++r) {
-        found = found || cell(page, r, 4) == "exFAT";
+        shown = shown || (cell(page, r, PartitionPage::col_file_system) == "exFAT" &&
+                          cell(page, r, PartitionPage::col_label) == "CARD");
     }
-    EXPECT_TRUE(found);
+    EXPECT_TRUE(shown);
 
-    // Delete the first partition and undo it.
+    // Delete the first partition, undo it, then clear and queue again.
     ASSERT_TRUE(page.remove_partition(first.value()).ok());
     EXPECT_EQ(page.layout()->entries().size(), 1U);
-    page.discard_changes();
+    ASSERT_TRUE(page.undo());
     EXPECT_EQ(page.layout()->entries().size(), 2U);
+    page.clear_operations();
     EXPECT_FALSE(page.changed());
+    EXPECT_FALSE(page.layout().has_value());
+    ASSERT_TRUE(page.new_table(fs::PartitionScheme::gpt).ok());
+    ASSERT_TRUE(page.add_partition("efi", "2M").ok());
+    second = page.add_partition("fat32", "");
+    ASSERT_TRUE(second.ok());
+    ASSERT_TRUE(page.format_partition(second.value(), options).ok());
+    ASSERT_TRUE(page.set_partition_name(second.value(), "music").ok());
+
+    page.start_apply();
+    f.settle(page);
+    EXPECT_NE(page.notice_text().find("5 operations applied"), std::string::npos) << page.notice_text();
+    EXPECT_FALSE(page.changed());
+    ASSERT_TRUE(page.layout().has_value());
+    EXPECT_EQ(page.layout()->scheme(), fs::PartitionScheme::gpt);
+    ASSERT_EQ(page.layout()->entries().size(), 2U);
+    EXPECT_EQ(page.layout()->find(second.value())->name, "music");
+    bool found = false;
+    for (usize r = 0; r < page.partitions_model().row_count(); ++r) {
+        found = found || cell(page, r, PartitionPage::col_file_system) == "exFAT";
+    }
+    EXPECT_TRUE(found);
+}
+
+/// Makes a table of each type of GNU Parted on the demo card, with one partition, and reads it back.
+TEST(PartitionPage, WritesEachTableType) {
+    Fixture f;
+    PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
+    page.choose_drive("demo-usb-2");
+    for (const auto& k : partition_scheme_keys()) {
+        page.start_report();
+        f.settle(page);
+        ASSERT_TRUE(page.report().has_value()) << page.notice_text();
+        ASSERT_TRUE(page.new_table(k.scheme).ok()) << k.key;
+        auto added = page.add_partition("linux", "4M");
+        ASSERT_TRUE(added.ok()) << k.key << ": " << added.error().message;
+        page.start_apply();
+        f.settle(page);
+        ASSERT_TRUE(page.layout().has_value()) << k.key << ": " << page.notice_text();
+        EXPECT_EQ(page.layout()->scheme(), k.scheme) << k.key;
+        EXPECT_EQ(page.layout()->entries().size(), 1U) << k.key;
+        EXPECT_EQ(page.report()->table.scheme, k.scheme) << k.key;
+    }
+}
+
+/// Moves a partition with the Resize/Move fields: the free space before and the new size.
+TEST(PartitionPage, MovesAPartition) {
+    Fixture f;
+    PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
+    page.choose_drive("demo-usb-2");
+    page.start_report();
+    f.settle(page);
+    ASSERT_TRUE(page.new_table(fs::PartitionScheme::mbr).ok());
+    auto number = page.add_partition("fat32", "4M");
+    ASSERT_TRUE(number.ok());
+    const u64 first = page.layout()->find(number.value())->first;
+    ASSERT_TRUE(page.move_partition(number.value(), "2M", "").ok());
+    EXPECT_EQ(page.layout()->find(number.value())->first, first + 2 * kMiB / 512);
+    EXPECT_EQ(page.layout()->find(number.value())->sectors, 4 * kMiB / 512);
+    EXPECT_FALSE(page.move_partition(number.value(), "x", "").ok());
+    ASSERT_TRUE(page.move_partition(number.value(), "0", "6M").ok());
+    EXPECT_EQ(page.layout()->find(number.value())->first, first);
+    EXPECT_EQ(page.layout()->find(number.value())->sectors, 6 * kMiB / 512);
+    EXPECT_EQ(page.map().blocks().size(), page.partitions_model().row_count());
 }
 
 /// Reads an image file, and says so when the image is not there.

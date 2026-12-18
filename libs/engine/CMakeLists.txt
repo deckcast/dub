@@ -32,6 +32,7 @@ dub_add_library(engine
     src/forensic_image.cpp
     src/drive_image.cpp
     src/usb_write.cpp
+    src/partition_plan.cpp
     src/partition_tools.cpp
     src/cue_sheet.cpp
     src/demo_disc.cpp
@@ -104,6 +105,7 @@ dub_add_library(engine
     tests/folder_scan_test.cpp
     tests/drive_image_test.cpp
     tests/usb_write_test.cpp
+    tests/partition_plan_test.cpp
     tests/partition_tools_test.cpp
     tests/cue_sheet_test.cpp
     tests/disc_test.cpp

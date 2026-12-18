@@ -16,6 +16,8 @@
 //                       Audio CD.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --explore-image F   Open a disc image on the page Explore › Files.
+//   --partitions        With --screenshot: draw the page Explore › Partitions with the demo USB stick and a pending
+//                       resize.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
 //   --checksums P...    Add files and folders on the page Explore › Checksums: all the arguments after it. When
 //                       all are checksum files, the page checks them at once. The file manager menus use it.
@@ -71,6 +73,7 @@ struct Args {
     std::string sacd_image;
     std::string convert_image;
     std::string explore_image;
+    bool partitions{false};  ///< --partitions: the screenshot shows Explore › Partitions.
     std::string convert_audio;
     std::string photo_cd_image;
     std::string photo_cd_pictures;
@@ -91,6 +94,8 @@ Args parse_args(int argc, char** argv) {
             a.dark = true;
         } else if (std::strcmp(argv[i], "--version") == 0) {
             a.version = true;
+        } else if (std::strcmp(argv[i], "--partitions") == 0) {
+            a.partitions = true;
         } else if (std::strcmp(argv[i], "--start-page") == 0) {
             a.start_page = true;
         } else if (std::strcmp(argv[i], "--database-dialog") == 0) {
@@ -256,6 +261,16 @@ int screenshot(const Args& a) {
         window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
         window.explore_files_page().wait_for_worker();
         drain();
+    } else if (a.partitions) {
+        window.show_page(app::Page::explore_partitions);
+        auto& page = window.partition_page();
+        page.choose_drive("demo-usb-1");
+        page.start_report();
+        page.wait_for_worker();
+        drain();
+        (void)page.resize_partition(1, "48M");
+        (void)page.add_partition("ntfs", "");
+        page.select_partition(1);
     } else if (!a.convert_image.empty()) {
         window.show_page(app::Page::convert_disc_image);
         window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));

@@ -11,7 +11,9 @@
 #include <cctype>
 #include <charconv>
 #include <cstdio>
+#include <initializer_list>
 #include <limits>
+#include <span>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -22,6 +24,32 @@ namespace {
 
 /// The bytes of the MBR boot code before the disk signature.
 constexpr usize kBootCodeBytes = 440;
+
+/// The first bytes of the drive that write() gives to TableWriteOptions::previous. The labels keep fields in the
+/// first 8 KiB (the Amiga RDB lists can be in the first 16 blocks); 256 KiB covers them all with room to spare.
+constexpr u64 kPreviousBytes = 256 * 1024;
+
+/// The schemes of partition_scheme_keys(), in their order.
+constexpr std::array<PartitionSchemeKey, 9> kSchemeKeys{{
+    {"gpt", fs::PartitionScheme::gpt},
+    {"mbr", fs::PartitionScheme::mbr},
+    {"apple", fs::PartitionScheme::apple},
+    {"bsd", fs::PartitionScheme::bsd},
+    {"sun", fs::PartitionScheme::sun},
+    {"sgi", fs::PartitionScheme::sgi},
+    {"amiga", fs::PartitionScheme::amiga},
+    {"atari", fs::PartitionScheme::atari},
+    {"pc98", fs::PartitionScheme::pc98},
+}};
+
+/// The other names of parse_partition_scheme().
+constexpr std::array<PartitionSchemeKey, 5> kSchemeAliases{{
+    {"msdos", fs::PartitionScheme::mbr},
+    {"dos", fs::PartitionScheme::mbr},
+    {"mac", fs::PartitionScheme::apple},
+    {"dvh", fs::PartitionScheme::sgi},
+    {"rdb", fs::PartitionScheme::amiga},
+}};
 
 /// One unit of a partition size: its text in upper case and its bytes. A zero size means sectors.
 struct SizeUnit {
@@ -106,13 +134,20 @@ Result<fs::PartitionLayout> PartitionEditor::new_layout(fs::PartitionScheme sche
     return fs::PartitionLayout::make(scheme, drive_->size(), drive_->sector_size());
 }
 
-/// Reads sector 0 for its boot code (an MBR with code that is not all zeros), then writes the layout.
+/// Reads the first sectors of the drive for the labels (TableWriteOptions::previous) and for the boot code of an
+/// MBR (code that is not all zeros), then writes the layout. A drive that cannot be read there gives no previous
+/// bytes: the labels then get new fields.
 Result<void> PartitionEditor::write(const fs::PartitionLayout& layout) {
     fs::TableWriteOptions options;
-    std::vector<u8> sector(drive_->sector_size());
-    if (sector.size() >= 512 && drive_->read(0, sector).ok() && sector[510] == 0x55 && sector[511] == 0xAA &&
-        std::any_of(sector.begin(), sector.begin() + kBootCodeBytes, [](u8 b) { return b != 0; })) {
-        options.boot_code.assign(sector.begin(), sector.begin() + kBootCodeBytes);
+    const u64 sector_bytes = std::max<u64>(drive_->sector_size(), 1);
+    const u64 previous = std::min(kPreviousBytes, drive_->size()) / sector_bytes * sector_bytes;
+    std::vector<u8> head(static_cast<usize>(previous));
+    if (!head.empty() && drive_->read(0, head).ok()) {
+        if (head.size() >= 512 && head[510] == 0x55 && head[511] == 0xAA &&
+            std::any_of(head.begin(), head.begin() + kBootCodeBytes, [](u8 b) { return b != 0; })) {
+            options.boot_code.assign(head.begin(), head.begin() + kBootCodeBytes);
+        }
+        options.previous = std::move(head);
     }
     return fs::write_partition_layout(*drive_, layout, options);
 }
@@ -171,21 +206,36 @@ Result<u64> parse_partition_size(std::string_view text, u32 sector_bytes) {
     return sectors;
 }
 
-/// Gives a fixed text for each scheme.
+/// Uses the name of dc::fs::to_string(), with "no table" for none.
 const char* partition_scheme_name(fs::PartitionScheme scheme) noexcept {
-    switch (scheme) {
-        case fs::PartitionScheme::mbr: return "MBR";
-        case fs::PartitionScheme::gpt: return "GPT";
-        case fs::PartitionScheme::apple: return "Apple partition map";
-        case fs::PartitionScheme::none: break;
-    }
-    return "no table";
+    return scheme == fs::PartitionScheme::none ? "no table" : fs::to_string(scheme);
 }
 
-/// Uses the MBR type text for an MBR and the GPT type text for a GPT.
+/// Gives the fixed list.
+std::span<const PartitionSchemeKey> partition_scheme_keys() noexcept {
+    return kSchemeKeys;
+}
+
+/// Looks for the key in lower case in the list, then in the other names.
+Result<fs::PartitionScheme> parse_partition_scheme(std::string_view key) {
+    std::string lower(key);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    for (const auto& list :
+         {std::span<const PartitionSchemeKey>(kSchemeKeys), std::span<const PartitionSchemeKey>(kSchemeAliases)}) {
+        for (const auto& k : list) {
+            if (k.key == lower) {
+                return k.scheme;
+            }
+        }
+    }
+    return fail(ErrorCode::invalid_argument, "Not a partition table type: " + std::string(key) +
+                                                 " (gpt, mbr, apple, bsd, sun, sgi, amiga, atari or pc98)");
+}
+
+/// Uses the type text of the scheme of the layout (PartitionLayout::type_text()).
 std::string layout_entry_type(const fs::PartitionLayout& layout, const fs::LayoutEntry& entry) {
-    return layout.scheme() == fs::PartitionScheme::gpt ? fs::gpt_type_text(entry.type_guid)
-                                                       : fs::mbr_type_text(entry.mbr_type);
+    return layout.type_text(entry);
 }
 
 /// Writes one line for each entry and each free range (free_ranges() leaves out ranges under 1 MiB), in the order of

@@ -188,8 +188,10 @@ std::string usage() {
            "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
-           "                 --json), show, new gpt|mbr (--create SIZE makes the image file), add KIND [SIZE]\n"
-           "                 (--logical), delete N, resize N SIZE and format N fat32|exfat|ntfs (--label).\n"
+           "                 --json), show, new TYPE (--create SIZE makes the image file), add KIND [SIZE]\n"
+           "                 (--logical), delete N, resize N SIZE, move N FIRST (copies the data), name N\n"
+           "                 TEXT, boot N on|off and format N fat32|exfat|ntfs (--label). TYPE is gpt, mbr\n"
+           "                 (msdos), apple (mac), bsd, sun, sgi (dvh), amiga, atari or pc98.\n"
            "                 SIZE is 512M, 4G, 2048s and so on; no SIZE uses the rest of the free space.\n"
            "                 \"partition kinds\" lists the KINDs. Changes ask first (--yes does not ask)\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
@@ -581,11 +583,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         } else if (c == "partition") {
             o.command = Command::partition;
-            static constexpr std::array<std::string_view, 8> kActions{"kinds", "report", "show",   "new",
-                                                                      "add",   "delete", "resize", "format"};
+            static constexpr std::array<std::string_view, 11> kActions{
+                "kinds", "report", "show", "new", "add", "delete", "resize", "move", "name", "boot", "format"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
-                return fail(ErrorCode::invalid_argument,
-                            "partition takes kinds, report, show, new, add, delete, resize or format");
+                return fail(
+                    ErrorCode::invalid_argument,
+                    "partition takes kinds, report, show, new, add, delete, resize, move, name, boot or format");
             }
             o.partition_action = args[1];
             if (o.partition_action != "kinds") {
@@ -677,8 +680,9 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             const usize n = o.partition_args.size();
             const bool good = act == "kinds" || act == "report" || act == "show" ? n == 0
                               : act == "add"                                     ? n == 1 || n == 2
-                              : act == "resize" || act == "format"               ? n == 2
-                                                                                 : n == 1;
+                              : act == "resize" || act == "format" || act == "move" || act == "name" || act == "boot"
+                                  ? n == 2
+                                  : n == 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for partition " + act);
             }

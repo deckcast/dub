@@ -35,6 +35,7 @@
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/partition_tools.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
@@ -2313,8 +2314,8 @@ dc::u32 partition_number(const std::string& text) {
     return ec == std::errc{} && end == text.data() + text.size() ? n : 0;
 }
 
-/// Runs the partition command: kinds, report and show read; new, add, delete, resize and format change the drive or
-/// the image (after a question, unless --yes).
+/// Runs the partition command: kinds, report and show read; new, add, delete, resize, move, name, boot and format
+/// change the drive or the image (after a question, unless --yes) through a dc::dub::PartitionPlan.
 int run_partition(const dub::cli::Options& o) {
     const auto& act = o.partition_action;
     const auto& args = o.partition_args;
@@ -2370,116 +2371,107 @@ int run_partition(const dub::cli::Options& o) {
         std::fwrite(text.data(), 1, text.size(), stdout);
         return 0;
     }
-    if (act == "new") {
-        const auto scheme = args[0] == "gpt"   ? dc::fs::PartitionScheme::gpt
-                            : args[0] == "mbr" ? dc::fs::PartitionScheme::mbr
-                                               : dc::fs::PartitionScheme::none;
-        if (scheme == dc::fs::PartitionScheme::none) {
-            note("deckcast-dub-cli: partition new takes gpt or mbr");
-            return 1;
-        }
-        auto layout = ed.new_layout(scheme);
-        if (!layout.ok()) {
-            return fail_with(layout.error());
-        }
-        if (o.partition_create.empty() &&
-            !confirm_partition_change(o, "A new, empty " + args[0] + " table replaces the partition table of " +
-                                             o.partition_target + ". The partitions on it can no longer be opened.")) {
-            return 1;
-        }
-        if (auto written = ed.write(layout.value()); !written.ok()) {
-            return fail_with(written.error());
-        }
-        std::printf("%s", dub::partition_layout_text(layout.value()).c_str());
-        return 0;
+    std::optional<dc::fs::PartitionLayout> disk;
+    if (auto read = ed.layout(); read.ok()) {
+        disk = std::move(read).value();
+    } else if (act != "new") {
+        return fail_with(read.error());
     }
-    auto layout = ed.layout();
-    if (!layout.ok()) {
-        return fail_with(layout.error());
-    }
-    auto& table = layout.value();
     if (act == "show") {
-        std::printf("%s", dub::partition_layout_text(table).c_str());
+        std::printf("%s", dub::partition_layout_text(*disk).c_str());
         return 0;
     }
-    std::string question;
-    if (act == "add") {
+    // Each change is one operation of a PartitionPlan, which also copies the data of a move.
+    dub::PartitionPlan plan(disk, ed.drive().size(), ed.drive().sector_size());
+    const dc::u32 sector = ed.drive().sector_size();
+    dc::Result<dc::u32> pushed = dc::u32{0};
+    std::string warning;
+    const dc::u32 number = act == "new" || act == "add" ? 0 : partition_number(args[0]);
+    const dc::fs::LayoutEntry* entry = disk && number != 0 ? disk->find(number) : nullptr;
+    if (act != "new" && act != "add" && entry == nullptr) {
+        note("deckcast-dub-cli: there is no partition " + args[0]);
+        return 1;
+    }
+    if (act == "new") {
+        auto scheme = dub::parse_partition_scheme(args[0]);
+        if (!scheme.ok()) {
+            return fail_with(scheme.error());
+        }
+        pushed = plan.push(dub::PartitionOp::new_table(scheme.value()));
+        if (o.partition_create.empty()) {
+            warning = " The partitions of the old table can no longer be opened.";
+        }
+    } else if (act == "add") {
         const auto* kind = dc::fs::find_partition_kind(args[0]);
         if (kind == nullptr) {
             note("deckcast-dub-cli: unknown partition kind " + args[0] + ". Run 'deckcast-dub-cli partition kinds'");
             return 1;
         }
-        auto sectors = dub::parse_partition_size(args.size() > 1 ? args[1] : "", table.sector_bytes());
+        auto sectors = dub::parse_partition_size(args.size() > 1 ? args[1] : "", sector);
         if (!sectors.ok()) {
             return fail_with(sectors.error());
         }
-        dc::fs::LayoutEntry entry;
-        entry.sectors = sectors.value();
-        entry.mbr_type = kind->mbr_type;
-        entry.logical = o.partition_logical;
-        entry.type_guid = dc::fs::parse_guid(kind->gpt_type).value_or(std::array<dc::u8, 16>{});
-        if (auto added = table.add(entry); !added.ok()) {
-            return fail_with(added.error());
-        }
-        question = "Dub adds a " + std::string(kind->name) + " partition to the table of " + o.partition_target + ".";
-    } else {
-        const dc::u32 number = partition_number(args[0]);
-        if (table.find(number) == nullptr) {
-            note("deckcast-dub-cli: there is no partition " + args[0]);
+        dc::fs::LayoutEntry e;
+        e.sectors = sectors.value();
+        e.mbr_type = kind->mbr_type;
+        e.logical = o.partition_logical;
+        e.type_guid = dc::fs::parse_guid(kind->gpt_type).value_or(std::array<dc::u8, 16>{});
+        pushed = plan.push(dub::PartitionOp::create(e));
+    } else if (act == "delete") {
+        pushed = plan.push(dub::PartitionOp::remove(number));
+    } else if (act == "resize" || act == "move") {
+        auto value = dub::parse_partition_size(args[1], sector);
+        if (!value.ok() || value.value() == 0) {
+            note("deckcast-dub-cli: " + act + " needs a " + (act == "move" ? "first sector" : "size") +
+                 ", for example 4G or 2048s");
             return 1;
         }
-        if (act == "delete") {
-            if (auto removed = table.remove(number); !removed.ok()) {
-                return fail_with(removed.error());
-            }
-            question = "Partition " + args[0] + " of " + o.partition_target + " is removed from the table.";
-        } else if (act == "resize") {
-            auto sectors = dub::parse_partition_size(args[1], table.sector_bytes());
-            if (!sectors.ok() || sectors.value() == 0) {
-                note("deckcast-dub-cli: resize needs a size, for example 4G");
-                return 1;
-            }
-            if (auto resized = table.resize(number, sectors.value()); !resized.ok()) {
-                return fail_with(resized.error());
-            }
-            question = "Partition " + args[0] + " of " + o.partition_target +
-                       " gets a new size. The file system in it does not change.";
+        pushed = plan.push(act == "move" ? dub::PartitionOp::move(number, value.value(), entry->sectors)
+                                         : dub::PartitionOp::move(number, entry->first, value.value()));
+        warning = act == "move" ? " Dub copies the data of the partition to its new place."
+                                : " The file system in it does not change.";
+    } else if (act == "name" || act == "boot") {
+        auto fields = *entry;
+        if (act == "name") {
+            fields.name = args[1];
+        } else if (args[1] == "on" || args[1] == "off") {
+            fields.bootable = args[1] == "on";
         } else {
-            auto kind = dc::fs::parse_volume_kind(args[1]);
-            if (!kind.ok()) {
-                return fail_with(kind.error());
-            }
-            if (!confirm_partition_change(o, "All data on partition " + args[0] + " of " + o.partition_target +
-                                                 " is removed. Dub writes a new " + dc::fs::to_string(kind.value()) +
-                                                 " file system on it.")) {
-                return 1;
-            }
-            dc::fs::FormatOptions options;
-            options.kind = kind.value();
-            options.label = o.partition_label;
-            std::function<void(f64)> progress;
-            if (!o.quiet) {
-                progress = [](f64 p) { std::fprintf(stderr, "\rFormatting: %3.0f%%", p * 100.0); };
-            }
-            auto entry = ed.format(number, options, progress);
-            if (!o.quiet) {
-                std::fprintf(stderr, "\n");
-            }
-            if (!entry.ok()) {
-                return fail_with(entry.error());
-            }
-            std::printf("Partition %u formatted as %s\n", static_cast<unsigned>(number),
-                        dc::fs::to_string(kind.value()));
-            return 0;
+            note("deckcast-dub-cli: boot takes on or off");
+            return 1;
         }
+        pushed = plan.push(dub::PartitionOp::change(number, fields));
+    } else {
+        auto kind = dc::fs::parse_volume_kind(args[1]);
+        if (!kind.ok()) {
+            return fail_with(kind.error());
+        }
+        dc::fs::FormatOptions options;
+        options.kind = kind.value();
+        options.label = o.partition_label;
+        pushed = plan.push(dub::PartitionOp::format_as(number, options));
+        warning = " All data on the partition is removed.";
     }
-    if (!confirm_partition_change(o, question + " The new table:\n" + dub::partition_layout_text(table))) {
+    if (!pushed.ok()) {
+        return fail_with(pushed.error());
+    }
+    const std::string question = "Dub does this on " + o.partition_target + ": " + plan.operations().front().text +
+                                 "." + warning + " The new table:\n" + dub::partition_layout_text(*plan.preview());
+    if (!(act == "new" && !o.partition_create.empty()) && !confirm_partition_change(o, question)) {
         return 1;
     }
-    if (auto written = ed.write(table); !written.ok()) {
-        return fail_with(written.error());
+    std::function<void(f64)> progress;
+    if (!o.quiet && (act == "format" || act == "move")) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rWorking: %3.0f%%", p * 100.0); };
     }
-    std::printf("%s", dub::partition_layout_text(table).c_str());
+    auto applied = plan.apply(ed, progress);
+    if (progress) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!applied.ok()) {
+        return fail_with(applied.error());
+    }
+    std::printf("%s", dub::partition_layout_text(*plan.preview()).c_str());
     return 0;
 }
 

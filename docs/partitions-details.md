@@ -1,0 +1,103 @@
+# Partitions: details
+
+This file gives the details of [partitions.md](partitions.md).
+
+## The table types
+
+| Type | Command-line name | Notes |
+| --- | --- | --- |
+| MBR | `mbr` (`msdos`, `dos`) | Four primary partitions, and logical partitions in an extended partition. Dub keeps the boot code that sector 0 had |
+| GPT | `gpt` | A protective MBR, the primary header and array, and the backup array and header at the end of the drive |
+| Apple partition map | `apple` (`mac`) | The map is partition 1. The other entries keep their fields |
+| BSD disk label | `bsd` | 16 slots. Dub keeps the boot code |
+| Sun disk label | `sun` | Partitions on whole cylinders. Slot 3 is the whole disk. Dub keeps the label text |
+| SGI volume header | `sgi` (`dvh`) | The volume header (slot 9) and the volume (slot 11) are kept by the label. Dub keeps the boot file and the volume directory |
+| Amiga RDB | `amiga` (`rdb`) | Partitions on whole cylinders, with DOS names. Dub keeps the file system and boot blocks |
+| Atari AHDI | `atari` | Four primary partitions, with ICD and XGM partitions after them |
+| PC-98 | `pc98` | Partitions on whole cylinders. Dub keeps the IPL |
+
+The labels keep the fields that Dub does not change: Dub reads the first 256 KiB of the drive before each write. The table types with cylinders round the sizes up to whole cylinders.
+
+## The report
+
+The report reads the drive only. The volumes of the drive stay mounted. The report gives:
+
+* The MBR in sector 0: the disk signature, the boot code (with its SHA-256), and each entry with its type, its status and its CHS check.
+* The extended boot records of an MBR, in the order of the chain.
+* The primary and the backup GPT headers: the disk GUID, the CRC-32 values (stored and computed), the entry array and the usable sectors.
+* The type of each other label and the result of its checksum.
+* Each partition with its type, its place, its size and its file system (FAT12, FAT16, FAT32, exFAT, NTFS, ext2/3/4, HFS+, APFS, BitLocker and more), with the label and the serial number when the boot sector has them. The label of an exFAT volume is in its root folder, so the report does not show it.
+* The map of the disk: the tables, the partitions and the unallocated space.
+* The volumes in the unallocated space. The usual scan reads each 1 MiB boundary, each multiple of 63 sectors in the first 64 MiB of a range, and the start of each range. A deep scan reads each sector of the unallocated space.
+* The findings, the most serious first: problems (damage, such as a bad CRC-32 or two partitions that overlap), warnings (signs of a change, such as a volume in the free space) and information (such as a partition that is not aligned to 1 MiB).
+
+## The operations
+
+| Operation | Effect |
+| --- | --- |
+| Create partition table | Replaces the table with an empty table of a type. The partitions of the old table can no longer be opened |
+| New | Adds a partition of a kind (`partition kinds` lists them) and a size, in the selected free space. With no size, it uses the rest of the free space |
+| Delete | Removes a partition from the table. Its data stays on the drive until something writes over it |
+| Resize/Move | Sets the free space before the partition and its size. When the start moves, Apply copies the data to the new place |
+| Format to | Writes a new FAT32, exFAT or NTFS file system with a label, and sets the type of the partition to agree with it |
+| Name partition | Sets the name (GPT, Apple, Amiga and the other labels with names) |
+| Change type | Sets the type of the partition |
+| Boot flag | Sets or clears the MBR active flag or the GPT legacy BIOS bootable attribute |
+
+A resize does not change the file system in the partition. Before you make a partition smaller, make its file system smaller with the tools of its system.
+
+Apply does the operations in their order: a move copies the data, a format writes the file system, and the table is written at the end. If an operation fails, Dub stops, does not write the table, and reads the drive again.
+
+## In the window
+
+1. Click **Explore**, then **Partitions**.
+2. Select a drive in the list. Or select **Image file**, then type the path of a disk image or click **Browse...**. **Refresh** lists the drives again.
+3. Click **Read**. Select **Deep scan** first to read each sector of the free space. The bar and the Jobs rail show the progress. **Cancel** stops the scan.
+4. The disk map shows the partitions and the free space in proportion. The color tells the file system. A logical partition shows inside the band of its extended partition. Click a block, or a row of the list, to select it. Double-click it for **Information**. Right-click it for the **Partition** menu.
+5. The **Device** menu reads the drive, makes a new partition table (**Create partition table**) and exports the report as text or JSON.
+6. The **Partition** menu and the toolbar (**New**, **Delete**, **Resize/Move**, **Format as**, **Information**) add operations to **Pending operations**. The findings of the report are next to it.
+7. **Undo** removes the last operation. **Clear** removes all of them. **Apply...** shows the operations and the new table, and asks before it does them.
+
+After Apply, the page reads the drive again and shows its new state. On Linux and macOS, a write needs write access to the device (for example the `disk` group). On Windows, run Dub as an administrator. Dub unmounts the volumes of the drive before a write.
+
+## On the command line
+
+```
+deckcast-dub-cli partition ACTION TARGET [ARG...] [OPTIONS]
+```
+
+TARGET is a disk image file, or a drive from `deckcast-dub-cli usb` (for example `/dev/sdb`, `\\.\PhysicalDrive2` or `disk4`).
+
+| Action | Effect |
+| --- | --- |
+| `kinds` | Lists the kinds of partition, with their MBR type and GPT type. It takes no TARGET |
+| `report` | Writes the report. `--json` writes JSON. `--deep` reads each sector of the free space |
+| `show` | Writes the table: each partition and each free range |
+| `new TYPE` | Writes a new, empty table of a type from the table above. `--create SIZE` first makes TARGET as a new image file of SIZE (with `--overwrite` to replace a file) |
+| `add KIND [SIZE]` | Adds a partition. With no SIZE, the partition uses the rest of the free range. `--logical` adds a logical partition of an MBR or an Atari table |
+| `delete N` | Removes partition N from the table |
+| `resize N SIZE` | Sets the size of partition N. Its first sector does not move |
+| `move N FIRST` | Moves partition N to the first sector FIRST (a size from the start of the drive, for example `16M`), and copies its data |
+| `name N TEXT` | Sets the name of partition N |
+| `boot N on` or `off` | Sets or clears the boot flag of partition N |
+| `format N fat32`, `exfat` or `ntfs` | Writes a new file system on partition N. `--label TEXT` sets the label |
+
+SIZE is a number with a unit: `s` (sectors), `K`, `M`, `G` or `T` (units of 1024 bytes; `KiB`, `MiB`, `GiB` and `TiB` are the same), or `B` (bytes). A number with no unit is MiB.
+
+Each change shows the new table and asks you to type `yes`. `--yes` does not ask. The exit status is 1 for an error, and 2 for a conflict.
+
+For example, a GPT image with an EFI system partition and an exFAT partition, and an Amiga image:
+
+```
+deckcast-dub-cli partition new disk.img gpt --create 64M
+deckcast-dub-cli partition add disk.img efi 16M --yes
+deckcast-dub-cli partition add disk.img fat32 --yes
+deckcast-dub-cli partition format disk.img 2 exfat --label STICK --yes
+deckcast-dub-cli partition report disk.img
+deckcast-dub-cli partition new amiga.img amiga --create 64M
+deckcast-dub-cli partition add amiga.img linux 32M --yes
+```
+
+## Benchmarks
+
+`dub_engine_bench` measures `BM_CopySectors64MiB` (the data copy of a move) and `BM_PartitionPlan32` (a queue of 65 operations and 32 undos). Undo keeps the preview from before each operation, so it does no work on the table.

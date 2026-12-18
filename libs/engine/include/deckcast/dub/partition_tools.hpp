@@ -4,10 +4,11 @@
 
 /// @file
 /// The partition tools of Dub: the forensic report of the partitions of a drive, a change of the partition table
-/// (MBR or GPT), and a new file system (FAT32, exFAT or NTFS) on one partition. The drive is a USB drive or a memory
-/// card from dc::fs::open_removable_drive(), or a disk image file (raw sectors). The window (Explore › Partitions)
-/// and the command line (the partition command) both use dc::dub::PartitionEditor. The work itself is in DeckCast
-/// core: dc::fs::analyze_partitions(), dc::fs::PartitionLayout and dc::fs::format_partition().
+/// (MBR, GPT, Apple, BSD, Sun, SGI, Amiga, Atari or PC-98), and a new file system (FAT32, exFAT or NTFS) on one
+/// partition. The drive is a USB drive or a memory card from dc::fs::open_removable_drive(), or a disk image file (raw
+/// sectors). The window (Explore › Partitions) and the command line (the partition command) both use
+/// dc::dub::PartitionEditor. The work itself is in DeckCast core: dc::fs::analyze_partitions(), dc::fs::PartitionLayout
+/// and dc::fs::format_partition().
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -55,16 +57,17 @@ public:
     [[nodiscard]] Result<fs::PartitionReport> report(const fs::PartitionScanOptions& options = {});
 
     /// Reads the partition table of the drive as a layout that can change. It fails with not_found for a drive
-    /// with no table, with unsupported for an Apple partition map, and with invalid_argument for a table that
-    /// breaks the rules of its scheme (the report tells why).
+    /// with no table, and with invalid_argument for a table that breaks the rules of its scheme (the report tells
+    /// why).
     [[nodiscard]] Result<fs::PartitionLayout> layout();
 
-    /// Makes an empty layout of a scheme (mbr or gpt) for the size and the sector size of the drive. It writes
+    /// Makes an empty layout of a scheme (any scheme but none) for the size and the sector size of the drive. It writes
     /// nothing.
     [[nodiscard]] Result<fs::PartitionLayout> new_layout(fs::PartitionScheme scheme) const;
 
-    /// Writes a layout to the drive. An MBR keeps the boot code that sector 0 has now. It fails with the errors of
-    /// dc::fs::write_partition_layout().
+    /// Writes a layout to the drive. An MBR keeps the boot code that sector 0 has now. The other labels keep their
+    /// boot code and the fields that a layout does not have (dc::fs::TableWriteOptions::previous gets the first
+    /// 256 KiB of the drive). It fails with the errors of dc::fs::write_partition_layout().
     [[nodiscard]] Result<void> write(const fs::PartitionLayout& layout);
 
     /// Writes a new, empty file system on a partition of the table on the drive, then sets the type of the partition
@@ -86,8 +89,24 @@ private:
 /// sectors. It fails with invalid_argument for other text and for a size that is not one sector or more.
 [[nodiscard]] Result<u64> parse_partition_size(std::string_view text, u32 sector_bytes);
 
-/// Gives the name of a scheme for people: "MBR", "GPT", "Apple partition map" or "no table".
+/// Gives the name of a scheme for people: the name of dc::fs::to_string(), for example "MBR" or "Amiga RDB", and
+/// "no table" for none.
 [[nodiscard]] const char* partition_scheme_name(fs::PartitionScheme scheme) noexcept;
+
+/// One scheme of a new partition table: its key for the command line and its scheme.
+struct PartitionSchemeKey {
+    std::string_view key;        ///< The key, for example "gpt". GNU Parted uses the same keys, with "msdos" and "dvh"
+                                 ///< as other names of "mbr" and "sgi".
+    fs::PartitionScheme scheme;  ///< The scheme.
+};
+
+/// Gives the schemes of a new table, in the order of the user interface: gpt, mbr, apple, bsd, sun, sgi, amiga,
+/// atari and pc98.
+[[nodiscard]] std::span<const PartitionSchemeKey> partition_scheme_keys() noexcept;
+
+/// Reads a scheme from its key, in any case. "msdos" and "dos" are mbr, "mac" is apple, "dvh" is sgi and "rdb" is
+/// amiga. Other text fails with invalid_argument.
+[[nodiscard]] Result<fs::PartitionScheme> parse_partition_scheme(std::string_view key);
 
 /// Gives the type of a layout entry for people, for example "FAT32 (LBA)" or "EFI system".
 [[nodiscard]] std::string layout_entry_type(const fs::PartitionLayout& layout, const fs::LayoutEntry& entry);

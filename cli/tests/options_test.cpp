@@ -894,6 +894,11 @@ TEST(Options, ParsesPartition) {
     EXPECT_EQ(f.value().partition_label, "STICK");
     EXPECT_TRUE(parse_options({"partition", "kinds"}).ok());
     EXPECT_TRUE(parse_options({"partition", "add", "disk.img", "efi"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "new", "disk.img", "amiga"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "move", "disk.img", "1", "4M"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "name", "disk.img", "1", "music"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "boot", "disk.img", "1", "on"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "move", "disk.img", "1"}).ok());
 
     EXPECT_FALSE(parse_options({"partition"}).ok());
     EXPECT_FALSE(parse_options({"partition", "wipe", "disk.img"}).ok());
