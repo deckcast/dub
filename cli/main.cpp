@@ -2383,7 +2383,7 @@ int run_partition(const dub::cli::Options& o) {
         }
         return 0;
     }
-    const bool reads = act == "report" || act == "show";
+    const bool reads = act == "report" || act == "mbr" || act == "show";
     if (act == "new" && !o.partition_create.empty()) {
         auto bytes = dub::parse_partition_size(o.partition_create, 512);
         if (!bytes.ok() || bytes.value() == 0) {
@@ -2421,6 +2421,16 @@ int run_partition(const dub::cli::Options& o) {
         }
         const std::string text = o.partition_json ? dc::fs::partition_report_json(report.value())
                                                   : dc::fs::partition_report_text(report.value());
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        return 0;
+    }
+    if (act == "mbr") {
+        auto view = ed.mbr_view();
+        if (!view.ok()) {
+            return fail_with(view.error());
+        }
+        const std::string text =
+            o.partition_json ? dc::fs::mbr_view_json(view.value()) + "\n" : dc::fs::mbr_view_text(view.value());
         std::fwrite(text.data(), 1, text.size(), stdout);
         return 0;
     }

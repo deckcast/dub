@@ -11,6 +11,7 @@ Dub reads, changes and formats the partitions of a USB drive, a memory card or a
 * **Format.** Write a new FAT32, exFAT or NTFS file system on a partition.
 * **Pending operations.** Each change waits in a queue and shows at once. Nothing is written before **Apply**, which asks first. **Undo** removes the last operation; **Clear** removes all.
 * **Forensics.** The report gives the tables, their checksums, the file systems, the map of the disk, the volumes in the free space and the findings, as text or JSON.
+* **MBR viewer.** Shows each field of sector 0, a dump, and the name of the boot code (Windows, MS-DOS, GRUB, Syslinux and others) from known checksums.
 
 The drive of the system is never in the list of drives. Dub cannot change it.
 

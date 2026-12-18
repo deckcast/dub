@@ -283,6 +283,7 @@ std::vector<ui::MenuItem> PartitionPage::device_menu_items() {
     erase.enabled = idle && report_.has_value();
     items.push_back(std::move(erase));
     items.push_back(ui::MenuItem::separator());
+    items.push_back(command("View MBR...", [this] { mbr_dialog(); }, idle && mbr_.has_value()));
     items.push_back(command("Export report as text...", [this] { choose_export(false); }, idle && report_));
     items.push_back(command("Export report as JSON...", [this] { choose_export(true); }, idle && report_));
     return items;
@@ -461,7 +462,10 @@ Result<PartitionPage::Snapshot> PartitionPage::snapshot(PartitionEditor& editor,
     if (!report.ok()) {
         return report.error();
     }
-    Snapshot snap{std::move(report).value(), std::nullopt, {}, {}};
+    Snapshot snap{std::move(report).value(), std::nullopt, {}, {}, {}};
+    if (auto mbr = editor.mbr_view(); mbr.ok()) {
+        snap.mbr = std::move(mbr).value();
+    }
     auto layout = editor.layout();
     if (layout.ok()) {
         for (const auto& e : layout.value().entries()) {
@@ -547,6 +551,7 @@ void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
     progress_text_->set_text(change_error ? "Stopped" : "Done");
     auto snap = std::move(snapshot).value();
     report_ = std::move(snap.report);
+    mbr_ = std::move(snap.mbr);
     const u32 sector = snap.layout ? snap.layout->sector_bytes() : report_->sector_bytes;
     plan_ = PartitionPlan(std::move(snap.layout), report_->disk_bytes, sector);
     clipboard_.reset();
@@ -1443,6 +1448,21 @@ void PartitionPage::information_dialog() {
     auto dialog = std::make_unique<ui::Dialog>("Information about partition " + std::to_string(*number), 560.0F);
     auto& label = dialog->set_body(std::make_unique<ui::Label>(partition_information(*number), ui::TextRole::body));
     label.set_wrap(true);
+    dialog->add_button("Close", {}, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows the text of the MBR viewer in a read-only text area: the fields, the boot code and the dump.
+void PartitionPage::mbr_dialog() {
+    if (!mbr_) {
+        return;
+    }
+    const auto& id = mbr_->boot_code;
+    auto dialog = std::make_unique<ui::Dialog>("Master boot record: " + id.name, 860.0F);
+    auto& text = dialog->set_body(std::make_unique<ui::TextArea>());
+    text.set_text(fs::mbr_view_text(*mbr_));
+    text.set_read_only(true);
+    text.set_rows(30);
     dialog->add_button("Close", {}, ui::DialogButton::accept);
     ui::Dialog::show(root_.context(), std::move(dialog));
 }

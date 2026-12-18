@@ -190,7 +190,9 @@ std::string usage() {
            "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
-           "                 --json), show, new TYPE (--create SIZE makes the image file), add KIND [SIZE]\n"
+           "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
+           "                 known checksums, and a dump; --json), show, new TYPE (--create SIZE makes\n"
+           "                 the image file), add KIND [SIZE]\n"
            "                 (--logical), delete N, resize N SIZE, grow N [SIZE] (no SIZE: the free space\n"
            "                 after it), shrink N [SIZE] (no SIZE: the smallest size of the file system),\n"
            "                 move N FIRST (copies the data), copy N\n"
@@ -597,13 +599,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         } else if (c == "partition") {
             o.command = Command::partition;
-            static constexpr std::array<std::string_view, 15> kActions{"kinds",  "report", "show", "new",    "add",
-                                                                       "delete", "resize", "grow", "shrink", "move",
-                                                                       "copy",   "name",   "boot", "format", "erase"};
+            static constexpr std::array<std::string_view, 16> kActions{
+                "kinds", "report", "mbr",  "show", "new",  "add",  "delete", "resize",
+                "grow",  "shrink", "move", "copy", "name", "boot", "format", "erase"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
-                return fail(ErrorCode::invalid_argument,
-                            "partition takes kinds, report, show, new, add, delete, resize, grow, shrink, move, copy, "
-                            "name, boot, format or erase");
+                return fail(
+                    ErrorCode::invalid_argument,
+                    "partition takes kinds, report, mbr, show, new, add, delete, resize, grow, shrink, move, copy, "
+                    "name, boot, format or erase");
             }
             o.partition_action = args[1];
             if (o.partition_action != "kinds") {
@@ -700,7 +703,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             const usize n = o.partition_args.size();
             const bool good =
-                act == "kinds" || act == "report" || act == "show"                                    ? n == 0
+                act == "kinds" || act == "report" || act == "mbr" || act == "show"                    ? n == 0
                 : act == "add" || act == "copy" || act == "erase" || act == "grow" || act == "shrink" ? n == 1 || n == 2
                 : act == "resize" || act == "format" || act == "move" || act == "name" || act == "boot" ? n == 2
                                                                                                         : n == 1;

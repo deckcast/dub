@@ -36,7 +36,7 @@
 | `scan` | Examines a folder and tells the tasks that agree with it. See [Examine a folder](#examine-a-folder) |
 | `samples FILE...` | Saves the samples of E-mu sampler files (E4 banks, Emulator X banks and sample files) as WAV files. See [E-mu samples](#e-mu-samples) |
 | `floppy ACTION IMAGE` | Makes or changes a FAT floppy image (IMA, IMG, VFD, FLP, DSK, ST, MSA, IMZ, SCP, D88, FDI or a KryoFlux dump), or reads or writes a disk with a Greaseweazle adapter. See [Floppy images](#floppy-images) |
-| `partition ACTION TARGET` | Reports, changes, grows, shrinks or formats the partitions of a USB drive, a memory card or a disk image file. See [partitions.md](partitions-details.md#on-the-command-line) |
+| `partition ACTION TARGET` | Reports, views the MBR of, changes, grows, shrinks or formats the partitions of a USB drive, a memory card or a disk image file. See [partitions.md](partitions-details.md#on-the-command-line) |
 | `wipe TARGET [PATH...]` | Writes over files and folders, deleted files (`--deleted`) or the free space (`--free-space`) of a FAT, exFAT or NTFS volume of a USB drive, a memory card or a disk image file. See [secure-file-erase-details.md](secure-file-erase-details.md#on-the-command-line) |
 | `help` | Shows the options |
 

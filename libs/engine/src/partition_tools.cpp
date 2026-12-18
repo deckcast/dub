@@ -116,6 +116,12 @@ Result<fs::PartitionReport> PartitionEditor::report(const fs::PartitionScanOptio
     return fs::analyze_partitions(source, options);
 }
 
+/// Reads the first sector of the drive and makes the view of the MBR viewer.
+Result<fs::MbrView> PartitionEditor::mbr_view() {
+    fs::RawDriveSource source(std::make_unique<fs::BorrowedDrive>(*drive_));
+    return fs::read_mbr_view(source);
+}
+
 /// Reads the table with read_partitions() and makes a layout of it for the size of the drive.
 Result<fs::PartitionLayout> PartitionEditor::layout() {
     fs::RawDriveSource source(std::make_unique<fs::BorrowedDrive>(*drive_));

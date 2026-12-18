@@ -72,6 +72,14 @@ TEST(PartitionPage, ReadsTheDemoStick) {
     EXPECT_FALSE(items.front().enabled);  // New needs free space.
     EXPECT_TRUE(items[1].enabled);        // Delete.
     EXPECT_EQ(page.device_menu_items()[3].submenu.size(), 9U);
+    const auto device = page.device_menu_items();
+    const auto view = std::find_if(device.begin(), device.end(), [](const auto& i) { return i.text == "View MBR..."; });
+    ASSERT_NE(view, device.end());
+    EXPECT_TRUE(view->enabled);
+    ASSERT_TRUE(page.mbr_view().has_value());
+    EXPECT_TRUE(page.mbr_view()->facts.signature);
+    EXPECT_EQ(page.mbr_view()->slots[0].type, page.report()->mbr->entries.at(0).type);
+    EXPECT_EQ(page.mbr_view()->boot_code.family, fs::BootCodeFamily::deckcast) << page.mbr_view()->boot_code.name;
 
     const auto text = f.dir.path() / "report.txt";
     const auto json = f.dir.path() / "report.json";

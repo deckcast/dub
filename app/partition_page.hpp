@@ -144,6 +144,8 @@ public:
     [[nodiscard]] const std::vector<fs::RemovableDrive>& drives() const noexcept { return drives_; }
     /// Gives the last report, if there is one.
     [[nodiscard]] const std::optional<fs::PartitionReport>& report() const noexcept { return report_; }
+    /// Gives the MBR viewer of the first sector of the drive, read with the last report, if there is one.
+    [[nodiscard]] const std::optional<fs::MbrView>& mbr_view() const noexcept { return mbr_; }
     /// Gives the table that is shown: the table of the drive after the pending operations. It is empty when the drive
     /// has no table (or a table that the editor cannot change) and no new table is pending.
     [[nodiscard]] const std::optional<fs::PartitionLayout>& layout() const noexcept { return plan_.preview(); }
@@ -183,6 +185,7 @@ private:
         std::optional<fs::PartitionLayout> layout;  ///< The table of the drive, when the editor can change it.
         std::string layout_problem;                 ///< Why the table cannot change, else empty.
         std::map<u32, fs::ResizeLimits> limits;     ///< The sizes of each file system that Dub can resize.
+        std::optional<fs::MbrView> mbr;             ///< The first sector, for the MBR viewer.
     };
     /// One row of the partition list and one block of the map.
     struct Row {
@@ -250,6 +253,8 @@ private:
     [[nodiscard]] std::vector<ui::MenuItem> erase_items(u32 number, bool enabled);
     /// Shows the facts of the selected partition.
     void information_dialog();
+    /// Shows the MBR viewer: the fields of the first sector, the name of its boot code and a dump.
+    void mbr_dialog();
     /// Adds Cancel and an OK button that runs an action to a dialog and shows it. A failed action shows a notice
     /// with a title.
     void show_form(std::unique_ptr<ui::Dialog> dialog, const std::string& ok, std::function<Result<void>()> action,
@@ -265,6 +270,7 @@ private:
     State state_{State::idle};
     std::vector<fs::RemovableDrive> drives_;
     std::optional<fs::PartitionReport> report_;
+    std::optional<fs::MbrView> mbr_;          ///< The first sector of the drive, for the MBR viewer.
     PartitionPlan plan_;                      ///< The table of the drive and the pending operations.
     std::optional<u32> clipboard_;            ///< The partition that Copy keeps for Paste.
     std::string layout_problem_;              ///< Why the table of the drive cannot change.

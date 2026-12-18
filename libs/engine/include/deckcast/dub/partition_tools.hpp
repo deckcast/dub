@@ -12,6 +12,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/fs/mbr_view.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/partition_layout.hpp>
 #include <deckcast/fs/partition_report.hpp>
@@ -56,6 +57,9 @@ public:
     /// Makes the forensic report of the drive: the tables, the file systems, the map of the disk, the volumes in the
     /// unallocated space and the findings. It fails with the read errors of the drive.
     [[nodiscard]] Result<fs::PartitionReport> report(const fs::PartitionScanOptions& options = {});
+
+    /// Reads the first sector of the drive for the MBR viewer: its fields and the name of its boot code.
+    [[nodiscard]] Result<fs::MbrView> mbr_view();
 
     /// Reads the partition table of the drive as a layout that can change. It fails with not_found for a drive
     /// with no table, and with invalid_argument for a table that breaks the rules of its scheme (the report tells

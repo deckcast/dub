@@ -22,7 +22,7 @@ The labels keep the fields that Dub does not change: Dub reads the first 256 KiB
 
 The report reads the drive only. The volumes of the drive stay mounted. The report gives:
 
-* The MBR in sector 0: the disk signature, the boot code (with its SHA-256), and each entry with its type, its status and its CHS check.
+* The MBR in sector 0: the disk signature, the name of the boot code (see [The MBR viewer](#the-mbr-viewer)) with its SHA-256, and each entry with its type, its status and its CHS check.
 * The extended boot records of an MBR, in the order of the chain.
 * The primary and the backup GPT headers: the disk GUID, the CRC-32 values (stored and computed), the entry array and the usable sectors.
 * The type of each other label and the result of its checksum.
@@ -53,6 +53,17 @@ After a move or a copy, Dub tells a FAT, NTFS or exFAT volume its new start (the
 
 A secure erase of flash memory (USB drives, memory cards and SSDs) writes over each sector that the drive shows. The controller of the drive can keep old copies of sectors in places that no write reaches. For data that must not be found again, destroy the drive or use encryption from the start.
 
+## The MBR viewer
+
+The MBR viewer shows sector 0 of the drive. It reads the drive only.
+
+* **Fields.** The boot signature (55h AAh), the disk signature, bytes 444 and 445 (5A5Ah marks a copy-protected disk), and all four entries, also the empty ones: the status (an asterisk marks the active entry), the type, both CHS addresses as cylinder/head/sector, the first LBA, the number of sectors, and if the CHS addresses agree with the LBA values.
+* **Boot code.** The name of the boot code, from a table of known SHA-256 checksums: Windows 7, 8, 10 and 11, Vista, 2000 and XP, Windows 95, 98 and ME, MS-DOS, GRUB 2 (also the code of hybrid ISO images), Grub4DOS, Syslinux and ISOLINUX, ReactOS, KolibriOS, Rufus and DeckCast. "Exact" tells that all compared bytes agree. "The code agrees" tells that the messages after the Windows code are not English. Code that the table does not know gets a family from its messages (for example "GRUB (version not in the table)").
+* **Checksums.** The SHA-256 and the SHA-1 of the 440 bytes of boot code, and the SHA-256 of the sector.
+* **Text and dump.** The text in the boot code, with its offsets, and a hexadecimal dump of the 512 bytes.
+
+The table and the rules of the comparison are in DeckCast core (`external/core/docs/modules/fs-mbr-view.md`).
+
 ## Grow and shrink
 
 Dub grows and shrinks FAT12, FAT16, FAT32, exFAT and NTFS file systems with their partitions, as GParted does with fatresize and ntfsresize. The work is in DeckCast core (`external/core/docs/modules/fs-resize.md`).
@@ -72,7 +83,7 @@ Apply does the operations in their order: a move copies the data, a format write
 2. Select a drive in the list. Or select **Image file**, then type the path of a disk image or click **Browse...**. **Refresh** lists the drives again.
 3. Click **Read**. Select **Deep scan** first to read each sector of the free space. The bar and the Jobs rail show the progress. **Cancel** stops the scan.
 4. The disk map shows the partitions and the free space in proportion. The color tells the file system. A logical partition shows inside the band of its extended partition. Click a block, or a row of the list, to select it. Double-click it for **Information**. Right-click it for the **Partition** menu.
-5. The **Device** menu reads the drive, makes a new partition table (**Create partition table**), erases the whole drive (**Erase drive**) and exports the report as text or JSON.
+5. The **Device** menu reads the drive, makes a new partition table (**Create partition table**), erases the whole drive (**Erase drive**), shows the MBR viewer (**View MBR...**) and exports the report as text or JSON.
 6. The **Partition** menu and the toolbar (**New**, **Delete**, **Resize/Move**, **Copy**, **Paste**, **Format as**, **Info**) add operations to **Pending operations**. The **Partition** menu also has **Grow to the free space after it** and **Shrink to the smallest size**. The findings of the report are next to it.
 7. **Undo** removes the last operation. **Clear** removes all of them. **Apply...** shows the operations and the new table, and asks before it does them.
 
@@ -90,6 +101,7 @@ TARGET is a disk image file, or a drive from `deckcast-dub-cli usb` (for example
 | --- | --- |
 | `kinds` | Lists the kinds of partition, with their MBR type and GPT type. It takes no TARGET |
 | `report` | Writes the report. `--json` writes JSON. `--deep` reads each sector of the free space |
+| `mbr` | Writes the MBR viewer: the fields, the name of the boot code, the checksums, the text and the dump. `--json` writes JSON |
 | `show` | Writes the table: each partition and each free range |
 | `new TYPE` | Writes a new, empty table of a type from the table above. `--create SIZE` first makes TARGET as a new image file of SIZE (with `--overwrite` to replace a file) |
 | `add KIND [SIZE]` | Adds a partition. With no SIZE, the partition uses the rest of the free range. `--logical` adds a logical partition of an MBR or an Atari table |
@@ -116,6 +128,7 @@ deckcast-dub-cli partition add disk.img efi 16M --yes
 deckcast-dub-cli partition add disk.img fat32 --yes
 deckcast-dub-cli partition format disk.img 2 exfat --label STICK --yes
 deckcast-dub-cli partition report disk.img
+deckcast-dub-cli partition mbr disk.img
 deckcast-dub-cli partition new amiga.img amiga --create 64M
 deckcast-dub-cli partition add amiga.img linux 32M --yes
 deckcast-dub-cli partition shrink disk.img 2 --yes

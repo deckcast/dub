@@ -946,6 +946,11 @@ TEST(Options, ParsesPartition) {
     EXPECT_EQ(shrink.value().partition_args.size(), 2U);
     EXPECT_FALSE(parse_options({"partition", "shrink", "disk.img"}).ok());
     EXPECT_FALSE(parse_options({"partition", "grow", "disk.img", "1", "2G", "3"}).ok());
+    auto mbr = parse_options({"partition", "mbr", "disk.img", "--json"});
+    ASSERT_TRUE(mbr.ok()) << mbr.error().message;
+    EXPECT_EQ(mbr.value().partition_action, "mbr");
+    EXPECT_TRUE(mbr.value().partition_json);
+    EXPECT_FALSE(parse_options({"partition", "mbr", "disk.img", "1"}).ok());
 }
 
 }  // namespace dc::dub::cli
