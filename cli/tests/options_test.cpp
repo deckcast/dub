@@ -868,6 +868,29 @@ TEST(Options, ParsesFloppyBatch) {
     EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--count", "123456"}).ok());
 }
 
+/// Reads the volume command: the action, the target, the arguments, --to, --replace, --partition and --yes.
+TEST(Options, ParsesVolume) {
+    auto r = parse_options(
+        {"volume", "add", "/dev/sdb", "song.flac", "Album", "--to", "/Music", "--replace", "--partition", "2"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().command, Command::volume);
+    EXPECT_EQ(r.value().volume_action, "add");
+    EXPECT_EQ(r.value().volume_target, "/dev/sdb");
+    EXPECT_EQ(r.value().volume_args, (std::vector<std::string>{"song.flac", "Album"}));
+    EXPECT_EQ(r.value().volume_to, "/Music");
+    EXPECT_TRUE(r.value().volume_replace);
+    EXPECT_EQ(r.value().browse.partition, 2);
+    auto d = parse_options({"volume", "delete", "disk.img", "/a.txt", "--yes"});
+    ASSERT_TRUE(d.ok());
+    EXPECT_TRUE(d.value().yes);
+    EXPECT_EQ(d.value().volume_to, "/");
+    EXPECT_TRUE(parse_options({"volume", "rename", "disk.img", "/a.txt", "b.txt"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "rename", "disk.img", "/a.txt"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "mkdir", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "copy", "disk.img", "x"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "add"}).ok());
+}
+
 /// Reads the wipe command: paths, --deleted or --free-space (one of them), the mode, the partition and --yes.
 TEST(Options, ParsesWipe) {
     auto r =

@@ -211,6 +211,11 @@ std::string usage() {
            "                 over the deleted files that the scan finds, --free-space over all free\n"
            "                 clusters. --partition N, --mode zeros|random|3pass (default: zeros, with a\n"
            "                 check). It asks first (--yes does not ask)\n"
+           "  volume ACTION TARGET [ARG...]  Change the files of a FAT, exFAT or NTFS volume on a USB drive,\n"
+           "                 a memory card or a disk image file (TARGET). ACTION is one of: add SOURCE...\n"
+           "                 (files and folders of the computer; --to FOLDER, --replace), mkdir PATH...,\n"
+           "                 rename PATH NAME and delete PATH... (asks first; --yes does not ask).\n"
+           "                 --partition N selects the partition. NTFS must be clean (no Fast startup)\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -623,6 +628,18 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "wipe needs the drive or the disk image file");
             }
             o.wipe_target = args[1];
+        } else if (c == "volume") {
+            o.command = Command::volume;
+            if (args.size() < 2 ||
+                (args[1] != "add" && args[1] != "mkdir" && args[1] != "rename" && args[1] != "delete")) {
+                return fail(ErrorCode::invalid_argument, "volume takes add, mkdir, rename or delete");
+            }
+            o.volume_action = args[1];
+            if (args.size() < 3 || args[2].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument,
+                            "volume " + o.volume_action + " needs the drive or the disk image file");
+            }
+            o.volume_target = args[2];
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -715,6 +732,15 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         if (o.command == Command::wipe) {
             for (i = 2; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.wipe_paths.push_back(args[i]);
+            }
+        }
+        if (o.command == Command::volume) {
+            for (i = 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.volume_args.push_back(args[i]);
+            }
+            const usize n = o.volume_args.size();
+            if (o.volume_action == "rename" ? n != 2 : n == 0) {
+                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for volume " + o.volume_action);
             }
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
@@ -840,6 +866,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.partition_logical = true;
         } else if (a == "--replace" && o.command == Command::floppy) {
             o.floppy_replace = true;
+        } else if (o.command == Command::volume && a == "--to") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.volume_to = v.value();
+        } else if (a == "--replace" && o.command == Command::volume) {
+            o.volume_replace = true;
         } else if (o.command == Command::floppy && a == "--device") {
             auto v = value(a);
             if (!v.ok()) {
@@ -1532,7 +1566,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.usb_split_wim = true;
         } else if (a == "--yes" &&
                    (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb ||
-                    o.command == Command::partition || o.command == Command::wipe)) {
+                    o.command == Command::partition || o.command == Command::wipe || o.command == Command::volume)) {
             o.yes = true;
         } else if (a == "--deleted" && o.command == Command::wipe) {
             o.wipe_deleted = true;
@@ -1606,8 +1640,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
-        } else if (a == "--partition" &&
-                   (o.command == Command::files || o.command == Command::extract || o.command == Command::wipe)) {
+        } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract ||
+                                          o.command == Command::wipe || o.command == Command::volume)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();

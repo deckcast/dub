@@ -27,6 +27,7 @@
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/volume_change.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -37,6 +38,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -63,6 +65,7 @@ public:
         scanning,    ///< The worker searches for deleted, lost and earlier-session files.
         previewing,  ///< The worker reads a file for the preview.
         erasing,     ///< The worker writes over files or free space (secure erase).
+        changing,    ///< The worker adds, renames or deletes files of the volume.
     };
     /// What a secure erase writes over.
     enum class EraseTarget {
@@ -150,7 +153,27 @@ public:
     /// image file for writes, writes the plan (deckcast/dub/file_erase.hpp), and opens the volume again. With nothing
     /// selected, it shows a notice and does nothing.
     void start_secure_erase(EraseTarget target, EraseMode mode);
-    /// Asks the extract, the scan or the erase to stop.
+    /// Tells if the page can change the files of the open volume: FAT, exFAT or NTFS on a USB drive, a memory card or a
+    /// plain disk image file (ImageBrowser::can_write()), not inside another image, and not the list of a scan.
+    [[nodiscard]] bool can_change_files() const;
+    /// Gives the items of the Change menu: add files, add a folder, new folder, rename and delete.
+    [[nodiscard]] std::vector<ui::MenuItem> change_menu_items();
+    /// Asks for files (or one folder) of the computer with the file dialog, then copies them into the folder on the
+    /// screen.
+    void choose_files_to_add(bool folder);
+    /// Asks for the name of a new folder in the folder on the screen, then makes it.
+    void ask_new_folder();
+    /// Asks for the new name of the selected file or folder, then renames it.
+    void ask_rename();
+    /// Says what the delete removes, then deletes the selection after the user agrees.
+    void confirm_delete();
+    /// Does the change on the worker thread: it closes the browser, opens the drive or the image file for writes,
+    /// applies the change (deckcast/dub/volume_change.hpp), and opens the volume again in the same folder. what is the
+    /// title of the notice after it.
+    void start_volume_change(VolumeChange change, const std::string& what);
+    /// Gives the paths of the selected rows in the folder on the screen.
+    [[nodiscard]] std::vector<std::string> selected_paths() const;
+    /// Asks the extract, the scan, the erase or the change to stop.
     void cancel();
 
     /// Gives the number of archives and images that hold the one on the screen (0 for a file that the user opened).
@@ -187,6 +210,8 @@ public:
     [[nodiscard]] const std::optional<usize>& last_list_count() const noexcept { return list_count_; }
     /// Gives the report of the last secure erase, if there is one.
     [[nodiscard]] const std::optional<FileEraseReport>& last_erase() const noexcept { return erase_; }
+    /// Gives the report of the last change of the files, if there is one.
+    [[nodiscard]] const std::optional<VolumeChangeReport>& last_change() const noexcept { return change_; }
     /// Gives the report of the last save of samples, if there is one.
     [[nodiscard]] const std::optional<EmuSampleReport>& last_samples() const noexcept { return samples_; }
     /// Gives the model of the file table.
@@ -249,6 +274,19 @@ private:
     void apply_recover(Result<RecoverReport> report);
     /// Shows the result of a secure erase and opens the volume again.
     void apply_erase(Result<FileEraseReport> report, const std::string& what);
+    /// Keeps the result of a change of the files for the notice after the volume opens again.
+    void apply_change(Result<VolumeChangeReport> report, const std::string& what);
+    /// Tells if a worker job runs (open, extract, scan, preview, erase or change).
+    [[nodiscard]] bool busy() const noexcept;
+    /// Opens the USB drive (DiscSource::open_usb()) or the plain image file (fs::FileDrive) for writes. It runs on the
+    /// worker thread.
+    [[nodiscard]] Result<std::unique_ptr<fs::RawDrive>> open_for_write(bool usb, const std::filesystem::path& image,
+                                                                       const std::string& drive);
+    /// Gives a progress function for the worker that shows "verb N%" in the page and the job bar while the state
+    /// stays the same.
+    [[nodiscard]] std::function<void(f64)> worker_progress(State state, std::string job, std::string verb);
+    /// Opens the volume again after a write (the drive changed under the old browser), on the same partition.
+    void reopen_after_write(bool usb, const std::filesystem::path& image, const std::string& drive, int partition);
     /// Extracts recovered files (indexes into recovered_) on the worker thread.
     void start_extract_recovered(std::vector<usize> indexes);
     /// Makes the rows of the file table again.
@@ -281,12 +319,13 @@ private:
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
-    bool recovering_{false};                  // The table shows recovered_, not entries_.
-    std::vector<RecoveredEntry> recovered_;   // The files of the last forensic scan.
-    std::optional<PreviewData> preview_;      // The file in the preview pane.
-    std::string preview_path_;                // The path of the file in the pane, or empty for a recovered file.
-    std::optional<EmuSampleReport> samples_;  // The report of the last save of samples.
-    std::optional<FileEraseReport> erase_;    // The report of the last secure erase.
+    bool recovering_{false};                    // The table shows recovered_, not entries_.
+    std::vector<RecoveredEntry> recovered_;     // The files of the last forensic scan.
+    std::optional<PreviewData> preview_;        // The file in the preview pane.
+    std::string preview_path_;                  // The path of the file in the pane, or empty for a recovered file.
+    std::optional<EmuSampleReport> samples_;    // The report of the last save of samples.
+    std::optional<FileEraseReport> erase_;      // The report of the last secure erase.
+    std::optional<VolumeChangeReport> change_;  // The report of the last change of the files.
     /// A notice to show later.
     struct NoticeText {
         ui::NoticeKind kind{ui::NoticeKind::info};  ///< The kind of the notice.
@@ -326,6 +365,7 @@ private:
     ui::Button* files_button_{nullptr};
     ui::Button* list_button_{nullptr};
     ui::Button* erase_button_{nullptr};
+    ui::Button* change_button_{nullptr};
     ui::Button* preview_button_{nullptr};
     ui::Stack* preview_pane_{nullptr};
     ui::Label* preview_title_{nullptr};

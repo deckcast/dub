@@ -72,6 +72,8 @@ enum class Command {
     partition,
     /// Securely erase files and folders, deleted files or the free space of a FAT, exFAT or NTFS volume.
     wipe,
+    /// Add, rename and delete files and folders of a FAT, exFAT or NTFS volume.
+    volume,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -240,6 +242,11 @@ struct Options {
     bool wipe_deleted{false};                 ///< wipe --deleted: write over the deleted files of the volume.
     bool wipe_free_space{false};              ///< wipe --free-space: write over the free space of the volume.
     std::string wipe_mode{"zeros"};           ///< wipe --mode: zeros, random or 3pass.
+    std::string volume_action;                ///< volume: add, mkdir, rename or delete.
+    std::string volume_target;                ///< volume: the drive or the disk image file.
+    std::vector<std::string> volume_args;     ///< volume: the sources (add) or the paths and the new name.
+    std::string volume_to{"/"};               ///< volume add --to: the folder of the volume.
+    bool volume_replace{false};               ///< volume add --replace: replace files with the same name.
 };
 
 /// Gives the usage text.

@@ -35,6 +35,7 @@ dub_add_library(engine
     src/usb_write.cpp
     src/partition_plan.cpp
     src/file_erase.cpp
+    src/volume_change.cpp
     src/partition_tools.cpp
     src/cue_sheet.cpp
     src/demo_disc.cpp
@@ -109,6 +110,7 @@ dub_add_library(engine
     tests/usb_write_test.cpp
     tests/partition_plan_test.cpp
     tests/file_erase_test.cpp
+    tests/volume_change_test.cpp
     tests/partition_tools_test.cpp
     tests/cue_sheet_test.cpp
     tests/disc_test.cpp

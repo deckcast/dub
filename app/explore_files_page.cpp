@@ -309,6 +309,15 @@ void ExploreFilesPage::build() {
     list_button_ = &path_row.emplace<ui::Button>("Save list...");
     list_button_->set_tooltip("Write the list of the files below this folder as text, HTML or XML");
     list_button_->on_click([this] { choose_list_file(); });
+    change_button_ = &path_row.emplace<ui::Button>("Change");
+    change_button_->set_tooltip(
+        "Add files and folders, make a folder, rename or delete (FAT, exFAT and NTFS on a USB drive, a memory card "
+        "or a disk image)");
+    change_button_->on_click([this] {
+        ui::PopupOptions options;
+        options.anchor = change_button_->bounds();
+        ui::Menu::open(root_.context(), change_menu_items(), options);
+    });
     erase_button_ = &path_row.emplace<ui::Button>("Secure erase");
     erase_button_->set_tooltip(
         "Write over the selected files, the selected deleted files or the free space, so that no tool can recover "
@@ -381,8 +390,7 @@ void ExploreFilesPage::build() {
 /// Forgets the files that hold the image, then opens it.
 void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password,
                                   std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing || state_ == State::erasing) {
+    if (busy()) {
         return;
     }
     clear_nesting();
@@ -405,8 +413,7 @@ void ExploreFilesPage::clear_nesting() {
 /// Opens the image on the worker thread. An extract in progress keeps the image.
 void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password,
                                  std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing || state_ == State::erasing) {
+    if (busy()) {
         return;
     }
     partition_open_ = partition.has_value();
@@ -505,8 +512,7 @@ void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wro
 
 /// Forgets the files that held the image on the screen, then opens the disc.
 void ExploreFilesPage::open_disc(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing || state_ == State::erasing) {
+    if (busy()) {
         return;
     }
     clear_nesting();
@@ -515,8 +521,7 @@ void ExploreFilesPage::open_disc(const std::string& drive) {
 
 /// Opens the disc or the USB drive on the worker thread, as open_path() does for an image.
 void ExploreFilesPage::open_disc_path(const std::string& drive, std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing || state_ == State::erasing) {
+    if (busy()) {
         return;
     }
     const bool usb = removable_device(drive);
@@ -755,8 +760,7 @@ void ExploreFilesPage::open_inner(const std::string& path) {
 
 /// Closes the file on the screen, removes its temporary folder and opens the file or disc that held it.
 void ExploreFilesPage::go_back() {
-    if (parents_.empty() || state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing || state_ == State::erasing) {
+    if (parents_.empty() || busy()) {
         return;
     }
     Level outer = std::move(parents_.back());
@@ -1372,6 +1376,11 @@ bool ExploreFilesPage::can_secure_erase() const {
            (!image_.empty() || removable_device(drive_));
 }
 
+/// The same volumes as the secure erase, while the table shows a folder (not the files of a scan).
+bool ExploreFilesPage::can_change_files() const {
+    return !recovering_ && can_secure_erase() && browser_->can_write();
+}
+
 /// Gives a submenu of the secure modes for the selection (deleted files after a scan) and one for the free space.
 std::vector<ui::MenuItem> ExploreFilesPage::secure_erase_menu_items() {
     const bool ready = state_ == State::ready && can_secure_erase();
@@ -1464,8 +1473,9 @@ void ExploreFilesPage::start_secure_erase(EraseTarget target, EraseMode mode) {
     progress_text_->set_text("Erasing");
     const std::string job = "Secure erase · " + (usb ? drive : path_to_utf8(image.filename()));
     shell_.set_job(job, "Planning", 0.0f);
+    auto progress = worker_progress(State::erasing, job, "Erasing");
     run_worker([this, browser, target, mode, paths = std::move(paths), indexes = std::move(indexes), usb, image, drive,
-                partition, what, job]() mutable {
+                partition, what, progress]() mutable {
         auto plan = target == EraseTarget::free_space ? browser->plan_free_space_erase()
                     : indexes.empty()                 ? browser->plan_erase(paths)
                                                       : browser->plan_recovered_erase(indexes);
@@ -1474,41 +1484,16 @@ void ExploreFilesPage::start_secure_erase(EraseTarget target, EraseMode mode) {
         if (!plan.ok()) {
             result = plan.error();
         } else {
-            Result<std::unique_ptr<fs::RawDrive>> opened = usb ? source_.open_usb(drive, fs::DriveAccess::read_write)
-                                                               : [&]() -> Result<std::unique_ptr<fs::RawDrive>> {
-                auto file = fs::FileDrive::open(image, fs::DriveAccess::read_write);
-                if (!file.ok()) {
-                    return file.error();
-                }
-                return std::unique_ptr<fs::RawDrive>(std::move(file).value());
-            }();
+            auto opened = open_for_write(usb, image, drive);
             if (!opened.ok()) {
                 result = opened.error();
             } else {
-                auto progress = [this, job](f64 fraction) {
-                    post_([this, job, fraction] {
-                        if (state_ != State::erasing) {
-                            return;
-                        }
-                        progress_->set_progress(static_cast<f32>(fraction));
-                        progress_text_->set_text("Erasing " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-                        shell_.set_job(job, "Erasing", static_cast<f32>(fraction));
-                        root_.context().invalidate();
-                    });
-                };
                 result = write_erase_plan(*opened.value(), plan.value(), mode, progress, &cancel_);
             }
         }
         post_([this, result = std::move(result), usb, image, drive, partition, what]() mutable {
             apply_erase(std::move(result), what);
-            // The drive changed under the old browser: open the volume again.
-            set_state(State::ready);
-            const std::optional<int> part = partition != 0 ? std::optional<int>(partition) : std::nullopt;
-            if (usb) {
-                open_disc_path(drive, part);
-            } else {
-                open_path(image, password_, part);
-            }
+            reopen_after_write(usb, image, drive, partition);
         });
     });
 }
@@ -1540,6 +1525,248 @@ void ExploreFilesPage::apply_erase(Result<FileEraseReport> report, const std::st
         detail += ". Not erased: " + k;
     }
     notice_after_open_ = NoticeText{ui::NoticeKind::success, what, detail};
+}
+
+/// Keeps the report, and puts its result or its error in the notice that the next open shows.
+void ExploreFilesPage::apply_change(Result<VolumeChangeReport> report, const std::string& what) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    if (!report.ok()) {
+        const bool cancelled = report.error().code == ErrorCode::conflict && cancel_;
+        notice_after_open_ =
+            NoticeText{cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                       cancelled ? "The copy was stopped" : "The change failed",
+                       report.error().message + (cancelled ? ". The files that were copied before stay." : "")};
+        return;
+    }
+    change_ = std::move(report).value();
+    progress_->set_progress(1.0f);
+    std::string detail;
+    if (change_->files != 0 || change_->folders != 0) {
+        detail = std::to_string(change_->files) + (change_->files == 1 ? " file" : " files");
+        if (change_->folders != 0) {
+            detail += ", " + std::to_string(change_->folders) + (change_->folders == 1 ? " folder" : " folders");
+        }
+        if (change_->bytes != 0) {
+            detail += " (" + format_size(change_->bytes) + ")";
+        }
+        detail += ". ";
+    }
+    detail += format_size(change_->free_bytes) + " free on the " + change_->file_system + " volume";
+    notice_after_open_ = NoticeText{ui::NoticeKind::success, what, detail};
+}
+
+/// The states of the worker jobs.
+bool ExploreFilesPage::busy() const noexcept {
+    return state_ != State::empty && state_ != State::ready;
+}
+
+/// A USB drive opens through the source (the demo drives too); an image file opens as a file drive.
+Result<std::unique_ptr<fs::RawDrive>> ExploreFilesPage::open_for_write(bool usb, const std::filesystem::path& image,
+                                                                       const std::string& drive) {
+    if (usb) {
+        return source_.open_usb(drive, fs::DriveAccess::read_write);
+    }
+    auto file = fs::FileDrive::open(image, fs::DriveAccess::read_write);
+    if (!file.ok()) {
+        return file.error();
+    }
+    return std::unique_ptr<fs::RawDrive>(std::move(file).value());
+}
+
+/// Posts each fraction to the main thread, where it shows only while the job still runs.
+std::function<void(f64)> ExploreFilesPage::worker_progress(State state, std::string job, std::string verb) {
+    return [this, state, job = std::move(job), verb = std::move(verb)](f64 fraction) {
+        /// Shows the fraction on the main thread.
+        post_([this, state, job, verb, fraction] {
+            if (state_ != state) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(fraction));
+            progress_text_->set_text(verb + " " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+            shell_.set_job(job, verb, static_cast<f32>(fraction));
+            root_.context().invalidate();
+        });
+    };
+}
+
+/// Opens the drive or the image file again, which shows the notice of the write and the folder of restore_folder_.
+void ExploreFilesPage::reopen_after_write(bool usb, const std::filesystem::path& image, const std::string& drive,
+                                          int partition) {
+    set_state(State::ready);
+    const std::optional<int> part = partition != 0 ? std::optional<int>(partition) : std::nullopt;
+    if (usb) {
+        open_disc_path(drive, part);
+    } else {
+        open_path(image, password_, part);
+    }
+}
+
+/// Gives each action, enabled when it fits the selection.
+std::vector<ui::MenuItem> ExploreFilesPage::change_menu_items() {
+    const bool ready = state_ == State::ready && can_change_files();
+    const usize selected = ready ? table_->selected_rows().size() : 0;
+    std::vector<ui::MenuItem> items;
+    /// Adds one item of the menu.
+    const auto add = [&items](std::string label, bool enabled, std::function<void()> action) {
+        ui::MenuItem item(std::move(label), std::move(action));
+        item.enabled = enabled;
+        items.push_back(std::move(item));
+    };
+    add("Add files...", ready, [this] { choose_files_to_add(false); });
+    add("Add a folder...", ready, [this] { choose_files_to_add(true); });
+    add("New folder...", ready, [this] { ask_new_folder(); });
+    add("Rename...", selected == 1, [this] { ask_rename(); });
+    add("Delete", selected != 0, [this] { confirm_delete(); });
+    return items;
+}
+
+/// The open dialog takes many files; the folder dialog takes one folder.
+void ExploreFilesPage::choose_files_to_add(bool folder) {
+    if (state_ != State::ready || !can_change_files()) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = folder ? ui::FileDialogMode::folder : ui::FileDialogMode::open;
+    options.multiple = !folder;
+    options.title = folder ? "Add a folder to " + folder_ : "Add files to " + folder_;
+    options.accept_label = "Add";
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        start_volume_change(volume_add(std::move(result.paths), folder_), "Added");
+    });
+}
+
+/// Shows a dialog with a name field.
+void ExploreFilesPage::ask_new_folder() {
+    if (state_ != State::ready || !can_change_files()) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("New folder in " + folder_, 460.0F);
+    auto& field = dialog->set_body(std::make_unique<ui::TextField>("New folder", "Name"));
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Make",
+        [this, &field] {
+            VolumeChange change;
+            change.kind = VolumeChangeKind::make_folder;
+            change.paths = {child_path(folder_, field.text())};
+            post_([this, change = std::move(change)]() mutable {
+                start_volume_change(std::move(change), "Folder made");
+            });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows a dialog with the name of the selected entry.
+void ExploreFilesPage::ask_rename() {
+    const auto paths = selected_paths();
+    if (state_ != State::ready || !can_change_files() || paths.size() != 1) {
+        return;
+    }
+    const std::string path = paths.front();
+    const std::string old_name = path.substr(path.rfind('/') + 1);
+    auto dialog = std::make_unique<ui::Dialog>("Rename " + old_name, 460.0F);
+    auto& field = dialog->set_body(std::make_unique<ui::TextField>(old_name, "New name"));
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Rename",
+        [this, &field, path] {
+            VolumeChange change;
+            change.kind = VolumeChangeKind::rename;
+            change.paths = {path};
+            change.new_name = field.text();
+            post_([this, change = std::move(change)]() mutable { start_volume_change(std::move(change), "Renamed"); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Says how many entries go, that folders go with their contents, and that a normal delete leaves the data.
+void ExploreFilesPage::confirm_delete() {
+    auto paths = selected_paths();
+    if (state_ != State::ready || !can_change_files() || paths.empty()) {
+        return;
+    }
+    const usize count = paths.size();
+    const std::string text =
+        "Dub deletes " + std::to_string(count) + (count == 1 ? " file or folder" : " files and folders") + " from " +
+        source_name() +
+        ", with all files in the folders. This cannot be undone. The data stays in the free space until other files "
+        "use it: use Secure erase to write over it.";
+    auto dialog = std::make_unique<ui::Dialog>("Delete the selection?", 520.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Delete",
+        [this, paths = std::move(paths)] {
+            VolumeChange change;
+            change.kind = VolumeChangeKind::remove;
+            change.paths = paths;
+            post_([this, change = std::move(change)]() mutable { start_volume_change(std::move(change), "Deleted"); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// The paths of the selected rows, in the order of the rows.
+std::vector<std::string> ExploreFilesPage::selected_paths() const {
+    std::vector<std::string> paths;
+    if (recovering_) {
+        return paths;
+    }
+    for (const usize row : table_->selected_rows()) {
+        if (row < entries_.size()) {
+            paths.push_back(child_path(folder_, entries_[row].name));
+        }
+    }
+    return paths;
+}
+
+/// Takes the offset and the size of the volume from the browser, gives the browser to the worker (which closes it
+/// before the writes), and opens the volume again in the same folder after the change.
+void ExploreFilesPage::start_volume_change(VolumeChange change, const std::string& what) {
+    if (state_ != State::ready || !can_change_files()) {
+        return;
+    }
+    const bool usb = image_.empty();
+    change_.reset();
+    restore_folder_ = folder_;
+    const int partition = browser_->info().partition;
+    const u64 offset = browser_->volume_offset();
+    const u64 bytes = browser_->volume_bytes();
+    const std::filesystem::path image = image_;
+    const std::string drive = drive_;
+    std::shared_ptr<ImageBrowser> browser(std::move(browser_));
+    set_state(State::changing);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Writing");
+    const std::string job = what + " · " + (usb ? drive : path_to_utf8(image.filename()));
+    shell_.set_job(job, "Writing", 0.0f);
+    change.progress = worker_progress(State::changing, job, "Writing");
+    change.cancel = &cancel_;
+    run_worker(
+        [this, browser, change = std::move(change), usb, image, drive, partition, offset, bytes, what]() mutable {
+            browser.reset();  // The read handle closes before the drive opens for writes.
+            Result<VolumeChangeReport> result = VolumeChangeReport{};
+            {
+                auto opened = open_for_write(usb, image, drive);
+                result = opened.ok() ? apply_volume_change(*opened.value(), offset, bytes, change)
+                                     : Result<VolumeChangeReport>(opened.error());
+            }  // The drive closes before the volume opens again.
+            post_([this, result = std::move(result), usb, image, drive, partition, what]() mutable {
+                apply_change(std::move(result), what);
+                reopen_after_write(usb, image, drive, partition);
+            });
+        });
 }
 
 /// Asks the worker to stop.
@@ -1590,17 +1817,16 @@ void ExploreFilesPage::update_rows() {
 /// Enables the controls of the state.
 void ExploreFilesPage::set_state(State state) {
     state_ = state;
-    const bool busy = state == State::opening || state == State::extracting || state == State::scanning ||
-                      state == State::previewing || state == State::erasing;
+    const bool working = busy();
     const bool ready = state == State::ready && browser_ != nullptr;
-    image_field_->set_enabled(!busy);
-    browse_button_->set_enabled(!busy);
-    open_button_->set_enabled(!busy);
-    password_field_->set_enabled(!busy);
-    unlock_button_->set_enabled(!busy);
-    drive_list_->set_enabled(!busy && !drives_.empty());
-    refresh_button_->set_enabled(!busy);
-    open_disc_button_->set_enabled(!busy && !drives_.empty());
+    image_field_->set_enabled(!working);
+    browse_button_->set_enabled(!working);
+    open_button_->set_enabled(!working);
+    password_field_->set_enabled(!working);
+    unlock_button_->set_enabled(!working);
+    drive_list_->set_enabled(!working && !drives_.empty());
+    refresh_button_->set_enabled(!working);
+    open_disc_button_->set_enabled(!working && !drives_.empty());
     up_button_->set_enabled(ready && !recovering_ && folder_ != "/");
     preview_button_->set_enabled(ready);
     recover_button_->set_enabled(ready);
@@ -1608,14 +1834,16 @@ void ExploreFilesPage::set_state(State state) {
     files_button_->set_enabled(ready);
     list_button_->set_enabled(ready && !recovering_);
     erase_button_->set_enabled(ready && can_secure_erase());
-    back_button_->set_enabled(!busy && !parents_.empty());
+    change_button_->set_enabled(ready && can_change_files());
+    back_button_->set_enabled(!working && !parents_.empty());
     table_->set_enabled(ready);
-    destination_field_->set_enabled(!busy);
-    destination_button_->set_enabled(!busy);
+    destination_field_->set_enabled(!working);
+    destination_button_->set_enabled(!working);
     const bool can_extract = ready && !destination_field_->text().empty();
     extract_selected_button_->set_enabled(can_extract);
     extract_all_button_->set_enabled(can_extract);
-    cancel_button_->set_enabled(state == State::extracting || state == State::scanning || state == State::erasing);
+    cancel_button_->set_enabled(state == State::extracting || state == State::scanning || state == State::erasing ||
+                                state == State::changing);
     relayout();
 }
 

@@ -47,6 +47,7 @@
 #include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
+#include <deckcast/dub/volume_change.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/file_drive.hpp>
 #include <deckcast/net/http.hpp>
@@ -2667,6 +2668,93 @@ int run_wipe(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Runs the volume command: finds the volume with the image browser (the partition of --partition), closes the
+/// browser, asks before a delete (unless --yes), and applies the change (deckcast/dub/volume_change.hpp).
+int run_volume(const dub::cli::Options& o) {
+    const auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return 1;
+    };
+    auto editor = dub::PartitionEditor::open_target(o.volume_target, dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& drive = editor.value().drive();
+    dc::u64 offset = 0;
+    dc::u64 bytes = 0;
+    {
+        dub::BrowseOptions options;
+        options.partition = o.browse.partition;
+        auto browser = dub::open_disk_browser(
+            std::make_unique<dc::fs::RawDriveSource>(std::make_unique<dc::fs::BorrowedDrive>(drive)), options);
+        if (!browser.ok()) {
+            return fail_with(browser.error());
+        }
+        if (!browser.value()->can_write()) {
+            note(
+                "deckcast-dub-cli: Dub changes files only on FAT, exFAT and NTFS of a USB drive, a memory card or a "
+                "raw disk image");
+            return 1;
+        }
+        offset = browser.value()->volume_offset();
+        bytes = browser.value()->volume_bytes();
+    }  // The browser closes before the writes.
+    const auto& act = o.volume_action;
+    dub::VolumeChange change;
+    if (act == "add") {
+        std::vector<std::filesystem::path> sources;
+        for (const auto& a : o.volume_args) {
+            sources.push_back(dc::path_from_utf8(a));
+        }
+        change = dub::volume_add(std::move(sources), o.volume_to, o.volume_replace);
+        if (!o.quiet) {
+            change.progress = [](f64 p) { std::fprintf(stderr, "\rCopying: %3.0f%%", p * 100.0); };
+        }
+    } else if (act == "mkdir") {
+        change.kind = dub::VolumeChangeKind::make_folder;
+        change.paths = o.volume_args;
+    } else if (act == "rename") {
+        change.kind = dub::VolumeChangeKind::rename;
+        change.paths = {o.volume_args[0]};
+        change.new_name = o.volume_args[1];
+    } else {
+        change.kind = dub::VolumeChangeKind::remove;
+        change.paths = o.volume_args;
+        const dc::usize n = o.volume_args.size();
+        const std::string question =
+            "Dub deletes " + std::to_string(n) + (n == 1 ? " file or folder" : " files and folders") + " on " +
+            o.volume_target +
+            ", with all files in the folders. The data stays in the free space until other files use it ('wipe' "
+            "writes over it).";
+        if (!confirm_partition_change(o, question)) {
+            return 1;
+        }
+    }
+    auto report = dub::apply_volume_change(drive, offset, bytes, change);
+    if (change.progress) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        return fail_with(report.error());
+    }
+    const auto& r = report.value();
+    /// Gives a count with its noun, for example "1 file" or "3 files".
+    const auto count = [](dc::u64 n, const char* noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); };
+    if (act == "add") {
+        std::printf("Added %s and %s (%s).\n", count(r.files, "file").c_str(), count(r.folders, "folder").c_str(),
+                    dub::format_size(r.bytes).c_str());
+    } else if (act == "mkdir") {
+        std::printf("Made %s.\n", count(r.folders, "folder").c_str());
+    } else if (act == "rename") {
+        std::printf("Renamed %s to %s.\n", o.volume_args[0].c_str(), o.volume_args[1].c_str());
+    } else {
+        std::printf("Deleted %s.\n",
+                    (std::to_string(r.files) + (r.files == 1 ? " file or folder" : " files and folders")).c_str());
+    }
+    std::printf("%s free on the %s volume.\n", dub::format_size(r.free_bytes).c_str(), r.file_system.c_str());
+    return 0;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2849,6 +2937,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::floppy: return run_floppy(options.value());
         case dub::cli::Command::partition: return run_partition(options.value());
         case dub::cli::Command::wipe: return run_wipe(options.value());
+        case dub::cli::Command::volume: return run_volume(options.value());
         case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());

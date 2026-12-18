@@ -746,6 +746,75 @@ TEST(ExploreFilesPage, SecurelyErasesAFileOfAUsbDrive) {
     EXPECT_EQ(page.file_model().row_count(), 0U);
 }
 
+/// Changes the files of the demo USB stick: the Change menu adds a file and a folder, makes a folder, renames and
+/// deletes. After each change the page opens the drive again in the same folder.
+TEST(ExploreFilesPage, ChangesTheFilesOfAUsbDrive) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.can_change_files());
+    auto items = page.change_menu_items();
+    ASSERT_EQ(items.size(), 5U);
+    EXPECT_TRUE(items[0].enabled);
+    EXPECT_FALSE(items[3].enabled);  // Rename needs one selected row.
+    EXPECT_FALSE(items[4].enabled);  // Delete needs a selection.
+
+    std::ofstream(f.dir.path() / "song.txt") << "la la la";
+    std::filesystem::create_directories(f.dir.path() / "Album");
+    std::ofstream(f.dir.path() / "Album" / "track.txt") << "one two";
+    page.start_volume_change(volume_add({f.dir.path() / "song.txt", f.dir.path() / "Album"}, "/"), "Added");
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::changing);
+    f.finish(page);  // The change, which then opens the drive again.
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.last_change().has_value());
+    EXPECT_EQ(page.last_change()->files, 2U);
+    EXPECT_EQ(page.last_change()->folders, 1U);
+    EXPECT_EQ(page.last_change()->file_system, "FAT32");
+    EXPECT_NE(page.notice_text().find("Added"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 3U);
+
+    page.open_folder("/Album");
+    f.finish(page);
+    VolumeChange folder;
+    folder.kind = VolumeChangeKind::make_folder;
+    folder.paths = {"/Album/Live"};
+    page.start_volume_change(folder, "Folder made");
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.folder(), "/Album");
+    EXPECT_EQ(page.file_model().row_count(), 2U);
+
+    page.select_rows({1});
+    EXPECT_EQ(page.selected_paths(), std::vector<std::string>{"/Album/track.txt"});
+    EXPECT_TRUE(page.change_menu_items()[3].enabled);
+    VolumeChange rename;
+    rename.kind = VolumeChangeKind::rename;
+    rename.paths = page.selected_paths();
+    rename.new_name = "Track One.txt";
+    page.start_volume_change(rename, "Renamed");
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_EQ(page.entries().size(), 2U);
+    EXPECT_EQ(page.entries()[1].name, "Track One.txt");
+
+    page.go_up();
+    f.finish(page);
+    VolumeChange remove;
+    remove.kind = VolumeChangeKind::remove;
+    remove.paths = {"/Album", "/song.txt"};
+    page.start_volume_change(remove, "Deleted");
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.last_change()->files, 2U);
+    EXPECT_EQ(page.file_model().row_count(), 1U);
+}
+
 /// Writes over the free space of a partition of a plain disk image: the file stays. A VHD cannot be erased in place.
 TEST(ExploreFilesPage, WritesOverTheFreeSpaceOfADiskImage) {
     Fixture f;

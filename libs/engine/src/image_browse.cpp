@@ -827,6 +827,12 @@ u64 ImageBrowser::volume_offset() const noexcept {
     return 0;
 }
 
+/// The blocks of the open partition, or of the whole source.
+u64 ImageBrowser::volume_bytes() const noexcept {
+    const fs::BlockSource* own = part_ ? part_.get() : source_.get();
+    return own == nullptr ? 0 : own->block_count() * own->block_size();
+}
+
 /// Lets the file system make the plan, and moves it to the disk.
 Result<fs::ErasePlan> ImageBrowser::plan_erase(const std::vector<std::string>& paths) {
     if (!can_erase()) {

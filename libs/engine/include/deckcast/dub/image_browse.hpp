@@ -236,6 +236,11 @@ public:
     [[nodiscard]] bool can_erase() const noexcept;
     /// Gives the byte offset of the open volume on its disk: the start of its partition, or 0.
     [[nodiscard]] u64 volume_offset() const noexcept;
+    /// Gives the size of the open volume in bytes: the size of its partition, or the size of the disk.
+    [[nodiscard]] u64 volume_bytes() const noexcept;
+    /// Tells if the volume writer (deckcast/dub/volume_change.hpp) can change the files of the open volume. The
+    /// conditions are the same as for can_erase().
+    [[nodiscard]] bool can_write() const noexcept { return can_erase(); }
     /// Plans the secure erase of files and folders of the open volume (dc::fs::Volume::erase_plan()), at byte offsets
     /// of the whole disk. It fails with unsupported when can_erase() is false.
     [[nodiscard]] Result<fs::ErasePlan> plan_erase(const std::vector<std::string>& paths);

@@ -15,5 +15,6 @@
 | [mp3-discs.md](mp3-discs.md) | Discs for MP3 players: the rules, the preset, the play numbers and the warnings |
 | [partitions.md](partitions.md) | The partition editor: table types, changes, erase, format and the forensic report |
 | [secure-file-erase.md](secure-file-erase.md) | Secure erase of files, deleted files and free space on FAT, exFAT and NTFS |
+| [usb-file-changes.md](usb-file-changes.md) | Add, rename and delete files and folders on FAT, exFAT and NTFS of a USB drive |
 | [cli.md](cli.md) | The command-line program, and how to test a real drive |
 | [roadmap.md](roadmap.md) | The milestones and what each one contains |
