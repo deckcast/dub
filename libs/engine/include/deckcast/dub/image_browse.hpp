@@ -261,11 +261,14 @@ private:
                                                                                     const BrowseOptions& options);
 
     /// Opens a floppy disk image that is not a plain file of sectors: an HFE file, a KryoFlux dump, an SCP file, a
-    /// PC-98 image (D88, FDI or HDM) or an Atari ST MSA file (decoded to their sectors), a Commodore 1541 image (D64)
-    /// or a CP/M disk image. It gives not_found when the file is none of these.
+    /// PC-98 image (D88, FDI or HDM), an Atari ST MSA file or a GKH image (decoded to their sectors), an Ensoniq EFE
+    /// file, a Commodore 1541 image (D64) or a CP/M disk image. It gives not_found when the file is none of these.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_floppy_browser(const std::filesystem::path& image,
                                                                                    const BrowseOptions& options);
 
+    /// Opens an EFE file (the Giebler image of one Ensoniq file) of an instrument as a folder of WAV files. It gives
+    /// not_found for a file without an EFE header and unsupported for an EFE file of another type.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_efe_browser(const std::filesystem::path& image);
     /// Opens a CP/M disk image (see open_floppy_browser()). It gives not_found when the file is not one.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_cpm_browser(const std::filesystem::path& image);
     /// Opens an Apple II disk image (DOS 3.3 or ProDOS). It gives not_found for a file that is not one.
