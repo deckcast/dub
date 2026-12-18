@@ -80,11 +80,12 @@ public:
     void open_partition(int number);
     /// Opens the image of the image field again with the password.
     void unlock(const std::string& password);
-    /// Opens the disc in a drive on the worker thread, then shows its root folder.
+    /// Opens the disc in a drive (CD, DVD or BD), or a USB drive or memory card of DiscSource::usb_drives(), on the
+    /// worker thread, then shows its root folder.
     void open_disc(const std::string& drive);
-    /// Lists the drives of the source again.
+    /// Lists the drives of the source again: the CD, DVD and BD drives, then the USB drives and memory cards.
     void refresh_drives();
-    /// Gives the drive of the drive list, or an empty text when the list has no drive.
+    /// Gives the device of the drive list, or an empty text when the list has no drive.
     [[nodiscard]] std::string selected_drive() const;
     /// Shows a folder of the open image, for example "/PHOTOS".
     void open_folder(const std::string& path);
@@ -187,8 +188,11 @@ private:
 
     /// Opens an image as open_image() does, but keeps the archives and images that hold it.
     void open_path(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
-    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it.
-    void open_disc_path(const std::string& drive);
+    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it. On a USB drive, the
+    /// partition selects the partition to open.
+    void open_disc_path(const std::string& drive, std::optional<int> partition = {});
+    /// Tells if a device is a USB drive or a memory card of the drive list, not a CD, DVD or BD drive.
+    [[nodiscard]] bool removable_device(const std::string& device) const;
     /// Extracts a file of the open image to a temporary folder on the worker thread and opens it.
     void open_inner(const std::string& path);
     /// Forgets the archives and images that hold the one on the screen and removes their temporary files.
@@ -241,7 +245,13 @@ private:
     State state_{State::empty};
     std::filesystem::path image_;
     std::string drive_;
-    std::vector<std::string> drives_;
+    /// One line of the drive list.
+    struct DriveChoice {
+        std::string device;     ///< The device name for the source.
+        std::string label;      ///< The text of the line.
+        bool removable{false};  ///< A USB drive or a memory card, not a CD, DVD or BD drive.
+    };
+    std::vector<DriveChoice> drives_;
     std::unique_ptr<ImageBrowser> browser_;
     std::string password_;                     // The password that opened the image, for another partition.
     bool partition_open_{false};               // The open job is for another partition of the same disk.

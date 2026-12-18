@@ -149,10 +149,10 @@ std::string describe_browse(const BrowseInfo& info) {
         }
         return text;
     }
-    std::string text = info.disc ? "Disc" : fs::to_string(info.format);
+    std::string text = info.removable ? "USB drive" : info.disc ? "Disc" : fs::to_string(info.format);
     if (info.partition != 0) {
         text += " · partition " + std::to_string(info.partition) + " of " + std::to_string(info.partitions.size());
-    } else {
+    } else if (!info.removable) {
         text += " · session " + std::to_string(info.session) + " of " + std::to_string(info.sessions);
     }
     text += " · ";
@@ -255,14 +255,16 @@ void ExploreFilesPage::build() {
 
     auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     drive_row.set_align(ui::Align::center);
-    drive_row.emplace<ui::Label>("Or the disc in", ui::TextRole::caption);
-    drive_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
-    drive_list_->set_fixed_size({260, 0});
+    drive_row.emplace<ui::Label>("Or the drive", ui::TextRole::caption);
+    drive_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"No drive"});
+    drive_list_->set_fixed_size({420, 0});
     refresh_button_ = &drive_row.emplace<ui::Button>("Refresh");
     refresh_button_->set_tooltip("List the drives again");
     refresh_button_->on_click([this] { refresh_drives(); });
-    open_disc_button_ = &drive_row.emplace<ui::Button>("Open disc");
-    open_disc_button_->set_tooltip("Show the files of the CD, DVD or BD in the drive");
+    open_disc_button_ = &drive_row.emplace<ui::Button>("Open drive");
+    open_disc_button_->set_tooltip(
+        "Show the files of the CD, DVD or BD in the drive, or of the USB drive or memory card. A USB drive stays "
+        "mounted: Dub only reads it");
     open_disc_button_->on_click([this] {
         if (const auto drive = selected_drive(); !drive.empty()) {
             open_disc(drive);
@@ -424,9 +426,14 @@ void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string
     });
 }
 
-/// Opens the image of the field again with the same password and another partition.
+/// Opens the USB drive, or the image of the field, again with the same password and another partition.
 void ExploreFilesPage::open_partition(int number) {
-    if (!image_field_->text().empty() && (!browser_ || browser_->info().partition != number)) {
+    if (browser_ && browser_->info().partition == number) {
+        return;
+    }
+    if (image_.empty() && removable_device(drive_)) {
+        open_disc_path(drive_, number);
+    } else if (!image_field_->text().empty()) {
         open_path(path_from_utf8(image_field_->text()), password_, number);
     }
 }
@@ -494,36 +501,61 @@ void ExploreFilesPage::open_disc(const std::string& drive) {
     open_disc_path(drive);
 }
 
-/// Opens the disc on the worker thread, as open_path() does for an image.
-void ExploreFilesPage::open_disc_path(const std::string& drive) {
+/// Opens the disc or the USB drive on the worker thread, as open_path() does for an image.
+void ExploreFilesPage::open_disc_path(const std::string& drive, std::optional<int> partition) {
     if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
         state_ == State::previewing) {
         return;
     }
-    partition_open_ = false;
+    const bool usb = removable_device(drive);
+    partition_open_ = partition.has_value();
     password_.clear();
     browser_.reset();
     entries_.clear();
     update_rows();
     set_state(State::opening);
-    show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
-    run_worker([this, drive] {
-        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(source_.browse_disc(drive, {}));
+    if (usb) {
+        show_notice(ui::NoticeKind::info, "Reading the drive", "The partition table and the file system");
+    } else {
+        show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
+    }
+    run_worker([this, drive, usb, partition] {
+        BrowseOptions options;
+        options.partition = partition;
+        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(
+            usb ? source_.browse_usb(drive, options) : source_.browse_disc(drive, options));
         post_([this, drive, browser] { apply_open({}, drive, std::move(*browser)); });
     });
 }
 
-/// Fills the drive list from the source.
+/// Fills the drive list from the source: the CD, DVD and BD drives, then the USB drives and memory cards.
 void ExploreFilesPage::refresh_drives() {
-    drives_ = source_.drives();
-    drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
+    drives_.clear();
+    for (auto& drive : source_.drives()) {
+        drives_.push_back({drive, drive, false});
+    }
+    for (const auto& usb : source_.usb_drives()) {
+        drives_.push_back({usb.device, describe_removable_drive(usb), true});
+    }
+    std::vector<std::string> labels;
+    labels.reserve(drives_.size());
+    for (const auto& d : drives_) {
+        labels.push_back(d.label);
+    }
+    drive_list_->set_options(labels.empty() ? std::vector<std::string>{"No drive"} : std::move(labels));
     set_state(state_);
 }
 
-/// Gives the drive of the list, or an empty text when the list has no drive.
+/// Gives the device of the list, or an empty text when the list has no drive.
 std::string ExploreFilesPage::selected_drive() const {
     const auto i = drive_list_->selected();
-    return i < drives_.size() ? drives_[i] : std::string{};
+    return i < drives_.size() ? drives_[i].device : std::string{};
+}
+
+/// Looks for the device in the drive list.
+bool ExploreFilesPage::removable_device(const std::string& device) const {
+    return std::any_of(drives_.begin(), drives_.end(),
+                       [&](const DriveChoice& d) { return d.removable && d.device == device; });
 }
 
 /// Gives the file name of the image, or the label (else the drive) of the disc.
@@ -557,8 +589,12 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         update_partitions();
         set_state(State::empty);
         const auto code = browser.error().code;
+        const bool usb = disc && removable_device(drive);
         const char* title =
-            code == ErrorCode::not_found     ? (disc ? "The disc has no data track" : "The image has no data track")
+            usb                              ? (code == ErrorCode::not_found     ? "The drive has no such partition"
+                                                : code == ErrorCode::unsupported ? "Dub cannot read the file system of this drive"
+                                                                                 : "The drive could not be read")
+            : code == ErrorCode::not_found   ? (disc ? "The disc has no data track" : "The image has no data track")
             : code == ErrorCode::unsupported ? (disc ? "Dub cannot read the file system of this disc"
                                                      : "Dub cannot read the file system of this image")
                                              : (disc ? "The disc could not be read" : "The image could not be opened");

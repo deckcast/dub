@@ -679,5 +679,36 @@ TEST(ExploreFilesPage, OpensTheDiscInADrive) {
     EXPECT_EQ(test::read_file(f.dir.path() / "out" / "EXPLORE" / "readme.txt").size(), 3U);
 }
 
+/// Lists the demo USB drives after the CD drive, and opens the files of the demo USB stick for reads only.
+TEST(ExploreFilesPage, OpensAUsbDrive) {
+    Fixture f;
+    f.settings.output_dir = f.dir.path() / "out";
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(describe_browse(*page.info()), "USB drive · partition 1 of 1 · FAT32 · DEMO STICK");
+    ASSERT_EQ(page.info()->partitions.size(), 1U);
+    EXPECT_EQ(page.info()->partition_scheme, "MBR");
+    EXPECT_EQ(page.file_model().row_count(), 1U);
+    page.start_extract_all();
+    f.finish(page);
+    ASSERT_TRUE(page.last_report().has_value());
+    EXPECT_EQ(test::read_file(page.destination() / "README.TXT").size(), 45U);
+}
+
+/// Says that the demo memory card has no file system: it has no partition table and no volume.
+TEST(ExploreFilesPage, SaysWhenAUsbDriveHasNoFileSystem) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-2");
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
+    EXPECT_NE(page.notice_text().find("Dub cannot read the file system of this drive"), std::string::npos)
+        << page.notice_text();
+}
+
 }  // namespace
 }  // namespace dc::dub::app

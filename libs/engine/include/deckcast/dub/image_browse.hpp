@@ -103,6 +103,7 @@ struct BrowseInfo {
     bool has_iso{false};                                      ///< The volume has ISO 9660.
     bool has_hfs{false};                                      ///< The volume has HFS or HFS+.
     bool disc{false};                         ///< The file system is on a disc in a drive, not in an image file.
+    bool removable{false};                    ///< The file system is on a USB drive or a memory card.
     std::string partition_scheme;             ///< "MBR", "GPT" or "Apple partition map" on a hard disk, else empty.
     int partition{0};                         ///< The open partition (BrowsePartition::number), or 0 for none.
     std::vector<BrowsePartition> partitions;  ///< The partitions of a hard disk image, in the order of the table.
@@ -240,6 +241,9 @@ private:
     /// Lets open_drive_browser() fill the browser.
     friend Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                                     const BrowseOptions& options);
+    /// Lets open_disk_browser() fill the browser.
+    friend Result<std::unique_ptr<ImageBrowser>> open_disk_browser(std::unique_ptr<fs::BlockSource> disk,
+                                                                   const BrowseOptions& options);
     /// Makes an empty browser; the open functions fill it.
     ImageBrowser();
 
@@ -319,6 +323,15 @@ private:
 /// a session other than the last when the drive gives no full TOC.
 [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                                        const BrowseOptions& options = {});
+
+/// Opens the file system of a whole disk, for example a USB drive or a memory card through fs::RawDriveSource. It
+/// reads the partition table (MBR, GPT or Apple) and opens the partition of the options, or the first partition with
+/// a file system that the browser reads. A disk with no table is one volume ("superfloppy"). The browser keeps the
+/// disk and sets BrowseInfo::removable. It fails with invalid_argument for an empty disk, with not_found for a
+/// partition that the table does not have, and with unsupported when no partition has a file system that the
+/// browser reads.
+[[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_disk_browser(std::unique_ptr<fs::BlockSource> disk,
+                                                                      const BrowseOptions& options = {});
 
 /// Gives a name of an image that is safe as one part of a path on this system: "." and ".." and an empty name become
 /// "_", and the characters "/", "\\", ":", "*", "?", "\"", "<", ">", "|" and the control characters become "_". An

@@ -10,6 +10,8 @@
 #include <deckcast/dub/cover_art.hpp>
 #include <deckcast/dub/demo_disc.hpp>
 #include <deckcast/dub/version.hpp>
+#include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/net/musicbrainz.hpp>
 #include <deckcast/ui/image.hpp>
@@ -25,6 +27,7 @@
 #include <iterator>
 #include <mutex>
 #include <span>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -342,6 +345,15 @@ public:
 
     /// Lists the removable drives of the system.
     std::vector<fs::RemovableDrive> usb_drives() override { return fs::list_removable_drives(); }
+
+    /// Opens the drive for reads only and opens the file system of its disk. The browser keeps the drive.
+    Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device, const BrowseOptions& options) override {
+        auto opened = fs::open_removable_drive(device, fs::DriveAccess::read_only);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        return open_disk_browser(std::make_unique<fs::RawDriveSource>(std::move(opened.value())), options);
+    }
 
     /// Opens the drives and writes the image.
     Result<UsbWriteResult> write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
@@ -936,6 +948,23 @@ public:
         return write_usb_image(image, targets, settings, progress, cancel);
     }
 
+    /// Opens the file system of a demo drive. A drive that was never written gets an MBR and a FAT32 volume with one
+    /// file first, so that the demo shows a drive as it comes from a shop.
+    Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device, const BrowseOptions& options) override {
+        const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
+        if (index == kDemoUsbSizes.size()) {
+            return fail(ErrorCode::not_found, "There is no demo drive " + device);
+        }
+        if (!usb_[index]) {
+            usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
+            if (auto formatted = format_demo_drive(*usb_[index]); !formatted.ok()) {
+                return formatted.error();
+            }
+        }
+        return open_disk_browser(std::make_unique<fs::RawDriveSource>(std::make_unique<BorrowedDrive>(*usb_[index])),
+                                 options);
+    }
+
     /// Reads a demo drive in memory into the image. A drive that was never written is zeros.
     Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
                                       DriveImageFormat format, bool verify, const std::function<void(f64)>& progress,
@@ -951,6 +980,62 @@ public:
     }
 
 private:
+    /// A drive that reads and writes another drive, which must live longer. It lets a browser use a demo drive that
+    /// the source keeps.
+    class BorrowedDrive final : public fs::RawDrive {
+    public:
+        /// Keeps the other drive.
+        explicit BorrowedDrive(fs::RawDrive& drive) noexcept : drive_(drive) {}
+        /// Gives the size of the other drive.
+        [[nodiscard]] u64 size() const noexcept override { return drive_.size(); }
+        /// Gives the sector size of the other drive.
+        [[nodiscard]] u32 sector_size() const noexcept override { return drive_.sector_size(); }
+        /// Writes the other drive.
+        Result<void> write(u64 offset, std::span<const u8> data) override { return drive_.write(offset, data); }
+        /// Reads the other drive.
+        Result<void> read(u64 offset, std::span<u8> data) override { return drive_.read(offset, data); }
+        /// Flushes the other drive.
+        Result<void> flush() override { return drive_.flush(); }
+
+    private:
+        fs::RawDrive& drive_;
+    };
+
+    /// Puts an MBR with one FAT32 partition from sector 2048 on a demo drive, with the file README.TXT. A drive that
+    /// is too small for FAT32 (the 8 MiB demo card) stays empty, as a card with no format.
+    static Result<void> format_demo_drive(fs::RawDrive& drive) {
+        constexpr u32 first = 2048;
+        const u64 bytes = drive.size() - u64{first} * drive.sector_size();
+        if (!fs::plan_fat32(bytes, drive.sector_size()).ok()) {
+            return {};
+        }
+        const std::array<fs::MbrPartition, 1> parts{
+            fs::MbrPartition{0x0C, false, first, static_cast<u32>(bytes / drive.sector_size())}};
+        auto mbr = fs::make_mbr(parts, fs::no_bios_boot_code(), 0x44434153);
+        if (!mbr.ok()) {
+            return mbr.error();
+        }
+        if (auto written = drive.write(0, mbr.value()); !written.ok()) {
+            return written;
+        }
+        static constexpr std::string_view kReadme = "This is the demo USB drive of DeckCast Dub.\r\n";
+        fs::FatNode readme;
+        readme.path = "README.TXT";
+        readme.size = kReadme.size();
+        readme.read = [](u64 offset, std::span<u8> out) -> Result<void> {
+            std::copy_n(kReadme.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+            return {};
+        };
+        fs::Fat32Options options;
+        options.label = "DEMO STICK";
+        options.hidden_sectors = first;
+        auto volume = fs::write_fat32(drive, u64{first} * drive.sector_size(), bytes, {readme}, options);
+        if (!volume.ok()) {
+            return volume.error();
+        }
+        return {};
+    }
+
     /// The sizes of the demo USB drives.
     static constexpr std::array<u64, 2> kDemoUsbSizes{u64{64} << 20, u64{8} << 20};
 

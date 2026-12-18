@@ -1510,6 +1510,26 @@ Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::Bl
     return browser;
 }
 
+/// Keeps the disk and opens a partition of it, or the volume of the whole disk.
+Result<std::unique_ptr<ImageBrowser>> open_disk_browser(std::unique_ptr<fs::BlockSource> disk,
+                                                        const BrowseOptions& options) {
+    if (!disk || disk->block_count() == 0) {
+        return fail(ErrorCode::invalid_argument, "The drive has no medium");
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.removable = true;
+    browser->info_.blocks = disk->block_count();
+    browser->session_starts_.push_back(0);
+    browser->source_ = std::move(disk);
+    const Error why{ErrorCode::unsupported,
+                    "The drive has no partition table and no file system that Dub reads (FAT, NTFS, exFAT, HFS or "
+                    "HFS+)"};
+    if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
+        return opened.error();
+    }
+    return browser;
+}
+
 /// Finds the data track in the TOC (full TOC first, then the session information) and opens it.
 Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                          const BrowseOptions& options) {
