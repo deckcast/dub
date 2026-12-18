@@ -217,5 +217,51 @@ TEST(PartitionPage, ReadsAnImageFile) {
     EXPECT_EQ(page.report()->disk_bytes, 4 * kMiB);
 }
 
+/// Copies the FAT32 partition of the demo stick into free space with Copy and Paste, erases the copy, then queues
+/// a secure erase of the drive.
+TEST(PartitionPage, CopiesAndErasesPartitions) {
+    Fixture f;
+    PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
+    page.choose_drive("demo-usb-1");
+    page.start_report();
+    f.settle(page);
+    ASSERT_TRUE(page.layout().has_value()) << page.notice_text();
+    EXPECT_EQ(page.paste_partition().error().code, ErrorCode::conflict);
+    ASSERT_TRUE(page.resize_partition(1, "16M").ok());
+    ASSERT_TRUE(page.copy_partition(1).ok());
+    EXPECT_EQ(page.copied_partition(), 1U);
+    EXPECT_EQ(page.paste_partition().error().code, ErrorCode::conflict);  // A partition is selected.
+    ASSERT_TRUE(page.select_free_space());
+    auto copy = page.paste_partition();
+    ASSERT_TRUE(copy.ok()) << copy.error().message;
+    bool shown = false;
+    for (usize r = 0; r < page.partitions_model().row_count(); ++r) {
+        shown = shown || (cell(page, r, PartitionPage::col_partition) == "#" + std::to_string(copy.value()) &&
+                          cell(page, r, PartitionPage::col_file_system) == "FAT32");
+    }
+    EXPECT_TRUE(shown);
+
+    page.start_apply();
+    f.settle(page);
+    ASSERT_TRUE(page.layout().has_value()) << page.notice_text();
+    ASSERT_EQ(page.layout()->entries().size(), 2U);
+    EXPECT_EQ(page.report()->partitions[1].volume->file_system, "FAT32");
+    EXPECT_EQ(page.report()->partitions[1].volume->label, "DEMO STICK");
+    EXPECT_FALSE(page.copied_partition().has_value());
+
+    ASSERT_TRUE(page.erase_partition(copy.value(), EraseMode::signatures).ok());
+    page.select_partition(copy.value());
+    EXPECT_NE(page.partition_information(copy.value()).find("File system: Erased"), std::string::npos);
+    ASSERT_TRUE(page.erase_drive(EraseMode::zeros).ok());
+    EXPECT_FALSE(page.layout().has_value());
+    EXPECT_NE(page.plan().operations().back().text.find("Secure erase the whole drive"), std::string::npos);
+    ASSERT_TRUE(page.undo());
+    ASSERT_TRUE(page.layout().has_value());
+    page.start_apply();
+    f.settle(page);
+    ASSERT_TRUE(page.report().has_value());
+    EXPECT_FALSE(page.report()->partitions[1].volume.has_value());
+}
+
 }  // namespace
 }  // namespace dc::dub::app

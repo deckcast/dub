@@ -2314,8 +2314,8 @@ dc::u32 partition_number(const std::string& text) {
     return ec == std::errc{} && end == text.data() + text.size() ? n : 0;
 }
 
-/// Runs the partition command: kinds, report and show read; new, add, delete, resize, move, name, boot and format
-/// change the drive or the image (after a question, unless --yes) through a dc::dub::PartitionPlan.
+/// Runs the partition command: kinds, report and show read; new, add, delete, resize, move, copy, name, boot, format
+/// and erase change the drive or the image (after a question, unless --yes) through a dc::dub::PartitionPlan.
 int run_partition(const dub::cli::Options& o) {
     const auto& act = o.partition_action;
     const auto& args = o.partition_args;
@@ -2374,7 +2374,7 @@ int run_partition(const dub::cli::Options& o) {
     std::optional<dc::fs::PartitionLayout> disk;
     if (auto read = ed.layout(); read.ok()) {
         disk = std::move(read).value();
-    } else if (act != "new") {
+    } else if (act != "new" && !(act == "erase" && args[0] == "all")) {
         return fail_with(read.error());
     }
     if (act == "show") {
@@ -2388,7 +2388,8 @@ int run_partition(const dub::cli::Options& o) {
     std::string warning;
     const dc::u32 number = act == "new" || act == "add" ? 0 : partition_number(args[0]);
     const dc::fs::LayoutEntry* entry = disk && number != 0 ? disk->find(number) : nullptr;
-    if (act != "new" && act != "add" && entry == nullptr) {
+    const bool whole_drive = act == "erase" && args[0] == "all";
+    if (act != "new" && act != "add" && !whole_drive && entry == nullptr) {
         note("deckcast-dub-cli: there is no partition " + args[0]);
         return 1;
     }
@@ -2430,6 +2431,28 @@ int run_partition(const dub::cli::Options& o) {
                                          : dub::PartitionOp::move(number, entry->first, value.value()));
         warning = act == "move" ? " Dub copies the data of the partition to its new place."
                                 : " The file system in it does not change.";
+    } else if (act == "copy") {
+        dc::u64 first = 0;
+        if (args.size() > 1) {
+            auto value = dub::parse_partition_size(args[1], sector);
+            if (!value.ok() || value.value() == 0) {
+                note("deckcast-dub-cli: copy needs a first sector, for example 64M or 131072s");
+                return 1;
+            }
+            first = value.value();
+        }
+        pushed = plan.push(dub::PartitionOp::copy(number, first));
+        warning = " Dub copies the data of the partition to the new partition.";
+    } else if (act == "erase") {
+        auto mode = dub::parse_erase_mode(args.size() > 1 ? args[1] : "quick");
+        if (!mode.ok()) {
+            return fail_with(mode.error());
+        }
+        pushed = plan.push(dub::PartitionOp::erase(whole_drive ? 0 : number, mode.value()));
+        warning = mode.value() == dub::EraseMode::signatures
+                      ? " The data in the middle stays, and tools can find files in it."
+                      : " The data cannot be recovered. On flash memory, the controller can keep old copies of "
+                        "sectors.";
     } else if (act == "name" || act == "boot") {
         auto fields = *entry;
         if (act == "name") {
@@ -2456,12 +2479,14 @@ int run_partition(const dub::cli::Options& o) {
         return fail_with(pushed.error());
     }
     const std::string question = "Dub does this on " + o.partition_target + ": " + plan.operations().front().text +
-                                 "." + warning + " The new table:\n" + dub::partition_layout_text(*plan.preview());
+                                 "." + warning +
+                                 (plan.preview() ? " The new table:\n" + dub::partition_layout_text(*plan.preview())
+                                                 : std::string(" The drive then has no partition table."));
     if (!(act == "new" && !o.partition_create.empty()) && !confirm_partition_change(o, question)) {
         return 1;
     }
     std::function<void(f64)> progress;
-    if (!o.quiet && (act == "format" || act == "move")) {
+    if (!o.quiet && (act == "format" || act == "move" || act == "copy" || act == "erase")) {
         progress = [](f64 p) { std::fprintf(stderr, "\rWorking: %3.0f%%", p * 100.0); };
     }
     auto applied = plan.apply(ed, progress);
@@ -2471,7 +2496,11 @@ int run_partition(const dub::cli::Options& o) {
     if (!applied.ok()) {
         return fail_with(applied.error());
     }
-    std::printf("%s", dub::partition_layout_text(*plan.preview()).c_str());
+    if (plan.preview()) {
+        std::printf("%s", dub::partition_layout_text(*plan.preview()).c_str());
+    } else {
+        std::printf("The drive is erased. It has no partition table.\n");
+    }
     return 0;
 }
 

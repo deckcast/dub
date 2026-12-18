@@ -1130,6 +1130,17 @@ void BM_CopySectors64MiB(benchmark::State& state) {
 }
 BENCHMARK(BM_CopySectors64MiB)->Unit(benchmark::kMillisecond);
 
+/// Erases 64 MiB of a memory drive: argument 0 with zeros and the check, 1 with random bytes (the xoshiro256** fill).
+void BM_EraseSectors64MiB(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(std::uint64_t{64} << 20);
+    const auto mode = state.range(0) == 0 ? dub::EraseMode::zeros : dub::EraseMode::random;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::erase_sectors(drive, 0, (std::uint64_t{64} << 20) / 512, mode));
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{64} << 20));
+}
+BENCHMARK(BM_EraseSectors64MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
 /// Queues a new GPT, 32 partitions, a change of each and an undo of each change: the queue of the Partitions page.
 void BM_PartitionPlan32(benchmark::State& state) {
     for (auto _ : state) {

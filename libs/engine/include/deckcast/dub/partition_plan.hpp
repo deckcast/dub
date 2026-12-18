@@ -4,7 +4,8 @@
 
 /// @file
 /// The queue of partition operations of Dub, as in GNU GParted: the user adds operations (a new table, a new
-/// partition, delete, move or resize, a change of the type, the name or the flags, and a new file system), sees the
+/// partition, delete, move or resize, copy, a change of the type, the name or the flags, a new file system, and an
+/// erase or a secure erase), sees the
 /// result at once, and writes all of them with one Apply. Undo removes the last operation and Clear removes all.
 /// Nothing touches the drive before apply().
 
@@ -18,6 +19,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::dub {
@@ -31,7 +33,24 @@ enum class PartitionOpKind : u8 {
                 ///< keeps its size.
     change,     ///< Changes the fields of a partition other than its place: the type, the name and the flags.
     format,     ///< Writes a new, empty file system on a partition and gives the partition its type.
+    copy,       ///< Adds a partition in free space with the type, the name and the data of another partition.
+    erase,      ///< Removes the data of a partition, or of the whole drive (number 0), with an EraseMode.
 };
+
+/// How an erase removes the data.
+enum class EraseMode : u8 {
+    signatures,  ///< Writes zeros over the first and the last MiB: the boot sectors and the signatures of the file
+                 ///< systems and the tables. The rest of the data stays, so it is fast, and tools can find files.
+    zeros,       ///< Writes zeros over all sectors (secure erase, one pass), then reads them back to check.
+    random,      ///< Writes random bytes over all sectors (secure erase, one pass).
+    three_pass,  ///< Writes random bytes two times, then zeros, then reads them back to check (secure erase).
+};
+
+/// Gives the name of an erase mode: "quick", "zeros", "random" or "3pass".
+[[nodiscard]] const char* to_string(EraseMode mode) noexcept;
+/// Reads an erase mode from its name, in any case. "signatures" is quick and "three-pass" is 3pass. Other text fails
+/// with invalid_argument.
+[[nodiscard]] Result<EraseMode> parse_erase_mode(std::string_view name);
 
 /// One operation of a PartitionPlan. Make it with one of the static functions.
 struct PartitionOp {
@@ -39,9 +58,11 @@ struct PartitionOp {
     u32 number{0};                                          ///< The partition. create: push() sets it.
     fs::PartitionScheme scheme{fs::PartitionScheme::none};  ///< new_table: the scheme.
     fs::LayoutEntry entry;                                  ///< create: the new entry. change: the new fields.
-    u64 first{0};                                           ///< move: the new first sector.
-    u64 sectors{0};                                         ///< move: the new number of sectors.
+    u64 first{0};                                           ///< move and copy: the new first sector.
+    u64 sectors{0};                                         ///< move and copy: the new number of sectors.
     fs::FormatOptions format;                               ///< format: the file system and its label.
+    u32 source{0};                                          ///< copy: the partition to copy.
+    EraseMode erase_mode{EraseMode::signatures};            ///< erase: how.
     std::string text;                                       ///< The text for people. push() sets it.
 
     /// Gives an operation that replaces the table with an empty table of a scheme.
@@ -58,6 +79,11 @@ struct PartitionOp {
     [[nodiscard]] static PartitionOp change(u32 number, const fs::LayoutEntry& fields);
     /// Gives an operation that formats a partition.
     [[nodiscard]] static PartitionOp format_as(u32 number, const fs::FormatOptions& options);
+    /// Gives an operation that copies a partition to a new partition at a first sector (0: the first free range that
+    /// holds it) with a number of sectors (0: the size of the source). The new partition must not be smaller.
+    [[nodiscard]] static PartitionOp copy(u32 source, u64 first, u64 sectors = 0);
+    /// Gives an operation that erases a partition, or the whole drive with number 0 (the table too).
+    [[nodiscard]] static PartitionOp erase(u32 number, EraseMode mode);
 };
 
 /// A queue of partition operations on the table of one drive, and the table that they give.
@@ -90,12 +116,19 @@ public:
     /// operation keeps the file system that is on the drive (when it was not made by the plan).
     [[nodiscard]] const fs::FormatOptions* pending_format(u32 number) const noexcept;
     /// Tells if a partition of the preview has the data of the partition of the drive with the same number: no new
-    /// table, create, remove or format of it is in the queue (a move copies the data).
+    /// table, create, remove, format, erase or copy to it is in the queue (a move copies the data).
     [[nodiscard]] bool keeps_data(u32 number) const noexcept;
+    /// Gives the partition of the drive whose data a partition of the preview has, through copies and moves, or 0
+    /// when it has none (new, formatted or erased). A partition that keeps_data() gives its own number.
+    [[nodiscard]] u32 data_source(u32 number) const noexcept;
+    /// Tells if the last operation that gave a partition its data is an erase (of it or of the whole drive).
+    [[nodiscard]] bool erased(u32 number) const noexcept;
 
-    /// Does the operations on the drive, in their order: a move copies the data of the partition, a format writes
+    /// Does the operations on the drive, in their order: a move or a copy copies the data of the partition and tells
+    /// a FAT, NTFS or exFAT volume its new start (dc::fs::relocate_volume()), an erase writes over it, a format writes
     /// the file system, and the table is written at the end (see PartitionEditor::write()). The drive must have the
-    /// table of disk(). The progress gives 0 to 1. Cancel stops before the next operation and in a format; the table
+    /// table of disk(). The progress gives 0 to 1. Cancel stops before the next operation, in a format and in an
+    /// erase; the table
     /// is then not written. It fails with the errors of the drive, of PartitionEditor::write() and of
     /// dc::fs::format_partition(), and with conflict when cancel becomes true.
     [[nodiscard]] Result<void> apply(PartitionEditor& editor, const std::function<void(f64)>& progress = {},
@@ -120,5 +153,13 @@ private:
 /// errors of the drive.
 [[nodiscard]] Result<void> copy_sectors(fs::RawDrive& drive, u64 from, u64 to, u64 sectors,
                                         const std::function<void(f64)>& progress = {});
+
+/// Erases sectors of a drive with a mode (see EraseMode). Random bytes come from a xoshiro256** generator with a
+/// seed from std::random_device. The modes that end with zeros read the sectors back and fail with io when one is not
+/// zero. The progress gives 0 to 1. It fails with the errors of the drive, and with conflict when cancel becomes true
+/// (the sectors before the stop are erased).
+[[nodiscard]] Result<void> erase_sectors(fs::RawDrive& drive, u64 first, u64 sectors, EraseMode mode,
+                                         const std::function<void(f64)>& progress = {},
+                                         const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace dc::dub

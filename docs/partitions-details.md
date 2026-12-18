@@ -39,10 +39,17 @@ The report reads the drive only. The volumes of the drive stay mounted. The repo
 | New | Adds a partition of a kind (`partition kinds` lists them) and a size, in the selected free space. With no size, it uses the rest of the free space |
 | Delete | Removes a partition from the table. Its data stays on the drive until something writes over it |
 | Resize/Move | Sets the free space before the partition and its size. When the start moves, Apply copies the data to the new place |
+| Copy, then Paste | Copy keeps the selected partition. Paste puts a new partition with the same type, name and data at the start of the selected free space. The copy is not smaller than the source |
+| Erase | Quick: writes zeros over the first and the last MiB (the boot sectors and the signatures). Secure: writes over each sector with zeros (then reads them back to check), random bytes, or three passes (random, random, zeros, then a check) |
+| Erase drive (Device menu) | Erases the whole drive with one of the same modes. The partition table goes too |
 | Format to | Writes a new FAT32, exFAT or NTFS file system with a label, and sets the type of the partition to agree with it |
 | Name partition | Sets the name (GPT, Apple, Amiga and the other labels with names) |
 | Change type | Sets the type of the partition |
 | Boot flag | Sets or clears the MBR active flag or the GPT legacy BIOS bootable attribute |
+
+After a move or a copy, Dub tells a FAT, NTFS or exFAT volume its new start (the hidden sectors, or the exFAT PartitionOffset with its checksum), so that it starts and mounts at the new place.
+
+A secure erase of flash memory (USB drives, memory cards and SSDs) writes over each sector that the drive shows. The controller of the drive can keep old copies of sectors in places that no write reaches. For data that must not be found again, destroy the drive or use encryption from the start.
 
 A resize does not change the file system in the partition. Before you make a partition smaller, make its file system smaller with the tools of its system.
 
@@ -54,8 +61,8 @@ Apply does the operations in their order: a move copies the data, a format write
 2. Select a drive in the list. Or select **Image file**, then type the path of a disk image or click **Browse...**. **Refresh** lists the drives again.
 3. Click **Read**. Select **Deep scan** first to read each sector of the free space. The bar and the Jobs rail show the progress. **Cancel** stops the scan.
 4. The disk map shows the partitions and the free space in proportion. The color tells the file system. A logical partition shows inside the band of its extended partition. Click a block, or a row of the list, to select it. Double-click it for **Information**. Right-click it for the **Partition** menu.
-5. The **Device** menu reads the drive, makes a new partition table (**Create partition table**) and exports the report as text or JSON.
-6. The **Partition** menu and the toolbar (**New**, **Delete**, **Resize/Move**, **Format as**, **Information**) add operations to **Pending operations**. The findings of the report are next to it.
+5. The **Device** menu reads the drive, makes a new partition table (**Create partition table**), erases the whole drive (**Erase drive**) and exports the report as text or JSON.
+6. The **Partition** menu and the toolbar (**New**, **Delete**, **Resize/Move**, **Copy**, **Paste**, **Format as**, **Info**) add operations to **Pending operations**. The findings of the report are next to it.
 7. **Undo** removes the last operation. **Clear** removes all of them. **Apply...** shows the operations and the new table, and asks before it does them.
 
 After Apply, the page reads the drive again and shows its new state. On Linux and macOS, a write needs write access to the device (for example the `disk` group). On Windows, run Dub as an administrator. Dub unmounts the volumes of the drive before a write.
@@ -78,6 +85,8 @@ TARGET is a disk image file, or a drive from `deckcast-dub-cli usb` (for example
 | `delete N` | Removes partition N from the table |
 | `resize N SIZE` | Sets the size of partition N. Its first sector does not move |
 | `move N FIRST` | Moves partition N to the first sector FIRST (a size from the start of the drive, for example `16M`), and copies its data |
+| `copy N [FIRST]` | Adds a copy of partition N, with its data, at the first sector FIRST (with no FIRST, the first free range that holds it) |
+| `erase N [MODE]` or `erase all [MODE]` | Erases partition N or the whole drive. MODE is `quick` (the default), `zeros`, `random` or `3pass` |
 | `name N TEXT` | Sets the name of partition N |
 | `boot N on` or `off` | Sets or clears the boot flag of partition N |
 | `format N fat32`, `exfat` or `ntfs` | Writes a new file system on partition N. `--label TEXT` sets the label |
@@ -100,4 +109,4 @@ deckcast-dub-cli partition add amiga.img linux 32M --yes
 
 ## Benchmarks
 
-`dub_engine_bench` measures `BM_CopySectors64MiB` (the data copy of a move) and `BM_PartitionPlan32` (a queue of 65 operations and 32 undos). Undo keeps the preview from before each operation, so it does no work on the table.
+`dub_engine_bench` measures `BM_CopySectors64MiB` (the data copy of a move or a copy), `BM_EraseSectors64MiB/0` (zeros with the check; the check compares with `memcmp()`, 20 times faster than a byte loop), `BM_EraseSectors64MiB/1` (random bytes from xoshiro256**) and `BM_PartitionPlan32` (a queue of 65 operations and 32 undos). Undo keeps the preview from before each operation, so it does no work on the table.

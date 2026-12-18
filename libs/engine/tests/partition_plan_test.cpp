@@ -147,5 +147,82 @@ TEST(PartitionPlan, CopiesOverlappingSectors) {
     EXPECT_TRUE(has_pattern(drive, 50, sectors));
 }
 
+/// Copies a partition with its data to free space, then erases the copy quickly and the source securely.
+TEST(PartitionPlan, CopiesAndErases) {
+    fs::MemoryDrive drive(64 * kMiB);
+    PartitionEditor editor(drive);
+    PartitionPlan plan(std::nullopt, drive.size(), 512);
+    ASSERT_TRUE(plan.push(PartitionOp::new_table(fs::PartitionScheme::gpt)).ok());
+    auto fields = entry_of(0x83, 8);
+    fields.name = "data";
+    ASSERT_TRUE(plan.push(PartitionOp::create(fields)).ok());
+    ASSERT_TRUE(plan.apply(editor).ok());
+    const auto source = *editor.layout().value().find(1);
+    fill_pattern(drive, source.first, source.sectors);
+
+    PartitionPlan copy(editor.layout().value(), drive.size(), 512);
+    EXPECT_EQ(copy.push(PartitionOp::copy(1, 0, 1)).error().code, ErrorCode::invalid_argument);
+    const auto number = copy.push(PartitionOp::copy(1, 0));
+    ASSERT_TRUE(number.ok()) << number.error().message;
+    EXPECT_EQ(copy.data_source(number.value()), 1U);
+    EXPECT_FALSE(copy.keeps_data(number.value()));
+    EXPECT_EQ(copy.preview()->find(number.value())->name, "data");
+    ASSERT_TRUE(copy.apply(editor).ok());
+    const auto target = *editor.layout().value().find(number.value());
+    EXPECT_TRUE(has_pattern(drive, target.first, source.sectors));
+
+    PartitionPlan erase(editor.layout().value(), drive.size(), 512);
+    ASSERT_TRUE(erase.push(PartitionOp::erase(number.value(), EraseMode::signatures)).ok());
+    ASSERT_TRUE(erase.push(PartitionOp::erase(1, EraseMode::three_pass)).ok());
+    EXPECT_TRUE(erase.erased(1));
+    EXPECT_NE(erase.operations()[1].text.find("Secure erase partition 1 (3pass"), std::string::npos)
+        << erase.operations()[1].text;
+    ASSERT_TRUE(erase.apply(editor).ok());
+    const auto zero_at = [&drive](u64 sector) { return drive.bytes()[static_cast<usize>(sector * 512 + 100)] == 0; };
+    EXPECT_TRUE(zero_at(target.first));
+    EXPECT_TRUE(zero_at(target.first + target.sectors - 1));
+    EXPECT_FALSE(zero_at(target.first + kSectorsPerMiB + 5));  // A quick erase keeps the middle.
+    const auto* first = drive.bytes().data() + source.first * 512;
+    EXPECT_TRUE(std::all_of(first, first + source.sectors * 512, [](u8 b) { return b == 0; }));
+    EXPECT_EQ(editor.layout().value().entries().size(), 2U);
+}
+
+/// Erases the whole drive: the table goes too, and a new table after the erase is written.
+TEST(PartitionPlan, ErasesTheDrive) {
+    fs::MemoryDrive drive(8 * kMiB);
+    PartitionEditor editor(drive);
+    PartitionPlan plan(std::nullopt, drive.size(), 512);
+    ASSERT_TRUE(plan.push(PartitionOp::new_table(fs::PartitionScheme::mbr)).ok());
+    ASSERT_TRUE(plan.push(PartitionOp::create(entry_of(0x0C, 0))).ok());
+    ASSERT_TRUE(plan.apply(editor).ok());
+    fill_pattern(drive, 4000, 100);
+
+    PartitionPlan wipe(editor.layout().value(), drive.size(), 512);
+    ASSERT_TRUE(wipe.push(PartitionOp::erase(0, EraseMode::random)).ok());
+    EXPECT_FALSE(wipe.preview().has_value());
+    EXPECT_TRUE(wipe.erased(1));
+    ASSERT_TRUE(wipe.apply(editor).ok());
+    EXPECT_FALSE(has_pattern(drive, 4000, 100));
+    EXPECT_EQ(editor.layout().error().code, ErrorCode::not_found);
+
+    PartitionPlan again(std::nullopt, drive.size(), 512);
+    ASSERT_TRUE(again.push(PartitionOp::erase(0, EraseMode::zeros)).ok());
+    ASSERT_TRUE(again.push(PartitionOp::new_table(fs::PartitionScheme::gpt)).ok());
+    ASSERT_TRUE(again.apply(editor).ok());
+    EXPECT_EQ(editor.layout().value().scheme(), fs::PartitionScheme::gpt);
+}
+
+/// Reads the erase modes, and stops an erase on cancel.
+TEST(PartitionPlan, ReadsEraseModesAndCancels) {
+    EXPECT_EQ(parse_erase_mode("QUICK").value(), EraseMode::signatures);
+    EXPECT_EQ(parse_erase_mode("three-pass").value(), EraseMode::three_pass);
+    EXPECT_EQ(parse_erase_mode("random").value(), EraseMode::random);
+    EXPECT_STREQ(to_string(EraseMode::three_pass), "3pass");
+    EXPECT_FALSE(parse_erase_mode("dod").ok());
+    fs::MemoryDrive drive(16 * kMiB);
+    const std::atomic<bool> cancel{true};
+    EXPECT_EQ(erase_sectors(drive, 0, 1000, EraseMode::zeros, {}, &cancel).error().code, ErrorCode::conflict);
+}
+
 }  // namespace
 }  // namespace dc::dub

@@ -233,7 +233,7 @@ void PartitionPage::build_toolbar(ui::Stack& page) {
     partition_button_ = &bar.emplace<ui::Button>("Partition");
     partition_button_->set_tooltip("The operations on the selected partition or free space");
     partition_button_->on_click([this] { open_menu(*partition_button_, partition_menu_items()); });
-    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({8, 0});
+    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({4, 0});
     new_button_ = &bar.emplace<ui::Button>("New");
     new_button_->set_tooltip("Create a partition in the selected free space");
     new_button_->on_click([this] { new_partition_dialog(); });
@@ -245,6 +245,16 @@ void PartitionPage::build_toolbar(ui::Stack& page) {
     });
     resize_button_ = &bar.emplace<ui::Button>("Resize/Move");
     resize_button_->on_click([this] { resize_dialog(); });
+    copy_button_ = &bar.emplace<ui::Button>("Copy");
+    copy_button_->set_tooltip("Keep the selected partition for Paste");
+    copy_button_->on_click([this] {
+        if (const auto n = selected_partition()) {
+            report_result(copy_partition(*n), "The partition was not copied");
+        }
+    });
+    paste_button_ = &bar.emplace<ui::Button>("Paste");
+    paste_button_->set_tooltip("Put a copy of the copied partition, with its data, in the selected free space");
+    paste_button_->on_click([this] { paste_dialog(); });
     format_button_ = &bar.emplace<ui::Button>("Format as");
     format_button_->on_click([this] {
         std::vector<ui::MenuItem> items;
@@ -253,9 +263,10 @@ void PartitionPage::build_toolbar(ui::Stack& page) {
         }
         open_menu(*format_button_, std::move(items));
     });
-    info_button_ = &bar.emplace<ui::Button>("Information");
+    info_button_ = &bar.emplace<ui::Button>("Info");
+    info_button_->set_tooltip("The facts of the selected partition");
     info_button_->on_click([this] { information_dialog(); });
-    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({8, 0});
+    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({4, 0});
     undo_button_ = &bar.emplace<ui::Button>("Undo");
     undo_button_->set_tooltip("Remove the last pending operation");
     undo_button_->on_click([this] { undo(); });
@@ -292,6 +303,9 @@ std::vector<ui::MenuItem> PartitionPage::device_menu_items() {
     ui::MenuItem create("Create partition table", std::move(tables));
     create.enabled = idle && report_.has_value();
     items.push_back(std::move(create));
+    ui::MenuItem erase("Erase drive", erase_items(0, idle && report_.has_value()));
+    erase.enabled = idle && report_.has_value();
+    items.push_back(std::move(erase));
     items.push_back(ui::MenuItem::separator());
     items.push_back(command("Export report as text...", [this] { choose_export(false); }, idle && report_));
     items.push_back(command("Export report as JSON...", [this] { choose_export(true); }, idle && report_));
@@ -336,10 +350,22 @@ std::vector<ui::MenuItem> PartitionPage::partition_menu_items() {
         },
         part));
     items.push_back(command("Resize/Move...", [this] { resize_dialog(); }, part));
+    items.push_back(command(
+        "Copy",
+        [this] {
+            if (const auto n = selected_partition()) {
+                report_result(copy_partition(*n), "The partition was not copied");
+            }
+        },
+        part));
+    items.push_back(command("Paste...", [this] { paste_dialog(); }, free && clipboard_.has_value()));
     items.push_back(ui::MenuItem::separator());
     ui::MenuItem format("Format to", std::move(formats));
     format.enabled = part;
     items.push_back(std::move(format));
+    ui::MenuItem erase("Erase", erase_items(number.value_or(0), part));
+    erase.enabled = part;
+    items.push_back(std::move(erase));
     items.push_back(command("Name partition...", [this] { name_dialog(); }, part));
     ui::MenuItem type("Change type", std::move(kinds));
     type.enabled = part;
@@ -525,6 +551,7 @@ void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
     report_ = std::move(snap.report);
     const u32 sector = snap.layout ? snap.layout->sector_bytes() : report_->sector_bytes;
     plan_ = PartitionPlan(std::move(snap.layout), report_->disk_bytes, sector);
+    clipboard_.reset();
     layout_problem_ = std::move(snap.layout_problem);
     update_partitions();
     update_operations();
@@ -751,6 +778,58 @@ Result<void> PartitionPage::set_bootable(u32 number, bool bootable) {
     return queued.ok() ? Result<void>{} : Result<void>(queued.error());
 }
 
+/// Keeps the number when the partition is in the preview.
+Result<void> PartitionPage::copy_partition(u32 number) {
+    if (auto entry = check_partition(number); !entry.ok()) {
+        return entry.error();
+    }
+    clipboard_ = number;
+    set_state(state_);
+    show_notice(ui::NoticeKind::info, "Partition " + std::to_string(number) + " copied",
+                "Select free space and click Paste.");
+    return {};
+}
+
+/// Queues the copy at the aligned start of the selected free space.
+Result<u32> PartitionPage::paste_partition(std::string_view size) {
+    if (!clipboard_) {
+        return fail(ErrorCode::conflict, "Copy a partition first");
+    }
+    if (auto entry = check_partition(*clipboard_); !entry.ok()) {
+        return entry.error();
+    }
+    const usize row = map_->selected();
+    if (row >= rows_.size() || rows_[row].number != 0) {
+        return fail(ErrorCode::conflict, "Select free space for the copy");
+    }
+    auto sectors = parse_space(size, layout()->sector_bytes());
+    if (!sectors.ok()) {
+        return sectors.error();
+    }
+    const u64 first = align_up(rows_[row].first, layout()->alignment());
+    return queue(PartitionOp::copy(*clipboard_, first, sectors.value().value_or(0)));
+}
+
+/// Queues the erase of the partition.
+Result<void> PartitionPage::erase_partition(u32 number, EraseMode mode) {
+    if (auto entry = check_partition(number); !entry.ok()) {
+        return entry.error();
+    }
+    auto queued = queue(PartitionOp::erase(number, mode));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Queues the erase of the drive. The copied partition is gone with the table.
+Result<void> PartitionPage::erase_drive(EraseMode mode) {
+    auto queued = queue(PartitionOp::erase(0, mode));
+    if (!queued.ok()) {
+        return queued.error();
+    }
+    clipboard_.reset();
+    set_state(state_);
+    return {};
+}
+
 /// Undoes the last operation and shows the result.
 bool PartitionPage::undo() {
     if (state_ != State::idle || !plan_.undo()) {
@@ -780,8 +859,8 @@ void PartitionPage::confirm_apply() {
         return;
     }
     std::string text = "Dub does these operations on " + chosen.value().text +
-                       ". Partitions that are deleted or formatted lose their data. Make a copy of the data that "
-                       "you need first.\n\n";
+                       ". Partitions that are deleted, formatted or erased lose their data. Make a copy of the data "
+                       "that you need first.\n\n";
     for (usize i = 0; i < plan_.operations().size(); ++i) {
         text += std::to_string(i + 1) + ". " + plan_.operations()[i].text + "\n";
     }
@@ -866,9 +945,9 @@ std::string PartitionPage::partition_information(u32 number) const {
     if (!label.empty()) {
         text += "Label: " + label + "\n";
     }
-    if (plan_.keeps_data(number) && report_) {
+    if (const u32 source = plan_.data_source(number); source != 0 && report_) {
         for (const auto& d : report_->partitions) {
-            if (d.partition.number == number && d.volume && !d.volume->serial.empty()) {
+            if (d.partition.number == source && d.volume && !d.volume->serial.empty()) {
                 text += "Serial: " + d.volume->serial + "\n";
             }
         }
@@ -904,6 +983,17 @@ void PartitionPage::select_partition(u32 number) {
     }
 }
 
+/// Finds the first row of free space and selects it.
+bool PartitionPage::select_free_space() {
+    for (usize i = 0; i < rows_.size(); ++i) {
+        if (rows_[i].number == 0) {
+            select_row(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Selects the row in the list and the block in the map.
 void PartitionPage::select_row(usize row) {
     if (row < rows_.size()) {
@@ -913,18 +1003,22 @@ void PartitionPage::select_row(usize row) {
     set_state(state_);
 }
 
-/// A pending format gives its file system and label. A partition with the data of the drive gives the volume of the
-/// report. A new partition is unformatted.
+/// A pending format gives its file system and label. A partition with data of the drive (its own, or of the source of
+/// a copy) gives the volume of the report. An erased partition is "Erased", and a new partition "Unformatted".
 std::pair<std::string, std::string> PartitionPage::volume_of(u32 number) const {
     if (const auto* format = plan_.pending_format(number)) {
         return {fs::to_string(format->kind), format->label};
     }
-    if (!plan_.keeps_data(number)) {
+    if (plan_.erased(number)) {
+        return {"Erased", ""};
+    }
+    const u32 source = plan_.data_source(number);
+    if (source == 0) {
         return {"Unformatted", ""};
     }
     if (report_) {
         for (const auto& d : report_->partitions) {
-            if (d.partition.number == number && d.volume) {
+            if (d.partition.number == source && d.volume) {
                 return {d.volume->file_system, d.volume->label};
             }
         }
@@ -1051,9 +1145,11 @@ void PartitionPage::set_state(State state) {
     device_button_->set_enabled(idle);
     partition_button_->set_enabled(idle && report_.has_value());
     new_button_->set_enabled(idle && free);
-    for (auto* w : std::initializer_list<ui::Widget*>{delete_button_, resize_button_, format_button_, info_button_}) {
+    for (auto* w : std::initializer_list<ui::Widget*>{delete_button_, resize_button_, copy_button_, format_button_,
+                                                      info_button_}) {
         w->set_enabled(idle && partition);
     }
+    paste_button_->set_enabled(idle && free && clipboard_.has_value());
     for (auto* w : std::initializer_list<ui::Widget*>{undo_button_, clear_button_, apply_button_}) {
         w->set_enabled(idle && changed());
     }
@@ -1210,6 +1306,75 @@ void PartitionPage::name_dialog() {
     show_form(
         std::move(dialog), "Set name", [this, n = *number, &name]() { return set_partition_name(n, name.text()); },
         "The name was not set");
+}
+
+/// Asks for the size of the copy, filled with the size of the source.
+void PartitionPage::paste_dialog() {
+    const usize row = map_->selected();
+    if (state_ != State::idle || !clipboard_ || !layout() || row >= rows_.size() || rows_[row].number != 0 ||
+        layout()->find(*clipboard_) == nullptr) {
+        return;
+    }
+    const auto& source = *layout()->find(*clipboard_);
+    const u32 sector = layout()->sector_bytes();
+    auto dialog = std::make_unique<ui::Dialog>("Paste a copy of partition " + std::to_string(*clipboard_), 520.0F);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    body.emplace<ui::Label>("Free space: " + format_size((rows_[row].end - rows_[row].first) * sector) +
+                                ". The copy is not smaller than the source (" + format_size(source.sectors * sector) +
+                                ").",
+                            ui::TextRole::caption);
+    auto& size = form_row<ui::TextField>(body, "Size", std::to_string(source.sectors) + "s", "Empty: the same size");
+    show_form(
+        std::move(dialog), "Paste",
+        [this, &size]() -> Result<void> {
+            auto pasted = paste_partition(size.text());
+            return pasted.ok() ? Result<void>{} : Result<void>(pasted.error());
+        },
+        "The copy was not added");
+}
+
+/// Gives one item for each mode: Erase (quick) first, then the three secure modes.
+std::vector<ui::MenuItem> PartitionPage::erase_items(u32 number, bool enabled) {
+    std::vector<ui::MenuItem> items;
+    for (const auto& [mode, text] : {std::pair{EraseMode::signatures, "Quick: the signatures (first and last MiB)"},
+                                     std::pair{EraseMode::zeros, "Secure: zeros, with a check"},
+                                     std::pair{EraseMode::random, "Secure: random bytes"},
+                                     std::pair{EraseMode::three_pass, "Secure: three passes, with a check"}}) {
+        const EraseMode m = mode;
+        items.push_back(command(
+            text,
+            [this, number, m] {
+                const auto selected = selected_partition();
+                erase_dialog(number != 0 ? selected.value_or(number) : 0, m);
+            },
+            enabled));
+    }
+    return items;
+}
+
+/// Tells what the erase removes and that it cannot be undone after Apply, then queues it.
+void PartitionPage::erase_dialog(u32 number, EraseMode mode) {
+    if (state_ != State::idle || !report_) {
+        return;
+    }
+    const std::string what =
+        number == 0 ? "the whole drive, with its partition table" : "partition " + std::to_string(number);
+    std::string text = mode == EraseMode::signatures
+                           ? "Dub writes zeros over the first and the last MiB of " + what +
+                                 ": the boot sectors and the signatures. Recovery tools can still find files in the "
+                                 "rest."
+                           : "Dub writes over each sector of " + what + " (" + to_string(mode) +
+                                 "). The data cannot be recovered after Apply. This can take a long time.";
+    text +=
+        " On flash memory (USB drives, memory cards and SSDs), the controller can keep old copies of sectors that "
+        "no write reaches.";
+    auto dialog = std::make_unique<ui::Dialog>(number == 0 ? "Erase the drive?" : "Erase the partition?", 540.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    show_form(
+        std::move(dialog), "Add to the queue",
+        [this, number, mode]() { return number == 0 ? erase_drive(mode) : erase_partition(number, mode); },
+        "The erase was not added");
 }
 
 /// Shows partition_information() of the selection.

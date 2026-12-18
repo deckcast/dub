@@ -899,6 +899,9 @@ TEST(Options, ParsesPartition) {
     EXPECT_TRUE(parse_options({"partition", "name", "disk.img", "1", "music"}).ok());
     EXPECT_TRUE(parse_options({"partition", "boot", "disk.img", "1", "on"}).ok());
     EXPECT_FALSE(parse_options({"partition", "move", "disk.img", "1"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "copy", "disk.img", "1"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "erase", "disk.img", "all", "3pass"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "erase", "disk.img"}).ok());
 
     EXPECT_FALSE(parse_options({"partition"}).ok());
     EXPECT_FALSE(parse_options({"partition", "wipe", "disk.img"}).ok());

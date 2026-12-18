@@ -5,6 +5,12 @@
 #include <deckcast/dub/time_format.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstring>
+#include <map>
+#include <random>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -12,8 +18,112 @@ namespace dc::dub {
 
 namespace {
 
-/// The bytes of one read and one write of copy_sectors().
+/// The bytes of one read and one write of copy_sectors() and erase_sectors().
 constexpr u64 kCopyChunkBytes = u64{4} << 20;
+
+/// The bytes at the start and at the end of a range that a signatures erase writes over.
+constexpr u64 kSignatureBytes = u64{1} << 20;
+
+/// The xoshiro256** generator of the random bytes of a secure erase: fast, with no pattern that a tool can undo.
+class Xoshiro256 {
+public:
+    /// Seeds the state with std::random_device through splitmix64, so that no state is all zeros.
+    Xoshiro256() {
+        std::random_device device;
+        u64 seed = (u64{device()} << 32) ^ device();
+        for (auto& word : state_) {
+            seed += 0x9E3779B97F4A7C15ULL;
+            u64 z = seed;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+            word = z ^ (z >> 31);
+        }
+    }
+
+    /// Gives the next 64 random bits.
+    u64 next() noexcept {
+        const u64 result = rotl(state_[1] * 5, 7) * 9;
+        const u64 t = state_[1] << 17;
+        state_[2] ^= state_[0];
+        state_[3] ^= state_[1];
+        state_[1] ^= state_[2];
+        state_[0] ^= state_[3];
+        state_[2] ^= t;
+        state_[3] = rotl(state_[3], 45);
+        return result;
+    }
+
+    /// Fills bytes with random bits, eight at a time.
+    void fill(std::span<u8> out) noexcept {
+        usize i = 0;
+        for (; i + 8 <= out.size(); i += 8) {
+            const u64 v = next();
+            std::memcpy(out.data() + i, &v, 8);
+        }
+        if (i < out.size()) {
+            const u64 v = next();
+            std::memcpy(out.data() + i, &v, out.size() - i);
+        }
+    }
+
+private:
+    /// Rotates the bits of a word to the left.
+    static constexpr u64 rotl(u64 x, int k) noexcept { return (x << k) | (x >> (64 - k)); }
+
+    std::array<u64, 4> state_{};
+};
+
+/// One pass of erase_sectors(): what it writes, or a check that the sectors are zeros.
+enum class ErasePass : u8 { zeros, random, check };
+
+/// The names of the erase modes, in the order of EraseMode.
+constexpr std::array<const char*, 4> kEraseNames{"quick", "zeros", "random", "3pass"};
+
+/// What a partition of the preview has as data, from PartitionPlan::data_state().
+struct DataState {
+    enum class Kind : u8 { drive, none, formatted, erased } kind{Kind::drive};  ///< The kind of data.
+    u32 source{0};                                                              ///< drive: the partition of the drive.
+    const fs::FormatOptions* format{nullptr};                                   ///< formatted: the file system.
+};
+
+/// Follows the operations and gives the data of a partition after them.
+DataState data_state(const std::optional<fs::PartitionLayout>& disk, const std::vector<PartitionOp>& ops, u32 number) {
+    std::map<u32, DataState> states;
+    if (disk) {
+        for (const auto& e : disk->entries()) {
+            states[e.number] = DataState{DataState::Kind::drive, e.number, nullptr};
+        }
+    }
+    for (const auto& op : ops) {
+        switch (op.kind) {
+            case PartitionOpKind::new_table: states.clear(); break;
+            case PartitionOpKind::create:
+            case PartitionOpKind::remove: states[op.number] = DataState{DataState::Kind::none, 0, nullptr}; break;
+            case PartitionOpKind::format:
+                states[op.number] = DataState{DataState::Kind::formatted, 0, &op.format};
+                break;
+            case PartitionOpKind::copy: {
+                const auto found = states.find(op.source);
+                states[op.number] =
+                    found != states.end() ? found->second : DataState{DataState::Kind::none, 0, nullptr};
+                break;
+            }
+            case PartitionOpKind::erase:
+                if (op.number == 0) {
+                    for (auto& [n, state] : states) {
+                        state = DataState{DataState::Kind::erased, 0, nullptr};
+                    }
+                } else {
+                    states[op.number] = DataState{DataState::Kind::erased, 0, nullptr};
+                }
+                break;
+            case PartitionOpKind::move:
+            case PartitionOpKind::change: break;
+        }
+    }
+    const auto found = states.find(number);
+    return found != states.end() ? found->second : DataState{DataState::Kind::none, 0, nullptr};
+}
 
 /// Gives "partition N".
 std::string partition_text(u32 number) {
@@ -57,6 +167,31 @@ Result<void> move_and_resize(fs::PartitionLayout& layout, u32 number, u64 first,
 }
 
 }  // namespace
+
+/// Gives the name from the table of names.
+const char* to_string(EraseMode mode) noexcept {
+    return kEraseNames[static_cast<usize>(mode)];
+}
+
+/// Looks for the name in lower case, with the other names of quick and 3pass.
+Result<EraseMode> parse_erase_mode(std::string_view name) {
+    std::string lower(name);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    if (lower == "signatures") {
+        return EraseMode::signatures;
+    }
+    if (lower == "three-pass") {
+        return EraseMode::three_pass;
+    }
+    for (usize i = 0; i < kEraseNames.size(); ++i) {
+        if (lower == kEraseNames[i]) {
+            return static_cast<EraseMode>(i);
+        }
+    }
+    return fail(ErrorCode::invalid_argument,
+                "Not an erase mode: " + std::string(name) + " (quick, zeros, random or 3pass)");
+}
 
 /// Fills the scheme of a new_table operation.
 PartitionOp PartitionOp::new_table(fs::PartitionScheme scheme) {
@@ -110,6 +245,25 @@ PartitionOp PartitionOp::format_as(u32 number, const fs::FormatOptions& options)
     return op;
 }
 
+/// Fills the source and the place of a copy operation.
+PartitionOp PartitionOp::copy(u32 source, u64 first, u64 sectors) {
+    PartitionOp op;
+    op.kind = PartitionOpKind::copy;
+    op.source = source;
+    op.first = first;
+    op.sectors = sectors;
+    return op;
+}
+
+/// Fills the number and the mode of an erase operation.
+PartitionOp PartitionOp::erase(u32 number, EraseMode mode) {
+    PartitionOp op;
+    op.kind = PartitionOpKind::erase;
+    op.number = number;
+    op.erase_mode = mode;
+    return op;
+}
+
 /// Keeps the table of the drive as the first preview.
 PartitionPlan::PartitionPlan(std::optional<fs::PartitionLayout> disk, u64 disk_bytes, u32 sector_bytes)
     : disk_(std::move(disk)), preview_(disk_), disk_bytes_(disk_bytes), sector_bytes_(sector_bytes) {}
@@ -146,29 +300,27 @@ void PartitionPlan::clear() {
     preview_ = disk_;
 }
 
-/// Looks for the last format of the partition after the last operation that made the partition again.
+/// Gives the file system of a formatted state.
 const fs::FormatOptions* PartitionPlan::pending_format(u32 number) const noexcept {
-    const fs::FormatOptions* found = nullptr;
-    for (const auto& op : ops_) {
-        if (op.kind == PartitionOpKind::new_table ||
-            (op.number == number && (op.kind == PartitionOpKind::create || op.kind == PartitionOpKind::remove))) {
-            found = nullptr;
-        } else if (op.kind == PartitionOpKind::format && op.number == number) {
-            found = &op.format;
-        }
-    }
-    return found;
+    const auto state = data_state(disk_, ops_, number);
+    return state.kind == DataState::Kind::formatted ? state.format : nullptr;
 }
 
-/// Looks for an operation that gives the partition other data than the drive has there now.
+/// Tells if the data is the data of the drive partition with the same number.
 bool PartitionPlan::keeps_data(u32 number) const noexcept {
-    if (!disk_ || disk_->find(number) == nullptr) {
-        return false;
-    }
-    return std::none_of(ops_.begin(), ops_.end(), [number](const PartitionOp& op) {
-        return op.kind == PartitionOpKind::new_table ||
-               (op.number == number && op.kind != PartitionOpKind::change && op.kind != PartitionOpKind::move);
-    });
+    const auto state = data_state(disk_, ops_, number);
+    return state.kind == DataState::Kind::drive && state.source == number;
+}
+
+/// Gives the partition of the drive of a state with data of the drive.
+u32 PartitionPlan::data_source(u32 number) const noexcept {
+    const auto state = data_state(disk_, ops_, number);
+    return state.kind == DataState::Kind::drive ? state.source : 0;
+}
+
+/// Tells if the state is erased.
+bool PartitionPlan::erased(u32 number) const noexcept {
+    return data_state(disk_, ops_, number).kind == DataState::Kind::erased;
 }
 
 /// Does each operation on a copy of the table of the drive, with the copy of a move and the file system of a
@@ -191,6 +343,20 @@ Result<void> PartitionPlan::apply(PartitionEditor& editor, const std::function<v
             }
         };
         auto op = ops_[i];
+        if (op.kind == PartitionOpKind::erase && op.number == 0) {
+            auto done = step(layout, op);
+            if (!done.ok()) {
+                return done.error();
+            }
+            const u64 sector = std::max<u64>(editor.drive().sector_size(), 1);
+            if (auto erased =
+                    erase_sectors(editor.drive(), 0, editor.drive().size() / sector, op.erase_mode, part, cancel);
+                !erased.ok()) {
+                return erased;
+            }
+            part(1.0);
+            continue;
+        }
         std::optional<fs::LayoutEntry> old;
         if (op.kind == PartitionOpKind::move && layout) {
             if (const auto* e = layout->find(op.number)) {
@@ -207,6 +373,24 @@ Result<void> PartitionPlan::apply(PartitionEditor& editor, const std::function<v
                 if (auto copied = copy_sectors(editor.drive(), old->first, now.first, sectors, part); !copied.ok()) {
                     return copied;
                 }
+                if (auto moved = fs::relocate_volume(editor.drive(), now.first, sectors); !moved.ok()) {
+                    return moved.error();
+                }
+            }
+        } else if (op.kind == PartitionOpKind::copy) {
+            const auto& from = *layout->find(op.source);
+            const auto& to = *layout->find(op.number);
+            if (auto copied = copy_sectors(editor.drive(), from.first, to.first, from.sectors, part); !copied.ok()) {
+                return copied;
+            }
+            if (auto moved = fs::relocate_volume(editor.drive(), to.first, from.sectors); !moved.ok()) {
+                return moved.error();
+            }
+        } else if (op.kind == PartitionOpKind::erase) {
+            const auto& e = *layout->find(op.number);
+            if (auto erased = erase_sectors(editor.drive(), e.first, e.sectors, op.erase_mode, part, cancel);
+                !erased.ok()) {
+                return erased;
             }
         } else if (op.kind == PartitionOpKind::format) {
             auto formatted = fs::format_partition(editor.drive(), *layout, op.number, op.format, part, cancel);
@@ -240,10 +424,42 @@ Result<u32> PartitionPlan::step(std::optional<fs::PartitionLayout>& layout, Part
         op.text = std::string("Create a new ") + partition_scheme_name(op.scheme) + " partition table";
         return u32{0};
     }
+    if (op.kind == PartitionOpKind::erase && op.number == 0) {
+        layout.reset();
+        op.text = op.erase_mode == EraseMode::signatures
+                      ? std::string("Erase the drive (the first and the last MiB: the table and the signatures)")
+                      : std::string("Secure erase the whole drive (") + to_string(op.erase_mode) + ")";
+        return u32{0};
+    }
     if (!layout) {
         return fail(ErrorCode::conflict, "The drive has no partition table. Create a partition table first.");
     }
     auto& table = *layout;
+    if (op.kind == PartitionOpKind::copy) {
+        auto from = find_entry(table, op.source);
+        if (!from.ok()) {
+            return from.error();
+        }
+        const fs::LayoutEntry& src = *from.value();
+        if (op.sectors != 0 && op.sectors < src.sectors) {
+            return fail(ErrorCode::invalid_argument, "A copy cannot be smaller than the partition that it copies");
+        }
+        fs::LayoutEntry entry = src;
+        entry.number = 0;
+        entry.first = op.first;
+        entry.sectors = op.sectors != 0 ? op.sectors : src.sectors;
+        entry.bootable = false;
+        entry.guid = {};
+        auto number = table.add(entry);
+        if (!number.ok()) {
+            return number;
+        }
+        op.number = number.value();
+        const auto& e = *table.find(op.number);
+        op.text = "Copy " + partition_text(op.source) + " to " + partition_text(op.number) + ": sector " +
+                  std::to_string(e.first) + ", " + entry_size(table, e);
+        return op.number;
+    }
     if (op.kind == PartitionOpKind::create) {
         auto number = table.add(op.entry);
         if (!number.ok()) {
@@ -287,8 +503,15 @@ Result<u32> PartitionPlan::step(std::optional<fs::PartitionLayout>& layout, Part
             op.text = "Format " + partition_text(op.number) + " as " + fs::to_string(op.format.kind) +
                       (op.format.label.empty() ? "" : " \"" + op.format.label + "\"");
             break;
+        case PartitionOpKind::erase:
+            op.text = op.erase_mode == EraseMode::signatures
+                          ? "Erase " + partition_text(op.number) + " (the first and the last MiB)"
+                          : "Secure erase " + partition_text(op.number) + " (" + to_string(op.erase_mode) + ", " +
+                                entry_size(table, before) + ")";
+            break;
         case PartitionOpKind::new_table:
-        case PartitionOpKind::create: break;
+        case PartitionOpKind::create:
+        case PartitionOpKind::copy: break;
     }
     if (!done.ok()) {
         return done.error();
@@ -323,6 +546,105 @@ Result<void> copy_sectors(fs::RawDrive& drive, u64 from, u64 to, u64 sectors,
         }
     }
     return drive.flush();
+}
+
+namespace {
+
+/// Writes zeros or random bytes over a range, or checks that it is zeros (with memcmp() against a buffer of zeros,
+/// the fastest compare), in chunks. The progress gives the part of
+/// the range that is done.
+Result<void> erase_pass(fs::RawDrive& drive, u64 first, u64 sectors, ErasePass pass, std::vector<u8>& buffer,
+                        const std::vector<u8>& zeros, Xoshiro256& random, const std::function<void(u64)>& done_sectors,
+                        const std::atomic<bool>* cancel) {
+    const u64 sector = drive.sector_size();
+    const u64 chunk = buffer.size() / sector;
+    if (pass == ErasePass::zeros) {
+        std::fill(buffer.begin(), buffer.end(), u8{0});
+    }
+    for (u64 done = 0; done < sectors;) {
+        if (cancel != nullptr && cancel->load()) {
+            return fail(ErrorCode::conflict, "The erase was cancelled");
+        }
+        const u64 count = std::min(chunk, sectors - done);
+        const std::span<u8> part(buffer.data(), static_cast<usize>(count * sector));
+        const u64 offset = (first + done) * sector;
+        if (pass == ErasePass::check) {
+            if (auto read = drive.read(offset, part); !read.ok()) {
+                return read;
+            }
+            if (std::memcmp(part.data(), zeros.data(), part.size()) != 0) {
+                return fail(ErrorCode::io, "The drive does not keep the zeros at sector " +
+                                               std::to_string(first + done) + ". The erase is not complete.");
+            }
+        } else {
+            if (pass == ErasePass::random) {
+                random.fill(part);
+            }
+            if (auto written = drive.write(offset, part); !written.ok()) {
+                return written;
+            }
+        }
+        done += count;
+        done_sectors(count);
+    }
+    return pass == ErasePass::check ? Result<void>{} : drive.flush();
+}
+
+}  // namespace
+
+/// Makes the list of passes of the mode (a signatures erase is a zeros pass on the first and the last MiB), and runs
+/// them with one buffer.
+Result<void> erase_sectors(fs::RawDrive& drive, u64 first, u64 sectors, EraseMode mode,
+                           const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    const u64 sector = drive.sector_size();
+    if (sector == 0 || sectors == 0) {
+        return {};
+    }
+    std::vector<std::pair<u64, u64>> ranges{{first, sectors}};
+    std::vector<ErasePass> passes;
+    switch (mode) {
+        case EraseMode::signatures: {
+            const u64 edge = std::min(sectors, std::max<u64>(kSignatureBytes / sector, 1));
+            ranges = {{first, edge}};
+            if (sectors > edge) {
+                const u64 tail = std::min(edge, sectors - edge);
+                ranges.emplace_back(first + sectors - tail, tail);
+            }
+            passes = {ErasePass::zeros};
+            break;
+        }
+        case EraseMode::zeros: passes = {ErasePass::zeros, ErasePass::check}; break;
+        case EraseMode::random: passes = {ErasePass::random}; break;
+        case EraseMode::three_pass:
+            passes = {ErasePass::random, ErasePass::random, ErasePass::zeros, ErasePass::check};
+            break;
+    }
+    u64 total = 0;
+    for (const auto& [start, count] : ranges) {
+        total += count * passes.size();
+    }
+    const u64 chunk = std::max<u64>(1, kCopyChunkBytes / sector);
+    std::vector<u8> buffer(static_cast<usize>(std::min(chunk, sectors) * sector));
+    const bool checks = std::find(passes.begin(), passes.end(), ErasePass::check) != passes.end();
+    const std::vector<u8> zeros(checks ? buffer.size() : 0, u8{0});
+    Xoshiro256 random;
+    u64 finished = 0;
+    /// Adds sectors to the count of done sectors and gives the progress.
+    const std::function<void(u64)> done_sectors = [&](u64 count) {
+        finished += count;
+        if (progress) {
+            progress(static_cast<f64>(finished) / static_cast<f64>(total));
+        }
+    };
+    for (const ErasePass pass : passes) {
+        for (const auto& [start, count] : ranges) {
+            if (auto done = erase_pass(drive, start, count, pass, buffer, zeros, random, done_sectors, cancel);
+                !done.ok()) {
+                return done;
+            }
+        }
+    }
+    return {};
 }
 
 }  // namespace dc::dub

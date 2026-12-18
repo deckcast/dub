@@ -8,8 +8,9 @@
 /// disk image file. The disk map shows the partitions and the free space in proportion, in the colors of their file
 /// systems; the list under it shows each partition with its file system, label, size, place, type and flags. The
 /// Device menu reads the drive, makes a new partition table of any type (MBR, GPT, Apple, BSD, Sun, SGI, Amiga, Atari
-/// or PC-98) and exports the forensic report. The Partition menu (also on a right click) adds, deletes, moves and
-/// resizes a partition, formats it (FAT32, exFAT or NTFS), sets its name, type and boot flag, and shows its facts.
+/// or PC-98), erases the drive and exports the forensic report. The Partition menu (also on a right click) adds,
+/// deletes, moves, resizes, copies and pastes a partition, formats it (FAT32, exFAT or NTFS), erases it (quick or
+/// secure), sets its name, type and boot flag, and shows its facts.
 /// Each change goes to the queue of pending operations (dc::dub::PartitionPlan) and shows at once; nothing is
 /// written before Apply, which asks first. Undo removes the last operation and Clear removes all. The report reads
 /// the drive only (its volumes stay mounted). The worker thread uses dc::dub::PartitionEditor; the results come back
@@ -101,6 +102,18 @@ public:
     Result<void> set_partition_kind(u32 number, std::string_view kind);
     /// Queues the boot flag of a partition (the MBR active flag, the GPT legacy BIOS bootable attribute).
     Result<void> set_bootable(u32 number, bool bootable);
+    /// Keeps a partition of the preview as the source of the next paste_partition(), as Copy of GParted does.
+    Result<void> copy_partition(u32 number);
+    /// Queues a copy of the copied partition, with its data, at the start of the selected free space. An empty size
+    /// is the size of the source. It gives the number of the new partition. It fails with conflict when nothing was
+    /// copied or no free space is selected.
+    Result<u32> paste_partition(std::string_view size = {});
+    /// Queues an erase of a partition: a quick erase of its signatures, or a secure erase of all its sectors.
+    Result<void> erase_partition(u32 number, EraseMode mode);
+    /// Queues an erase of the whole drive, with its table. It fails with conflict when there is no report yet.
+    Result<void> erase_drive(EraseMode mode);
+    /// Gives the partition that Copy keeps for Paste, if there is one.
+    [[nodiscard]] std::optional<u32> copied_partition() const noexcept { return clipboard_; }
     /// Removes the last pending operation. It gives false when the queue is empty.
     bool undo();
     /// Removes all pending operations.
@@ -134,6 +147,8 @@ public:
     [[nodiscard]] std::optional<u32> selected_partition() const;
     /// Selects the row and the block of a partition.
     void select_partition(u32 number);
+    /// Selects the row and the block of the first free space. It gives false when there is none.
+    bool select_free_space();
     /// Gives the model of the partition list: one row for each partition and free range, in the order of the disk.
     [[nodiscard]] const ui::TableModel& partitions_model() const noexcept { return *partitions_; }
     /// Gives the model of the pending operations: one row for each operation.
@@ -216,6 +231,12 @@ private:
     void format_dialog(fs::VolumeKind kind);
     /// Shows the dialog of the name of the selected partition.
     void name_dialog();
+    /// Shows the dialog of the size of a paste in the selected free space.
+    void paste_dialog();
+    /// Asks the user to confirm an erase of the selected partition (number 0: the whole drive), then queues it.
+    void erase_dialog(u32 number, EraseMode mode);
+    /// Gives the menu items of the erase modes, which call erase_dialog() for a partition (0: the whole drive).
+    [[nodiscard]] std::vector<ui::MenuItem> erase_items(u32 number, bool enabled);
     /// Shows the facts of the selected partition.
     void information_dialog();
     /// Adds Cancel and an OK button that runs an action to a dialog and shows it. A failed action shows a notice
@@ -233,8 +254,9 @@ private:
     State state_{State::idle};
     std::vector<fs::RemovableDrive> drives_;
     std::optional<fs::PartitionReport> report_;
-    PartitionPlan plan_;          ///< The table of the drive and the pending operations.
-    std::string layout_problem_;  ///< Why the table of the drive cannot change.
+    PartitionPlan plan_;            ///< The table of the drive and the pending operations.
+    std::optional<u32> clipboard_;  ///< The partition that Copy keeps for Paste.
+    std::string layout_problem_;    ///< Why the table of the drive cannot change.
     bool deep_{false};
     std::vector<Row> rows_;  ///< The rows of the list and the blocks of the map, in the order of the disk.
     std::shared_ptr<ui::StringTableModel> partitions_;
@@ -252,6 +274,8 @@ private:
     ui::Button* new_button_{nullptr};
     ui::Button* delete_button_{nullptr};
     ui::Button* resize_button_{nullptr};
+    ui::Button* copy_button_{nullptr};
+    ui::Button* paste_button_{nullptr};
     ui::Button* format_button_{nullptr};
     ui::Button* info_button_{nullptr};
     ui::Button* undo_button_{nullptr};
