@@ -4,10 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/fs/block_source.hpp>
+#include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -123,6 +127,106 @@ TEST(PartitionPlan, AppliesAndMovesData) {
     ASSERT_TRUE(back.apply(editor).ok());
     EXPECT_TRUE(has_pattern(drive, part.first, part.sectors));
     EXPECT_EQ(editor.layout().value().find(2)->sectors, part.sectors + 2 * kSectorsPerMiB);
+}
+
+/// Gives the files of the FAT volume of a partition, by path.
+std::map<std::string, std::vector<u8>> fat_files(const fs::MemoryDrive& drive, const fs::LayoutEntry& part) {
+    std::vector<u8> bytes(drive.bytes().begin() + static_cast<std::ptrdiff_t>(part.first * 512),
+                          drive.bytes().begin() + static_cast<std::ptrdiff_t>(part.end() * 512));
+    fs::MemorySource source(bytes, 512);
+    std::map<std::string, std::vector<u8>> out;
+    auto volume = fs::open_fat(source);
+    EXPECT_TRUE(volume.ok());
+    if (!volume.ok()) {
+        return out;
+    }
+    EXPECT_TRUE(volume.value()
+                    .walk([&](const std::string& path, const fs::Entry& e) {
+                        if (!e.folder) {
+                            std::vector<u8> data(static_cast<usize>(e.size));
+                            EXPECT_TRUE(volume.value().read(e, 0, data).ok());
+                            out[path] = std::move(data);
+                        }
+                        return true;
+                    })
+                    .ok());
+    return out;
+}
+
+/// A FAT32 partition whose first file was erased: a resize with fit_volume shrinks the file system first (the file
+/// at the end moves to the free start), and a move with a larger size copies the data, then grows the file system at
+/// the new place.
+TEST(PartitionPlan, ShrinksAndGrowsTheFileSystem) {
+    fs::MemoryDrive drive(160 * kMiB);
+    PartitionEditor editor(drive);
+    PartitionPlan plan(std::nullopt, drive.size(), 512);
+    ASSERT_TRUE(plan.push(PartitionOp::new_table(fs::PartitionScheme::gpt)).ok());
+    ASSERT_TRUE(plan.push(PartitionOp::create(entry_of(0x0C, 64))).ok());
+    ASSERT_TRUE(plan.apply(editor).ok());
+    const auto part = *editor.layout().value().find(1);
+    std::vector<u8> song(3 * kMiB);
+    for (usize i = 0; i < song.size(); ++i) {
+        song[i] = static_cast<u8>((i * 2654435761U) >> 13U);
+    }
+    std::vector<fs::FatNode> nodes(2);
+    nodes[0].path = "filler.bin";
+    nodes[0].size = 48 * kMiB;
+    nodes[0].read = [](u64, std::span<u8> out) {
+        std::fill(out.begin(), out.end(), u8{1});
+        return Result<void>{};
+    };
+    nodes[1].path = "Music/song.wav";
+    nodes[1].size = song.size();
+    nodes[1].read = [&song](u64 offset, std::span<u8> out) {
+        std::copy_n(song.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+        return Result<void>{};
+    };
+    fs::Fat32Options fat;
+    fat.cluster_bytes = 512;
+    ASSERT_TRUE(fs::write_fat32(drive, part.first * 512, part.sectors * 512, nodes, fat).ok());
+    {
+        std::vector<u8> bytes(drive.bytes().begin() + static_cast<std::ptrdiff_t>(part.first * 512),
+                              drive.bytes().begin() + static_cast<std::ptrdiff_t>(part.end() * 512));
+        fs::MemorySource source(bytes, 512);
+        auto volume = fs::open_fat(source);
+        ASSERT_TRUE(volume.ok());
+        auto erase = volume.value().erase_plan("/filler.bin");
+        ASSERT_TRUE(erase.ok());
+        for (const auto& patch : erase.value().remove) {
+            std::copy(patch.bytes.begin(), patch.bytes.end(),
+                      drive.bytes().begin() + static_cast<std::ptrdiff_t>(part.first * 512 + patch.offset));
+        }
+    }
+    const auto before = fat_files(drive, part);
+    ASSERT_EQ(before.size(), 1U);
+    auto limits = editor.volume_limits(part);
+    ASSERT_TRUE(limits.ok()) << limits.error().message;
+    EXPECT_EQ(limits.value().file_system, "FAT32");
+    EXPECT_EQ(limits.value().bytes, 64 * kMiB);
+
+    const u64 small = 40 * kSectorsPerMiB;
+    ASSERT_GE(small * 512, limits.value().min_bytes);
+    PartitionPlan shrink(editor.layout().value(), drive.size(), 512);
+    ASSERT_TRUE(shrink.push(PartitionOp::move(1, part.first, small, true)).ok());
+    EXPECT_NE(shrink.operations().back().text.find("shrink its file system"), std::string::npos);
+    ASSERT_TRUE(shrink.apply(editor).ok());
+    const auto shrunk = *editor.layout().value().find(1);
+    auto after = editor.volume_limits(shrunk);
+    ASSERT_TRUE(after.ok()) << after.error().message;
+    EXPECT_EQ(after.value().bytes, small * 512);
+    EXPECT_EQ(fat_files(drive, shrunk), before);
+
+    const u64 up = part.first + 8 * kSectorsPerMiB;
+    PartitionPlan grow(editor.layout().value(), drive.size(), 512);
+    ASSERT_TRUE(grow.push(PartitionOp::move(1, up, 90 * kSectorsPerMiB, true)).ok());
+    EXPECT_NE(grow.operations().back().text.find("grow its file system"), std::string::npos);
+    ASSERT_TRUE(grow.apply(editor).ok());
+    const auto moved = *editor.layout().value().find(1);
+    EXPECT_EQ(moved.first, up);
+    auto grown = editor.volume_limits(moved);
+    ASSERT_TRUE(grown.ok()) << grown.error().message;
+    EXPECT_EQ(grown.value().bytes, 90 * kMiB);
+    EXPECT_EQ(fat_files(drive, moved), before);
 }
 
 /// A cancel before apply() writes nothing.

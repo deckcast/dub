@@ -274,7 +274,7 @@ The page does not change the source. The command-line program does the same with
 
 ## Partitions
 
-**Explore › Partitions** is a partition editor in the style of GNU GParted for a USB drive, a memory card or a disk image file. It shows a disk map and the partition list, reads and writes all the table types of GNU Parted, creates, deletes, moves and resizes partitions, formats them as FAT32, exFAT or NTFS, and gives the forensic report. The changes wait in a queue until Apply, which asks first. See [partitions-details.md](partitions-details.md#in-the-window).
+**Explore › Partitions** is a partition editor in the style of GNU GParted for a USB drive, a memory card or a disk image file. It shows a disk map and the partition list, reads and writes all the table types of GNU Parted, creates, deletes, moves and resizes partitions (and grows or shrinks their FAT, exFAT and NTFS file systems), formats them as FAT32, exFAT or NTFS, and gives the forensic report. The changes wait in a queue until Apply, which asks first. See [partitions-details.md](partitions-details.md#in-the-window).
 
 ## File manager menus
 

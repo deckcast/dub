@@ -29,6 +29,7 @@
 #include "shell.hpp"
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,11 +89,18 @@ public:
     /// Queues the delete of a partition.
     Result<void> remove_partition(u32 number);
     /// Queues a new size of a partition, from the same first sector. An empty size grows the partition to the next
-    /// partition or the end of the usable space.
+    /// partition or the end of the usable space. A FAT, exFAT or NTFS file system in it grows or shrinks too.
     Result<void> resize_partition(u32 number, std::string_view size);
+    /// Queues the smallest size that the file system of a partition allows (rounded up to the alignment of the
+    /// table). It fails with unsupported when Dub cannot resize the file system.
+    Result<void> shrink_partition(u32 number);
+    /// Gives the sizes that the file system of a partition of the drive allows, or nothing when Dub cannot resize it
+    /// or an operation in the queue changes its data.
+    [[nodiscard]] std::optional<fs::ResizeLimits> volume_limits(u32 number) const;
     /// Queues a move and a new size of a partition, as the Resize/Move dialog of GParted does: free_before is the
     /// space between the partition before it (or the first usable sector) and the new start, and size the new size
-    /// (empty keeps the size). Apply copies the data to the new place. The file system keeps its size.
+    /// (empty keeps the size). Apply copies the data to the new place, and grows or shrinks a FAT, exFAT or NTFS
+    /// file system in it.
     Result<void> move_partition(u32 number, std::string_view free_before, std::string_view size);
     /// Queues a new file system on a partition.
     Result<void> format_partition(u32 number, const fs::FormatOptions& options);
@@ -174,6 +182,7 @@ private:
         fs::PartitionReport report;                 ///< The report.
         std::optional<fs::PartitionLayout> layout;  ///< The table of the drive, when the editor can change it.
         std::string layout_problem;                 ///< Why the table cannot change, else empty.
+        std::map<u32, fs::ResizeLimits> limits;     ///< The sizes of each file system that Dub can resize.
     };
     /// One row of the partition list and one block of the map.
     struct Row {
@@ -227,6 +236,8 @@ private:
     void new_partition_dialog();
     /// Shows the Resize/Move dialog of the selected partition.
     void resize_dialog();
+    /// Tells if a new size of a partition resizes its file system, and checks the size against the limits.
+    [[nodiscard]] Result<bool> fit_volume(u32 number, u64 sectors) const;
     /// Shows the dialog of the file system and the label of a format.
     void format_dialog(fs::VolumeKind kind);
     /// Shows the dialog of the name of the selected partition.
@@ -254,9 +265,10 @@ private:
     State state_{State::idle};
     std::vector<fs::RemovableDrive> drives_;
     std::optional<fs::PartitionReport> report_;
-    PartitionPlan plan_;            ///< The table of the drive and the pending operations.
-    std::optional<u32> clipboard_;  ///< The partition that Copy keeps for Paste.
-    std::string layout_problem_;    ///< Why the table of the drive cannot change.
+    PartitionPlan plan_;                      ///< The table of the drive and the pending operations.
+    std::optional<u32> clipboard_;            ///< The partition that Copy keeps for Paste.
+    std::string layout_problem_;              ///< Why the table of the drive cannot change.
+    std::map<u32, fs::ResizeLimits> limits_;  ///< The sizes of each file system of the drive that Dub can resize.
     bool deep_{false};
     std::vector<Row> rows_;  ///< The rows of the list and the blocks of the map, in the order of the disk.
     std::shared_ptr<ui::StringTableModel> partitions_;

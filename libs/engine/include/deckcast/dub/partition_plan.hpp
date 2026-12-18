@@ -63,7 +63,9 @@ struct PartitionOp {
     fs::FormatOptions format;                               ///< format: the file system and its label.
     u32 source{0};                                          ///< copy: the partition to copy.
     EraseMode erase_mode{EraseMode::signatures};            ///< erase: how.
-    std::string text;                                       ///< The text for people. push() sets it.
+    bool fit_volume{false};  ///< move: also make the file system (FAT, exFAT, NTFS) larger or smaller, as the
+                             ///< partition. Apply skips it when the partition then has no such file system.
+    std::string text;        ///< The text for people. push() sets it.
 
     /// Gives an operation that replaces the table with an empty table of a scheme.
     [[nodiscard]] static PartitionOp new_table(fs::PartitionScheme scheme);
@@ -72,8 +74,9 @@ struct PartitionOp {
     [[nodiscard]] static PartitionOp create(const fs::LayoutEntry& entry);
     /// Gives an operation that removes a partition.
     [[nodiscard]] static PartitionOp remove(u32 number);
-    /// Gives an operation that moves a partition to a first sector and gives it a number of sectors.
-    [[nodiscard]] static PartitionOp move(u32 number, u64 first, u64 sectors);
+    /// Gives an operation that moves a partition to a first sector and gives it a number of sectors. With
+    /// fit_volume, apply also grows or shrinks the file system in it (dc::fs::resize_volume()).
+    [[nodiscard]] static PartitionOp move(u32 number, u64 first, u64 sectors, bool fit_volume = false);
     /// Gives an operation that sets the fields of a partition other than its place (see
     /// dc::fs::PartitionLayout::update()).
     [[nodiscard]] static PartitionOp change(u32 number, const fs::LayoutEntry& fields);
@@ -138,6 +141,11 @@ private:
     /// Does one operation on a table and sets the number and the text of the operation. It is the work of push() and
     /// apply(), so that the two agree.
     [[nodiscard]] Result<u32> step(std::optional<fs::PartitionLayout>& layout, PartitionOp& op) const;
+    /// Moves the data of a move from the old entry to the new one, and grows or shrinks its file system when the
+    /// operation asks for it.
+    [[nodiscard]] static Result<void> move_data(fs::RawDrive& drive, const PartitionOp& op, const fs::LayoutEntry& old,
+                                                const fs::LayoutEntry& now, const std::function<void(f64)>& progress,
+                                                const std::atomic<bool>* cancel);
 
     std::optional<fs::PartitionLayout> disk_;     ///< The table of the drive.
     std::optional<fs::PartitionLayout> preview_;  ///< The table after all operations.

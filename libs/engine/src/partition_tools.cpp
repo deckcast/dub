@@ -173,6 +173,36 @@ Result<fs::LayoutEntry> PartitionEditor::format(u32 number, const fs::FormatOpti
     return entry;
 }
 
+/// Reads the limits at the byte offset of the first sector of the entry.
+Result<fs::ResizeLimits> PartitionEditor::volume_limits(const fs::LayoutEntry& entry) {
+    const u64 sector = drive_->sector_size();
+    return fs::volume_resize_limits(*drive_, entry.first * sector, entry.sectors * sector);
+}
+
+/// Finds the first partition of the same kind that starts at or after the end.
+u64 end_of_space_after(const fs::PartitionLayout& layout, u32 number, u64 end, bool logical) {
+    u64 limit = layout.last_usable() + 1;
+    for (const auto& other : layout.entries()) {
+        if (other.number != number && other.logical == logical && other.first >= end) {
+            limit = std::min(limit, other.first);
+        }
+    }
+    const u64 align = std::max<u64>(layout.alignment(), 1);
+    const u64 rounded = limit / align * align;
+    return rounded > end ? rounded : limit;
+}
+
+/// Finds the last partition of the same kind that ends at or before the first sector.
+u64 end_of_partition_before(const fs::PartitionLayout& layout, u32 number, u64 first, bool logical) {
+    u64 start = layout.first_usable();
+    for (const auto& other : layout.entries()) {
+        if (other.number != number && other.logical == logical && other.end() <= first) {
+            start = std::max(start, other.end());
+        }
+    }
+    return start;
+}
+
 /// Splits the number from the unit, finds the unit in kSizeUnits and converts with a check for overflow.
 Result<u64> parse_partition_size(std::string_view text, u32 sector_bytes) {
     std::string upper;

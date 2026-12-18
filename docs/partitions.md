@@ -6,6 +6,7 @@ Dub reads, changes and formats the partitions of a USB drive, a memory card or a
 
 * **Table types.** Dub reads and writes all the partition table types of GNU Parted: MBR, GPT, Apple partition map, BSD disk label, Sun disk label, SGI volume header, Amiga RDB, Atari AHDI and PC-98. It makes a new, empty table of each type.
 * **Changes.** Create, delete, resize, move and copy a partition (a move or a copy takes its data along), and set its type, its name and its boot flag.
+* **Grow and shrink.** A FAT12, FAT16, FAT32, exFAT or NTFS file system grows or shrinks with its partition. A shrink moves the data from the end first.
 * **Erase.** A quick erase removes the signatures of a partition or of the whole drive. A secure erase writes over each sector: zeros with a check, random bytes, or three passes with a check.
 * **Format.** Write a new FAT32, exFAT or NTFS file system on a partition.
 * **Pending operations.** Each change waits in a queue and shows at once. Nothing is written before **Apply**, which asks first. **Undo** removes the last operation; **Clear** removes all.

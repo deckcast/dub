@@ -3,6 +3,7 @@
 
 #include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/time_format.hpp>
+#include <deckcast/fs/volume_resize.hpp>
 
 #include <algorithm>
 #include <array>
@@ -218,12 +219,13 @@ PartitionOp PartitionOp::remove(u32 number) {
 }
 
 /// Fills the number and the new place of a move operation.
-PartitionOp PartitionOp::move(u32 number, u64 first, u64 sectors) {
+PartitionOp PartitionOp::move(u32 number, u64 first, u64 sectors, bool fit_volume) {
     PartitionOp op;
     op.kind = PartitionOpKind::move;
     op.number = number;
     op.first = first;
     op.sectors = sectors;
+    op.fit_volume = fit_volume;
     return op;
 }
 
@@ -323,6 +325,49 @@ bool PartitionPlan::erased(u32 number) const noexcept {
     return data_state(disk_, ops_, number).kind == DataState::Kind::erased;
 }
 
+/// Shrinks the file system before the copy (at the old place), or grows it after the copy (at the new place), so
+/// that it is never larger than its partition. The copy moves the sectors that both sizes have. Each step gets a
+/// part of the progress.
+Result<void> PartitionPlan::move_data(fs::RawDrive& drive, const PartitionOp& op, const fs::LayoutEntry& old,
+                                      const fs::LayoutEntry& now, const std::function<void(f64)>& progress,
+                                      const std::atomic<bool>* cancel) {
+    const u64 sector = drive.sector_size();
+    const bool moves = now.first != old.first;
+    const bool fit = op.fit_volume && now.sectors != old.sectors && fs::can_resize_volume(drive, old.first * sector);
+    const f64 steps = (moves ? 1.0 : 0.0) + (fit ? 1.0 : 0.0);
+    f64 step_at = 0.0;
+    /// Gives the progress of one step as a part of the progress of the move.
+    const auto part = [&progress, &step_at, steps](f64 f) {
+        if (progress && steps > 0.0) {
+            progress((step_at + f) / steps);
+        }
+    };
+    const auto resize = [&](u64 at, u64 from, u64 to) -> Result<void> {
+        auto r = fs::resize_volume(drive, at * sector, from * sector, to * sector, part, cancel);
+        step_at += 1.0;
+        return r.ok() ? Result<void>{} : Result<void>(r.error());
+    };
+    if (fit && now.sectors < old.sectors) {
+        if (auto r = resize(old.first, old.sectors, now.sectors); !r.ok()) {
+            return r;
+        }
+    }
+    if (moves) {
+        const u64 sectors = std::min(now.sectors, old.sectors);
+        if (auto copied = copy_sectors(drive, old.first, now.first, sectors, part); !copied.ok()) {
+            return copied;
+        }
+        step_at += 1.0;
+        if (auto moved = fs::relocate_volume(drive, now.first, sectors); !moved.ok()) {
+            return moved.error();
+        }
+    }
+    if (fit && now.sectors > old.sectors) {
+        return resize(now.first, old.sectors, now.sectors);
+    }
+    return {};
+}
+
 /// Does each operation on a copy of the table of the drive, with the copy of a move and the file system of a
 /// format on the drive, then writes the table.
 Result<void> PartitionPlan::apply(PartitionEditor& editor, const std::function<void(f64)>& progress,
@@ -368,14 +413,8 @@ Result<void> PartitionPlan::apply(PartitionEditor& editor, const std::function<v
         }
         if (op.kind == PartitionOpKind::move && old) {
             const auto& now = *layout->find(op.number);
-            if (now.first != old->first) {
-                const u64 sectors = std::min(now.sectors, old->sectors);
-                if (auto copied = copy_sectors(editor.drive(), old->first, now.first, sectors, part); !copied.ok()) {
-                    return copied;
-                }
-                if (auto moved = fs::relocate_volume(editor.drive(), now.first, sectors); !moved.ok()) {
-                    return moved.error();
-                }
+            if (auto moved = move_data(editor.drive(), op, *old, now, part, cancel); !moved.ok()) {
+                return moved;
             }
         } else if (op.kind == PartitionOpKind::copy) {
             const auto& from = *layout->find(op.source);
@@ -486,8 +525,12 @@ Result<u32> PartitionPlan::step(std::optional<fs::PartitionLayout>& layout, Part
             done = move_and_resize(table, op.number, op.first, op.sectors);
             if (done.ok()) {
                 const auto& e = *table.find(op.number);
-                op.text = (e.first != before.first ? "Move " : "Resize ") + partition_text(op.number) + ": sector " +
-                          std::to_string(e.first) + ", " + entry_size(table, e);
+                const bool fit = op.fit_volume && e.sectors != before.sectors;
+                op.text =
+                    (e.first != before.first ? "Move " : "Resize ") + partition_text(op.number) +
+                    (fit ? std::string(e.sectors > before.sectors ? " and grow" : " and shrink") + " its file system"
+                         : std::string()) +
+                    ": sector " + std::to_string(e.first) + ", " + entry_size(table, e);
             }
             break;
         case PartitionOpKind::change:

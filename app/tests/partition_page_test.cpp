@@ -197,6 +197,48 @@ TEST(PartitionPage, MovesAPartition) {
     EXPECT_EQ(page.map().blocks().size(), page.partitions_model().row_count());
 }
 
+/// An exFAT partition of the drive: the Grow and Shrink commands queue sizes inside the limits of the file system,
+/// and Apply resizes the file system with the partition.
+TEST(PartitionPage, GrowsAndShrinksAFileSystem) {
+    Fixture f;
+    PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
+    page.choose_drive("demo-usb-2");
+    page.start_report();
+    f.settle(page);
+    ASSERT_TRUE(page.new_table(fs::PartitionScheme::mbr).ok());
+    auto number = page.add_partition("ntfs", "4M");
+    ASSERT_TRUE(number.ok()) << number.error().message;
+    fs::FormatOptions options;
+    options.kind = fs::VolumeKind::exfat;
+    ASSERT_TRUE(page.format_partition(number.value(), options).ok());
+    EXPECT_FALSE(page.volume_limits(number.value()).has_value());  // The format is not on the drive yet.
+    page.start_apply();
+    f.settle(page);
+    const auto limits = page.volume_limits(number.value());
+    ASSERT_TRUE(limits.has_value()) << page.notice_text();
+    EXPECT_EQ(limits->file_system, "exFAT");
+    EXPECT_EQ(limits->bytes, 4 * kMiB);
+
+    ASSERT_TRUE(page.shrink_partition(number.value()).ok());
+    const u64 small = page.layout()->find(number.value())->sectors;
+    EXPECT_LT(small, 4 * kMiB / 512);
+    EXPECT_GE(small * 512, limits->min_bytes);
+    EXPECT_NE(page.plan().operations().back().text.find("shrink its file system"), std::string::npos);
+    EXPECT_FALSE(page.resize_partition(number.value(), "1s").ok());  // Smaller than the file system allows.
+    page.start_apply();
+    f.settle(page);
+    ASSERT_TRUE(page.volume_limits(number.value()).has_value()) << page.notice_text();
+    EXPECT_EQ(page.volume_limits(number.value())->bytes, small * 512);
+
+    ASSERT_TRUE(page.resize_partition(number.value(), "").ok());
+    const u64 big = page.layout()->find(number.value())->sectors;
+    EXPECT_GT(big, 4 * kMiB / 512);
+    page.start_apply();
+    f.settle(page);
+    ASSERT_TRUE(page.volume_limits(number.value()).has_value()) << page.notice_text();
+    EXPECT_EQ(page.volume_limits(number.value())->bytes, big * 512);
+}
+
 /// Reads an image file, and says so when the image is not there.
 TEST(PartitionPage, ReadsAnImageFile) {
     Fixture f;
@@ -217,8 +259,8 @@ TEST(PartitionPage, ReadsAnImageFile) {
     EXPECT_EQ(page.report()->disk_bytes, 4 * kMiB);
 }
 
-/// Copies the FAT32 partition of the demo stick into free space with Copy and Paste, erases the copy, then queues
-/// a secure erase of the drive.
+/// Refuses to make the FAT32 partition of the demo stick smaller than its file system allows, then copies a new
+/// exFAT partition into free space with Copy and Paste, erases the copy, and queues a secure erase of the drive.
 TEST(PartitionPage, CopiesAndErasesPartitions) {
     Fixture f;
     PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
@@ -227,7 +269,17 @@ TEST(PartitionPage, CopiesAndErasesPartitions) {
     f.settle(page);
     ASSERT_TRUE(page.layout().has_value()) << page.notice_text();
     EXPECT_EQ(page.paste_partition().error().code, ErrorCode::conflict);
-    ASSERT_TRUE(page.resize_partition(1, "16M").ok());
+    // FAT32 cannot be smaller than about 33 MB: the stick gets a small exFAT partition to copy.
+    EXPECT_FALSE(page.resize_partition(1, "16M").ok());
+    ASSERT_TRUE(page.new_table(fs::PartitionScheme::mbr).ok());
+    ASSERT_TRUE(page.add_partition("ntfs", "16M").ok());
+    fs::FormatOptions options;
+    options.kind = fs::VolumeKind::exfat;
+    options.label = "DEMO STICK";
+    ASSERT_TRUE(page.format_partition(1, options).ok());
+    page.start_apply();
+    f.settle(page);
+    ASSERT_TRUE(page.layout().has_value()) << page.notice_text();
     ASSERT_TRUE(page.copy_partition(1).ok());
     EXPECT_EQ(page.copied_partition(), 1U);
     EXPECT_EQ(page.paste_partition().error().code, ErrorCode::conflict);  // A partition is selected.
@@ -237,7 +289,7 @@ TEST(PartitionPage, CopiesAndErasesPartitions) {
     bool shown = false;
     for (usize r = 0; r < page.partitions_model().row_count(); ++r) {
         shown = shown || (cell(page, r, PartitionPage::col_partition) == "#" + std::to_string(copy.value()) &&
-                          cell(page, r, PartitionPage::col_file_system) == "FAT32");
+                          cell(page, r, PartitionPage::col_file_system) == "exFAT");
     }
     EXPECT_TRUE(shown);
 
@@ -245,8 +297,8 @@ TEST(PartitionPage, CopiesAndErasesPartitions) {
     f.settle(page);
     ASSERT_TRUE(page.layout().has_value()) << page.notice_text();
     ASSERT_EQ(page.layout()->entries().size(), 2U);
-    EXPECT_EQ(page.report()->partitions[1].volume->file_system, "FAT32");
-    EXPECT_EQ(page.report()->partitions[1].volume->label, "DEMO STICK");
+    EXPECT_EQ(page.report()->partitions[1].volume->file_system, "exFAT");
+    EXPECT_EQ(page.report()->partitions[1].volume->serial, page.report()->partitions[0].volume->serial);
     EXPECT_FALSE(page.copied_partition().has_value());
 
     ASSERT_TRUE(page.erase_partition(copy.value(), EraseMode::signatures).ok());

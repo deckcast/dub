@@ -2315,8 +2315,60 @@ dc::u32 partition_number(const std::string& text) {
     return ec == std::errc{} && end == text.data() + text.size() ? n : 0;
 }
 
-/// Runs the partition command: kinds, report and show read; new, add, delete, resize, move, copy, name, boot, format
-/// and erase change the drive or the image (after a question, unless --yes) through a dc::dub::PartitionPlan.
+/// Gives the new size of a partition for resize, grow and shrink, and the limits of its file system when Dub can
+/// resize it. grow without a size takes the free space after the partition, and shrink without a size the smallest
+/// size of the file system (rounded up to the alignment of the table).
+dc::Result<std::pair<dc::u64, std::optional<dc::fs::ResizeLimits>>> new_partition_size(
+    dub::PartitionEditor& editor, const dc::fs::PartitionLayout& layout, const dc::fs::LayoutEntry& entry,
+    const std::string& act, const std::string& text) {
+    const dc::u64 sector = layout.sector_bytes();
+    std::optional<dc::fs::ResizeLimits> limits;
+    if (auto l = editor.volume_limits(entry); l.ok()) {
+        limits = std::move(l).value();
+    }
+    dc::u64 sectors = 0;
+    if (!text.empty()) {
+        auto value = dub::parse_partition_size(text, static_cast<dc::u32>(sector));
+        if (!value.ok() || value.value() == 0) {
+            return dc::fail(dc::ErrorCode::invalid_argument, act + " needs a size, for example 4G or 2048s");
+        }
+        sectors = value.value();
+    } else if (act == "grow") {
+        sectors = dub::end_of_space_after(layout, entry.number, entry.end(), entry.logical) - entry.first;
+        if (limits) {
+            sectors = std::min(sectors, limits->max_bytes / sector);
+        }
+    } else if (act == "shrink") {
+        if (!limits) {
+            return dc::fail(dc::ErrorCode::unsupported, "shrink without a size needs a FAT, exFAT or NTFS file system");
+        }
+        const dc::u64 align = std::max<dc::u64>(layout.alignment(), 1);
+        sectors = ((limits->min_bytes + sector - 1) / sector + align - 1) / align * align;
+    } else {
+        return dc::fail(dc::ErrorCode::invalid_argument, "resize needs a size, for example 4G or 2048s");
+    }
+    if (act == "grow" && sectors <= entry.sectors) {
+        return dc::fail(dc::ErrorCode::invalid_argument,
+                        "grow needs a size larger than the partition, and free space "
+                        "after it");
+    }
+    if (act == "shrink" && sectors >= entry.sectors) {
+        return dc::fail(dc::ErrorCode::invalid_argument, "shrink needs a size smaller than the partition");
+    }
+    if (limits && sectors * sector < limits->min_bytes) {
+        return dc::fail(dc::ErrorCode::invalid_argument, "The " + limits->file_system + " file system needs at least " +
+                                                             std::to_string(limits->min_bytes) + " bytes");
+    }
+    if (limits && sectors * sector > limits->max_bytes) {
+        return dc::fail(dc::ErrorCode::invalid_argument, "The " + limits->file_system + " file system can be at most " +
+                                                             std::to_string(limits->max_bytes) + " bytes");
+    }
+    return std::make_pair(sectors, limits);
+}
+
+/// Runs the partition command: kinds, report and show read; new, add, delete, resize, grow, shrink, move, copy, name,
+/// boot, format and erase change the drive or the image (after a question, unless --yes) through a
+/// dc::dub::PartitionPlan.
 int run_partition(const dub::cli::Options& o) {
     const auto& act = o.partition_action;
     const auto& args = o.partition_args;
@@ -2421,17 +2473,25 @@ int run_partition(const dub::cli::Options& o) {
         pushed = plan.push(dub::PartitionOp::create(e));
     } else if (act == "delete") {
         pushed = plan.push(dub::PartitionOp::remove(number));
-    } else if (act == "resize" || act == "move") {
+    } else if (act == "move") {
         auto value = dub::parse_partition_size(args[1], sector);
         if (!value.ok() || value.value() == 0) {
-            note("deckcast-dub-cli: " + act + " needs a " + (act == "move" ? "first sector" : "size") +
-                 ", for example 4G or 2048s");
+            note("deckcast-dub-cli: move needs a first sector, for example 64M or 131072s");
             return 1;
         }
-        pushed = plan.push(act == "move" ? dub::PartitionOp::move(number, value.value(), entry->sectors)
-                                         : dub::PartitionOp::move(number, entry->first, value.value()));
-        warning = act == "move" ? " Dub copies the data of the partition to its new place."
-                                : " The file system in it does not change.";
+        pushed = plan.push(dub::PartitionOp::move(number, value.value(), entry->sectors));
+        warning = " Dub copies the data of the partition to its new place.";
+    } else if (act == "resize" || act == "grow" || act == "shrink") {
+        auto size = new_partition_size(ed, *disk, *entry, act, args.size() > 1 ? args[1] : std::string());
+        if (!size.ok()) {
+            return fail_with(size.error());
+        }
+        const auto& [sectors, limits] = size.value();
+        pushed = plan.push(dub::PartitionOp::move(number, entry->first, sectors, limits.has_value()));
+        warning = limits ? " Dub also makes the " + limits->file_system +
+                               " file system larger or smaller. Make a copy of the data first: if the resize stops "
+                               "(a power cut, a removed drive), the file system can be damaged."
+                         : " The file system in it does not change (Dub can resize only FAT, exFAT and NTFS).";
     } else if (act == "copy") {
         dc::u64 first = 0;
         if (args.size() > 1) {
@@ -2487,7 +2547,8 @@ int run_partition(const dub::cli::Options& o) {
         return 1;
     }
     std::function<void(f64)> progress;
-    if (!o.quiet && (act == "format" || act == "move" || act == "copy" || act == "erase")) {
+    if (!o.quiet && (act == "format" || act == "move" || act == "copy" || act == "erase" || act == "resize" ||
+                     act == "grow" || act == "shrink")) {
         progress = [](f64 p) { std::fprintf(stderr, "\rWorking: %3.0f%%", p * 100.0); };
     }
     auto applied = plan.apply(ed, progress);

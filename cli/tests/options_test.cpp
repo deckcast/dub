@@ -937,6 +937,15 @@ TEST(Options, ParsesPartition) {
     EXPECT_FALSE(parse_options({"partition", "resize", "disk.img", "1"}).ok());
     EXPECT_FALSE(parse_options({"partition", "format", "disk.img", "1"}).ok());
     EXPECT_FALSE(parse_options({"rip", "--deep"}).ok());
+    auto grow = parse_options({"partition", "grow", "/dev/sdb", "2"});
+    ASSERT_TRUE(grow.ok()) << grow.error().message;
+    EXPECT_EQ(grow.value().partition_action, "grow");
+    EXPECT_EQ(grow.value().partition_args.size(), 1U);
+    auto shrink = parse_options({"partition", "shrink", "disk.img", "1", "8G", "--yes"});
+    ASSERT_TRUE(shrink.ok()) << shrink.error().message;
+    EXPECT_EQ(shrink.value().partition_args.size(), 2U);
+    EXPECT_FALSE(parse_options({"partition", "shrink", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "grow", "disk.img", "1", "2G", "3"}).ok());
 }
 
 }  // namespace dc::dub::cli

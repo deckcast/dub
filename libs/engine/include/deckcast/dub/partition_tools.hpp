@@ -17,6 +17,7 @@
 #include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/volume_format.hpp>
+#include <deckcast/fs/volume_resize.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -78,10 +79,24 @@ public:
                                                  const std::function<void(f64)>& progress = {},
                                                  const std::atomic<bool>* cancel = nullptr);
 
+    /// Gives the sizes that the file system in a partition can have: dc::fs::volume_resize_limits() at the place
+    /// of the entry. It fails with unsupported for a file system that Dub cannot resize, and with the errors of the
+    /// drive.
+    [[nodiscard]] Result<fs::ResizeLimits> volume_limits(const fs::LayoutEntry& entry);
+
 private:
     std::unique_ptr<fs::RawDrive> owned_;  ///< The drive, when the editor owns it.
     fs::RawDrive* drive_;                  ///< The drive.
 };
+
+/// Gives the sector after the end of the space after a place (end): the next partition of the same kind (primary or
+/// logical) other than number, or the end of the usable sectors, rounded down to the alignment of the layout when
+/// that is past the end.
+[[nodiscard]] u64 end_of_space_after(const fs::PartitionLayout& layout, u32 number, u64 end, bool logical);
+
+/// Gives the sector after the partition before a place (first), of the same kind and other than number, or the first
+/// usable sector.
+[[nodiscard]] u64 end_of_partition_before(const fs::PartitionLayout& layout, u32 number, u64 first, bool logical);
 
 /// Reads a partition size as sectors. The text is a number with a unit: s (sectors), K, M, G or T (units of 1024
 /// bytes; KiB, MiB, GiB and TiB are the same), or B (bytes). A number with no unit is MiB. "rest", "max" and an

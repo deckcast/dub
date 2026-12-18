@@ -50,31 +50,6 @@ void set_rows(ui::Root& root, ui::Table& table, ui::StringTableModel& model,
     root.context().invalidate();
 }
 
-/// Gives the sector after the end of the space after a place: the next partition of the same kind (primary or
-/// logical) or the end of the usable sectors, rounded down to the alignment of the layout when that is past the end.
-u64 end_of_space_after(const fs::PartitionLayout& layout, u32 number, u64 end, bool logical) {
-    u64 limit = layout.last_usable() + 1;
-    for (const auto& other : layout.entries()) {
-        if (other.number != number && other.logical == logical && other.first >= end) {
-            limit = std::min(limit, other.first);
-        }
-    }
-    const u64 align = std::max<u64>(layout.alignment(), 1);
-    const u64 rounded = limit / align * align;
-    return rounded > end ? rounded : limit;
-}
-
-/// Gives the sector after the partition before a place, of the same kind, or the first usable sector.
-u64 end_of_partition_before(const fs::PartitionLayout& layout, u32 number, u64 first, bool logical) {
-    u64 start = layout.first_usable();
-    for (const auto& other : layout.entries()) {
-        if (other.number != number && other.logical == logical && other.end() <= first) {
-            start = std::max(start, other.end());
-        }
-    }
-    return start;
-}
-
 /// Reads a space as sectors: empty gives nothing, "0" gives 0, and other text is a size of parse_partition_size().
 Result<std::optional<u64>> parse_space(std::string_view text, u32 sector_bytes) {
     if (text.find_first_not_of(' ') == std::string_view::npos) {
@@ -351,6 +326,23 @@ std::vector<ui::MenuItem> PartitionPage::partition_menu_items() {
         },
         part));
     items.push_back(command("Resize/Move...", [this] { resize_dialog(); }, part));
+    const bool resizable = part && number && volume_limits(*number).has_value();
+    items.push_back(command(
+        "Grow to the free space after it",
+        [this] {
+            if (const auto n = selected_partition()) {
+                report_result(resize_partition(*n, ""), "The partition was not grown");
+            }
+        },
+        part));
+    items.push_back(command(
+        "Shrink to the smallest size",
+        [this] {
+            if (const auto n = selected_partition()) {
+                report_result(shrink_partition(*n), "The partition was not shrunk");
+            }
+        },
+        resizable));
     items.push_back(command(
         "Copy",
         [this] {
@@ -469,9 +461,14 @@ Result<PartitionPage::Snapshot> PartitionPage::snapshot(PartitionEditor& editor,
     if (!report.ok()) {
         return report.error();
     }
-    Snapshot snap{std::move(report).value(), std::nullopt, {}};
+    Snapshot snap{std::move(report).value(), std::nullopt, {}, {}};
     auto layout = editor.layout();
     if (layout.ok()) {
+        for (const auto& e : layout.value().entries()) {
+            if (auto limits = editor.volume_limits(e); limits.ok()) {
+                snap.limits.emplace(e.number, std::move(limits).value());
+            }
+        }
         snap.layout = std::move(layout).value();
     } else if (layout.error().code != ErrorCode::not_found) {
         snap.layout_problem = layout.error().message;
@@ -554,6 +551,7 @@ void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
     plan_ = PartitionPlan(std::move(snap.layout), report_->disk_bytes, sector);
     clipboard_.reset();
     layout_problem_ = std::move(snap.layout_problem);
+    limits_ = std::move(snap.limits);
     update_partitions();
     update_operations();
     update_findings();
@@ -690,10 +688,66 @@ Result<void> PartitionPage::resize_partition(u32 number, std::string_view size) 
     if (!sectors.ok()) {
         return sectors.error();
     }
-    const u64 want =
+    u64 want =
         sectors.value() != 0 ? sectors.value() : end_of_space_after(*layout(), number, e.end(), e.logical) - e.first;
-    auto queued = queue(PartitionOp::move(number, e.first, want));
+    if (const auto limits = volume_limits(number); limits && sectors.value() == 0) {
+        want = std::min(want, limits->max_bytes / layout()->sector_bytes());
+    }
+    auto fit = fit_volume(number, want);
+    if (!fit.ok()) {
+        return fit.error();
+    }
+    auto queued = queue(PartitionOp::move(number, e.first, want, fit.value()));
     return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Rounds the smallest size of the file system up to the alignment of the table, and queues it.
+Result<void> PartitionPage::shrink_partition(u32 number) {
+    auto entry = check_partition(number);
+    if (!entry.ok()) {
+        return entry.error();
+    }
+    const auto limits = volume_limits(number);
+    if (!limits) {
+        return fail(ErrorCode::unsupported,
+                    "Dub can shrink only FAT, exFAT and NTFS file systems, and only before "
+                    "other changes to the data of the partition");
+    }
+    const u64 sector = layout()->sector_bytes();
+    const u64 align = std::max<u64>(layout()->alignment(), 1);
+    const u64 want = (limits->min_bytes + sector - 1) / sector;
+    const u64 sectors = std::min(entry.value().sectors, (want + align - 1) / align * align);
+    auto queued = queue(PartitionOp::move(number, entry.value().first, sectors, true));
+    return queued.ok() ? Result<void>{} : Result<void>(queued.error());
+}
+
+/// Gives the limits of the drive when the data of the partition is the data of the drive.
+std::optional<fs::ResizeLimits> PartitionPage::volume_limits(u32 number) const {
+    const auto it = limits_.find(number);
+    if (it == limits_.end() || !plan_.keeps_data(number)) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+/// A partition with limits resizes its file system; a pending format resizes the new one. The size must be inside
+/// the limits of a file system of the drive.
+Result<bool> PartitionPage::fit_volume(u32 number, u64 sectors) const {
+    const u64 sector = layout()->sector_bytes();
+    if (const auto limits = volume_limits(number)) {
+        if (sectors * sector < limits->min_bytes) {
+            return fail(ErrorCode::invalid_argument, "The " + limits->file_system + " file system needs at least " +
+                                                         format_size(limits->min_bytes) +
+                                                         ". Use Shrink to make it "
+                                                         "as small as it can be.");
+        }
+        if (sectors * sector > limits->max_bytes) {
+            return fail(ErrorCode::invalid_argument,
+                        "The " + limits->file_system + " file system can be at most " + format_size(limits->max_bytes));
+        }
+        return true;
+    }
+    return plan_.pending_format(number) != nullptr;
 }
 
 /// Puts the start at the end of the partition before plus the free space before, aligned up to the alignment of
@@ -722,7 +776,11 @@ Result<void> PartitionPage::move_partition(u32 number, std::string_view free_bef
     if (want == 0) {
         want = end_of_space_after(*layout(), number, first + 1, e.logical) - first;
     }
-    auto queued = queue(PartitionOp::move(number, first, want));
+    auto fit = fit_volume(number, want);
+    if (!fit.ok()) {
+        return fit.error();
+    }
+    auto queued = queue(PartitionOp::move(number, first, want, fit.value()));
     return queued.ok() ? Result<void>{} : Result<void>(queued.error());
 }
 
@@ -1257,9 +1315,18 @@ void PartitionPage::resize_dialog() {
     auto& before =
         form_row<ui::TextField>(body, "Free space before", std::to_string(e.first - start) + "s", "0, 1M, 2048s...");
     auto& size = form_row<ui::TextField>(body, "New size", std::to_string(e.sectors) + "s", "Empty: grow to the end");
+    const auto limits = volume_limits(*number);
+    if (limits) {
+        body.emplace<ui::Label>(limits->file_system + ": " + format_size(limits->used_bytes) + " used. Smallest size " +
+                                    format_size(limits->min_bytes) + ".",
+                                ui::TextRole::caption);
+    }
     auto& note = body.emplace<ui::Label>(
-        "Apply copies the data when the start moves. The file system keeps its size: shrink it first with the tools "
-        "of its system, and grow it after.",
+        limits ? "Apply copies the data when the start moves, and makes the file system larger or smaller with the "
+                 "partition. Make a copy of the data first: if the resize stops (a power cut, a removed drive), the "
+                 "file system can be damaged."
+               : "Apply copies the data when the start moves. Dub can resize only FAT, exFAT and NTFS: another file "
+                 "system keeps its size. Shrink it first with the tools of its system, and grow it after.",
         ui::TextRole::caption);
     note.set_wrap(true);
     show_form(
