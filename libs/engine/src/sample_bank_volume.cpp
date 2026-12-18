@@ -116,8 +116,8 @@ constexpr u64 kSampleMask = (1ULL << kBankShift) - 1;
 }  // namespace
 
 /// Keeps the volume and uses its root.
-SampleFoldersVolume::SampleFoldersVolume(std::unique_ptr<fs::Volume> inner, BankOpener opener)
-    : inner_(std::move(inner)), opener_(std::move(opener)) {
+SampleFoldersVolume::SampleFoldersVolume(std::unique_ptr<fs::Volume> inner, BankOpener opener, SingleSample single)
+    : inner_(std::move(inner)), opener_(std::move(opener)), single_(single) {
     root_ = inner_->root();
 }
 
@@ -135,7 +135,8 @@ std::optional<usize> SampleFoldersVolume::bank_of(const fs::Entry& file) {
     return index;
 }
 
-/// Gives the WAV files of a WAV folder; else lists the wrapped folder and adds a WAV folder after each bank file.
+/// Gives the WAV files of a WAV folder; else lists the wrapped folder and adds a WAV folder (or, for a bank of one
+/// sample with SingleSample::file, a WAV file) after each bank file.
 Result<std::vector<fs::Entry>> SampleFoldersVolume::list(const fs::Entry& folder) {
     if (!folder.folder) {
         return fail(ErrorCode::invalid_argument, "The entry is not a folder");
@@ -160,7 +161,11 @@ Result<std::vector<fs::Entry>> SampleFoldersVolume::list(const fs::Entry& folder
         }
         const std::string name = e.name;
         out.push_back(std::move(e));
-        if (bank) {
+        if (bank && single_ == SingleSample::file && banks_[*bank].files().size() == 1) {
+            fs::Entry wav = banks_[*bank].files().front();
+            wav.name = safe_file_name(name) + ".wav";
+            out.push_back(std::move(wav));
+        } else if (bank) {
             fs::Entry wav_folder;
             wav_folder.name = name + " (WAV)";
             wav_folder.folder = true;

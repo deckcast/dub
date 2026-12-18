@@ -37,6 +37,8 @@
 #include <string>
 
 #include <vector>
+#include "akai_disk_writer.hpp"
+#include "akai_sample_writer.hpp"
 #include "ensoniq_instrument_writer.hpp"
 #include "sp12_writer.hpp"
 
@@ -1304,6 +1306,41 @@ TEST(ImageBrowser, ShowsEnsoniqInstrumentsAsWavFolders) {
     EXPECT_EQ(audio.value().sample_rate, 31250U);
     ASSERT_EQ(audio.value().frames(), 200U);
     EXPECT_EQ(formats::float_to_int(audio.value().samples[10], 16), 1000);
+}
+
+/// An Akai floppy image lists its files, and each sample file has a WAV file next to it.
+TEST(ImageBrowser, ShowsAkaiSamplesAsWavFiles) {
+    TestDir dir;
+    std::vector<s32> values(100);
+    for (usize i = 0; i < values.size(); ++i) {
+        values[i] = static_cast<s32>(i * 20) - 1000;
+    }
+    const auto kick = formats::test::make_s900_sample("KICK 1", values, 40000, 'O', 100, 0);
+    const auto program = pattern(300, 7);
+    write_bytes(dir.path() / "s900.img",
+                fs::test::make_akai_disk(false, {{"KICK 1", 'S', kick}, {"DRUMS", 'P', program}}));
+    auto browser = open_image_browser(dir.path() / "s900.img");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::akai);
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    ASSERT_EQ(top.value().size(), 3U);
+    // The browser sorts the files by name.
+    EXPECT_EQ(top.value()[0].name, "DRUMS");
+    EXPECT_EQ(top.value()[1].name, "KICK 1");
+    EXPECT_EQ(top.value()[2].name, "KICK 1.wav");
+    EXPECT_FALSE(top.value()[2].folder);
+    const auto out = dir.path() / "out";
+    auto all = b.extract("/", out);
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    EXPECT_EQ(read_file(out / "KICK 1"), kick);
+    EXPECT_EQ(read_file(out / "DRUMS"), program);
+    auto audio = formats::read_wav(out / "KICK 1.wav");
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    EXPECT_EQ(audio.value().sample_rate, 40000U);
+    ASSERT_EQ(audio.value().frames(), 100U);
+    EXPECT_EQ(formats::float_to_int(audio.value().samples[10], 12), -800);
 }
 
 /// An EFE file of an instrument opens as a folder of WAV files; a GKH image opens as an Ensoniq disk.

@@ -8,9 +8,11 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/sample_bank_volume.hpp>
+#include <deckcast/formats/akai_sample.hpp>
 #include <deckcast/formats/ensoniq_instrument.hpp>
 #include <deckcast/formats/sp12.hpp>
 #include <deckcast/fs/adfs.hpp>
+#include <deckcast/fs/akai.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/apple2.hpp>
 #include <deckcast/fs/archive.hpp>
@@ -398,6 +400,30 @@ std::unique_ptr<formats::SampleBank> open_ensoniq_bank(fs::Volume& volume, const
     return std::make_unique<formats::EnsoniqInstrument>(std::move(instrument.value()));
 }
 
+/// Opens a sample file ("S" or "s") of an Akai volume as a bank of one sample, or gives nullptr for any other file.
+std::unique_ptr<formats::SampleBank> open_akai_bank(fs::Volume& volume, const fs::Entry& file) {
+    auto* akai = dynamic_cast<fs::AkaiVolume*>(&volume);
+    if (akai == nullptr) {
+        return nullptr;
+    }
+    auto type = akai->file_type(file);
+    if (!type.ok() || (type.value() != 'S' && type.value() != 's')) {
+        return nullptr;
+    }
+    std::vector<u8> data(static_cast<usize>(file.size));
+    auto n = volume.read(file, 0, data);
+    if (!n.ok()) {
+        return nullptr;
+    }
+    data.resize(n.value());
+    const auto family = type.value() == 'S' ? formats::AkaiSampleFamily::s900 : formats::AkaiSampleFamily::s1000;
+    auto sample = formats::open_akai_sample(std::move(data), family);
+    if (!sample.ok()) {
+        return nullptr;
+    }
+    return std::make_unique<formats::AkaiSample>(std::move(sample.value()));
+}
+
 /// Gives the deleted files of a FAT, exFAT or NTFS volume, or nothing for other file systems.
 std::optional<Result<std::vector<fs::RecoveredFile>>> deleted_files(fs::Volume& volume) {
     if (auto* fat = dynamic_cast<fs::FatVolume*>(&volume)) {
@@ -445,6 +471,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::ensoniq: return "Ensoniq";
         case BrowseFileSystem::d64: return "Commodore 1541";
         case BrowseFileSystem::emu_e4: return "E-mu E4";
+        case BrowseFileSystem::akai: return "Akai";
         case BrowseFileSystem::cpm: return "CP/M";
         case BrowseFileSystem::amiga: return "Amiga";
         case BrowseFileSystem::apple2: return "Apple II";
@@ -1453,7 +1480,7 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     auto table = fs::read_partitions(*source_);
     if (!table.ok() || table.value().scheme == fs::PartitionScheme::none) {
         if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_) || fs::has_ensoniq(*source_) ||
-            fs::has_emu_e4(*source_) || fs::has_amiga(*source_) || fs::has_adfs(*source_) ||
+            fs::has_emu_e4(*source_) || fs::has_akai(*source_) || fs::has_amiga(*source_) || fs::has_adfs(*source_) ||
             fs::detect_cpm_format(*source_).ok()) {
             return open_part_volume(nullptr);
         }
@@ -1552,6 +1579,18 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.label = ensoniq.value().info().label;
         // Each instrument file also shows as a folder of WAV files.
         volume_ = std::make_unique<SampleFoldersVolume>(own(std::move(ensoniq.value())), open_ensoniq_bank);
+        return {};
+    }
+    if (fs::has_akai(source)) {
+        auto akai = fs::open_akai(source);
+        if (!akai.ok()) {
+            return akai.error();
+        }
+        info_.file_system = BrowseFileSystem::akai;
+        info_.label.clear();
+        // Each sample file also shows as a WAV file.
+        volume_ = std::make_unique<SampleFoldersVolume>(own(std::move(akai.value())), open_akai_bank,
+                                                        SampleFoldersVolume::SingleSample::file);
         return {};
     }
     if (fs::has_emu_e4(source)) {
