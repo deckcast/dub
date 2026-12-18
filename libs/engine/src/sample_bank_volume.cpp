@@ -42,37 +42,25 @@ Result<std::vector<u8>> sample_wav_bytes(const formats::PcmAudio& audio, const f
     return out;
 }
 
-/// Makes the root folder and one entry for each sample, with the size that the WAV file will have.
-SampleBankVolume::SampleBankVolume(std::unique_ptr<formats::SampleBank> bank) : bank_(std::move(bank)) {
-    root_.name = "/";
-    root_.folder = true;
-    root_.id = 0;
+/// Makes one entry for each sample, with the size that the WAV file will have.
+BankWavFiles::BankWavFiles(std::unique_ptr<formats::SampleBank> bank, u64 first_id) : bank_(std::move(bank)) {
     const auto samples = bank_->samples();
     for (usize i = 0; i < samples.size(); ++i) {
         const auto& s = samples[i];
         fs::Entry e;
         e.name = sample_file_name(s.number, s.name);
         e.size = kWavHeader + s.info.frames * s.info.channels * 2 + (s.info.loop ? kLoopChunk : 0);
-        e.id = i + 1;
+        e.id = first_id + i;
         files_.push_back(std::move(e));
     }
 }
 
-/// Gives the files of the root.
-Result<std::vector<fs::Entry>> SampleBankVolume::list(const fs::Entry& folder) {
-    if (!folder.folder || folder.id != 0) {
-        return fail(ErrorCode::invalid_argument, "A sample bank has only its root folder");
-    }
-    return files_;
-}
-
 /// Encodes the sample when another file was in the cache, then copies the bytes.
-Result<usize> SampleBankVolume::read(const fs::Entry& file, u64 offset, std::span<u8> out) {
-    if (file.folder || file.id == 0 || file.id > files_.size()) {
+Result<usize> BankWavFiles::read(usize index, u64 offset, std::span<u8> out) {
+    if (index >= files_.size()) {
         return fail(ErrorCode::invalid_argument, "The entry is not a sample of this bank");
     }
-    if (cached_id_ != file.id) {
-        const auto index = static_cast<usize>(file.id - 1);
+    if (cached_ != index + 1) {
         auto audio = bank_->decode(index);
         if (!audio.ok()) {
             return audio.error();
@@ -82,7 +70,7 @@ Result<usize> SampleBankVolume::read(const fs::Entry& file, u64 offset, std::spa
             return wav.error();
         }
         cache_ = std::move(wav.value());
-        cached_id_ = file.id;
+        cached_ = index + 1;
     }
     if (offset >= cache_.size()) {
         return usize{0};
@@ -90,6 +78,115 @@ Result<usize> SampleBankVolume::read(const fs::Entry& file, u64 offset, std::spa
     const usize n = std::min<usize>(out.size(), cache_.size() - static_cast<usize>(offset));
     std::copy_n(cache_.begin() + static_cast<std::ptrdiff_t>(offset), n, out.begin());
     return n;
+}
+
+/// Makes the root folder; the WAV files have the IDs 1 and up.
+SampleBankVolume::SampleBankVolume(std::unique_ptr<formats::SampleBank> bank) : wavs_(std::move(bank), 1) {
+    root_.name = "/";
+    root_.folder = true;
+    root_.id = 0;
+}
+
+/// Gives the files of the root.
+Result<std::vector<fs::Entry>> SampleBankVolume::list(const fs::Entry& folder) {
+    if (!folder.folder || folder.id != 0) {
+        return fail(ErrorCode::invalid_argument, "A sample bank has only its root folder");
+    }
+    return wavs_.files();
+}
+
+/// Reads the WAV file of the sample with the index id - 1.
+Result<usize> SampleBankVolume::read(const fs::Entry& file, u64 offset, std::span<u8> out) {
+    if (file.folder || file.id == 0) {
+        return fail(ErrorCode::invalid_argument, "The entry is not a sample of this bank");
+    }
+    return wavs_.read(static_cast<usize>(file.id - 1), offset, out);
+}
+
+namespace {
+
+/// The ID bit of a WAV folder and of a WAV file of SampleFoldersVolume. The bank index is in bits 24 to 59, and the
+/// sample index + 1 of a file in bits 0 to 23.
+constexpr u64 kWavFolderBit = 1ULL << 62U;
+constexpr u64 kWavFileBit = 1ULL << 61U;
+constexpr u64 kInnerIdLimit = 1ULL << 60U;
+constexpr unsigned kBankShift = 24;
+constexpr u64 kSampleMask = (1ULL << kBankShift) - 1;
+
+}  // namespace
+
+/// Keeps the volume and uses its root.
+SampleFoldersVolume::SampleFoldersVolume(std::unique_ptr<fs::Volume> inner, BankOpener opener, SingleSample single)
+    : inner_(std::move(inner)), opener_(std::move(opener)), single_(single) {
+    root_ = inner_->root();
+}
+
+/// Opens the bank of the file once and keeps the result.
+std::optional<usize> SampleFoldersVolume::bank_of(const fs::Entry& file) {
+    if (auto it = tried_.find(file.id); it != tried_.end()) {
+        return it->second;
+    }
+    std::optional<usize> index;
+    if (auto bank = opener_(*inner_, file); bank && !bank->samples().empty() && banks_.size() < kSampleMask) {
+        index = banks_.size();
+        banks_.emplace_back(std::move(bank), kWavFileBit | (u64{banks_.size()} << kBankShift) | 1U);
+    }
+    tried_[file.id] = index;
+    return index;
+}
+
+/// Gives the WAV files of a WAV folder; else lists the wrapped folder and adds a WAV folder (or, for a bank of one
+/// sample with SingleSample::file, a WAV file) after each bank file.
+Result<std::vector<fs::Entry>> SampleFoldersVolume::list(const fs::Entry& folder) {
+    if (!folder.folder) {
+        return fail(ErrorCode::invalid_argument, "The entry is not a folder");
+    }
+    if ((folder.id & kWavFolderBit) != 0) {
+        const auto bank = static_cast<usize>((folder.id & ~kWavFolderBit) >> kBankShift);
+        if (bank >= banks_.size()) {
+            return fail(ErrorCode::invalid_argument, "The folder is not a WAV folder of this volume");
+        }
+        return banks_[bank].files();
+    }
+    auto entries = inner_->list(folder);
+    if (!entries.ok()) {
+        return entries.error();
+    }
+    std::vector<fs::Entry> out;
+    out.reserve(entries.value().size());
+    for (auto& e : entries.value()) {
+        std::optional<usize> bank;
+        if (!e.folder && e.id < kInnerIdLimit) {
+            bank = bank_of(e);
+        }
+        const std::string name = e.name;
+        out.push_back(std::move(e));
+        if (bank && single_ == SingleSample::file && banks_[*bank].files().size() == 1) {
+            fs::Entry wav = banks_[*bank].files().front();
+            wav.name = safe_file_name(name) + ".wav";
+            out.push_back(std::move(wav));
+        } else if (bank) {
+            fs::Entry wav_folder;
+            wav_folder.name = name + " (WAV)";
+            wav_folder.folder = true;
+            wav_folder.id = kWavFolderBit | (u64{*bank} << kBankShift);
+            out.push_back(std::move(wav_folder));
+        }
+    }
+    return out;
+}
+
+/// Reads a WAV file from its bank, or a file of the wrapped volume.
+Result<usize> SampleFoldersVolume::read(const fs::Entry& file, u64 offset, std::span<u8> out) {
+    if ((file.id & kWavFileBit) == 0) {
+        return inner_->read(file, offset, out);
+    }
+    const auto bank = static_cast<usize>((file.id & ~kWavFileBit) >> kBankShift);
+    const auto sample = file.id & kSampleMask;
+    if (file.folder || bank >= banks_.size() || sample == 0) {
+        return fail(ErrorCode::invalid_argument, "The entry is not a WAV file of this volume");
+    }
+    return banks_[bank].read(static_cast<usize>(sample - 1), offset, out);
 }
 
 }  // namespace dc::dub

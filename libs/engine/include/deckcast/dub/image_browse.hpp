@@ -58,6 +58,7 @@ enum class BrowseFileSystem {
     ensoniq,     ///< The disk of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD sampler or keyboard.
     d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
     emu_e4,      ///< The volume of an E-mu E4 sampler (EOS), as on an E-mu library CD-ROM.
+    akai,        ///< The floppy of an Akai S900, S950, S1000 or S1100 sampler.
     cpm,         ///< A CP/M disk (IBM 8-inch, Amstrad CPC or PCW; see fs::cpm_formats()).
     amiga,       ///< An Amiga disk (OFS or FFS), as in an ADF image or a flux dump of an Amiga floppy.
     apple2,      ///< An Apple II disk (DOS 3.3 or ProDOS), as in a DSK, DO, PO or 2MG image.
@@ -285,11 +286,14 @@ private:
                                                                                     const BrowseOptions& options);
 
     /// Opens a floppy disk image that is not a plain file of sectors: an HFE file, a KryoFlux dump, an SCP file, a
-    /// PC-98 image (D88, FDI or HDM) or an Atari ST MSA file (decoded to their sectors), a Commodore 1541 image (D64)
-    /// or a CP/M disk image. It gives not_found when the file is none of these.
+    /// PC-98 image (D88, FDI or HDM), an Atari ST MSA file or a GKH image (decoded to their sectors), an Ensoniq EFE
+    /// file, a Commodore 1541 image (D64) or a CP/M disk image. It gives not_found when the file is none of these.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_floppy_browser(const std::filesystem::path& image,
                                                                                    const BrowseOptions& options);
 
+    /// Opens an EFE file (the Giebler image of one Ensoniq file) of an instrument as a folder of WAV files. It gives
+    /// not_found for a file without an EFE header and unsupported for an EFE file of another type.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_efe_browser(const std::filesystem::path& image);
     /// Opens a CP/M disk image (see open_floppy_browser()). It gives not_found when the file is not one.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_cpm_browser(const std::filesystem::path& image);
     /// Opens an Apple II disk image (DOS 3.3 or ProDOS). It gives not_found for a file that is not one.

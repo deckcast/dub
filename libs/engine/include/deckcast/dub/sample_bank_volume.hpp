@@ -3,17 +3,24 @@
 #pragma once
 
 /// @file
-/// Shows a sample bank of core (formats::SampleBank: an E-mu bank, an SP-12 disk or another sampler format) as a
-/// volume with one folder of WAV files, so that the image browser, Explore, the preview and the extract work on
+/// Shows sample banks of core (formats::SampleBank: an E-mu bank, an SP-12 disk, an Ensoniq instrument or another
+/// sampler format) as folders of WAV files, so that the image browser, Explore, the preview and the extract work on
 /// sampler disks as on other file systems. Each sample is the file "<number, 3 digits> <name>.wav": 16-bit PCM with
 /// the rate and the channels of the sample, and a "smpl" chunk when the sample has a loop. The values are as stored.
+///
+/// BankWavFiles keeps the WAV files of one bank. SampleBankVolume shows one bank as the root folder (an SP-12 disk).
+/// SampleFoldersVolume wraps the volume of a disk (an Ensoniq disk) and adds a folder of WAV files next to each file
+/// that holds a bank (an instrument).
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/sample_bank.hpp>
 #include <deckcast/fs/volume.hpp>
 
+#include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +32,27 @@ namespace dc::dub {
 
 /// Encodes a sample as a 16-bit WAV file in memory, with a "smpl" chunk when info has a loop.
 [[nodiscard]] Result<std::vector<u8>> sample_wav_bytes(const formats::PcmAudio& audio, const formats::SampleInfo& info);
+
+/// The WAV files of one sample bank: one entry for each sample, and the bytes of the last file that was read.
+class BankWavFiles {
+public:
+    /// Makes one entry for each sample of the bank. The entry of sample i has the id first_id + i.
+    BankWavFiles(std::unique_ptr<formats::SampleBank> bank, u64 first_id);
+
+    /// Gives the entries, in the order of the bank.
+    [[nodiscard]] const std::vector<fs::Entry>& files() const noexcept { return files_; }
+    /// Gives the bank.
+    [[nodiscard]] const formats::SampleBank& bank() const noexcept { return *bank_; }
+    /// Reads bytes of the WAV file of sample index. It encodes the file when another file is in the cache. An index
+    /// out of range gives invalid_argument.
+    [[nodiscard]] Result<usize> read(usize index, u64 offset, std::span<u8> out);
+
+private:
+    std::unique_ptr<formats::SampleBank> bank_;  ///< The bank.
+    std::vector<fs::Entry> files_;               ///< One WAV file for each sample.
+    usize cached_{0};                            ///< The sample index of the WAV file in cache_ + 1, or 0.
+    std::vector<u8> cache_;                      ///< The bytes of the last WAV file that was read.
+};
 
 /// A sample bank as a volume: the root folder holds one WAV file for each sample.
 class SampleBankVolume final : public fs::Volume {
@@ -38,13 +66,47 @@ public:
     [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) override;
 
     /// Gives the bank.
-    [[nodiscard]] const formats::SampleBank& bank() const noexcept { return *bank_; }
+    [[nodiscard]] const formats::SampleBank& bank() const noexcept { return wavs_.bank(); }
 
 private:
-    std::unique_ptr<formats::SampleBank> bank_;  ///< The bank.
-    std::vector<fs::Entry> files_;               ///< One WAV file for each sample; id is the sample index + 1.
-    u64 cached_id_{0};                           ///< The id of the WAV file in cache_, or 0.
-    std::vector<u8> cache_;                      ///< The bytes of the last WAV file that was read.
+    BankWavFiles wavs_;  ///< The WAV files; the id of a file is the sample index + 1.
+};
+
+/// Opens the bank of a file of a volume, or gives nullptr when the file holds no bank.
+using BankOpener = std::function<std::unique_ptr<formats::SampleBank>(fs::Volume& volume, const fs::Entry& file)>;
+
+/// A volume with a folder of WAV files next to each file that holds a sample bank. The folder has the name of the file
+/// and " (WAV)", and holds one WAV file for each sample. The other entries are the entries of the wrapped volume, as
+/// they are.
+class SampleFoldersVolume final : public fs::Volume {
+public:
+    /// How a bank of one sample shows.
+    enum class SingleSample {
+        folder,  ///< In a "<name> (WAV)" folder, as the other banks.
+        file,    ///< As a "<name>.wav" file next to the bank file (for a format with one sample in each file).
+    };
+
+    /// Wraps the volume. The IDs of its entries must be below 2^60. The opener is called once for each file.
+    SampleFoldersVolume(std::unique_ptr<fs::Volume> inner, BankOpener opener,
+                        SingleSample single = SingleSample::folder);
+
+    /// Lists a folder of the wrapped volume with the WAV folders, or the WAV files of a WAV folder.
+    [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) override;
+    /// Reads a WAV file, or a file of the wrapped volume.
+    [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) override;
+
+    /// Gives the wrapped volume.
+    [[nodiscard]] fs::Volume& inner() noexcept { return *inner_; }
+
+private:
+    /// Gives the index in banks_ of the bank of a file, opening it the first time, or no index without a bank.
+    [[nodiscard]] std::optional<usize> bank_of(const fs::Entry& file);
+
+    std::unique_ptr<fs::Volume> inner_;          ///< The wrapped volume.
+    BankOpener opener_;                          ///< Opens the bank of a file.
+    SingleSample single_;                        ///< How a bank of one sample shows.
+    std::vector<BankWavFiles> banks_;            ///< The banks that were opened.
+    std::map<u64, std::optional<usize>> tried_;  ///< The ID of each file that was tried to its index in banks_.
 };
 
 }  // namespace dc::dub
