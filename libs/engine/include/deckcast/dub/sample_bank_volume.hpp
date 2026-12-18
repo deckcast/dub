@@ -80,8 +80,15 @@ using BankOpener = std::function<std::unique_ptr<formats::SampleBank>(fs::Volume
 /// they are.
 class SampleFoldersVolume final : public fs::Volume {
 public:
+    /// How a bank of one sample shows.
+    enum class SingleSample {
+        folder,  ///< In a "<name> (WAV)" folder, as the other banks.
+        file,    ///< As a "<name>.wav" file next to the bank file (for a format with one sample in each file).
+    };
+
     /// Wraps the volume. The IDs of its entries must be below 2^60. The opener is called once for each file.
-    SampleFoldersVolume(std::unique_ptr<fs::Volume> inner, BankOpener opener);
+    SampleFoldersVolume(std::unique_ptr<fs::Volume> inner, BankOpener opener,
+                        SingleSample single = SingleSample::folder);
 
     /// Lists a folder of the wrapped volume with the WAV folders, or the WAV files of a WAV folder.
     [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) override;
@@ -97,6 +104,7 @@ private:
 
     std::unique_ptr<fs::Volume> inner_;          ///< The wrapped volume.
     BankOpener opener_;                          ///< Opens the bank of a file.
+    SingleSample single_;                        ///< How a bank of one sample shows.
     std::vector<BankWavFiles> banks_;            ///< The banks that were opened.
     std::map<u64, std::optional<usize>> tried_;  ///< The ID of each file that was tried to its index in banks_.
 };

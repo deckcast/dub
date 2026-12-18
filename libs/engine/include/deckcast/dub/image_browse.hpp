@@ -58,6 +58,7 @@ enum class BrowseFileSystem {
     ensoniq,     ///< The disk of an Ensoniq EPS, EPS-16 Plus, ASR or VFX-SD sampler or keyboard.
     d64,         ///< A Commodore 1541 disk image (D64), as the E-mu SP-12 uses.
     emu_e4,      ///< The volume of an E-mu E4 sampler (EOS), as on an E-mu library CD-ROM.
+    akai,        ///< The floppy of an Akai S900, S950, S1000 or S1100 sampler.
     cpm,         ///< A CP/M disk (IBM 8-inch, Amstrad CPC or PCW; see fs::cpm_formats()).
     amiga,       ///< An Amiga disk (OFS or FFS), as in an ADF image or a flux dump of an Amiga floppy.
     apple2,      ///< An Apple II disk (DOS 3.3 or ProDOS), as in a DSK, DO, PO or 2MG image.
