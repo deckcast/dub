@@ -12,7 +12,8 @@ The overview is in [usb-file-changes.md](usb-file-changes.md).
    - **New folder...**: type the name.
    - **Rename...**: select one file or folder first, then type the new name.
    - **Delete**: select files and folders first. Dub asks first.
-4. The bar and the Jobs rail show the progress of a copy. **Cancel** stops it: the file that Dub was writing is not added, and the files before it stay. Dub then opens the volume again in the same folder, and the notice gives the result and the free space.
+4. If the NTFS volume is not clean, Dub asks **Check the drive with chkdsk?**. Click **Check with chkdsk**: Dub closes the drive, runs `chkdsk VOLUME /f /x` (the disk check of Windows), then does the change again. If chkdsk cannot repair the volume (for example, without administrator rights), Dub shows the text of chkdsk.
+5. The bar and the Jobs rail show the progress of a copy. **Cancel** stops it: the file that Dub was writing is not added, and the files before it stay. Dub then opens the volume again in the same folder, and the notice gives the result and the free space.
 
 The button is not available for a file system that Dub cannot change (for example ISO 9660, UDF, HFS or an archive), for a file that is inside another image, for a container that is not plain sectors (for example E01, VHD or a compressed image), and while the table shows the result of **Find deleted files**.
 
@@ -35,6 +36,7 @@ TARGET is a USB drive, a memory card or a disk image file.
 | `--replace` | Replace files with the same name. Without it, a file with the same name stops the copy |
 | `--partition N` | Use partition N. Without it, Dub uses the first partition with a file system that it reads |
 | `--yes` | Do not ask before a delete |
+| `--chkdsk` | When Windows did not close the NTFS volume cleanly, run `chkdsk VOLUME /f /x` on it first (Windows only, as an administrator). Without it, the program stops and names this option |
 
 The program prints what it changed and the free space of the volume.
 

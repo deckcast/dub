@@ -351,6 +351,14 @@ public:
         return fs::open_removable_drive(device, access);
     }
 
+    /// Tells if the system has chkdsk.
+    bool can_check_usb_volumes() override { return fs::can_check_removable_volumes(); }
+
+    /// Runs chkdsk with dc::fs::check_removable_volume().
+    Result<fs::VolumeCheckReport> check_usb_volume(const std::string& device, u64 offset) override {
+        return fs::check_removable_volume(device, offset);
+    }
+
     /// Opens the drives and writes the image.
     Result<UsbWriteResult> write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
                                      const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
@@ -949,6 +957,21 @@ public:
             return drive.error();
         }
         return std::unique_ptr<fs::RawDrive>(std::make_unique<fs::BorrowedDrive>(*drive.value()));
+    }
+
+    /// Tells that the demo has a check, so that the window can show it on any system.
+    bool can_check_usb_volumes() override { return true; }
+
+    /// Gives a clean result: a demo volume is never left dirty by a system.
+    Result<fs::VolumeCheckReport> check_usb_volume(const std::string& device, u64 offset) override {
+        auto drive = demo_drive(device, false);
+        if (!drive.ok()) {
+            return drive.error();
+        }
+        fs::VolumeCheckReport report;
+        report.volume = device + " at byte " + std::to_string(offset);
+        report.output = "The demo volume has no problems.\n";
+        return report;
     }
 
     /// Reads a demo drive in memory into the image. A drive that was never written is zeros.

@@ -7,6 +7,6 @@ Dub adds, renames and deletes files and folders on a FAT12, FAT16, FAT32, exFAT 
 * **Rename** gives a new name to the selected file or folder.
 * **Delete** removes the selected files and folders, with all files in the folders. The data stays in the free space: use **Secure erase** (see [secure-file-erase.md](secure-file-erase.md)) to write over it.
 
-**NTFS.** Dub changes only a clean NTFS volume. Windows leaves a volume "not clean" after a removal without **Safely remove**, and when **Fast startup** is on. Remove the drive safely in Windows, or run `chkdsk` on it, then try again.
+**NTFS.** Dub changes only a clean NTFS volume. Windows leaves a volume "not clean" after a removal without **Safely remove**, and when **Fast startup** is on. On Windows, Dub then offers **Check with chkdsk**: chkdsk repairs the volume, and Dub does the change again. On the command line, add `--chkdsk`. chkdsk needs administrator rights. On Linux and macOS, connect the drive to a Windows computer and remove it safely.
 
 Both the window and the command line use `dc::dub::apply_volume_change` (`deckcast/dub/volume_change.hpp`). The file systems change in DeckCast core: see `fs::open_volume_writer` in `external/core/libs/fs/include/deckcast/fs/volume_writer.hpp`.

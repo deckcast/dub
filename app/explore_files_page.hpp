@@ -170,7 +170,11 @@ public:
     /// Does the change on the worker thread: it closes the browser, opens the drive or the image file for writes,
     /// applies the change (deckcast/dub/volume_change.hpp), and opens the volume again in the same folder. what is the
     /// title of the notice after it.
-    void start_volume_change(VolumeChange change, const std::string& what);
+    void start_volume_change(VolumeChange change, const std::string& what, bool check_first = false);
+    /// Gives the text of the last chkdsk, or an empty text.
+    [[nodiscard]] const std::string& last_check_output() const noexcept { return check_output_; }
+    /// Tells if the page asked to run chkdsk after a change that a volume not closed cleanly refused.
+    [[nodiscard]] bool check_offered() const noexcept { return check_offered_; }
     /// Gives the paths of the selected rows in the folder on the screen.
     [[nodiscard]] std::vector<std::string> selected_paths() const;
     /// Asks the extract, the scan, the erase or the change to stop.
@@ -274,6 +278,10 @@ private:
     void apply_recover(Result<RecoverReport> report);
     /// Shows the result of a secure erase and opens the volume again.
     void apply_erase(Result<FileEraseReport> report, const std::string& what);
+    /// Asks to run chkdsk on a volume that Windows did not close cleanly, then does the change again.
+    void ask_check(VolumeChange change, const std::string& what);
+    /// Shows the text of the last chkdsk.
+    void show_check_output();
     /// Keeps the result of a change of the files for the notice after the volume opens again.
     void apply_change(Result<VolumeChangeReport> report, const std::string& what);
     /// Tells if a worker job runs (open, extract, scan, preview, erase or change).
@@ -326,6 +334,8 @@ private:
     std::optional<EmuSampleReport> samples_;    // The report of the last save of samples.
     std::optional<FileEraseReport> erase_;      // The report of the last secure erase.
     std::optional<VolumeChangeReport> change_;  // The report of the last change of the files.
+    std::string check_output_;                  // The text of the last chkdsk.
+    bool check_offered_{false};                 // ask_check() showed its dialog.
     /// A notice to show later.
     struct NoticeText {
         ui::NoticeKind kind{ui::NoticeKind::info};  ///< The kind of the notice.

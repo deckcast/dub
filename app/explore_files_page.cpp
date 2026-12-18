@@ -1731,13 +1731,15 @@ std::vector<std::string> ExploreFilesPage::selected_paths() const {
 }
 
 /// Takes the offset and the size of the volume from the browser, gives the browser to the worker (which closes it
-/// before the writes), and opens the volume again in the same folder after the change.
-void ExploreFilesPage::start_volume_change(VolumeChange change, const std::string& what) {
+/// before the writes), and opens the volume again in the same folder after the change. With check_first, chkdsk runs
+/// on the volume before the change. A change that a volume not closed cleanly refuses asks to run chkdsk first.
+void ExploreFilesPage::start_volume_change(VolumeChange change, const std::string& what, bool check_first) {
     if (state_ != State::ready || !can_change_files()) {
         return;
     }
     const bool usb = image_.empty();
     change_.reset();
+    check_output_.clear();
     restore_folder_ = folder_;
     const int partition = browser_->info().partition;
     const u64 offset = browser_->volume_offset();
@@ -1745,28 +1747,92 @@ void ExploreFilesPage::start_volume_change(VolumeChange change, const std::strin
     const std::filesystem::path image = image_;
     const std::string drive = drive_;
     std::shared_ptr<ImageBrowser> browser(std::move(browser_));
+    const bool can_check = usb && source_.can_check_usb_volumes();
+    VolumeChange retry = change;  // Without the progress of this page, for a retry after chkdsk.
     set_state(State::changing);
     show_notice(ui::NoticeKind::info, "", "");
     progress_->set_progress(0.0f);
-    progress_text_->set_text("Writing");
+    const std::string verb = check_first ? "Checking" : "Writing";
+    progress_text_->set_text(verb);
     const std::string job = what + " · " + (usb ? drive : path_to_utf8(image.filename()));
-    shell_.set_job(job, "Writing", 0.0f);
+    shell_.set_job(job, verb, 0.0f);
     change.progress = worker_progress(State::changing, job, "Writing");
     change.cancel = &cancel_;
-    run_worker(
-        [this, browser, change = std::move(change), usb, image, drive, partition, offset, bytes, what]() mutable {
-            browser.reset();  // The read handle closes before the drive opens for writes.
-            Result<VolumeChangeReport> result = VolumeChangeReport{};
-            {
-                auto opened = open_for_write(usb, image, drive);
-                result = opened.ok() ? apply_volume_change(*opened.value(), offset, bytes, change)
-                                     : Result<VolumeChangeReport>(opened.error());
-            }  // The drive closes before the volume opens again.
-            post_([this, result = std::move(result), usb, image, drive, partition, what]() mutable {
-                apply_change(std::move(result), what);
-                reopen_after_write(usb, image, drive, partition);
-            });
+    run_worker([this, browser, change = std::move(change), retry = std::move(retry), usb, image, drive, partition,
+                offset, bytes, what, check_first, can_check]() mutable {
+        browser.reset();  // The read handle closes before chkdsk runs or the drive opens for writes.
+        Result<VolumeChangeReport> result = VolumeChangeReport{};
+        std::string output;
+        if (check_first) {
+            auto checked = source_.check_usb_volume(drive, offset);
+            if (!checked.ok()) {
+                result = checked.error();
+            } else {
+                output = checked.value().output;
+                if (!checked.value().repaired()) {
+                    result = fail(ErrorCode::io, "chkdsk could not repair " + checked.value().volume + " (exit code " +
+                                                     std::to_string(checked.value().exit_code) +
+                                                     "). Run Dub as an administrator, or check the drive in Windows");
+                }
+            }
+        }
+        bool needs_check = false;
+        if (result.ok()) {
+            auto opened = open_for_write(usb, image, drive);
+            if (!opened.ok()) {
+                result = opened.error();
+            } else {
+                result = apply_volume_change(*opened.value(), offset, bytes, change);
+                if (!result.ok() && result.error().code == ErrorCode::unsupported && can_check && !check_first) {
+                    auto needs = fs::volume_needs_check(*opened.value(), offset, bytes);
+                    needs_check = needs.ok() && needs.value();
+                }
+            }
+        }  // The drive closes before the volume opens again.
+        post_([this, result = std::move(result), retry = std::move(retry), output = std::move(output), usb, image,
+               drive, partition, what, needs_check]() mutable {
+            const bool failed = !result.ok();
+            check_output_ = std::move(output);
+            apply_change(std::move(result), what);
+            reopen_after_write(usb, image, drive, partition);
+            if (needs_check) {
+                ask_check(std::move(retry), what);
+            } else if (failed && !check_output_.empty()) {
+                show_check_output();
+            }
         });
+    });
+}
+
+/// Says why the volume needs a check and what chkdsk does, then checks and does the change again after the user
+/// agrees.
+void ExploreFilesPage::ask_check(VolumeChange change, const std::string& what) {
+    check_offered_ = true;
+    auto dialog = std::make_unique<ui::Dialog>("Check the drive with chkdsk?", 540.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(
+        "Windows did not close this NTFS volume cleanly: the drive was removed without \"Safely remove\", or the "
+        "computer was hibernated or shut down with Fast Startup. Dub writes only to a clean volume. chkdsk, the disk "
+        "check of Windows, can repair the volume now (it needs administrator rights). Then Dub does the change again.",
+        ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Check with chkdsk",
+        [this, change = std::move(change), what] {
+            post_([this, change, what]() mutable { start_volume_change(std::move(change), what, true); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows the lines of the last chkdsk in a dialog with a text area that cannot be changed.
+void ExploreFilesPage::show_check_output() {
+    auto dialog = std::make_unique<ui::Dialog>("chkdsk", 760.0F);
+    auto& area = dialog->set_body(std::make_unique<ui::TextArea>(check_output_));
+    area.set_read_only(true);
+    area.set_rows(16);
+    dialog->add_button("Close", {}, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
 /// Asks the worker to stop.

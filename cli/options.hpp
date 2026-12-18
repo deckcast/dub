@@ -247,6 +247,7 @@ struct Options {
     std::vector<std::string> volume_args;     ///< volume: the sources (add) or the paths and the new name.
     std::string volume_to{"/"};               ///< volume add --to: the folder of the volume.
     bool volume_replace{false};               ///< volume add --replace: replace files with the same name.
+    bool volume_chkdsk{false};                ///< volume --chkdsk: repair a volume that is not clean with chkdsk.
 };
 
 /// Gives the usage text.

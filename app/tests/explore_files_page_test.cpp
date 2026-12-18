@@ -815,6 +815,27 @@ TEST(ExploreFilesPage, ChangesTheFilesOfAUsbDrive) {
     EXPECT_EQ(page.file_model().row_count(), 1U);
 }
 
+/// Runs the disk check (the demo source gives a clean result) before a change, then does the change.
+TEST(ExploreFilesPage, ChecksTheVolumeBeforeAChange) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    VolumeChange folder;
+    folder.kind = VolumeChangeKind::make_folder;
+    folder.paths = {"/Checked"};
+    page.start_volume_change(folder, "Folder made", true);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::changing);
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_NE(page.last_check_output().find("no problems"), std::string::npos) << page.last_check_output();
+    ASSERT_TRUE(page.last_change().has_value());
+    EXPECT_EQ(page.last_change()->folders, 1U);
+    EXPECT_FALSE(page.check_offered());
+}
+
 /// Writes over the free space of a partition of a plain disk image: the file stays. A VHD cannot be erased in place.
 TEST(ExploreFilesPage, WritesOverTheFreeSpaceOfADiskImage) {
     Fixture f;

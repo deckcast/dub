@@ -154,6 +154,11 @@ public:
     /// with read_write they are unmounted first. See dc::fs::open_removable_drive().
     [[nodiscard]] virtual Result<std::unique_ptr<fs::RawDrive>> open_usb(const std::string& device,
                                                                          fs::DriveAccess access) = 0;
+    /// Tells if check_usb_volume() can run on this system (Windows; the demo source too).
+    [[nodiscard]] virtual bool can_check_usb_volumes() = 0;
+    /// Runs chkdsk on the volume that starts at a byte offset of a removable drive. No handle of the drive may be
+    /// open. See dc::fs::check_removable_volume().
+    [[nodiscard]] virtual Result<fs::VolumeCheckReport> check_usb_volume(const std::string& device, u64 offset) = 0;
     /// Opens the file system of a removable drive for Explore › Files, for reads only: the volumes of the drive stay
     /// mounted. It opens the drive with open_usb(), then calls open_disk_browser().
     [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device,

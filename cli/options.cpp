@@ -215,7 +215,8 @@ std::string usage() {
            "                 a memory card or a disk image file (TARGET). ACTION is one of: add SOURCE...\n"
            "                 (files and folders of the computer; --to FOLDER, --replace), mkdir PATH...,\n"
            "                 rename PATH NAME and delete PATH... (asks first; --yes does not ask).\n"
-           "                 --partition N selects the partition. NTFS must be clean (no Fast startup)\n"
+           "                 --partition N selects the partition. NTFS must be clean (no Fast startup);\n"
+           "                 --chkdsk repairs it with chkdsk first (Windows, as an administrator)\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -874,6 +875,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.volume_to = v.value();
         } else if (a == "--replace" && o.command == Command::volume) {
             o.volume_replace = true;
+        } else if (a == "--chkdsk" && o.command == Command::volume) {
+            o.volume_chkdsk = true;
         } else if (o.command == Command::floppy && a == "--device") {
             auto v = value(a);
             if (!v.ok()) {

@@ -880,9 +880,11 @@ TEST(Options, ParsesVolume) {
     EXPECT_EQ(r.value().volume_to, "/Music");
     EXPECT_TRUE(r.value().volume_replace);
     EXPECT_EQ(r.value().browse.partition, 2);
-    auto d = parse_options({"volume", "delete", "disk.img", "/a.txt", "--yes"});
+    auto d = parse_options({"volume", "delete", "disk.img", "/a.txt", "--yes", "--chkdsk"});
     ASSERT_TRUE(d.ok());
     EXPECT_TRUE(d.value().yes);
+    EXPECT_TRUE(d.value().volume_chkdsk);
+    EXPECT_FALSE(r.value().volume_chkdsk);
     EXPECT_EQ(d.value().volume_to, "/");
     EXPECT_TRUE(parse_options({"volume", "rename", "disk.img", "/a.txt", "b.txt"}).ok());
     EXPECT_FALSE(parse_options({"volume", "rename", "disk.img", "/a.txt"}).ok());

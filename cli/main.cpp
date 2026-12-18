@@ -2675,18 +2675,20 @@ int run_volume(const dub::cli::Options& o) {
         note("deckcast-dub-cli: " + e.message);
         return 1;
     };
-    auto editor = dub::PartitionEditor::open_target(o.volume_target, dc::fs::DriveAccess::read_write);
-    if (!editor.ok()) {
-        return fail_with(editor.error());
-    }
-    auto& drive = editor.value().drive();
     dc::u64 offset = 0;
     dc::u64 bytes = 0;
+    bool needs_check = false;
     {
+        // The drive is open for reads only here, so that its volumes stay mounted and chkdsk can lock them.
+        auto reader = dub::PartitionEditor::open_target(o.volume_target, dc::fs::DriveAccess::read_only);
+        if (!reader.ok()) {
+            return fail_with(reader.error());
+        }
         dub::BrowseOptions options;
         options.partition = o.browse.partition;
         auto browser = dub::open_disk_browser(
-            std::make_unique<dc::fs::RawDriveSource>(std::make_unique<dc::fs::BorrowedDrive>(drive)), options);
+            std::make_unique<dc::fs::RawDriveSource>(std::make_unique<dc::fs::BorrowedDrive>(reader.value().drive())),
+            options);
         if (!browser.ok()) {
             return fail_with(browser.error());
         }
@@ -2698,7 +2700,34 @@ int run_volume(const dub::cli::Options& o) {
         }
         offset = browser.value()->volume_offset();
         bytes = browser.value()->volume_bytes();
-    }  // The browser closes before the writes.
+        auto needs = dc::fs::volume_needs_check(reader.value().drive(), offset, bytes);
+        needs_check = needs.ok() && needs.value();
+    }  // The drive closes before chkdsk and the writes.
+    if (needs_check) {
+        if (!o.volume_chkdsk) {
+            note(
+                "deckcast-dub-cli: Windows did not close this NTFS volume cleanly. Run the command again with "
+                "--chkdsk (Windows, as an administrator) to repair it with chkdsk first");
+            return 1;
+        }
+        auto checked = dc::fs::check_removable_volume(o.volume_target, offset);
+        if (!checked.ok()) {
+            return fail_with(checked.error());
+        }
+        if (!o.quiet) {
+            std::printf("%s", checked.value().output.c_str());
+        }
+        if (!checked.value().repaired()) {
+            note("deckcast-dub-cli: chkdsk could not repair " + checked.value().volume + " (exit code " +
+                 std::to_string(checked.value().exit_code) + ")");
+            return 1;
+        }
+    }
+    auto editor = dub::PartitionEditor::open_target(o.volume_target, dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& drive = editor.value().drive();
     const auto& act = o.volume_action;
     dub::VolumeChange change;
     if (act == "add") {
