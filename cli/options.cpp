@@ -221,6 +221,10 @@ std::string usage() {
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
            "                 \"Checksums with DeckCast Dub\" of the file manager menus of this user\n"
+           "  forensic-mode [ACTION]  Stop the system from mounting USB drives and memory cards that you\n"
+           "                 connect (on), permit it again (off), or show the state (status, the default).\n"
+           "                 Windows: SAN policy, automount and USB write protection (as an administrator).\n"
+           "                 Linux: a udev rule (pkexec asks for the password). macOS: until you press Enter\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -651,6 +655,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 }
                 o.menus_action = args[1];
             }
+        } else if (c == "forensic-mode") {
+            o.command = Command::forensic_mode;
+            if (args.size() >= 2 && !args[1].starts_with("-")) {
+                if (args[1] != "status" && args[1] != "on" && args[1] != "off") {
+                    return fail(ErrorCode::invalid_argument, "forensic-mode takes status, on or off");
+                }
+                o.forensic_action = args[1];
+            }
         } else if (c == "convert-audio") {
             o.command = Command::convert_audio;
         } else if (c == "build") {
@@ -685,7 +697,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "files takes one path in the image");
             }
         }
-        if (o.command == Command::menus && args.size() >= 2 && !args[1].starts_with("-")) {
+        if ((o.command == Command::menus || o.command == Command::forensic_mode) && args.size() >= 2 &&
+            !args[1].starts_with("-")) {
             i = 2;
         }
         if (o.command == Command::samples) {

@@ -412,5 +412,74 @@ TEST(MainWindow, ConnectsAndDisconnects) {
     std::filesystem::remove_all(dir, ec);
 }
 
+/// Forensic mode locks the writes, saves the restore data, shows the menu check mark, and comes back at the next start.
+TEST(MainWindow, TurnsForensicModeOnAndOff) {
+    const auto dir = std::filesystem::temp_directory_path() / "dub_test_forensic_mode";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    const auto file = dir / "settings.json";
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    AppSettings settings;
+    settings.output_dir = dir;
+    settings.online = false;
+    {
+        PostQueue posts;  // A queue for each window: a post of a closed window must not run.
+        MainWindow window(root, posts.poster(), make_demo_source(0), settings, file);
+        window.wait_for_worker();
+        posts.drain();
+        window.set_forensic_mode(true);
+        window.wait_for_forensic();
+        posts.drain();
+        EXPECT_TRUE(window.source().forensic_mode());
+        EXPECT_TRUE(window.shell().forensic_mode());
+        EXPECT_TRUE(window.shell().menu_bar().menus()[3].items[4].checked);
+        EXPECT_TRUE(window.settings().forensic_mode);
+        EXPECT_EQ(window.settings().mount_block_restore, "demo");
+        // The restore data is in the file at once, for a crash.
+        EXPECT_EQ(load_settings(file).mount_block_restore, "demo");
+        auto write = window.source().open_usb("demo-usb-1", fs::DriveAccess::read_write);
+        ASSERT_FALSE(write.ok());
+        EXPECT_EQ(write.error().code, ErrorCode::unsupported);
+        EXPECT_TRUE(window.source().open_usb("demo-usb-1", fs::DriveAccess::read_only).ok());
+        EXPECT_FALSE(window.source().check_usb_volume("demo-usb-1", 1048576).ok());
+    }
+    // A close stops the mount block but keeps the setting: the next window turns it on again.
+    const AppSettings saved = load_settings(file);
+    EXPECT_TRUE(saved.forensic_mode);
+    EXPECT_TRUE(saved.mount_block_restore.empty());
+    {
+        PostQueue posts;
+        MainWindow window(root, posts.poster(), make_demo_source(0), saved, file);
+        window.wait_for_worker();
+        window.wait_for_forensic();
+        posts.drain();
+        EXPECT_TRUE(window.source().forensic_mode());
+        window.set_forensic_mode(false);
+        window.wait_for_forensic();
+        posts.drain();
+        EXPECT_FALSE(window.source().forensic_mode());
+        EXPECT_FALSE(window.shell().menu_bar().menus()[3].items[4].checked);
+        EXPECT_FALSE(window.settings().forensic_mode);
+        EXPECT_TRUE(window.source().open_usb("demo-usb-1", fs::DriveAccess::read_write).ok());
+    }
+    std::filesystem::remove_all(dir, ec);
+}
+
+/// Restore data of a crashed run is used at the start, also with forensic mode off.
+TEST(MainWindow, RestoresTheMountSettingsAfterACrash) {
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    PostQueue posts;
+    AppSettings settings;
+    settings.online = false;
+    settings.mount_block_restore = "demo";
+    MainWindow window(root, posts.poster(), make_demo_source(0), settings, {});
+    window.wait_for_worker();
+    window.wait_for_forensic();
+    posts.drain();
+    EXPECT_FALSE(window.source().forensic_mode());
+    EXPECT_TRUE(window.settings().mount_block_restore.empty());
+}
+
 }  // namespace
 }  // namespace dc::dub::app

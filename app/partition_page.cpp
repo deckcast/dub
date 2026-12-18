@@ -441,6 +441,9 @@ Result<PartitionPage::Target> PartitionPage::target() const {
 
 /// Opens a drive with the source, or an image file with PartitionEditor::open_image().
 Result<PartitionEditor> PartitionPage::open(const Target& target, fs::DriveAccess access) {
+    if (access == fs::DriveAccess::read_write && source_.forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));  // Image files are evidence too.
+    }
     if (target.device.empty()) {
         return PartitionEditor::open_image(target.image, access);
     }
@@ -1214,9 +1217,12 @@ void PartitionPage::set_state(State state) {
         w->set_enabled(idle && partition);
     }
     paste_button_->set_enabled(idle && free && clipboard_.has_value());
-    for (auto* w : std::initializer_list<ui::Widget*>{undo_button_, clear_button_, apply_button_}) {
+    for (auto* w : std::initializer_list<ui::Widget*>{undo_button_, clear_button_}) {
         w->set_enabled(idle && changed());
     }
+    apply_button_->set_enabled(idle && changed() && !source_.forensic_mode());
+    apply_button_->set_tooltip(source_.forensic_mode() ? std::string(kForensicRefusal)
+                                                       : "Do all pending operations on the drive");
     cancel_button_->set_enabled(!idle);
     std::string summary;
     if (report_) {

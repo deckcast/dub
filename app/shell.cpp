@@ -13,6 +13,11 @@ namespace dc::dub::app {
 
 namespace {
 
+/// The index of the Tools menu in the menu bar (File, View, Convert, Tools, Help).
+constexpr usize kToolsMenu = 3;
+/// The index of Forensic mode in the Tools menu (after Checksums, File manager menus, Database and a separator).
+constexpr usize kForensicItem = 4;
+
 /// The facts of the pages, in the order of the sub-tabs.
 constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::start, Tab::start, "start", "Start", ""},
@@ -320,6 +325,8 @@ void Shell::build_menu(ui::Stack& frame) {
                                     command("Checksums...", [this] { go(Page::explore_checksums); }),
                                     command("File manager menus...", actions_.menus),
                                     command("Database...", actions_.database),
+                                    ui::MenuItem::separator(),
+                                    command("Forensic mode", actions_.forensic_mode),
                                 });
     menus.emplace_back("Help", std::vector<ui::MenuItem>{command("About DeckCast Dub", actions_.about)});
     menu_bar_ = &frame.emplace<ui::MenuBar>(std::move(menus));
@@ -341,6 +348,16 @@ void Shell::build_header(ui::Stack& frame) {
         tabs_[tab_index(tab)] = &button;
     }
     header.emplace<ui::Spacer>();
+    forensic_button_ = &header.emplace<ui::Button>("Forensic mode", ui::ButtonKind::primary);
+    forensic_button_->set_tooltip(
+        "Dub does not write to drives, and the system does not mount new drives. Click to "
+        "turn it off");
+    forensic_button_->on_click([this] {
+        if (actions_.forensic_mode) {
+            actions_.forensic_mode();
+        }
+    });
+    forensic_button_->set_visible(false);
     auto& database = header.emplace<ui::Button>("Database...");
     database.on_click([this] {
         if (actions_.database) {
@@ -348,6 +365,14 @@ void Shell::build_header(ui::Stack& frame) {
         }
     });
     database.set_enabled(static_cast<bool>(actions_.database));
+}
+
+/// Sets the check mark of Tools › Forensic mode (menu 3, item 4) and shows the header button.
+void Shell::set_forensic_mode(bool on) {
+    forensic_mode_ = on;
+    (void)menu_bar_->set_item_checked(kToolsMenu, kForensicItem, on);
+    forensic_button_->set_visible(on);
+    relayout();
 }
 
 /// Makes the start page: the three tasks, the devices with a suggestion, and the setting.

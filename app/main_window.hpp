@@ -101,6 +101,10 @@ public:
 
     /// Gives the frame of the window: the menus, the tabs and the rail.
     [[nodiscard]] Shell& shell() noexcept { return *shell_; }
+    /// Gives the settings of the window.
+    [[nodiscard]] const AppSettings& settings() const noexcept { return settings_; }
+    /// Gives the disc source.
+    [[nodiscard]] DiscSource& source() noexcept { return *source_; }
     /// Gives the Copy › SACD image page.
     [[nodiscard]] SacdPage& sacd_page() noexcept { return *sacd_page_; }
     /// Gives the Convert › Disc image page.
@@ -165,6 +169,13 @@ public:
 
     /// Waits until the cover thread stops. The tests use it.
     void wait_for_cover();
+
+    /// Turns forensic mode on or off on the forensic thread: the write lock of the source and the mount block of the
+    /// system. The window shows the result in a notice, in the menu and in the header.
+    void set_forensic_mode(bool on);
+
+    /// Waits until the forensic thread stops. The tests use it.
+    void wait_for_forensic();
 
     /// Gives the cover view next to the track table.
     [[nodiscard]] const ui::ImageView& cover_view() const noexcept { return *cover_view_; }
@@ -298,6 +309,9 @@ private:
     void relayout();
     /// Gives the name of the rip job on the Jobs rail.
     [[nodiscard]] std::string job_name() const;
+    /// Shows the result of a change of forensic mode, and saves the restore data in the settings file at once, so
+    /// that a crash does not lose it.
+    void apply_forensic_result(bool on, const Result<void>& result, const std::string& restore_data);
 
     ui::Root& root_;
     Poster post_;
@@ -308,10 +322,12 @@ private:
     std::mutex catalog_mutex_;             ///< Locks catalog_. The worker and the database thread use it.
     std::unique_ptr<RipCatalog> catalog_;  ///< The connected database, or nullptr.
     std::thread database_thread_;
-    std::thread cover_thread_;   ///< Gets and decodes the cover.
-    int cover_request_{0};       ///< The number of the last cover request. Older results are dropped.
-    bool cover_busy_{false};     ///< True while the cover thread runs a request.
-    std::string database_name_;  ///< The name of the connected database, or empty.
+    std::thread cover_thread_;     ///< Gets and decodes the cover.
+    std::thread forensic_thread_;  ///< Starts or stops the mount block of forensic mode.
+    bool forensic_busy_{false};    ///< True while the forensic thread runs.
+    int cover_request_{0};         ///< The number of the last cover request. Older results are dropped.
+    bool cover_busy_{false};       ///< True while the cover thread runs a request.
+    std::string database_name_;    ///< The name of the connected database, or empty.
     bool connecting_{false};
     std::string disc_facts_;  ///< The disc facts on the right of the status bar.
 

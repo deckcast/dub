@@ -722,6 +722,21 @@ TEST(Options, Menus) {
     EXPECT_FALSE(parse_options({"menus", "add"}).ok());
 }
 
+/// Checks the forensic-mode command: the default action, on, off and a bad action.
+TEST(Options, ForensicMode) {
+    auto o = parse_options({"forensic-mode"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::forensic_mode);
+    EXPECT_EQ(o.value().forensic_action, "status");
+    o = parse_options({"forensic-mode", "on"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().forensic_action, "on");
+    o = parse_options({"forensic-mode", "off"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().forensic_action, "off");
+    EXPECT_FALSE(parse_options({"forensic-mode", "hold"}).ok());
+}
+
 /// Reads the forensic and forensic-verify commands and their options, and refuses bad values.
 TEST(Options, ForensicImages) {
     auto o = parse_options({"forensic", "disc.cue", "case/disc.Ex01", "--compression", "best", "--segment", "650",

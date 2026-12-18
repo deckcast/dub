@@ -864,5 +864,27 @@ TEST(ExploreFilesPage, WritesOverTheFreeSpaceOfADiskImage) {
     EXPECT_EQ(page.file_model().row_count(), 1U);
 }
 
+/// Forensic mode disables the changes and the secure erase of a USB drive, and a change does not start.
+TEST(ExploreFilesPage, WritesNothingInForensicMode) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    ASSERT_TRUE(f.source->set_forensic_mode(true).ok());
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_FALSE(page.can_change_files());
+    EXPECT_FALSE(page.can_secure_erase());
+    ASSERT_TRUE(f.source->set_forensic_mode(false).ok());
+    page.refresh_write_actions();
+    EXPECT_TRUE(page.can_change_files());
+    ASSERT_TRUE(f.source->set_forensic_mode(true).ok());
+    VolumeChange folder;
+    folder.kind = VolumeChangeKind::make_folder;
+    folder.paths = {"/Evidence"};
+    page.start_volume_change(folder, "Folder made");
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::ready);
+    EXPECT_FALSE(page.last_change().has_value());
+}
+
 }  // namespace
 }  // namespace dc::dub::app

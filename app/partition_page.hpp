@@ -41,6 +41,9 @@ namespace dc::dub::app {
 /// The widgets and the logic of the Explore › Partitions page.
 class PartitionPage : public PageBase, public BackgroundWorker {
 public:
+    /// Enables the write actions again after a change of forensic mode.
+    void refresh_write_actions() { set_state(state_); }
+
     /// What the page does now.
     enum class State {
         idle,      ///< The page waits for the user.

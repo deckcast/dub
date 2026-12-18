@@ -74,6 +74,8 @@ enum class Command {
     wipe,
     /// Add, rename and delete files and folders of a FAT, exFAT or NTFS volume.
     volume,
+    /// Stop the system from mounting new USB drives and memory cards (forensic mode), or permit it again.
+    forensic_mode,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -187,6 +189,7 @@ struct Options {
     ChecksumKinds checksum_kinds;                       ///< The kinds of checksum (--checksum). Empty: SHA-256.
     bool checksum_check{false};                         ///< checksum --check: check the checksum files.
     std::string menus_action{"status"};                 ///< menus: "status", "install" or "remove".
+    std::string forensic_action{"status"};              ///< forensic-mode: "status", "on" or "off".
     std::filesystem::path menus_program;    ///< menus --program: the window program. Empty: the one next to the CLI.
     std::filesystem::path checksum_output;  ///< checksum --output: the path of the checksum files, without extension.
     bool convert_format_given{false};       ///< True when --format sets the container of the convert command.

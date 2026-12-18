@@ -1369,10 +1369,10 @@ bool ExploreFilesPage::preview_shows_picture() const noexcept {
     return preview_pane_->visible() && preview_image_->visible() && preview_image_->image() != nullptr;
 }
 
-/// Needs a volume that the browser can erase, opened from the drive or the image file itself (not from a file of
-/// another image).
+/// Needs forensic mode off, and a volume that the browser can erase, opened from the drive or the image file itself
+/// (not from a file of another image).
 bool ExploreFilesPage::can_secure_erase() const {
-    return browser_ != nullptr && parents_.empty() && browser_->can_erase() &&
+    return !source_.forensic_mode() && browser_ != nullptr && parents_.empty() && browser_->can_erase() &&
            (!image_.empty() || removable_device(drive_));
 }
 
@@ -1561,11 +1561,15 @@ bool ExploreFilesPage::busy() const noexcept {
     return state_ != State::empty && state_ != State::ready;
 }
 
-/// A USB drive opens through the source (the demo drives too); an image file opens as a file drive.
+/// A USB drive opens through the source (the demo drives too); an image file opens as a file drive. Forensic mode
+/// refuses both.
 Result<std::unique_ptr<fs::RawDrive>> ExploreFilesPage::open_for_write(bool usb, const std::filesystem::path& image,
                                                                        const std::string& drive) {
     if (usb) {
         return source_.open_usb(drive, fs::DriveAccess::read_write);
+    }
+    if (source_.forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));  // Image files are evidence too.
     }
     auto file = fs::FileDrive::open(image, fs::DriveAccess::read_write);
     if (!file.ok()) {

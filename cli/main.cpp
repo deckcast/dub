@@ -50,6 +50,7 @@
 #include <deckcast/dub/volume_change.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/file_drive.hpp>
+#include <deckcast/fs/mount_block.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/net/musicbrainz.hpp>
 
@@ -2668,6 +2669,84 @@ int run_wipe(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Gives the file that keeps the restore data of the mount block between "forensic-mode on" and "off".
+std::filesystem::path forensic_state_file() {
+    return dub::config_dir() / "forensic-mode.txt";
+}
+
+/// Reads the restore data of the state file, or empty text when there is no file.
+std::string read_forensic_state() {
+    std::ifstream in(forensic_state_file(), std::ios::binary);
+    std::string data;
+    std::getline(in, data);
+    return data;
+}
+
+/// Runs the forensic-mode command. on: starts the mount block and keeps its restore data in the state file (macOS:
+/// holds the block until Enter). off: puts back the settings from the state file, then removes it. status: tells
+/// if the state file has restore data.
+int run_forensic_mode(const dub::cli::Options& o) {
+    const auto file = forensic_state_file();
+    const std::string saved = read_forensic_state();
+    if (o.forensic_action == "status") {
+        if (!dc::fs::can_block_mounts()) {
+            std::printf("This system cannot stop the mounts of drives\n");
+        } else if (saved.empty()) {
+            std::printf("Forensic mode is off\n");
+        } else {
+            std::printf("Forensic mode is on (%s)\n", saved.c_str());
+        }
+        return 0;
+    }
+    std::error_code ec;
+    if (o.forensic_action == "off") {
+        if (saved.empty()) {
+            note("Forensic mode is off");
+            return 0;
+        }
+        if (auto restored = dc::fs::restore_mount_block(saved); !restored.ok()) {
+            note("deckcast-dub-cli: " + restored.error().message);
+            return 1;
+        }
+        std::filesystem::remove(file, ec);
+        note(
+            "Forensic mode is off. The system mounts new drives again. On Windows, put a disk that stays offline "
+            "online in Disk Management");
+        return 0;
+    }
+    if (!saved.empty()) {
+        note("Forensic mode is already on");
+        return 0;
+    }
+    auto block = dc::fs::start_mount_block();
+    if (!block.ok()) {
+        note("deckcast-dub-cli: " + block.error().message);
+        return 1;
+    }
+    const std::string restore = block.value()->restore_data();
+    const char* method = dc::fs::mount_block_method_name(block.value()->method());
+    if (restore.empty()) {
+        // macOS: the block lives only while this process runs.
+        note(std::string("Forensic mode is on (") + method +
+             "). The system does not mount external drives that you connect now. Press Enter to stop");
+        (void)std::getchar();
+        (void)block.value()->stop();
+        note("Forensic mode is off");
+        return 0;
+    }
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << restore << '\n';
+    if (!out) {
+        note("deckcast-dub-cli: Cannot write " + dc::path_to_utf8(file) +
+             ". Turn the mode off with this restore data: " + restore);
+    }
+    note(std::string("Forensic mode is on (") + method +
+         "). The system does not mount drives that you connect now. Drives that are mounted now stay mounted. Turn "
+         "it off with: deckcast-dub-cli forensic-mode off");
+    return 0;
+}
+
 /// Runs the volume command: finds the volume with the image browser (the partition of --partition), closes the
 /// browser, asks before a delete (unless --yes), and applies the change (deckcast/dub/volume_change.hpp).
 int run_volume(const dub::cli::Options& o) {
@@ -2967,6 +3046,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::partition: return run_partition(options.value());
         case dub::cli::Command::wipe: return run_wipe(options.value());
         case dub::cli::Command::volume: return run_volume(options.value());
+        case dub::cli::Command::forensic_mode: return run_forensic_mode(options.value());
         case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());

@@ -10,8 +10,8 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database...) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
-| Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, and **Database...** |
+| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, **Forensic mode** (only while it is on; click it to turn it off) and **Database...** |
 | Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
@@ -278,6 +278,8 @@ The page does not change the source. The command-line program does the same with
 **Explore › Partitions** is a partition editor in the style of GNU GParted for a USB drive, a memory card or a disk image file. It shows a disk map and the partition list, reads and writes all the table types of GNU Parted, creates, deletes, moves and resizes partitions (and grows or shrinks their FAT, exFAT, NTFS, ext, HFS+ and swap file systems, and grows XFS), formats them as FAT32, exFAT or NTFS, and gives the forensic report. The changes wait in a queue until Apply, which asks first. See [partitions-details.md](partitions-details.md#in-the-window).
 
 ## File manager menus
+
+Click **Tools › Forensic mode** to stop all writes to drives and to stop the system from mounting the drives that you connect. See [forensic-mode.md](forensic-mode.md).
 
 Click **Tools › File manager menus...** to add the items **Checksums** and **Convert** to the right-click menu of your file manager. Click **Add menus**. Click **Remove menus** to remove them. The items are for your user only. See [file-manager.md](file-manager.md).
 

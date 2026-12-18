@@ -35,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::dub::app {
@@ -151,30 +152,68 @@ public:
     /// Lists the removable drives that Burn › USB drive can write. See dc::fs::list_removable_drives().
     [[nodiscard]] virtual std::vector<fs::RemovableDrive> usb_drives() = 0;
     /// Opens a removable drive for its sectors. With DriveAccess::read_only the volumes of the drive stay mounted;
-    /// with read_write they are unmounted first. See dc::fs::open_removable_drive().
-    [[nodiscard]] virtual Result<std::unique_ptr<fs::RawDrive>> open_usb(const std::string& device,
-                                                                         fs::DriveAccess access) = 0;
+    /// with read_write they are unmounted first. See dc::fs::open_removable_drive(). In forensic mode read_write
+    /// fails with unsupported.
+    [[nodiscard]] Result<std::unique_ptr<fs::RawDrive>> open_usb(const std::string& device, fs::DriveAccess access);
     /// Tells if check_usb_volume() can run on this system (Windows; the demo source too).
     [[nodiscard]] virtual bool can_check_usb_volumes() = 0;
     /// Runs chkdsk on the volume that starts at a byte offset of a removable drive. No handle of the drive may be
-    /// open. See dc::fs::check_removable_volume().
-    [[nodiscard]] virtual Result<fs::VolumeCheckReport> check_usb_volume(const std::string& device, u64 offset) = 0;
+    /// open. See dc::fs::check_removable_volume(). chkdsk repairs the volume, so it fails in forensic mode.
+    [[nodiscard]] Result<fs::VolumeCheckReport> check_usb_volume(const std::string& device, u64 offset);
     /// Opens the file system of a removable drive for Explore › Files, for reads only: the volumes of the drive stay
     /// mounted. It opens the drive with open_usb(), then calls open_disk_browser().
     [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> browse_usb(const std::string& device,
                                                                    const BrowseOptions& options);
-    /// Writes an image to removable drives from the first sector, and verifies them. See write_usb_devices().
-    [[nodiscard]] virtual Result<UsbWriteResult> write_usb(const std::filesystem::path& image,
-                                                           const std::vector<std::string>& devices,
-                                                           const UsbWriteSettings& settings,
-                                                           const std::function<void(f64)>& progress,
-                                                           const std::atomic<bool>* cancel) = 0;
+    /// Writes an image to removable drives from the first sector, and verifies them. See write_usb_devices(). It
+    /// fails in forensic mode.
+    [[nodiscard]] Result<UsbWriteResult> write_usb(const std::filesystem::path& image,
+                                                   const std::vector<std::string>& devices,
+                                                   const UsbWriteSettings& settings,
+                                                   const std::function<void(f64)>& progress,
+                                                   const std::atomic<bool>* cancel);
     /// Reads a whole removable drive into an image file. See read_drive_device().
     [[nodiscard]] virtual Result<DriveImageResult> read_usb(const std::string& device,
                                                             const std::filesystem::path& image, DriveImageFormat format,
                                                             bool verify, const std::function<void(f64)>& progress,
                                                             const std::atomic<bool>* cancel) = 0;
+
+    /// Turns forensic mode on or off. On: the source refuses all writes to removable drives (open_usb() with
+    /// read_write, write_usb() and check_usb_volume()), then it asks the system not to mount new drives (see
+    /// dc::fs::start_mount_block()). Off: it stops the mount block, then permits writes again. The write lock
+    /// changes also when the mount block fails: the error tells that the system can still mount drives (on) or that
+    /// its settings did not come back (off). It can ask for a password (Linux) and run diskpart (Windows), so call it
+    /// on a worker thread.
+    [[nodiscard]] Result<void> set_forensic_mode(bool on);
+    /// Tells if forensic mode is on. Any thread can call it.
+    [[nodiscard]] bool forensic_mode() const noexcept { return forensic_.load(); }
+    /// Gives the restore data of the active mount block (see dc::fs::MountBlock::restore_data()), or empty text.
+    [[nodiscard]] virtual std::string mount_block_restore_data() const = 0;
+    /// Puts back the mount settings of the system from the restore data of a run of Dub that did not stop
+    /// forensic mode. See dc::fs::restore_mount_block().
+    [[nodiscard]] virtual Result<void> restore_mount_block(const std::string& restore_data) = 0;
+
+protected:
+    /// Opens a removable drive. open_usb() calls it after the forensic mode check.
+    [[nodiscard]] virtual Result<std::unique_ptr<fs::RawDrive>> do_open_usb(const std::string& device,
+                                                                            fs::DriveAccess access) = 0;
+    /// Runs chkdsk. check_usb_volume() calls it after the forensic mode check.
+    [[nodiscard]] virtual Result<fs::VolumeCheckReport> do_check_usb_volume(const std::string& device, u64 offset) = 0;
+    /// Writes an image to removable drives. write_usb() calls it after the forensic mode check.
+    [[nodiscard]] virtual Result<UsbWriteResult> do_write_usb(const std::filesystem::path& image,
+                                                              const std::vector<std::string>& devices,
+                                                              const UsbWriteSettings& settings,
+                                                              const std::function<void(f64)>& progress,
+                                                              const std::atomic<bool>* cancel) = 0;
+    /// Starts (on) or stops (off) the mount block of the system. set_forensic_mode() calls it.
+    [[nodiscard]] virtual Result<void> block_mounts(bool on) = 0;
+
+private:
+    std::atomic<bool> forensic_{false};
 };
+
+/// The message of a write that forensic mode refuses.
+inline constexpr std::string_view kForensicRefusal =
+    "Forensic mode is on, so Dub does not write to drives. Turn it off in Tools › Forensic mode";
 
 /// Makes the cover of the demo album: a PNG image of 320 by 320 pixels.
 [[nodiscard]] Result<CoverArt> demo_cover();

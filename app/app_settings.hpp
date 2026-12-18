@@ -39,19 +39,22 @@ struct AppSettings {
     int photo_cd_make_color{0};     ///< The colour of a new Photo CD: 0 Kodak, 1 sRGB.
     int photo_cd_make_cdi{3};       ///< The CD-i viewer of a new Photo CD: 0 none, 1 click to
                                     ///< go on, 2 5 s, 3 8 s, 4 15 s for each picture.
-    int data_systems{3};       ///< The file systems of Create › Data disc: 0 ISO 9660 to 4 UDF (FileSystems order).
-    int data_udf{0};           ///< The UDF revision of Create › Data disc: 0 1.02 to 5 2.60.
-    bool data_mp3{false};      ///< Create › Data disc makes a disc for MP3 players (apply_mp3_disc_preset()).
-    int data_media{1};         ///< The disc of Create › Data disc for the space: an entry of kDataMedia.
-    int burn_speed{0};         ///< The write speed of Burn › Audio CD: 0 the fastest, else an entry of kBurnSpeeds.
-    int burn_write_offset{0};  ///< The write offset of the drive, in samples.
-    bool burn_cd_text{true};   ///< Write the text of the CUE sheet as CD-TEXT.
-    bool burn_verify{false};   ///< Read each written disc again and compare it with the image.
-    bool usb_verify{true};     ///< Read each USB drive again after Burn › USB drive and compare it with the image.
-    int burn_when_done{0};     ///< After the last disc of Burn › Disc or floppy: 0 nothing, 1 eject, 2 close Dub.
-    int convert_image_format{0};    ///< The output of Convert › Disc image: an index of dc::dub::kImageOutputs.
-    u32 convert_checksums{32};      ///< The checksum files of Convert › Disc image: a dc::dub::ChecksumKinds mask
-                                    ///< (32 is SHA-256).
+    int data_systems{3};        ///< The file systems of Create › Data disc: 0 ISO 9660 to 4 UDF (FileSystems order).
+    int data_udf{0};            ///< The UDF revision of Create › Data disc: 0 1.02 to 5 2.60.
+    bool data_mp3{false};       ///< Create › Data disc makes a disc for MP3 players (apply_mp3_disc_preset()).
+    int data_media{1};          ///< The disc of Create › Data disc for the space: an entry of kDataMedia.
+    int burn_speed{0};          ///< The write speed of Burn › Audio CD: 0 the fastest, else an entry of kBurnSpeeds.
+    int burn_write_offset{0};   ///< The write offset of the drive, in samples.
+    bool burn_cd_text{true};    ///< Write the text of the CUE sheet as CD-TEXT.
+    bool burn_verify{false};    ///< Read each written disc again and compare it with the image.
+    bool usb_verify{true};      ///< Read each USB drive again after Burn › USB drive and compare it with the image.
+    bool forensic_mode{false};  ///< Tools › Forensic mode: no writes to drives, and the system does not mount them.
+    std::string mount_block_restore;  ///< The restore data of the active mount block (see
+                                      ///< dc::fs::MountBlock::restore_data()). Not empty at a start: Dub crashed.
+    int burn_when_done{0};        ///< After the last disc of Burn › Disc or floppy: 0 nothing, 1 eject, 2 close Dub.
+    int convert_image_format{0};  ///< The output of Convert › Disc image: an index of dc::dub::kImageOutputs.
+    u32 convert_checksums{32};    ///< The checksum files of Convert › Disc image: a dc::dub::ChecksumKinds mask
+                                  ///< (32 is SHA-256).
     std::string convert_dat_paths;  ///< The DAT files and folders of "Check tracks", separated by ";" (UTF-8).
     u32 checksum_kinds{32};         ///< The checksum files of Explore › Checksums: a dc::dub::ChecksumKinds mask.
     int convert_audio_format{0};    ///< The output of Convert › Audio files: an index of dc::dub::kAudioOutputs.

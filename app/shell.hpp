@@ -109,6 +109,7 @@ struct ShellActions {
     std::function<void()> quit;               ///< File › Quit.
     std::function<void()> database;           ///< Tools › Database... and the Database button.
     std::function<void()> menus;              ///< Tools › File manager menus...
+    std::function<void()> forensic_mode;      ///< Tools › Forensic mode, and the Forensic mode button of the header.
     std::function<void()> about;              ///< Help › About DeckCast Dub.
     std::function<void(bool)> start_setting;  ///< The box "Show this page when Dub starts" changed.
     std::function<void(Page)> page_changed;   ///< The user went to another page.
@@ -145,6 +146,12 @@ public:
     /// Shows the job on the Jobs rail: a name, a state text and a fraction from 0 to 1. An empty
     /// name shows "No jobs".
     void set_job(const std::string& name, const std::string& state, f32 fraction);
+
+    /// Shows forensic mode: the check mark of Tools › Forensic mode and the button in the header.
+    void set_forensic_mode(bool on);
+
+    /// Tells if the shell shows forensic mode.
+    [[nodiscard]] bool forensic_mode() const noexcept { return forensic_mode_; }
 
     /// Gives the menu bar.
     [[nodiscard]] ui::MenuBar& menu_bar() noexcept { return *menu_bar_; }
@@ -188,10 +195,12 @@ private:
     ui::Button* start_link_{nullptr};
     std::array<ui::ToggleButton*, kTabCount> tabs_{};
     std::array<ui::Stack*, kTabCount> sub_bars_{};
-    ui::Stack* header_{nullptr};   ///< The row of the brand and the tabs.
-    bool sub_tabs_open_{false};    ///< The row of sub-tabs is on the screen.
-    bool sub_tabs_pinned_{false};  ///< The row of sub-tabs stays without the pointer.
-    f64 hide_at_{-1.0};            ///< The time to hide the row of sub-tabs, or -1.
+    ui::Stack* header_{nullptr};            ///< The row of the brand and the tabs.
+    ui::Button* forensic_button_{nullptr};  ///< "Forensic mode" in the header, visible while it is on.
+    bool forensic_mode_{false};             ///< Forensic mode is on.
+    bool sub_tabs_open_{false};             ///< The row of sub-tabs is on the screen.
+    bool sub_tabs_pinned_{false};           ///< The row of sub-tabs stays without the pointer.
+    f64 hide_at_{-1.0};                     ///< The time to hide the row of sub-tabs, or -1.
     std::array<ui::ToggleButton*, kPageCount> sub_tabs_{};
     std::array<ui::Stack*, kPageCount> pages_{};
     ui::Stack* devices_{nullptr};
