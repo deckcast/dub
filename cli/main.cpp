@@ -24,6 +24,7 @@
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/floppy_batch.hpp>
@@ -2504,6 +2505,94 @@ int run_partition(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Runs the wipe command: opens the drive or the image for writes, plans the erase with the image browser (files and
+/// folders, the deleted files of a scan, or the free space), asks (unless --yes), and writes the plan.
+int run_wipe(const dub::cli::Options& o) {
+    const auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return 1;
+    };
+    auto mode = dub::parse_erase_mode(o.wipe_mode);
+    if (!mode.ok()) {
+        return fail_with(mode.error());
+    }
+    auto editor = dub::PartitionEditor::open_target(o.wipe_target, dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& drive = editor.value().drive();
+    dub::BrowseOptions options;
+    options.partition = o.browse.partition;
+    auto browser = dub::open_disk_browser(
+        std::make_unique<dc::fs::RawDriveSource>(std::make_unique<dc::fs::BorrowedDrive>(drive)), options);
+    if (!browser.ok()) {
+        return fail_with(browser.error());
+    }
+    auto& b = *browser.value();
+    dc::Result<dc::fs::ErasePlan> plan = dc::fs::ErasePlan{};
+    std::string what;
+    if (o.wipe_deleted) {
+        dub::RecoverScan scan;
+        scan.sessions = false;
+        auto found = b.find_recoverable(scan);
+        if (!found.ok()) {
+            return fail_with(found.error());
+        }
+        std::vector<dc::usize> all(found.value().entries.size());
+        for (dc::usize i = 0; i < all.size(); ++i) {
+            all[i] = i;
+        }
+        plan = b.plan_recovered_erase(all);
+        what = "the deleted files and folders that the scan found (" + std::to_string(all.size()) + ")";
+    } else if (o.wipe_free_space) {
+        plan = b.plan_free_space_erase();
+        what = "the free space";
+    } else {
+        plan = b.plan_erase(o.wipe_paths);
+        what =
+            std::to_string(o.wipe_paths.size()) + (o.wipe_paths.size() == 1 ? " file or folder" : " files and folders");
+    }
+    if (!plan.ok()) {
+        return fail_with(plan.error());
+    }
+    dc::u64 bytes = 0;
+    for (const auto& r : plan.value().data) {
+        bytes += r.length;
+    }
+    const bool ntfs = b.info().file_system == dub::BrowseFileSystem::ntfs;
+    const std::string question =
+        "Dub writes over " + what + " (" + dub::format_size(bytes) + ") on " + o.wipe_target + " with " +
+        dub::to_string(mode.value()) +
+        (o.wipe_paths.empty() ? std::string(".")
+         : ntfs               ? std::string(". NTFS keeps the files and folders, with the new data.")
+                              : std::string(", then deletes the files and folders and their names.")) +
+        " The data cannot be recovered. On flash memory, the controller can keep old copies of sectors.";
+    if (!confirm_partition_change(o, question)) {
+        return 1;
+    }
+    browser.value().reset();
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rWorking: %3.0f%%", p * 100.0); };
+    }
+    auto report = dub::write_erase_plan(drive, plan.value(), mode.value(), progress);
+    if (progress) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        return fail_with(report.error());
+    }
+    const auto& r = report.value();
+    /// Gives a count with its noun, for example "1 file" or "3 files".
+    const auto count = [](dc::u64 n, const char* noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); };
+    std::printf("Wrote over %s: %s and %s%s.\n", dub::format_size(r.overwritten).c_str(),
+                count(r.files, "file").c_str(), count(r.folders, "folder").c_str(), r.removed ? ", now deleted" : "");
+    for (const auto& k : r.kept) {
+        std::printf("Not erased: %s\n", k.c_str());
+    }
+    return 0;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2685,6 +2774,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::floppy: return run_floppy(options.value());
         case dub::cli::Command::partition: return run_partition(options.value());
+        case dub::cli::Command::wipe: return run_wipe(options.value());
         case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());

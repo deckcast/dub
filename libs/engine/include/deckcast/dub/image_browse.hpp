@@ -230,6 +230,21 @@ public:
     /// Reads bytes of a recovered file (an index into the entries of the last find_recoverable()) from a byte offset.
     [[nodiscard]] Result<usize> read_recovered(usize index, u64 offset, std::span<u8> out);
 
+    /// Tells if a secure erase (deckcast/dub/file_erase.hpp) can write the open volume: FAT, exFAT or NTFS on a whole
+    /// disk (a USB drive or a memory card) or in a plain disk image file (.img, .dd).
+    [[nodiscard]] bool can_erase() const noexcept;
+    /// Gives the byte offset of the open volume on its disk: the start of its partition, or 0.
+    [[nodiscard]] u64 volume_offset() const noexcept;
+    /// Plans the secure erase of files and folders of the open volume (dc::fs::Volume::erase_plan()), at byte offsets
+    /// of the whole disk. It fails with unsupported when can_erase() is false.
+    [[nodiscard]] Result<fs::ErasePlan> plan_erase(const std::vector<std::string>& paths);
+    /// Plans to write over the data of deleted and lost files of the last find_recoverable() (indexes into its
+    /// entries), at byte offsets of the whole disk. Only the clusters that are free now are in the plan; a file whose
+    /// clusters other files use again, or whose data is in its record, is in ErasePlan::kept.
+    [[nodiscard]] Result<fs::ErasePlan> plan_recovered_erase(const std::vector<usize>& indexes);
+    /// Plans to write over all free clusters of the open volume, at byte offsets of the whole disk.
+    [[nodiscard]] Result<fs::ErasePlan> plan_free_space_erase();
+
 private:
     /// Lets open_image_browser() fill the browser.
     friend Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
@@ -304,6 +319,7 @@ private:
     std::vector<u64> session_starts_;             // The first data sector of each session, from the TOC, for the scans.
     std::vector<fs::RecoveredFile> recovered_;    // The items of the last find_recoverable().
     fs::BlockSource* recovered_source_{nullptr};  // The source that the extents of recovered_ use.
+    bool plain_disk_{false};  // source_ has the bytes of a whole disk or of a plain disk image file, from byte 0.
 };
 
 /// Opens the file system of a disc image. It fails with not_found when the image has no data track, and with

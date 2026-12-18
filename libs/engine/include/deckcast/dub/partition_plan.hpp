@@ -154,6 +154,20 @@ private:
 [[nodiscard]] Result<void> copy_sectors(fs::RawDrive& drive, u64 from, u64 to, u64 sectors,
                                         const std::function<void(f64)>& progress = {});
 
+/// A run of sectors of a drive.
+struct SectorRange {
+    u64 first{0};    ///< The first sector.
+    u64 sectors{0};  ///< The count of sectors.
+};
+
+/// Erases runs of sectors of a drive with a mode (see EraseMode): each pass goes over all runs. A signatures erase
+/// writes zeros once over each whole run, without a check. Random bytes come from a xoshiro256** generator with a
+/// seed from std::random_device. The modes that end with zeros read the sectors back and fail with io when one is not
+/// zero. The progress gives 0 to 1. It fails with the errors of the drive, and with conflict when cancel becomes true.
+[[nodiscard]] Result<void> erase_sector_ranges(fs::RawDrive& drive, const std::vector<SectorRange>& ranges,
+                                               EraseMode mode, const std::function<void(f64)>& progress = {},
+                                               const std::atomic<bool>* cancel = nullptr);
+
 /// Erases sectors of a drive with a mode (see EraseMode). Random bytes come from a xoshiro256** generator with a
 /// seed from std::random_device. The modes that end with zeros read the sectors back and fail with io when one is not
 /// zero. The progress gives 0 to 1. It fails with the errors of the drive, and with conflict when cancel becomes true

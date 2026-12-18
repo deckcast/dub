@@ -42,6 +42,7 @@
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
+#include "deckcast/dub/file_erase.hpp"
 #include "deckcast/dub/file_preview.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
@@ -1140,6 +1141,25 @@ void BM_EraseSectors64MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * (std::int64_t{64} << 20));
 }
 BENCHMARK(BM_EraseSectors64MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Writes a fragmented erase plan to a memory drive of 64 MiB: 4096 ranges of 4 KiB every 8 KiB (32 MiB of the drive,
+/// 16 MiB written over) with random bytes, and 2048 record patches of 32 bytes in 64 sectors. It measures the sector
+/// runs, the passes over many short ranges and the grouping of the patches by sector.
+void BM_WriteErasePlanFragmented(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(std::uint64_t{64} << 20);
+    dc::fs::ErasePlan plan;
+    for (std::uint64_t i = 0; i < 4096; ++i) {
+        plan.data.push_back({(std::uint64_t{1} << 20) + i * 8192, 4096});
+    }
+    for (std::uint64_t i = 0; i < 2048; ++i) {
+        plan.remove.push_back({std::uint64_t{512} * 64 + i * 16, std::vector<dc::u8>(32, 0xE5)});
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::write_erase_plan(drive, plan, dub::EraseMode::random));
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{16} << 20));
+}
+BENCHMARK(BM_WriteErasePlanFragmented)->Unit(benchmark::kMillisecond);
 
 /// Queues a new GPT, 32 partitions, a change of each and an undo of each change: the queue of the Partitions page.
 void BM_PartitionPlan32(benchmark::State& state) {

@@ -868,6 +868,32 @@ TEST(Options, ParsesFloppyBatch) {
     EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--count", "123456"}).ok());
 }
 
+/// Reads the wipe command: paths, --deleted or --free-space (one of them), the mode, the partition and --yes.
+TEST(Options, ParsesWipe) {
+    auto r =
+        parse_options({"wipe", "/dev/sdb", "/secret.txt", "/Private", "--mode", "3pass", "--partition", "2", "--yes"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().command, Command::wipe);
+    EXPECT_EQ(r.value().wipe_target, "/dev/sdb");
+    EXPECT_EQ(r.value().wipe_paths, (std::vector<std::string>{"/secret.txt", "/Private"}));
+    EXPECT_EQ(r.value().wipe_mode, "3pass");
+    EXPECT_EQ(r.value().browse.partition, 2);
+    EXPECT_TRUE(r.value().yes);
+
+    auto d = parse_options({"wipe", "disk.img", "--deleted"});
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_TRUE(d.value().wipe_deleted);
+    EXPECT_EQ(d.value().wipe_mode, "zeros");
+    EXPECT_TRUE(parse_options({"wipe", "disk.img", "--free-space", "--mode", "random"}).value().wipe_free_space);
+
+    EXPECT_FALSE(parse_options({"wipe"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "/a", "--deleted"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "--deleted", "--free-space"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "/a", "--mode", "quick"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "/a", "--mode", "fast"}).ok());
+}
+
 /// Reads the actions of the partition command, their arguments and their options.
 TEST(Options, ParsesPartition) {
     auto r = parse_options({"partition", "report", "/dev/sdb", "--deep", "--json"});

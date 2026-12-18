@@ -587,44 +587,39 @@ Result<void> erase_pass(fs::RawDrive& drive, u64 first, u64 sectors, ErasePass p
         done += count;
         done_sectors(count);
     }
-    return pass == ErasePass::check ? Result<void>{} : drive.flush();
+    return {};
+}
+
+/// Gives the passes of a mode. A signatures erase writes zeros once, without a check.
+std::vector<ErasePass> erase_passes(EraseMode mode) {
+    switch (mode) {
+        case EraseMode::signatures: return {ErasePass::zeros};
+        case EraseMode::zeros: return {ErasePass::zeros, ErasePass::check};
+        case EraseMode::random: return {ErasePass::random};
+        case EraseMode::three_pass: return {ErasePass::random, ErasePass::random, ErasePass::zeros, ErasePass::check};
+    }
+    return {ErasePass::zeros};
 }
 
 }  // namespace
 
-/// Makes the list of passes of the mode (a signatures erase is a zeros pass on the first and the last MiB), and runs
-/// them with one buffer.
-Result<void> erase_sectors(fs::RawDrive& drive, u64 first, u64 sectors, EraseMode mode,
-                           const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+/// Runs each pass of the mode over all ranges with one buffer, and flushes the drive after each pass that writes.
+Result<void> erase_sector_ranges(fs::RawDrive& drive, const std::vector<SectorRange>& ranges, EraseMode mode,
+                                 const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
     const u64 sector = drive.sector_size();
+    u64 longest = 0;
+    u64 sectors = 0;
+    for (const auto& r : ranges) {
+        longest = std::max(longest, r.sectors);
+        sectors += r.sectors;
+    }
     if (sector == 0 || sectors == 0) {
         return {};
     }
-    std::vector<std::pair<u64, u64>> ranges{{first, sectors}};
-    std::vector<ErasePass> passes;
-    switch (mode) {
-        case EraseMode::signatures: {
-            const u64 edge = std::min(sectors, std::max<u64>(kSignatureBytes / sector, 1));
-            ranges = {{first, edge}};
-            if (sectors > edge) {
-                const u64 tail = std::min(edge, sectors - edge);
-                ranges.emplace_back(first + sectors - tail, tail);
-            }
-            passes = {ErasePass::zeros};
-            break;
-        }
-        case EraseMode::zeros: passes = {ErasePass::zeros, ErasePass::check}; break;
-        case EraseMode::random: passes = {ErasePass::random}; break;
-        case EraseMode::three_pass:
-            passes = {ErasePass::random, ErasePass::random, ErasePass::zeros, ErasePass::check};
-            break;
-    }
-    u64 total = 0;
-    for (const auto& [start, count] : ranges) {
-        total += count * passes.size();
-    }
+    const std::vector<ErasePass> passes = erase_passes(mode);
+    const u64 total = sectors * passes.size();
     const u64 chunk = std::max<u64>(1, kCopyChunkBytes / sector);
-    std::vector<u8> buffer(static_cast<usize>(std::min(chunk, sectors) * sector));
+    std::vector<u8> buffer(static_cast<usize>(std::min(chunk, longest) * sector));
     const bool checks = std::find(passes.begin(), passes.end(), ErasePass::check) != passes.end();
     const std::vector<u8> zeros(checks ? buffer.size() : 0, u8{0});
     Xoshiro256 random;
@@ -637,14 +632,38 @@ Result<void> erase_sectors(fs::RawDrive& drive, u64 first, u64 sectors, EraseMod
         }
     };
     for (const ErasePass pass : passes) {
-        for (const auto& [start, count] : ranges) {
-            if (auto done = erase_pass(drive, start, count, pass, buffer, zeros, random, done_sectors, cancel);
+        for (const auto& r : ranges) {
+            if (auto done = erase_pass(drive, r.first, r.sectors, pass, buffer, zeros, random, done_sectors, cancel);
                 !done.ok()) {
                 return done;
             }
         }
+        if (pass != ErasePass::check) {
+            if (auto flushed = drive.flush(); !flushed.ok()) {
+                return flushed;
+            }
+        }
     }
     return {};
+}
+
+/// Erases the whole range, or for a signatures erase only its first and its last MiB.
+Result<void> erase_sectors(fs::RawDrive& drive, u64 first, u64 sectors, EraseMode mode,
+                           const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
+    const u64 sector = drive.sector_size();
+    if (sector == 0 || sectors == 0) {
+        return {};
+    }
+    std::vector<SectorRange> ranges{{first, sectors}};
+    if (mode == EraseMode::signatures) {
+        const u64 edge = std::min(sectors, std::max<u64>(kSignatureBytes / sector, 1));
+        ranges = {{first, edge}};
+        if (sectors > edge) {
+            const u64 tail = std::min(edge, sectors - edge);
+            ranges.push_back({first + sectors - tail, tail});
+        }
+    }
+    return erase_sector_ranges(drive, ranges, mode, progress, cancel);
 }
 
 }  // namespace dc::dub

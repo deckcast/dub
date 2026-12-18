@@ -23,6 +23,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/image_browse.hpp>
@@ -61,6 +62,12 @@ public:
         extracting,  ///< The worker extracts files.
         scanning,    ///< The worker searches for deleted, lost and earlier-session files.
         previewing,  ///< The worker reads a file for the preview.
+        erasing,     ///< The worker writes over files or free space (secure erase).
+    };
+    /// What a secure erase writes over.
+    enum class EraseTarget {
+        selected,    ///< The selected files and folders, or the selected deleted files after a scan.
+        free_space,  ///< All free clusters of the volume.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
@@ -132,7 +139,18 @@ public:
     [[nodiscard]] bool can_save_samples() const noexcept;
     /// Selects the audio API of the preview. The tests use audio::Backend::null.
     void set_audio_backend(audio::Backend backend) noexcept { audio_backend_ = backend; }
-    /// Asks the extract or the scan to stop.
+    /// Tells if a secure erase can write the open volume: FAT, exFAT or NTFS on a USB drive, a memory card or a plain
+    /// disk image file (ImageBrowser::can_erase()), not inside another image.
+    [[nodiscard]] bool can_secure_erase() const;
+    /// Gives the items of the Secure erase menu: the selection, then the free space, each with the secure modes.
+    [[nodiscard]] std::vector<ui::MenuItem> secure_erase_menu_items();
+    /// Tells what the erase writes over and that it cannot be undone, then starts it after the user agrees.
+    void confirm_secure_erase(EraseTarget target, EraseMode mode);
+    /// Writes over the target on the worker thread: it plans the erase, closes the browser, opens the drive or the
+    /// image file for writes, writes the plan (deckcast/dub/file_erase.hpp), and opens the volume again. With nothing
+    /// selected, it shows a notice and does nothing.
+    void start_secure_erase(EraseTarget target, EraseMode mode);
+    /// Asks the extract, the scan or the erase to stop.
     void cancel();
 
     /// Gives the number of archives and images that hold the one on the screen (0 for a file that the user opened).
@@ -167,6 +185,8 @@ public:
     [[nodiscard]] const std::optional<ExtractReport>& last_report() const noexcept { return report_; }
     /// Gives the number of entries of the last list that start_save_list() wrote, if there is one.
     [[nodiscard]] const std::optional<usize>& last_list_count() const noexcept { return list_count_; }
+    /// Gives the report of the last secure erase, if there is one.
+    [[nodiscard]] const std::optional<FileEraseReport>& last_erase() const noexcept { return erase_; }
     /// Gives the report of the last save of samples, if there is one.
     [[nodiscard]] const std::optional<EmuSampleReport>& last_samples() const noexcept { return samples_; }
     /// Gives the model of the file table.
@@ -227,6 +247,8 @@ private:
     void apply_samples(Result<EmuSampleReport> report, const std::filesystem::path& folder);
     /// Shows the result of a forensic scan.
     void apply_recover(Result<RecoverReport> report);
+    /// Shows the result of a secure erase and opens the volume again.
+    void apply_erase(Result<FileEraseReport> report, const std::string& what);
     /// Extracts recovered files (indexes into recovered_) on the worker thread.
     void start_extract_recovered(std::vector<usize> indexes);
     /// Makes the rows of the file table again.
@@ -264,7 +286,16 @@ private:
     std::optional<PreviewData> preview_;      // The file in the preview pane.
     std::string preview_path_;                // The path of the file in the pane, or empty for a recovered file.
     std::optional<EmuSampleReport> samples_;  // The report of the last save of samples.
-    std::optional<usize> list_count_;         // The entries of the last file list.
+    std::optional<FileEraseReport> erase_;    // The report of the last secure erase.
+    /// A notice to show later.
+    struct NoticeText {
+        ui::NoticeKind kind{ui::NoticeKind::info};  ///< The kind of the notice.
+        std::string title;                          ///< The title.
+        std::string detail;                         ///< The text below the title.
+    };
+    /// The notice to show after the next open: the result of a secure erase, which opens the volume again.
+    std::optional<NoticeText> notice_after_open_;
+    std::optional<usize> list_count_;  // The entries of the last file list.
     audio::Backend audio_backend_{audio::Backend::automatic};
     std::unique_ptr<audio::Player> player_;  // Before output_: the output renders the player.
     std::unique_ptr<audio::AudioOutput> output_;
@@ -294,6 +325,7 @@ private:
     ui::CheckBox* lost_box_{nullptr};
     ui::Button* files_button_{nullptr};
     ui::Button* list_button_{nullptr};
+    ui::Button* erase_button_{nullptr};
     ui::Button* preview_button_{nullptr};
     ui::Stack* preview_pane_{nullptr};
     ui::Label* preview_title_{nullptr};

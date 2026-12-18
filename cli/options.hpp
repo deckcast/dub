@@ -70,6 +70,8 @@ enum class Command {
     floppy,   ///< Make or change a floppy image, or read or write a disk on a Greaseweazle floppy adapter.
     /// Report, change or format the partitions of a USB drive, a memory card or a disk image file.
     partition,
+    /// Securely erase files and folders, deleted files or the free space of a FAT, exFAT or NTFS volume.
+    wipe,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -233,6 +235,11 @@ struct Options {
     std::string partition_label;              ///< partition format --label: the volume label.
     std::string partition_create;             ///< partition new --create SIZE: make the image file first.
     bool partition_logical{false};            ///< partition add --logical: a logical partition of an MBR.
+    std::string wipe_target;                  ///< wipe: the drive or the disk image file.
+    std::vector<std::string> wipe_paths;      ///< wipe: the files and folders to erase.
+    bool wipe_deleted{false};                 ///< wipe --deleted: write over the deleted files of the volume.
+    bool wipe_free_space{false};              ///< wipe --free-space: write over the free space of the volume.
+    std::string wipe_mode{"zeros"};           ///< wipe --mode: zeros, random or 3pass.
 };
 
 /// Gives the usage text.

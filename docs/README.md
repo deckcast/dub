@@ -13,5 +13,7 @@
 | [vcd-cdi-player.md](vcd-cdi-player.md) | The CD-i player program for Video CDs, its play index and its tests |
 | [file-manager.md](file-manager.md) | The right-click menu items of the file managers: what they do, where they are, and how to add and remove them |
 | [mp3-discs.md](mp3-discs.md) | Discs for MP3 players: the rules, the preset, the play numbers and the warnings |
+| [partitions.md](partitions.md) | The partition editor: table types, changes, erase, format and the forensic report |
+| [secure-file-erase.md](secure-file-erase.md) | Secure erase of files, deleted files and free space on FAT, exFAT and NTFS |
 | [cli.md](cli.md) | The command-line program, and how to test a real drive |
 | [roadmap.md](roadmap.md) | The milestones and what each one contains |

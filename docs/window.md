@@ -232,7 +232,9 @@ The conversion does not change the input files. The command-line program does th
 
    The type column gives the confidence. High means that the data is at the place that the record gives. Medium and low mean that the data can be from another file. "(name guessed)" means that "_" stands for a letter that the volume did not keep. Select rows and click **Extract selected**, or click **Extract all**. Deleted files go into the folder `Deleted files`, lost files into `Lost files`, and the files of session N into `Session N`. A name that exists gets " (2)". **Show folders** shows the folders of the image again.
 
-The page does not change the image or the disc, also when it searches for deleted files. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
+10. To erase files so that no tool can recover them, click **Secure erase**. It writes over the selected files and folders, the selected deleted files or all free space of a FAT, exFAT or NTFS volume of a USB drive, a memory card or a plain disk image file. Dub asks first. See [secure-file-erase.md](secure-file-erase.md).
+
+Only **Secure erase** changes the drive or the image. The other commands of the page do not change it, also when it searches for deleted files. A symbolic link becomes a small text file that holds its target. When a file cannot be read, the notice names it, and the other files are written. The command-line program does the same with `files` and `extract`. See [cli.md](cli.md#files-of-a-disc-image).
 
 ## Checksums
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "partition_page.hpp"
+#include "erase_menu.hpp"
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/time_format.hpp>
@@ -1335,21 +1336,10 @@ void PartitionPage::paste_dialog() {
 
 /// Gives one item for each mode: Erase (quick) first, then the three secure modes.
 std::vector<ui::MenuItem> PartitionPage::erase_items(u32 number, bool enabled) {
-    std::vector<ui::MenuItem> items;
-    for (const auto& [mode, text] : {std::pair{EraseMode::signatures, "Quick: the signatures (first and last MiB)"},
-                                     std::pair{EraseMode::zeros, "Secure: zeros, with a check"},
-                                     std::pair{EraseMode::random, "Secure: random bytes"},
-                                     std::pair{EraseMode::three_pass, "Secure: three passes, with a check"}}) {
-        const EraseMode m = mode;
-        items.push_back(command(
-            text,
-            [this, number, m] {
-                const auto selected = selected_partition();
-                erase_dialog(number != 0 ? selected.value_or(number) : 0, m);
-            },
-            enabled));
-    }
-    return items;
+    return erase_mode_items(true, enabled, [this, number](EraseMode m) {
+        const auto selected = selected_partition();
+        erase_dialog(number != 0 ? selected.value_or(number) : 0, m);
+    });
 }
 
 /// Tells what the erase removes and that it cannot be undone after Apply, then queues it.

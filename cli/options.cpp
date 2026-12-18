@@ -5,6 +5,8 @@
 
 #include "options.hpp"
 
+#include <deckcast/dub/partition_plan.hpp>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -196,6 +198,13 @@ std::string usage() {
            "                 (msdos), apple (mac), bsd, sun, sgi (dvh), amiga, atari or pc98.\n"
            "                 SIZE is 512M, 4G, 2048s and so on; no SIZE uses the rest of the free space.\n"
            "                 \"partition kinds\" lists the KINDs. Changes ask first (--yes does not ask)\n"
+           "  wipe TARGET [PATH...]  Securely erase files and folders of a FAT, exFAT or NTFS volume on a USB\n"
+           "                 drive, a memory card or a disk image file (TARGET): their clusters (with the\n"
+           "                 slack) are written over with --mode, then FAT and exFAT delete the entries\n"
+           "                 and their names (NTFS keeps the files with the new data). --deleted writes\n"
+           "                 over the deleted files that the scan finds, --free-space over all free\n"
+           "                 clusters. --partition N, --mode zeros|random|3pass (default: zeros, with a\n"
+           "                 check). It asks first (--yes does not ask)\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
@@ -601,6 +610,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 }
                 o.partition_target = args[2];
             }
+        } else if (c == "wipe") {
+            o.command = Command::wipe;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "wipe needs the drive or the disk image file");
+            }
+            o.wipe_target = args[1];
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -688,6 +703,11 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                                   : n == 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for partition " + act);
+            }
+        }
+        if (o.command == Command::wipe) {
+            for (i = 2; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.wipe_paths.push_back(args[i]);
             }
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
@@ -1503,9 +1523,24 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.usb_ntfs = true;
         } else if (a == "--split-wim" && o.command == Command::usb) {
             o.usb_split_wim = true;
-        } else if (a == "--yes" && (o.command == Command::erase || o.command == Command::drive ||
-                                    o.command == Command::usb || o.command == Command::partition)) {
+        } else if (a == "--yes" &&
+                   (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb ||
+                    o.command == Command::partition || o.command == Command::wipe)) {
             o.yes = true;
+        } else if (a == "--deleted" && o.command == Command::wipe) {
+            o.wipe_deleted = true;
+        } else if (a == "--free-space" && o.command == Command::wipe) {
+            o.wipe_free_space = true;
+        } else if (a == "--mode" && o.command == Command::wipe) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto mode = parse_erase_mode(v.value());
+            if (!mode.ok() || mode.value() == EraseMode::signatures) {
+                return fail(ErrorCode::invalid_argument, "wipe --mode takes zeros, random or 3pass");
+            }
+            o.wipe_mode = v.value();
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);
             if (!n.ok()) {
@@ -1564,7 +1599,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
-        } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract)) {
+        } else if (a == "--partition" &&
+                   (o.command == Command::files || o.command == Command::extract || o.command == Command::wipe)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -1702,6 +1738,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         if (!o.checksum_kinds.any()) {
             o.checksum_kinds.set(ChecksumKind::sha256);
+        }
+    }
+    if (o.command == Command::wipe) {
+        const int asks = (o.wipe_paths.empty() ? 0 : 1) + (o.wipe_deleted ? 1 : 0) + (o.wipe_free_space ? 1 : 0);
+        if (asks != 1) {
+            return fail(ErrorCode::invalid_argument, "wipe takes paths, --deleted or --free-space (one of them)");
         }
     }
     if (o.command == Command::convert_audio && o.out_given) {

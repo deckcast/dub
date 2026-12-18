@@ -123,9 +123,9 @@ struct Fixture {
     }
 };
 
-/// Writes a VHD of a hard disk with three partitions: 1 (1 MiB) has an NTFS boot sector, 2 and 3 (40 MiB each) have
-/// FAT32 volumes "ONE" and "TWO" with the file "/hello.txt".
-void make_disk(const std::filesystem::path& file) {
+/// Writes a VHD (or with raw, a plain image file) of a hard disk with three partitions: 1 (1 MiB) has an NTFS boot
+/// sector, 2 and 3 (40 MiB each) have FAT32 volumes "ONE" and "TWO" with the file "/hello.txt".
+void make_disk(const std::filesystem::path& file, bool raw = false) {
     constexpr u32 kPart = 40 * 2048;  // The sectors of a FAT32 partition.
     fs::MemoryDrive drive(u64{2048 + 2048 + 2 * kPart} * 512);
     const std::string hello = "hello";
@@ -151,6 +151,11 @@ void make_disk(const std::filesystem::path& file) {
     std::copy(mbr.value().begin(), mbr.value().end(), drive.bytes().begin());
     const std::string ntfs = "\xEB\x52\x90NTFS    ";
     std::copy(ntfs.begin(), ntfs.end(), drive.bytes().begin() + 2048 * 512);
+    if (raw) {
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(drive.bytes().data()), static_cast<std::streamsize>(drive.size()));
+        return;
+    }
     fs::MemorySource source(drive.bytes(), 512);
     fs::VirtualDiskOptions vhd;
     vhd.format = fs::VirtualDiskFormat::vhd;
@@ -708,6 +713,65 @@ TEST(ExploreFilesPage, SaysWhenAUsbDriveHasNoFileSystem) {
     EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
     EXPECT_NE(page.notice_text().find("Dub cannot read the file system of this drive"), std::string::npos)
         << page.notice_text();
+}
+
+/// Securely erases the file of the demo USB stick: the page writes over it, opens the drive again, and the file is
+/// gone. The menu has the selection and the free space, each with the three secure modes.
+TEST(ExploreFilesPage, SecurelyErasesAFileOfAUsbDrive) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.can_secure_erase());
+    auto items = page.secure_erase_menu_items();
+    ASSERT_EQ(items.size(), 2U);
+    EXPECT_FALSE(items[0].enabled);  // Nothing is selected.
+    EXPECT_TRUE(items[1].enabled);
+    EXPECT_EQ(items[1].submenu.size(), 3U);
+
+    page.start_secure_erase(ExploreFilesPage::EraseTarget::selected, EraseMode::zeros);
+    EXPECT_NE(page.notice_text().find("Nothing is selected"), std::string::npos);
+    page.select_rows({0});
+    EXPECT_TRUE(page.secure_erase_menu_items()[0].enabled);
+    page.start_secure_erase(ExploreFilesPage::EraseTarget::selected, EraseMode::zeros);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::erasing);
+    f.finish(page);  // The erase, which then opens the drive again.
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.last_erase().has_value());
+    EXPECT_EQ(page.last_erase()->files, 1U);
+    EXPECT_TRUE(page.last_erase()->removed);
+    EXPECT_NE(page.notice_text().find("Securely erased"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 0U);
+}
+
+/// Writes over the free space of a partition of a plain disk image: the file stays. A VHD cannot be erased in place.
+TEST(ExploreFilesPage, WritesOverTheFreeSpaceOfADiskImage) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    make_disk(f.dir.path() / "disk.vhd");
+    f.open(page, f.dir.path() / "disk.vhd");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_FALSE(page.can_secure_erase());
+
+    make_disk(f.dir.path() / "disk.img", true);
+    f.open(page, f.dir.path() / "disk.img");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.can_secure_erase());
+    page.open_partition(3);
+    f.finish(page);
+    ASSERT_EQ(page.info()->partition, 3);
+    page.start_secure_erase(ExploreFilesPage::EraseTarget::free_space, EraseMode::random);
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.info()->partition, 3);
+    ASSERT_TRUE(page.last_erase().has_value());
+    EXPECT_GT(page.last_erase()->overwritten, u64{30} << 20U);
+    EXPECT_FALSE(page.last_erase()->removed);
+    EXPECT_NE(page.notice_text().find("Free space written over"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 1U);
 }
 
 }  // namespace
