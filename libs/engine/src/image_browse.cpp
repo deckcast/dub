@@ -8,6 +8,7 @@
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/sample_bank_volume.hpp>
+#include <deckcast/formats/ensoniq_instrument.hpp>
 #include <deckcast/formats/sp12.hpp>
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/amiga.hpp>
@@ -368,6 +369,33 @@ private:
 template <class V>
 std::unique_ptr<fs::Volume> own(V&& volume) {
     return std::make_unique<std::remove_cvref_t<V>>(std::forward<V>(volume));
+}
+
+/// The largest Ensoniq file that the browser opens as an instrument (an ASR SCSI disk can hold large files).
+constexpr u64 kMaxInstrumentBytes = 64ULL << 20U;
+
+/// Opens an EPS, EPS-16 Plus or ASR instrument file of an Ensoniq volume as a sample bank, or gives nullptr for any
+/// other file.
+std::unique_ptr<formats::SampleBank> open_ensoniq_bank(fs::Volume& volume, const fs::Entry& file) {
+    auto* ensoniq = dynamic_cast<fs::EnsoniqVolume*>(&volume);
+    if (ensoniq == nullptr || ensoniq->info().family != fs::EnsoniqFamily::eps || file.size > kMaxInstrumentBytes) {
+        return nullptr;
+    }
+    auto info = ensoniq->file_info(file);
+    if (!info.ok() || info.value().type != formats::kEnsoniqInstrumentType) {
+        return nullptr;
+    }
+    std::vector<u8> data(static_cast<usize>(file.size));
+    auto n = volume.read(file, 0, data);
+    if (!n.ok()) {
+        return nullptr;
+    }
+    data.resize(n.value());
+    auto instrument = formats::open_ensoniq_instrument(std::move(data));
+    if (!instrument.ok()) {
+        return nullptr;
+    }
+    return std::make_unique<formats::EnsoniqInstrument>(std::move(instrument.value()));
 }
 
 /// Gives the deleted files of a FAT, exFAT or NTFS volume, or nothing for other file systems.
@@ -926,11 +954,13 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
     const bool kryoflux = !hfe && fs::is_kryoflux_track_name(image);
     const bool scp = fs::is_scp_file(image);
     const bool pc98 = fs::is_pc98_image_file(image);
-    if (hfe || kryoflux || scp || pc98 || fs::is_msa_file(image)) {
+    const bool gkh = fs::is_gkh_file(image);
+    if (hfe || kryoflux || scp || pc98 || gkh || fs::is_msa_file(image)) {
         auto source = hfe        ? fs::open_hfe_source(image)
                       : kryoflux ? fs::open_kryoflux_source(image)
                       : scp      ? fs::open_scp_source(image)
                       : pc98     ? fs::open_pc98_source(image)
+                      : gkh      ? fs::open_gkh_source(image)
                                  : fs::open_msa_source(image);
         if (!source.ok()) {
             return source.error();
@@ -949,12 +979,16 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
                              : kryoflux ? "KryoFlux dump"
                              : scp      ? "SCP file"
                              : pc98     ? "PC-98 image"
+                             : gkh      ? "GKH image"
                                         : "MSA file") +
                             " has no file system that Dub reads (FAT, Amiga, CP/M or an Ensoniq disk)"};
         if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
             return opened.error();
         }
         return browser;
+    }
+    if (auto efe = open_efe_browser(image); efe.ok() || efe.error().code != ErrorCode::not_found) {
+        return efe;
     }
     if (auto adfs = open_adfs_browser(image); adfs.ok() || adfs.error().code != ErrorCode::not_found) {
         return adfs;
@@ -1091,6 +1125,45 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_sp12_browser(std::uniqu
     browser->info_.blocks = (image.size() + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     browser->source_ = std::move(source);
     browser->volume_ = std::make_unique<SampleBankVolume>(std::make_unique<formats::Sp12Disk>(std::move(disk.value())));
+    return browser;
+}
+
+/// Reads the EFE header; an EFE file of an instrument shows its wavesamples through a SampleBankVolume.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_efe_browser(const std::filesystem::path& image) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(image, ec);
+    if (ec || size < formats::kEfeHeaderBytes || size > kMaxInstrumentBytes + formats::kEfeHeaderBytes) {
+        return fail(ErrorCode::not_found, "The file is not an EFE file");
+    }
+    std::ifstream in(image, std::ios::binary);
+    std::vector<u8> bytes(static_cast<usize>(size));
+    if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(image));
+    }
+    if (!formats::has_efe_header(bytes)) {
+        return fail(ErrorCode::not_found, "The file is not an EFE file");
+    }
+    auto efe = formats::read_efe(bytes);
+    if (!efe.ok()) {
+        return efe.error();
+    }
+    if (efe.value().type != formats::kEnsoniqInstrumentType) {
+        return fail(ErrorCode::unsupported, "The EFE file does not hold an Ensoniq instrument");
+    }
+    auto instrument = formats::open_ensoniq_instrument(std::move(efe.value().data));
+    if (!instrument.ok()) {
+        return instrument.error();
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.format = fs::ImageFormat::unknown;
+    browser->info_.file_system = BrowseFileSystem::ensoniq;
+    browser->info_.label = instrument.value().name();
+    browser->info_.session = 1;
+    browser->info_.sessions = 1;
+    browser->info_.track = 1;
+    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    browser->volume_ =
+        std::make_unique<SampleBankVolume>(std::make_unique<formats::EnsoniqInstrument>(std::move(instrument.value())));
     return browser;
 }
 
@@ -1477,7 +1550,8 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         }
         info_.file_system = BrowseFileSystem::ensoniq;
         info_.label = ensoniq.value().info().label;
-        volume_ = own(std::move(ensoniq.value()));
+        // Each instrument file also shows as a folder of WAV files.
+        volume_ = std::make_unique<SampleFoldersVolume>(own(std::move(ensoniq.value())), open_ensoniq_bank);
         return {};
     }
     if (fs::has_emu_e4(source)) {
