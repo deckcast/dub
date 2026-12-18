@@ -5,6 +5,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/sample_bank_volume.hpp>
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -43,20 +44,12 @@ Result<std::filesystem::path> write_sample(std::span<const u8> bytes, const form
     if (!audio.ok()) {
         return audio.error();
     }
-    auto wav = formats::encode_wav(audio.value(), formats::SampleFormat::int16);
+    auto wav = sample_wav_bytes(audio.value(), info.value());
     if (!wav.ok()) {
         return wav.error();
     }
-    const auto* p = reinterpret_cast<const u8*>(wav.value().data());
-    std::vector<u8> out(p, p + wav.value().size());
-    const auto& i = info.value();
-    if (i.loop) {
-        add_wav_loop(out, i.sample_rate, static_cast<u32>(i.loop_start), static_cast<u32>(i.loop_end));
-    }
-    char number[16];
-    std::snprintf(number, sizeof number, "%03u ", item.number);
-    const auto file =
-        folder / path_from_utf8(number + safe_file_name(item.name.empty() ? "Sample" : item.name) + ".wav");
+    const auto& out = wav.value();
+    const auto file = folder / path_from_utf8(sample_file_name(item.number, item.name));
     std::error_code ec;
     if (!overwrite && std::filesystem::exists(file, ec)) {
         return fail(ErrorCode::conflict, path_to_utf8(file) + " is there already");

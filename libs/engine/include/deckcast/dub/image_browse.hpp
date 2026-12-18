@@ -62,6 +62,7 @@ enum class BrowseFileSystem {
     amiga,       ///< An Amiga disk (OFS or FFS), as in an ADF image or a flux dump of an Amiga floppy.
     apple2,      ///< An Apple II disk (DOS 3.3 or ProDOS), as in a DSK, DO, PO or 2MG image.
     adfs,        ///< An Acorn ADFS disk (BBC Micro, Archimedes, RISC OS), as in an ADF or ADL image.
+    sp12,        ///< The sounds of an E-mu SP-12 disk (a D64 image), shown as WAV files.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
 };
 
@@ -290,6 +291,10 @@ private:
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_apple2_browser(const std::filesystem::path& image);
     /// Opens an Acorn ADFS disk image (old map or new map). It gives not_found for a file that is not one.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_adfs_browser(const std::filesystem::path& image);
+    /// Opens the sounds of an E-mu SP-12 disk in a D64 image as a folder of WAV files. On success the browser takes the
+    /// source. It gives not_found when the image is not an SP-12 disk.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_sp12_browser(
+        std::unique_ptr<fs::FileSource>& source);
 
     /// Opens the HFS+ volume of source_ (also inside an HFS wrapper or an Apple partition map), else the HFS volume.
     [[nodiscard]] Result<void> open_hfs_volume();
