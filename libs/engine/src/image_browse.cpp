@@ -7,6 +7,8 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/dub/sample_bank_volume.hpp>
+#include <deckcast/formats/sp12.hpp>
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/apple2.hpp>
@@ -419,6 +421,7 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::amiga: return "Amiga";
         case BrowseFileSystem::apple2: return "Apple II";
         case BrowseFileSystem::adfs: return "Acorn ADFS";
+        case BrowseFileSystem::sp12: return "E-mu SP-12";
         case BrowseFileSystem::archive: return "Archive";
     }
     return "ISO 9660";
@@ -895,6 +898,14 @@ bool adf_file(const std::filesystem::path& file) {
     return in.read(mark.data(), 3) && mark[0] == 'D' && mark[1] == 'O' && mark[2] == 'S';
 }
 
+/// Tells if the file has a size that an SP-12 dump can have: a D64 image of 35 tracks and up to the size of a D64 image
+/// of 40 tracks with error bytes.
+bool sp12_size(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    return !ec && size >= formats::kSp12DiskBytes && size <= 197376;
+}
+
 /// Tells if the file has the size of a D64 image (35 or 40 tracks, with or without error bytes). Some collections
 /// name D64 images ".img".
 bool d64_size(const std::filesystem::path& file) {
@@ -973,10 +984,22 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         return apple2;
     }
     const bool named = d64_name(image);
+    if (!named && !d64_size(image) && sp12_size(image)) {
+        // Some SP-12 dumps have a few sectors more than a D64 image.
+        if (auto source = fs::FileSource::open(image, 1); source.ok()) {
+            if (auto sp12 = open_sp12_browser(source.value()); sp12.ok() || sp12.error().code != ErrorCode::not_found) {
+                return sp12;
+            }
+        }
+    }
     if (named || d64_size(image)) {
         auto source = fs::FileSource::open(image, 1);
         if (!source.ok()) {
             return source.error();
+        }
+        // An SP-12 disk has no 1541 files: its sounds show as WAV files.
+        if (auto sp12 = open_sp12_browser(source.value()); sp12.ok() || sp12.error().code != ErrorCode::not_found) {
+            return sp12;
         }
         if (!fs::has_d64(*source.value())) {
             // A file with another name and the same size is left to the other readers.
@@ -1042,6 +1065,32 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_apple2_browser(const st
     browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
     browser->source_ = std::move(source.value());
     browser->volume_ = own(std::move(volume.value()));
+    return browser;
+}
+
+/// Reads the whole image, opens the SP-12 table and shows the sounds through a SampleBankVolume.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_sp12_browser(std::unique_ptr<fs::FileSource>& source) {
+    std::vector<u8> image(static_cast<usize>(source->block_count() * source->block_size()));
+    if (image.size() < formats::kSp12DiskBytes || image.size() > (1U << 20)) {
+        return fail(ErrorCode::not_found, "The file is not an E-mu SP-12 disk");
+    }
+    if (auto r = source->read_bytes(0, image); !r.ok()) {
+        return r.error();
+    }
+    auto disk = formats::open_sp12_disk(image);
+    if (!disk.ok() || disk.value().samples().empty()) {
+        return fail(ErrorCode::not_found, "The file is not an E-mu SP-12 disk");
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.format = fs::ImageFormat::unknown;
+    browser->info_.file_system = BrowseFileSystem::sp12;
+    browser->info_.label = "SP-12";
+    browser->info_.session = 1;
+    browser->info_.sessions = 1;
+    browser->info_.track = 1;
+    browser->info_.blocks = (image.size() + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    browser->source_ = std::move(source);
+    browser->volume_ = std::make_unique<SampleBankVolume>(std::make_unique<formats::Sp12Disk>(std::move(disk.value())));
     return browser;
 }
 
