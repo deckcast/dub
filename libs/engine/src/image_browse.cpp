@@ -41,6 +41,7 @@
 #include <array>
 #include <cstring>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <system_error>
 #include <tuple>
@@ -400,14 +401,26 @@ std::unique_ptr<formats::SampleBank> open_ensoniq_bank(fs::Volume& volume, const
     return std::make_unique<formats::EnsoniqInstrument>(std::move(instrument.value()));
 }
 
-/// Opens a sample file ("S" or "s") of an Akai volume as a bank of one sample, or gives nullptr for any other file.
+/// Gives the sample family of an Akai file type: "S" (S900), "s" (S1000) or F3h (S3000), or nothing for another type.
+std::optional<formats::AkaiSampleFamily> akai_sample_family(u8 type) noexcept {
+    constexpr u8 kS3000Sample = 0xF3;
+    switch (type) {
+        case 'S': return formats::AkaiSampleFamily::s900;
+        case 's': return formats::AkaiSampleFamily::s1000;
+        case kS3000Sample: return formats::AkaiSampleFamily::s3000;
+        default: return std::nullopt;
+    }
+}
+
+/// Opens a sample file of an Akai volume as a bank of one sample, or gives nullptr for any other file.
 std::unique_ptr<formats::SampleBank> open_akai_bank(fs::Volume& volume, const fs::Entry& file) {
     auto* akai = dynamic_cast<fs::AkaiVolume*>(&volume);
     if (akai == nullptr) {
         return nullptr;
     }
     auto type = akai->file_type(file);
-    if (!type.ok() || (type.value() != 'S' && type.value() != 's')) {
+    const auto family = type.ok() ? akai_sample_family(type.value()) : std::nullopt;
+    if (!family) {
         return nullptr;
     }
     std::vector<u8> data(static_cast<usize>(file.size));
@@ -416,8 +429,7 @@ std::unique_ptr<formats::SampleBank> open_akai_bank(fs::Volume& volume, const fs
         return nullptr;
     }
     data.resize(n.value());
-    const auto family = type.value() == 'S' ? formats::AkaiSampleFamily::s900 : formats::AkaiSampleFamily::s1000;
-    auto sample = formats::open_akai_sample(std::move(data), family);
+    auto sample = formats::open_akai_sample(std::move(data), *family);
     if (!sample.ok()) {
         return nullptr;
     }
