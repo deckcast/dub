@@ -1418,10 +1418,11 @@ TEST(ImageBrowser, JoinsAnEnsoniqInstrumentOnTwoDisks) {
         EXPECT_NE(e.name, "PIANO (WAV)");
     }
 
-    // The first part alone gives the wavesample that it holds.
-    TestDir alone;
-    write_bytes(alone.path() / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
-    auto only = open_image_browser(alone.path() / "disk1.img");
+    // The first part alone (in a folder of its own) gives the wavesample that it holds.
+    const auto alone = dir.path() / "alone";
+    std::filesystem::create_directories(alone);
+    write_bytes(alone / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
+    auto only = open_image_browser(alone / "disk1.img");
     ASSERT_TRUE(only.ok()) << only.error().message;
     auto some = only.value()->list("/PIANO (WAV)");
     ASSERT_TRUE(some.ok()) << some.error().message;
