@@ -1343,6 +1343,33 @@ TEST(ImageBrowser, ShowsAkaiSamplesAsWavFiles) {
     EXPECT_EQ(formats::float_to_int(audio.value().samples[10], 12), -800);
 }
 
+/// An S3000 floppy image shows its samples (type F3h, a header of 192 bytes) as WAV files too.
+TEST(ImageBrowser, ShowsAkaiS3000SamplesAsWavFiles) {
+    TestDir dir;
+    std::vector<s16> values(64);
+    for (usize i = 0; i < values.size(); ++i) {
+        values[i] = static_cast<s16>(static_cast<s32>(i * 900) - 28000);
+    }
+    const auto bass = formats::test::make_s1000_sample("BASS G1", values, 29400, 31, 0, 0, true);
+    write_bytes(dir.path() / "s3000.img", fs::test::make_akai_disk(fs::test::AkaiTestLayout::s3000,
+                                                                   {{"BASS G1", static_cast<char>(0xF3), bass}}, true));
+    auto browser = open_image_browser(dir.path() / "s3000.img");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::akai);
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    ASSERT_EQ(top.value().size(), 2U);
+    EXPECT_EQ(top.value()[1].name, "BASS G1.wav");
+    const auto out = dir.path() / "out";
+    ASSERT_TRUE(b.extract("/", out).ok());
+    auto audio = formats::read_wav(out / "BASS G1.wav");
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    EXPECT_EQ(audio.value().sample_rate, 29400U);
+    ASSERT_EQ(audio.value().frames(), values.size());
+    EXPECT_EQ(formats::float_to_int(audio.value().samples[5], 16), values[5]);
+}
+
 /// An EFE file of an instrument opens as a folder of WAV files; a GKH image opens as an Ensoniq disk.
 TEST(ImageBrowser, OpensEfeFilesAndGkhImages) {
     TestDir dir;
