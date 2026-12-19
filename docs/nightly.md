@@ -32,12 +32,14 @@ The version of a nightly build is the version of `CMakeLists.txt`, then `-nightl
 The workflow is `.github/workflows/nightly.yml`.
 
 1. The nightly run of the CI workflow (`ci.yml`) builds and tests all the code of `main` on all the platforms.
-2. When the CI run passes, the nightly workflow starts. If the `nightly` tag already points at the same commit, the workflow stops: `main` did not change.
+2. When all the jobs of the CI run pass, its last job calls the nightly workflow for the same commit. If the `nightly` tag already points at that commit, the workflow stops: `main` did not change.
 3. The workflow builds each platform with its `*-release` preset (Release, no tests and no benchmarks) and makes the archive with `cpack`.
 4. The workflow unpacks each archive and runs `deckcast-dub-cli --version` to make sure that the program starts.
 5. The workflow moves the `nightly` tag to the commit and replaces the files of the `nightly` pre-release.
 
-To publish a nightly build immediately, start the **Nightly** workflow manually in the **Actions** tab. A manual run publishes the newest commit of `main`. It does not wait for the CI tests.
+To publish a nightly build immediately, start the **Nightly** workflow manually on `main` in the **Actions** tab. A manual run publishes the newest commit of `main`. It does not wait for the CI tests. A manual run on another branch stops with an error.
+
+The workflow always builds the commit of its own event (`github.sha`). It never checks out a commit that another workflow gives it. Thus a run that saves caches for `main` builds only the code of `main`.
 
 A pull request that changes the packaging (the nightly workflow, `.github/actions/setup-build`, `CMakePresets.json` or `cmake/DubPackaging.cmake`) also builds the packages. It keeps them as workflow artifacts and does not publish them.
 
