@@ -133,7 +133,18 @@ jobs:
           (cd check && cmake -E tar xf "../$archive")
           ls -R check | head -50
           "check/$PACKAGE/bin/deckcast-dub-cli$EXE" --version
-          test -f "check/$PACKAGE/bin/deckcast-dub$EXE"
+          # The window program carries its app icon: an app bundle on macOS, a menu entry with hicolor icons on Linux.
+          case "${{ runner.os }}" in
+            macOS)
+              test -x "check/$PACKAGE/deckcast-dub.app/Contents/MacOS/deckcast-dub"
+              test -f "check/$PACKAGE/deckcast-dub.app/Contents/Resources/deckcast-dub.icns" ;;
+            Linux)
+              test -f "check/$PACKAGE/bin/deckcast-dub"
+              test -f "check/$PACKAGE/share/applications/deckcast-dub.desktop"
+              test -f "check/$PACKAGE/share/icons/hicolor/256x256/apps/deckcast-dub.png" ;;
+            *)
+              test -f "check/$PACKAGE/bin/deckcast-dub$EXE" ;;
+          esac
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
