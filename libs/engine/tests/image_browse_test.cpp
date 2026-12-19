@@ -1200,7 +1200,8 @@ TEST(ImageBrowser, OpensAMacintoshFileWithItsResourceFork) {
 
 /// Makes a double density Ensoniq disk (1600 blocks of 512 bytes) with the label "SAMPLES", an instrument "PIANO" (its
 /// first block at block 20 and the other blocks from block 400) and a folder "SONGS" with a song "TUNE" of one block.
-std::vector<u8> make_ensoniq_disk(const std::vector<u8>& piano, const std::vector<u8>& tune) {
+/// part is the multi-file index of the instrument (0 for an instrument on one disk).
+std::vector<u8> make_ensoniq_disk(const std::vector<u8>& piano, const std::vector<u8>& tune, u8 part = 0) {
     constexpr usize kB = 512;
     std::vector<u8> img(1600 * kB, 0);
     /// Writes a big-endian value of n bytes.
@@ -1227,6 +1228,7 @@ std::vector<u8> make_ensoniq_disk(const std::vector<u8>& piano, const std::vecto
     std::copy_n("OS", 2, img.begin() + 2 * kB + 28);
     const auto blocks = static_cast<u32>(piano.size() / kB);
     entry(3 * kB, 3, "PIANO", blocks, 1, 20);
+    img[3 * kB + 22] = part;
     std::copy_n(piano.begin(), kB, img.begin() + 20 * kB);
     std::copy(piano.begin() + kB, piano.end(), img.begin() + 400 * kB);
     fat(20, blocks > 1 ? 400 : 1);
@@ -1368,6 +1370,63 @@ TEST(ImageBrowser, ShowsAkaiS3000SamplesAsWavFiles) {
     EXPECT_EQ(audio.value().sample_rate, 29400U);
     ASSERT_EQ(audio.value().frames(), values.size());
     EXPECT_EQ(formats::float_to_int(audio.value().samples[5], 16), values[5]);
+}
+
+/// Gives a test instrument "PIANO" of 15 blocks with two wavesamples "C4" and "C5" of 1500 samples. The first 10 blocks
+/// hold all of "C4" and a part of "C5".
+std::vector<u8> split_test_instrument() {
+    std::vector<s16> samples(1500);
+    for (usize i = 0; i < samples.size(); ++i) {
+        samples[i] = static_cast<s16>(i * 10);
+    }
+    return formats::make_ensoniq_instrument(
+        "PIANO", {{"C4", samples, 0, 1499, 0, 0, 0x1400, 0}, {"C5", samples, 0, 1499, 0, 0, 0x1400, 0}});
+}
+
+/// An instrument that spans two disks gets its second part from the disk image next to the image of the first part.
+/// Without that image, the first part gives the wavesamples that it holds. The second part alone gives no WAV folder.
+TEST(ImageBrowser, JoinsAnEnsoniqInstrumentOnTwoDisks) {
+    const auto piano = split_test_instrument();
+    ASSERT_EQ(piano.size(), 15U * 512U);
+    const std::vector<u8> first(piano.begin(), piano.begin() + 10 * 512);
+    const std::vector<u8> second(piano.begin() + 10 * 512, piano.end());
+    TestDir dir;
+    write_bytes(dir.path() / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
+    write_bytes(dir.path() / "disk2.img", make_ensoniq_disk(second, pattern(512, 5), 2));
+    write_bytes(dir.path() / "notes.img", pattern(4096, 7));
+    auto browser = open_image_browser(dir.path() / "disk1.img");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto wavs = browser.value()->list("/PIANO (WAV)");
+    ASSERT_TRUE(wavs.ok()) << wavs.error().message;
+    ASSERT_EQ(wavs.value().size(), 2U);
+    EXPECT_EQ(wavs.value()[0].name, "001 C4.wav");
+    EXPECT_EQ(wavs.value()[1].name, "002 C5.wav");
+    const auto out = dir.path() / "out";
+    auto all = browser.value()->extract("/PIANO (WAV)", out);
+    ASSERT_TRUE(all.ok()) << all.error().message;
+    auto audio = formats::read_wav(out / "PIANO (WAV)" / "002 C5.wav");
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    ASSERT_EQ(audio.value().frames(), 1500U);
+    EXPECT_EQ(formats::float_to_int(audio.value().samples[1499], 16), 14990);
+
+    // The second part alone is not an instrument.
+    auto part2 = open_image_browser(dir.path() / "disk2.img");
+    ASSERT_TRUE(part2.ok()) << part2.error().message;
+    auto top = part2.value()->list("/");
+    ASSERT_TRUE(top.ok()) << top.error().message;
+    for (const auto& e : top.value()) {
+        EXPECT_NE(e.name, "PIANO (WAV)");
+    }
+
+    // The first part alone gives the wavesample that it holds.
+    TestDir alone;
+    write_bytes(alone.path() / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
+    auto only = open_image_browser(alone.path() / "disk1.img");
+    ASSERT_TRUE(only.ok()) << only.error().message;
+    auto some = only.value()->list("/PIANO (WAV)");
+    ASSERT_TRUE(some.ok()) << some.error().message;
+    ASSERT_EQ(some.value().size(), 1U);
+    EXPECT_EQ(some.value()[0].name, "001 C4.wav");
 }
 
 /// An EFE file of an instrument opens as a folder of WAV files; a GKH image opens as an Ensoniq disk.

@@ -377,15 +377,24 @@ std::unique_ptr<fs::Volume> own(V&& volume) {
 /// The largest Ensoniq file that the browser opens as an instrument (an ASR SCSI disk can hold large files).
 constexpr u64 kMaxInstrumentBytes = 64ULL << 20U;
 
+/// Reads the next part of a split Ensoniq file: the name, the type and the multi-file index of the part. It gives
+/// nothing when no part is found.
+using EnsoniqPartReader = std::function<std::optional<std::vector<u8>>(const std::string& name, u8 type, u8 part)>;
+
+/// The most parts of a split Ensoniq instrument that the browser joins.
+constexpr u8 kMaxInstrumentParts = 16;
+
 /// Opens an EPS, EPS-16 Plus or ASR instrument file of an Ensoniq volume as a sample bank, or gives nullptr for any
-/// other file.
-std::unique_ptr<formats::SampleBank> open_ensoniq_bank(fs::Volume& volume, const fs::Entry& file) {
+/// other file. When the instrument is the first part of a split instrument, it adds the next parts that next_part
+/// finds. When a part is not found, it opens the parts that it has (the wavesamples that are fully in them).
+std::unique_ptr<formats::SampleBank> open_ensoniq_bank(fs::Volume& volume, const fs::Entry& file,
+                                                       const EnsoniqPartReader& next_part) {
     auto* ensoniq = dynamic_cast<fs::EnsoniqVolume*>(&volume);
     if (ensoniq == nullptr || ensoniq->info().family != fs::EnsoniqFamily::eps || file.size > kMaxInstrumentBytes) {
         return nullptr;
     }
     auto info = ensoniq->file_info(file);
-    if (!info.ok() || info.value().type != formats::kEnsoniqInstrumentType) {
+    if (!info.ok() || info.value().type != formats::kEnsoniqInstrumentType || info.value().number > 1) {
         return nullptr;
     }
     std::vector<u8> data(static_cast<usize>(file.size));
@@ -394,7 +403,22 @@ std::unique_ptr<formats::SampleBank> open_ensoniq_bank(fs::Volume& volume, const
         return nullptr;
     }
     data.resize(n.value());
-    auto instrument = formats::open_ensoniq_instrument(std::move(data));
+    auto instrument = formats::open_ensoniq_instrument(data, formats::EnsoniqParts::allow_first_part);
+    // A file with the multi-file index 1 is the first part. Read the next parts until the instrument is whole.
+    for (u8 part = 2; instrument.ok() && !instrument.value().complete() && info.value().number == 1 && next_part &&
+                      part <= kMaxInstrumentParts;
+         ++part) {
+        auto more = next_part(file.name, info.value().type, part);
+        if (!more || data.size() + more->size() > kMaxInstrumentBytes) {
+            break;
+        }
+        data.insert(data.end(), more->begin(), more->end());
+        auto joined = formats::open_ensoniq_instrument(data, formats::EnsoniqParts::allow_first_part);
+        if (!joined.ok()) {
+            break;
+        }
+        instrument = std::move(joined);
+    }
     if (!instrument.ok()) {
         return nullptr;
     }
@@ -1066,6 +1090,9 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
                                                          const BrowseOptions& options) {
     if (auto floppy = ImageBrowser::open_floppy_browser(image, options);
         floppy.ok() || floppy.error().code != ErrorCode::not_found) {
+        if (floppy.ok()) {
+            floppy.value()->image_path_ = image;
+        }
         return floppy;
     }
     const auto format = fs::detect_image_format(image);
@@ -1079,6 +1106,9 @@ Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::
         if (files.ok()) {
             return files;
         }
+    }
+    if (opened.ok()) {
+        opened.value()->image_path_ = image;
     }
     return opened;
 }
@@ -1697,6 +1727,92 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     return open_part_volume(fs::partition_source(*source_, parts[*chosen]));
 }
 
+namespace {
+
+/// The most disk images next to an image that the browser opens to find a part of a split Ensoniq file.
+constexpr usize kMaxPartImages = 256;
+
+/// Gives the extension of a file name in lower case.
+std::string lower_extension(const std::filesystem::path& file) {
+    std::string ext = path_to_utf8(file.extension());
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return ext;
+}
+
+/// Gives the files in the folder of an image that have the extension of the image (any case) and are not larger than
+/// max_bytes, without the image, sorted by name.
+std::vector<std::filesystem::path> sibling_images(const std::filesystem::path& image, u64 max_bytes) {
+    std::vector<std::filesystem::path> out;
+    const std::string ext = lower_extension(image);
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(image.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& path = it->path();
+        std::error_code type_ec;
+        if (!it->is_regular_file(type_ec) || type_ec || lower_extension(path) != ext ||
+            std::filesystem::equivalent(path, image, type_ec)) {
+            continue;
+        }
+        const auto size = it->file_size(type_ec);
+        if (type_ec || size > max_bytes) {
+            continue;
+        }
+        out.push_back(path);
+        if (out.size() >= kMaxPartImages) {
+            break;
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+}  // namespace
+
+/// Opens each disk image next to the image and looks in its Ensoniq volume for a file with the name, the type and the
+/// multi-file index of the part.
+std::optional<std::vector<u8>> ImageBrowser::read_ensoniq_part(const std::string& name, u8 type, u8 part) const {
+    if (image_path_.empty()) {
+        return std::nullopt;
+    }
+    for (const auto& path : sibling_images(image_path_, kMaxInstrumentBytes * 4)) {
+        auto other = open_image_browser(path);
+        if (!other.ok()) {
+            continue;
+        }
+        auto* folders = dynamic_cast<SampleFoldersVolume*>(other.value()->volume_.get());
+        auto* ensoniq = folders != nullptr ? dynamic_cast<fs::EnsoniqVolume*>(&folders->inner()) : nullptr;
+        if (ensoniq == nullptr) {
+            continue;
+        }
+        std::optional<fs::Entry> found;
+        /// Stops at the file with the name, the type and the multi-file index of the part.
+        (void)ensoniq->walk([&](const std::string&, const fs::Entry& entry) {
+            if (entry.folder || entry.name != name) {
+                return true;
+            }
+            auto info = ensoniq->file_info(entry);
+            if (info.ok() && info.value().type == type && info.value().number == part) {
+                found = entry;
+                return false;
+            }
+            return true;
+        });
+        if (!found || found->size > kMaxInstrumentBytes) {
+            continue;
+        }
+        std::vector<u8> data(static_cast<usize>(found->size));
+        auto n = ensoniq->read(*found, 0, data);
+        if (n.ok()) {
+            data.resize(n.value());
+            return data;
+        }
+    }
+    return std::nullopt;
+}
+
 /// Keeps the partition source (or uses source_ when part is empty) and opens exFAT, NTFS, FAT, an Ensoniq disk, an
 /// E-mu E4 volume, HFS+ or HFS on it, in this order.
 Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> part) {
@@ -1745,7 +1861,15 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
         info_.file_system = BrowseFileSystem::ensoniq;
         info_.label = ensoniq.value().info().label;
         // Each instrument file also shows as a folder of WAV files.
-        volume_ = std::make_unique<SampleFoldersVolume>(own(std::move(ensoniq.value())), open_ensoniq_bank);
+        /// Opens an instrument. An instrument that spans more than one disk gets its next parts from the disk images
+        /// next to this image.
+        auto opener = [this](fs::Volume& volume, const fs::Entry& file) {
+            /// Reads a next part from a disk image next to this image.
+            return open_ensoniq_bank(volume, file, [this](const std::string& name, u8 type, u8 index) {
+                return read_ensoniq_part(name, type, index);
+            });
+        };
+        volume_ = std::make_unique<SampleFoldersVolume>(own(std::move(ensoniq.value())), opener);
         return {};
     }
     if (fs::has_akai(source)) {
