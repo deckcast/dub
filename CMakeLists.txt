@@ -82,5 +82,16 @@ foreach(_target IN LISTS DUB_PROGRAMS)
     LICENSE_FILE ${PROJECT_SOURCE_DIR}/LICENSE)
 endforeach()
 
+# The app icon in the program files, the app bundle and the Linux menu. See external/core/docs/app-icons.md.
+dc_add_app_icon(deckcast-dub-cli PRODUCT dub CONSOLE)
+if(DUB_BUILD_APP)
+  dc_add_app_icon(deckcast-dub
+    PRODUCT dub
+    VERSION ${PROJECT_VERSION}
+    COMMENT "Rip, burn, image and master floppies, CDs and DVDs"
+    CATEGORIES AudioVideo DiscBurning
+    COMPONENT dub)
+endif()
+
 # The install rules and the archives of the programs. See cmake/DubPackaging.cmake.
 include(DubPackaging)
