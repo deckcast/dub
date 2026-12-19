@@ -16,6 +16,8 @@
 //                       Audio CD.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --explore-image F   Open a disc image on the page Explore › Files.
+//   --partitions        With --screenshot: draw the page Explore › Partitions with the demo USB stick and a pending
+//                       resize.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
 //   --checksums P...    Add files and folders on the page Explore › Checksums: all the arguments after it. When
 //                       all are checksum files, the page checks them at once. The file manager menus use it.
@@ -24,6 +26,7 @@
 //   --gather ID P...    As --checksums (ID "checksums") or --convert (ID "convert"), for Windows Explorer, which starts
 //                       one process for each selected item. The first process collects the items of the others; the
 //                       others stop at once.
+//   --no-elevate        Windows: do not start again with the UAC prompt (the elevated restart adds it).
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -36,11 +39,13 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/process.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/image_formats.hpp>
@@ -71,6 +76,7 @@ struct Args {
     std::string sacd_image;
     std::string convert_image;
     std::string explore_image;
+    bool partitions{false};  ///< --partitions: the screenshot shows Explore › Partitions.
     std::string convert_audio;
     std::string photo_cd_image;
     std::string photo_cd_pictures;
@@ -79,18 +85,27 @@ struct Args {
     std::string menu_action;              ///< "checksums" for --checksums, "convert" for --convert, or empty.
     std::vector<std::string> menu_items;  ///< The items of --checksums, --convert or --gather.
     bool gather{false};                   ///< --gather: collect the items of other processes first.
+    bool no_elevate{false};               ///< --no-elevate: no UAC prompt at the start.
+    std::vector<std::string> raw;         ///< All the arguments after the program name.
 };
 
 /// Reads the options. Unknown options are ignored, so that system options do not stop the program.
 Args parse_args(int argc, char** argv) {
     Args a;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--demo") == 0) {
+        a.raw.emplace_back(argv[i]);
+    }
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--no-elevate") == 0) {
+            a.no_elevate = true;
+        } else if (std::strcmp(argv[i], "--demo") == 0) {
             a.demo = true;
         } else if (std::strcmp(argv[i], "--dark") == 0) {
             a.dark = true;
         } else if (std::strcmp(argv[i], "--version") == 0) {
             a.version = true;
+        } else if (std::strcmp(argv[i], "--partitions") == 0) {
+            a.partitions = true;
         } else if (std::strcmp(argv[i], "--start-page") == 0) {
             a.start_page = true;
         } else if (std::strcmp(argv[i], "--database-dialog") == 0) {
@@ -256,6 +271,16 @@ int screenshot(const Args& a) {
         window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
         window.explore_files_page().wait_for_worker();
         drain();
+    } else if (a.partitions) {
+        window.show_page(app::Page::explore_partitions);
+        auto& page = window.partition_page();
+        page.choose_drive("demo-usb-1");
+        page.start_report();
+        page.wait_for_worker();
+        drain();
+        (void)page.resize_partition(1, "48M");
+        (void)page.add_partition("ntfs", "");
+        page.select_partition(1);
     } else if (!a.convert_image.empty()) {
         window.show_page(app::Page::convert_disc_image);
         window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
@@ -291,6 +316,20 @@ int screenshot(const Args& a) {
 
 }  // namespace
 
+/// Gives the arguments of the elevated restart: the same arguments (after --gather, the collected items with
+/// --checksums or --convert), and --no-elevate, so that a second prompt never comes.
+std::vector<std::string> elevated_args(const Args& a) {
+    std::vector<std::string> out;
+    if (a.gather) {
+        out.push_back("--" + a.menu_action);
+        out.insert(out.end(), a.menu_items.begin(), a.menu_items.end());
+    } else {
+        out = a.raw;
+    }
+    out.emplace_back("--no-elevate");
+    return out;
+}
+
 /// Writes the version, draws a screenshot, or opens the main window and runs the event loop.
 int main(int argc, char** argv) {
     Args a = parse_args(argc, argv);
@@ -321,6 +360,20 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Windows: the drive tools need administrator rights, so ask for them with the UAC prompt at the start. A no
+    // goes on without them, with a notice.
+    std::optional<std::string> no_admin;
+    if (!a.demo && !a.no_elevate && !dc::process_is_elevated() &&
+        app::load_settings(app::settings_file()).ask_admin_at_start) {
+        auto restarted = dc::restart_elevated(elevated_args(a));
+        if (restarted.ok() && restarted.value() == dc::ElevatedStart::started) {
+            return 0;
+        }
+        if (restarted.ok() || restarted.error().code != dc::ErrorCode::unsupported) {
+            no_admin = restarted.ok() ? std::string() : restarted.error().message;
+        }
+    }
+
     auto created = ui::App::create();
     if (!created.ok()) {
         std::fprintf(stderr, "deckcast-dub: %s\n", created.error().message.c_str());
@@ -343,6 +396,9 @@ int main(int argc, char** argv) {
         true);
     main_window.set_about(dc::dub::about_info());
     main_window.set_quit([&application] { application->quit(); });
+    if (no_admin) {
+        main_window.show_no_admin(*no_admin);
+    }
     if (!a.sacd_image.empty()) {
         main_window.show_page(app::Page::copy_sacd);
         main_window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));

@@ -450,18 +450,58 @@ std::optional<Result<std::vector<fs::RecoveredFile>>> deleted_files(fs::Volume& 
     return std::nullopt;
 }
 
-/// Gives the free space of a FAT, exFAT or NTFS volume, or nothing for other file systems.
+/// Gives the free space of the volume, or nothing for a file system without a map of its free space.
 std::optional<Result<std::vector<fs::Extent>>> free_space(fs::Volume& volume) {
-    if (auto* fat = dynamic_cast<fs::FatVolume*>(&volume)) {
-        return fat->free_space();
+    auto space = volume.free_space();
+    if (!space.ok() && space.error().code == ErrorCode::unsupported) {
+        return std::nullopt;
     }
-    if (auto* exfat = dynamic_cast<fs::ExfatVolume*>(&volume)) {
-        return exfat->free_space();
+    return space;
+}
+
+/// Gives the parts of byte ranges that are inside the free ranges. Both lists are sorted and do not overlap.
+std::vector<fs::Extent> inside_free(const std::vector<fs::Extent>& ranges, const std::vector<fs::Extent>& free) {
+    std::vector<fs::Extent> out;
+    usize j = 0;
+    for (const auto& r : ranges) {
+        const u64 end = r.block + r.length;
+        while (j < free.size() && free[j].block + free[j].length <= r.block) {
+            ++j;
+        }
+        for (usize k = j; k < free.size() && free[k].block < end; ++k) {
+            const u64 from = std::max(r.block, free[k].block);
+            const u64 to = std::min(end, free[k].block + free[k].length);
+            if (to > from) {
+                out.push_back({from, to - from});
+            }
+        }
     }
-    if (auto* ntfs = dynamic_cast<fs::NtfsVolume*>(&volume)) {
-        return ntfs->free_space();
+    return out;
+}
+
+/// Sorts byte ranges and joins the ranges that touch or overlap.
+void join_ranges(std::vector<fs::Extent>& ranges) {
+    std::sort(ranges.begin(), ranges.end(), [](const fs::Extent& a, const fs::Extent& b) { return a.block < b.block; });
+    std::vector<fs::Extent> out;
+    for (const auto& r : ranges) {
+        if (!out.empty() && r.block <= out.back().block + out.back().length) {
+            out.back().length = std::max(out.back().length, r.block + r.length - out.back().block);
+        } else if (r.length != 0) {
+            out.push_back(r);
+        }
     }
-    return std::nullopt;
+    ranges = std::move(out);
+}
+
+/// Moves the byte offsets of a plan from the volume to the disk.
+fs::ErasePlan on_disk(fs::ErasePlan plan, u64 offset) {
+    for (auto& r : plan.data) {
+        r.block += offset;
+    }
+    for (auto& p : plan.remove) {
+        p.offset += offset;
+    }
+    return plan;
 }
 }  // namespace
 
@@ -827,6 +867,119 @@ Result<usize> ImageBrowser::read_recovered(usize index, u64 offset, std::span<u8
         return fail(ErrorCode::invalid_argument, "No recovered file has this number");
     }
     return fs::read_recovered(*recovered_source_, recovered_[index], offset, out);
+}
+
+/// A whole disk, or a plain disk image file, with FAT, exFAT or NTFS open.
+bool ImageBrowser::can_erase() const noexcept {
+    switch (info_.file_system) {
+        case BrowseFileSystem::fat12:
+        case BrowseFileSystem::fat16:
+        case BrowseFileSystem::fat32:
+        case BrowseFileSystem::exfat:
+        case BrowseFileSystem::ntfs: return plain_disk_ && volume_ != nullptr;
+        default: return false;
+    }
+}
+
+/// The offset of the open partition in the table, or 0 for a volume on the whole disk.
+u64 ImageBrowser::volume_offset() const noexcept {
+    if (!part_) {
+        return 0;
+    }
+    for (const auto& p : info_.partitions) {
+        if (p.number == info_.partition) {
+            return p.offset;
+        }
+    }
+    return 0;
+}
+
+/// The blocks of the open partition, or of the whole source.
+u64 ImageBrowser::volume_bytes() const noexcept {
+    const fs::BlockSource* own = part_ ? part_.get() : source_.get();
+    return own == nullptr ? 0 : own->block_count() * own->block_size();
+}
+
+/// Lets the file system make the plan, and moves it to the disk.
+Result<fs::ErasePlan> ImageBrowser::plan_erase(const std::vector<std::string>& paths) {
+    if (!can_erase()) {
+        return fail(ErrorCode::unsupported,
+                    "Dub erases files only on FAT, exFAT and NTFS of a USB drive, a memory "
+                    "card or a raw disk image, not on " +
+                        std::string(to_string(info_.file_system)) + " here");
+    }
+    auto plan = volume_->erase_plan(paths);
+    if (!plan.ok()) {
+        return plan.error();
+    }
+    return on_disk(std::move(plan.value()), volume_offset());
+}
+
+/// Takes the byte ranges of the recovered files that are still free: a cluster that a live file uses again is never
+/// in the plan.
+Result<fs::ErasePlan> ImageBrowser::plan_recovered_erase(const std::vector<usize>& indexes) {
+    fs::BlockSource* own = part_ ? part_.get() : source_.get();
+    if (!can_erase() || recovered_source_ != own) {
+        return fail(ErrorCode::unsupported,
+                    "Dub writes over deleted and lost files of FAT, exFAT and NTFS on a USB "
+                    "drive, a memory card or a raw disk image");
+    }
+    auto space = volume_->free_space();
+    if (!space.ok()) {
+        return space.error();
+    }
+    fs::ErasePlan plan;
+    for (const usize index : indexes) {
+        if (index >= recovered_.size()) {
+            return fail(ErrorCode::invalid_argument, "No recovered file has this number");
+        }
+        const auto& item = recovered_[index];
+        if (item.entry.folder) {
+            ++plan.folders;
+        } else {
+            ++plan.files;
+            plan.bytes += item.entry.size;
+        }
+        if (item.entry.extents.empty()) {
+            if (!item.entry.data.empty()) {
+                plan.kept.push_back(item.path + ": the data is in its record");
+            }
+            continue;
+        }
+        std::vector<fs::Extent> ranges = item.entry.extents;
+        join_ranges(ranges);
+        u64 want = 0;
+        for (const auto& r : ranges) {
+            want += r.length;
+        }
+        auto free = inside_free(ranges, space.value());
+        u64 got = 0;
+        for (const auto& r : free) {
+            got += r.length;
+            plan.data.push_back(r);
+        }
+        if (got < want) {
+            plan.kept.push_back(item.path + ": other files use some of its clusters now");
+        }
+    }
+    join_ranges(plan.data);
+    return on_disk(std::move(plan), volume_offset());
+}
+
+/// Takes all free clusters of the volume.
+Result<fs::ErasePlan> ImageBrowser::plan_free_space_erase() {
+    if (!can_erase()) {
+        return fail(ErrorCode::unsupported,
+                    "Dub writes over the free space of FAT, exFAT and NTFS on a USB drive, a "
+                    "memory card or a raw disk image");
+    }
+    auto space = volume_->free_space();
+    if (!space.ok()) {
+        return space.error();
+    }
+    fs::ErasePlan plan;
+    plan.data = std::move(space.value());
+    return on_disk(std::move(plan), volume_offset());
 }
 
 /// Writes each selected recovered file below the folder of its kind.
@@ -1381,6 +1534,8 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_disc_browser(const std:
             return file.error();
         }
         browser->source_ = std::move(file.value());
+        // The bytes of the file are the bytes of the disk: a hard disk image (.img, .dd) can be written in place.
+        browser->plain_disk_ = true;
     } else {
         browser->source_ = std::make_unique<DiscUserSource>(*disc.value(), static_cast<u64>(t.end));
     }
@@ -1679,6 +1834,27 @@ Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::Bl
     browser->session_starts_ = track.session_starts;
     browser->source_ = std::move(source);
     if (auto opened = browser->open_volume(track.start, options); !opened.ok()) {
+        return opened.error();
+    }
+    return browser;
+}
+
+/// Keeps the disk and opens a partition of it, or the volume of the whole disk.
+Result<std::unique_ptr<ImageBrowser>> open_disk_browser(std::unique_ptr<fs::BlockSource> disk,
+                                                        const BrowseOptions& options) {
+    if (!disk || disk->block_count() == 0) {
+        return fail(ErrorCode::invalid_argument, "The drive has no medium");
+    }
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    browser->info_.removable = true;
+    browser->plain_disk_ = true;
+    browser->info_.blocks = disk->block_count();
+    browser->session_starts_.push_back(0);
+    browser->source_ = std::move(disk);
+    const Error why{ErrorCode::unsupported,
+                    "The drive has no partition table and no file system that Dub reads (FAT, NTFS, exFAT, HFS or "
+                    "HFS+)"};
+    if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
         return opened.error();
     }
     return browser;

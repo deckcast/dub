@@ -123,9 +123,9 @@ struct Fixture {
     }
 };
 
-/// Writes a VHD of a hard disk with three partitions: 1 (1 MiB) has an NTFS boot sector, 2 and 3 (40 MiB each) have
-/// FAT32 volumes "ONE" and "TWO" with the file "/hello.txt".
-void make_disk(const std::filesystem::path& file) {
+/// Writes a VHD (or with raw, a plain image file) of a hard disk with three partitions: 1 (1 MiB) has an NTFS boot
+/// sector, 2 and 3 (40 MiB each) have FAT32 volumes "ONE" and "TWO" with the file "/hello.txt".
+void make_disk(const std::filesystem::path& file, bool raw = false) {
     constexpr u32 kPart = 40 * 2048;  // The sectors of a FAT32 partition.
     fs::MemoryDrive drive(u64{2048 + 2048 + 2 * kPart} * 512);
     const std::string hello = "hello";
@@ -151,6 +151,11 @@ void make_disk(const std::filesystem::path& file) {
     std::copy(mbr.value().begin(), mbr.value().end(), drive.bytes().begin());
     const std::string ntfs = "\xEB\x52\x90NTFS    ";
     std::copy(ntfs.begin(), ntfs.end(), drive.bytes().begin() + 2048 * 512);
+    if (raw) {
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(drive.bytes().data()), static_cast<std::streamsize>(drive.size()));
+        return;
+    }
     fs::MemorySource source(drive.bytes(), 512);
     fs::VirtualDiskOptions vhd;
     vhd.format = fs::VirtualDiskFormat::vhd;
@@ -677,6 +682,208 @@ TEST(ExploreFilesPage, OpensTheDiscInADrive) {
     f.finish(page);
     ASSERT_TRUE(page.last_report().has_value());
     EXPECT_EQ(test::read_file(f.dir.path() / "out" / "EXPLORE" / "readme.txt").size(), 3U);
+}
+
+/// Lists the demo USB drives after the CD drive, and opens the files of the demo USB stick for reads only.
+TEST(ExploreFilesPage, OpensAUsbDrive) {
+    Fixture f;
+    f.settings.output_dir = f.dir.path() / "out";
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(describe_browse(*page.info()), "USB drive · partition 1 of 1 · FAT32 · DEMO STICK");
+    ASSERT_EQ(page.info()->partitions.size(), 1U);
+    EXPECT_EQ(page.info()->partition_scheme, "MBR");
+    EXPECT_EQ(page.file_model().row_count(), 1U);
+    page.start_extract_all();
+    f.finish(page);
+    ASSERT_TRUE(page.last_report().has_value());
+    EXPECT_EQ(test::read_file(page.destination() / "README.TXT").size(), 45U);
+}
+
+/// Says that the demo memory card has no file system: it has no partition table and no volume.
+TEST(ExploreFilesPage, SaysWhenAUsbDriveHasNoFileSystem) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-2");
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
+    EXPECT_NE(page.notice_text().find("Dub cannot read the file system of this drive"), std::string::npos)
+        << page.notice_text();
+}
+
+/// Securely erases the file of the demo USB stick: the page writes over it, opens the drive again, and the file is
+/// gone. The menu has the selection and the free space, each with the three secure modes.
+TEST(ExploreFilesPage, SecurelyErasesAFileOfAUsbDrive) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.can_secure_erase());
+    auto items = page.secure_erase_menu_items();
+    ASSERT_EQ(items.size(), 2U);
+    EXPECT_FALSE(items[0].enabled);  // Nothing is selected.
+    EXPECT_TRUE(items[1].enabled);
+    EXPECT_EQ(items[1].submenu.size(), 3U);
+
+    page.start_secure_erase(ExploreFilesPage::EraseTarget::selected, EraseMode::zeros);
+    EXPECT_NE(page.notice_text().find("Nothing is selected"), std::string::npos);
+    page.select_rows({0});
+    EXPECT_TRUE(page.secure_erase_menu_items()[0].enabled);
+    page.start_secure_erase(ExploreFilesPage::EraseTarget::selected, EraseMode::zeros);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::erasing);
+    f.finish(page);  // The erase, which then opens the drive again.
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.last_erase().has_value());
+    EXPECT_EQ(page.last_erase()->files, 1U);
+    EXPECT_TRUE(page.last_erase()->removed);
+    EXPECT_NE(page.notice_text().find("Securely erased"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 0U);
+}
+
+/// Changes the files of the demo USB stick: the Change menu adds a file and a folder, makes a folder, renames and
+/// deletes. After each change the page opens the drive again in the same folder.
+TEST(ExploreFilesPage, ChangesTheFilesOfAUsbDrive) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.can_change_files());
+    auto items = page.change_menu_items();
+    ASSERT_EQ(items.size(), 5U);
+    EXPECT_TRUE(items[0].enabled);
+    EXPECT_FALSE(items[3].enabled);  // Rename needs one selected row.
+    EXPECT_FALSE(items[4].enabled);  // Delete needs a selection.
+
+    std::ofstream(f.dir.path() / "song.txt") << "la la la";
+    std::filesystem::create_directories(f.dir.path() / "Album");
+    std::ofstream(f.dir.path() / "Album" / "track.txt") << "one two";
+    page.start_volume_change(volume_add({f.dir.path() / "song.txt", f.dir.path() / "Album"}, "/"), "Added");
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::changing);
+    f.finish(page);  // The change, which then opens the drive again.
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.last_change().has_value());
+    EXPECT_EQ(page.last_change()->files, 2U);
+    EXPECT_EQ(page.last_change()->folders, 1U);
+    EXPECT_EQ(page.last_change()->file_system, "FAT32");
+    EXPECT_NE(page.notice_text().find("Added"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 3U);
+
+    page.open_folder("/Album");
+    f.finish(page);
+    VolumeChange folder;
+    folder.kind = VolumeChangeKind::make_folder;
+    folder.paths = {"/Album/Live"};
+    page.start_volume_change(folder, "Folder made");
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.folder(), "/Album");
+    EXPECT_EQ(page.file_model().row_count(), 2U);
+
+    page.select_rows({1});
+    EXPECT_EQ(page.selected_paths(), std::vector<std::string>{"/Album/track.txt"});
+    EXPECT_TRUE(page.change_menu_items()[3].enabled);
+    VolumeChange rename;
+    rename.kind = VolumeChangeKind::rename;
+    rename.paths = page.selected_paths();
+    rename.new_name = "Track One.txt";
+    page.start_volume_change(rename, "Renamed");
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_EQ(page.entries().size(), 2U);
+    EXPECT_EQ(page.entries()[1].name, "Track One.txt");
+
+    page.go_up();
+    f.finish(page);
+    VolumeChange remove;
+    remove.kind = VolumeChangeKind::remove;
+    remove.paths = {"/Album", "/song.txt"};
+    page.start_volume_change(remove, "Deleted");
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.last_change()->files, 2U);
+    EXPECT_EQ(page.file_model().row_count(), 1U);
+}
+
+/// Runs the disk check (the demo source gives a clean result) before a change, then does the change.
+TEST(ExploreFilesPage, ChecksTheVolumeBeforeAChange) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    VolumeChange folder;
+    folder.kind = VolumeChangeKind::make_folder;
+    folder.paths = {"/Checked"};
+    page.start_volume_change(folder, "Folder made", true);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::changing);
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_NE(page.last_check_output().find("no problems"), std::string::npos) << page.last_check_output();
+    ASSERT_TRUE(page.last_change().has_value());
+    EXPECT_EQ(page.last_change()->folders, 1U);
+    EXPECT_FALSE(page.check_offered());
+}
+
+/// Writes over the free space of a partition of a plain disk image: the file stays. A VHD cannot be erased in place.
+TEST(ExploreFilesPage, WritesOverTheFreeSpaceOfADiskImage) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    make_disk(f.dir.path() / "disk.vhd");
+    f.open(page, f.dir.path() / "disk.vhd");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_FALSE(page.can_secure_erase());
+
+    make_disk(f.dir.path() / "disk.img", true);
+    f.open(page, f.dir.path() / "disk.img");
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    ASSERT_TRUE(page.can_secure_erase());
+    page.open_partition(3);
+    f.finish(page);
+    ASSERT_EQ(page.info()->partition, 3);
+    page.start_secure_erase(ExploreFilesPage::EraseTarget::free_space, EraseMode::random);
+    f.finish(page);
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_EQ(page.info()->partition, 3);
+    ASSERT_TRUE(page.last_erase().has_value());
+    EXPECT_GT(page.last_erase()->overwritten, u64{30} << 20U);
+    EXPECT_FALSE(page.last_erase()->removed);
+    EXPECT_NE(page.notice_text().find("Free space written over"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 1U);
+}
+
+/// Forensic mode disables the changes and the secure erase of a USB drive, and a change does not start.
+TEST(ExploreFilesPage, WritesNothingInForensicMode) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    ASSERT_TRUE(f.source->set_forensic_mode(true).ok());
+    page.open_disc("demo-usb-1");
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_FALSE(page.can_change_files());
+    EXPECT_FALSE(page.can_secure_erase());
+    ASSERT_TRUE(f.source->set_forensic_mode(false).ok());
+    page.refresh_write_actions();
+    EXPECT_TRUE(page.can_change_files());
+    ASSERT_TRUE(f.source->set_forensic_mode(true).ok());
+    VolumeChange folder;
+    folder.kind = VolumeChangeKind::make_folder;
+    folder.paths = {"/Evidence"};
+    page.start_volume_change(folder, "Folder made");
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::ready);
+    EXPECT_FALSE(page.last_change().has_value());
 }
 
 }  // namespace

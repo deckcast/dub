@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <system_error>
@@ -41,6 +42,7 @@
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
+#include "deckcast/dub/file_erase.hpp"
 #include "deckcast/dub/file_preview.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
@@ -49,6 +51,7 @@
 #include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/mp3_disc.hpp"
+#include "deckcast/dub/partition_plan.hpp"
 #include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
 #include "deckcast/dub/photo_cd_make.hpp"
@@ -1117,5 +1120,70 @@ void BM_NumberMp3Names1000(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * 1000);
 }
 BENCHMARK(BM_NumberMp3Names1000);
+
+/// Moves 64 MiB up by 1 MiB on a memory drive: the overlap makes copy_sectors() copy from the end.
+void BM_CopySectors64MiB(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(std::uint64_t{80} << 20);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::copy_sectors(drive, 2048, 4096, (std::uint64_t{64} << 20) / 512));
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{64} << 20));
+}
+BENCHMARK(BM_CopySectors64MiB)->Unit(benchmark::kMillisecond);
+
+/// Erases 64 MiB of a memory drive: argument 0 with zeros and the check, 1 with random bytes (the xoshiro256** fill).
+void BM_EraseSectors64MiB(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(std::uint64_t{64} << 20);
+    const auto mode = state.range(0) == 0 ? dub::EraseMode::zeros : dub::EraseMode::random;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::erase_sectors(drive, 0, (std::uint64_t{64} << 20) / 512, mode));
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{64} << 20));
+}
+BENCHMARK(BM_EraseSectors64MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+
+/// Writes a fragmented erase plan to a memory drive of 64 MiB: 4096 ranges of 4 KiB every 8 KiB (32 MiB of the drive,
+/// 16 MiB written over) with random bytes, and 2048 record patches of 32 bytes in 64 sectors. It measures the sector
+/// runs, the passes over many short ranges and the grouping of the patches by sector.
+void BM_WriteErasePlanFragmented(benchmark::State& state) {
+    dc::fs::MemoryDrive drive(std::uint64_t{64} << 20);
+    dc::fs::ErasePlan plan;
+    for (std::uint64_t i = 0; i < 4096; ++i) {
+        plan.data.push_back({(std::uint64_t{1} << 20) + i * 8192, 4096});
+    }
+    for (std::uint64_t i = 0; i < 2048; ++i) {
+        plan.remove.push_back({std::uint64_t{512} * 64 + i * 16, std::vector<dc::u8>(32, 0xE5)});
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(dub::write_erase_plan(drive, plan, dub::EraseMode::random));
+    }
+    state.SetBytesProcessed(state.iterations() * (std::int64_t{16} << 20));
+}
+BENCHMARK(BM_WriteErasePlanFragmented)->Unit(benchmark::kMillisecond);
+
+/// Queues a new GPT, 32 partitions, a change of each and an undo of each change: the queue of the Partitions page.
+void BM_PartitionPlan32(benchmark::State& state) {
+    for (auto _ : state) {
+        dub::PartitionPlan plan(std::nullopt, std::uint64_t{1} << 30, 512);
+        (void)plan.push(dub::PartitionOp::new_table(dc::fs::PartitionScheme::gpt));
+        for (int i = 0; i < 32; ++i) {
+            dc::fs::LayoutEntry entry;
+            entry.sectors = 2048;
+            entry.mbr_type = 0x83;
+            (void)plan.push(dub::PartitionOp::create(entry));
+        }
+        for (dc::u32 n = 1; n <= 32; ++n) {
+            auto fields = *plan.preview()->find(n);
+            fields.name = "part";
+            (void)plan.push(dub::PartitionOp::change(n, fields));
+        }
+        for (int i = 0; i < 32; ++i) {
+            plan.undo();
+        }
+        auto entries = plan.preview()->entries().size();
+        benchmark::DoNotOptimize(entries);
+    }
+}
+BENCHMARK(BM_PartitionPlan32)->Unit(benchmark::kMillisecond);
 
 }  // namespace

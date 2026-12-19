@@ -68,6 +68,14 @@ enum class Command {
     forensic_verify,
     samples,  ///< Save the samples of E-mu sampler files (E4B, EXB with its SamplePool, EBL) as WAV files.
     floppy,   ///< Make or change a floppy image, or read or write a disk on a Greaseweazle floppy adapter.
+    /// Report, change or format the partitions of a USB drive, a memory card or a disk image file.
+    partition,
+    /// Securely erase files and folders, deleted files or the free space of a FAT, exFAT or NTFS volume.
+    wipe,
+    /// Add, rename and delete files and folders of a FAT, exFAT or NTFS volume.
+    volume,
+    /// Stop the system from mounting new USB drives and memory cards (forensic mode), or permit it again.
+    forensic_mode,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -181,6 +189,7 @@ struct Options {
     ChecksumKinds checksum_kinds;                       ///< The kinds of checksum (--checksum). Empty: SHA-256.
     bool checksum_check{false};                         ///< checksum --check: check the checksum files.
     std::string menus_action{"status"};                 ///< menus: "status", "install" or "remove".
+    std::string forensic_action{"status"};              ///< forensic-mode: "status", "on" or "off".
     std::filesystem::path menus_program;    ///< menus --program: the window program. Empty: the one next to the CLI.
     std::filesystem::path checksum_output;  ///< checksum --output: the path of the checksum files, without extension.
     bool convert_format_given{false};       ///< True when --format sets the container of the convert command.
@@ -214,15 +223,34 @@ struct Options {
     bool floppy_format_given{false};                  ///< floppy: --format was given (read finds the format else).
     std::string floppy_port;                          ///< floppy read/write --port: the port of the Greaseweazle.
     std::string floppy_device;  ///< floppy read/write --device: a floppy drive of the system instead of a Greaseweazle.
-    bool floppy_stop_on_error{false};  ///< floppy read/write --stop-on-error: stop at the first bad sector.
-    u32 floppy_unit{0};                ///< floppy read/write --unit: the drive unit (0 is A).
-    bool floppy_shugart{false};        ///< floppy read/write --bus shugart: a Shugart bus.
-    bool floppy_double_step{false};    ///< floppy read/write --double-step: 40 tracks in 80.
-    s32 floppy_retries{-1};            ///< floppy read/write --retries: the tries (-1: the default).
-    u32 floppy_revs{2};                ///< floppy read --revs: the revolutions of each read.
-    bool floppy_verify{true};          ///< floppy write --no-verify: false.
-    u32 floppy_first{1};               ///< floppy batch --first: the number of the first disk.
-    u32 floppy_count{0};               ///< floppy batch --count: the disks to read (0: until the user stops).
+    bool floppy_stop_on_error{false};         ///< floppy read/write --stop-on-error: stop at the first bad sector.
+    u32 floppy_unit{0};                       ///< floppy read/write --unit: the drive unit (0 is A).
+    bool floppy_shugart{false};               ///< floppy read/write --bus shugart: a Shugart bus.
+    bool floppy_double_step{false};           ///< floppy read/write --double-step: 40 tracks in 80.
+    s32 floppy_retries{-1};                   ///< floppy read/write --retries: the tries (-1: the default).
+    u32 floppy_revs{2};                       ///< floppy read --revs: the revolutions of each read.
+    bool floppy_verify{true};                 ///< floppy write --no-verify: false.
+    u32 floppy_first{1};                      ///< floppy batch --first: the number of the first disk.
+    u32 floppy_count{0};                      ///< floppy batch --count: the disks to read (0: until the user stops).
+    std::string partition_action;             ///< partition: the action, for example "add".
+    std::string partition_target;             ///< partition: the drive or the disk image file.
+    std::vector<std::string> partition_args;  ///< partition: the other arguments of the action.
+    bool partition_json{false};               ///< partition report --json: write the report as JSON.
+    bool partition_deep{false};               ///< partition report --deep: read each sector of the free space.
+    std::string partition_label;              ///< partition format --label: the volume label.
+    std::string partition_create;             ///< partition new --create SIZE: make the image file first.
+    bool partition_logical{false};            ///< partition add --logical: a logical partition of an MBR.
+    std::string wipe_target;                  ///< wipe: the drive or the disk image file.
+    std::vector<std::string> wipe_paths;      ///< wipe: the files and folders to erase.
+    bool wipe_deleted{false};                 ///< wipe --deleted: write over the deleted files of the volume.
+    bool wipe_free_space{false};              ///< wipe --free-space: write over the free space of the volume.
+    std::string wipe_mode{"zeros"};           ///< wipe --mode: zeros, random or 3pass.
+    std::string volume_action;                ///< volume: add, mkdir, rename or delete.
+    std::string volume_target;                ///< volume: the drive or the disk image file.
+    std::vector<std::string> volume_args;     ///< volume: the sources (add) or the paths and the new name.
+    std::string volume_to{"/"};               ///< volume add --to: the folder of the volume.
+    bool volume_replace{false};               ///< volume add --replace: replace files with the same name.
+    bool volume_chkdsk{false};                ///< volume --chkdsk: repair a volume that is not clean with chkdsk.
 };
 
 /// Gives the usage text.

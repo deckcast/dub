@@ -5,6 +5,8 @@
 
 #include "options.hpp"
 
+#include <deckcast/dub/partition_plan.hpp>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -186,10 +188,43 @@ std::string usage() {
            "                 read and write use a drive (--port, --device); \"floppy batch PATTERN\" reads\n"
            "                 many disks into files named by PATTERN (# is the number, {label} the label;\n"
            "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
+           "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
+           "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
+           "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
+           "                 known checksums, and a dump; --json), show, new TYPE (--create SIZE makes\n"
+           "                 the image file), add KIND [SIZE]\n"
+           "                 (--logical), delete N, resize N SIZE, grow N [SIZE] (no SIZE: the free space\n"
+           "                 after it), shrink N [SIZE] (no SIZE: the smallest size of the file system),\n"
+           "                 move N FIRST (copies the data), copy N\n"
+           "                 [FIRST] (a new partition with the data), name N TEXT, boot N on|off, format N\n"
+           "                 fat32|exfat|ntfs (--label) and erase N|all [quick|zeros|random|3pass] (zeros,\n"
+           "                 random and 3pass are secure erases of all sectors). TYPE is gpt, mbr\n"
+           "                 (msdos), apple (mac), bsd, sun, sgi (dvh), amiga, atari or pc98.\n"
+           "                 SIZE is 512M, 4G, 2048s and so on; no SIZE uses the rest of the free space.\n"
+           "                 resize, grow and shrink also resize a FAT, exFAT, NTFS, ext2/3/4, HFS+ or\n"
+           "                 Linux swap file system (XFS: grow only).\n"
+           "                 \"partition kinds\" lists the KINDs. Changes ask first (--yes does not ask)\n"
+           "  wipe TARGET [PATH...]  Securely erase files and folders of a FAT, exFAT or NTFS volume on a USB\n"
+           "                 drive, a memory card or a disk image file (TARGET): their clusters (with the\n"
+           "                 slack) are written over with --mode, then FAT and exFAT delete the entries\n"
+           "                 and their names (NTFS keeps the files with the new data). --deleted writes\n"
+           "                 over the deleted files that the scan finds, --free-space over all free\n"
+           "                 clusters. --partition N, --mode zeros|random|3pass (default: zeros, with a\n"
+           "                 check). It asks first (--yes does not ask)\n"
+           "  volume ACTION TARGET [ARG...]  Change the files of a FAT, exFAT or NTFS volume on a USB drive,\n"
+           "                 a memory card or a disk image file (TARGET). ACTION is one of: add SOURCE...\n"
+           "                 (files and folders of the computer; --to FOLDER, --replace), mkdir PATH...,\n"
+           "                 rename PATH NAME and delete PATH... (asks first; --yes does not ask).\n"
+           "                 --partition N selects the partition. NTFS must be clean (no Fast startup);\n"
+           "                 --chkdsk repairs it with chkdsk first (Windows, as an administrator)\n"
            "  checksum PATH...  Write checksum files of files, groups of files and folders. With --check, the\n"
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
            "                 \"Checksums with DeckCast Dub\" of the file manager menus of this user\n"
+           "  forensic-mode [ACTION]  Stop the system from mounting USB drives and memory cards that you\n"
+           "                 connect (on), permit it again (off), or show the state (status, the default).\n"
+           "                 Windows: SAN policy, automount and USB write protection (as an administrator).\n"
+           "                 Linux: a udev rule (pkexec asks for the password). macOS: until you press Enter\n"
            "  help           Show this text\n"
            "\n"
            "Options:\n"
@@ -573,6 +608,43 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 }
                 o.floppy_image = args[2];
             }
+        } else if (c == "partition") {
+            o.command = Command::partition;
+            static constexpr std::array<std::string_view, 16> kActions{
+                "kinds", "report", "mbr",  "show", "new",  "add",  "delete", "resize",
+                "grow",  "shrink", "move", "copy", "name", "boot", "format", "erase"};
+            if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
+                return fail(
+                    ErrorCode::invalid_argument,
+                    "partition takes kinds, report, mbr, show, new, add, delete, resize, grow, shrink, move, copy, "
+                    "name, boot, format or erase");
+            }
+            o.partition_action = args[1];
+            if (o.partition_action != "kinds") {
+                if (args.size() < 3 || args[2].starts_with("-")) {
+                    return fail(ErrorCode::invalid_argument,
+                                "partition " + o.partition_action + " needs the drive or the disk image file");
+                }
+                o.partition_target = args[2];
+            }
+        } else if (c == "wipe") {
+            o.command = Command::wipe;
+            if (args.size() < 2 || args[1].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "wipe needs the drive or the disk image file");
+            }
+            o.wipe_target = args[1];
+        } else if (c == "volume") {
+            o.command = Command::volume;
+            if (args.size() < 2 ||
+                (args[1] != "add" && args[1] != "mkdir" && args[1] != "rename" && args[1] != "delete")) {
+                return fail(ErrorCode::invalid_argument, "volume takes add, mkdir, rename or delete");
+            }
+            o.volume_action = args[1];
+            if (args.size() < 3 || args[2].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument,
+                            "volume " + o.volume_action + " needs the drive or the disk image file");
+            }
+            o.volume_target = args[2];
         } else if (c == "checksum") {
             o.command = Command::checksum;
         } else if (c == "menus") {
@@ -582,6 +654,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                     return fail(ErrorCode::invalid_argument, "menus takes status, install or remove");
                 }
                 o.menus_action = args[1];
+            }
+        } else if (c == "forensic-mode") {
+            o.command = Command::forensic_mode;
+            if (args.size() >= 2 && !args[1].starts_with("-")) {
+                if (args[1] != "status" && args[1] != "on" && args[1] != "off") {
+                    return fail(ErrorCode::invalid_argument, "forensic-mode takes status, on or off");
+                }
+                o.forensic_action = args[1];
             }
         } else if (c == "convert-audio") {
             o.command = Command::convert_audio;
@@ -617,7 +697,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "files takes one path in the image");
             }
         }
-        if (o.command == Command::menus && args.size() >= 2 && !args[1].starts_with("-")) {
+        if ((o.command == Command::menus || o.command == Command::forensic_mode) && args.size() >= 2 &&
+            !args[1].starts_with("-")) {
             i = 2;
         }
         if (o.command == Command::samples) {
@@ -645,6 +726,35 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                                                                                                                : n >= 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
+            }
+        }
+        if (o.command == Command::partition) {
+            const auto& act = o.partition_action;
+            for (i = act == "kinds" ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.partition_args.push_back(args[i]);
+            }
+            const usize n = o.partition_args.size();
+            const bool good =
+                act == "kinds" || act == "report" || act == "mbr" || act == "show"                    ? n == 0
+                : act == "add" || act == "copy" || act == "erase" || act == "grow" || act == "shrink" ? n == 1 || n == 2
+                : act == "resize" || act == "format" || act == "move" || act == "name" || act == "boot" ? n == 2
+                                                                                                        : n == 1;
+            if (!good) {
+                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for partition " + act);
+            }
+        }
+        if (o.command == Command::wipe) {
+            for (i = 2; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.wipe_paths.push_back(args[i]);
+            }
+        }
+        if (o.command == Command::volume) {
+            for (i = 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.volume_args.push_back(args[i]);
+            }
+            const usize n = o.volume_args.size();
+            if (o.volume_action == "rename" ? n != 2 : n == 0) {
+                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for volume " + o.volume_action);
             }
         }
         if (o.command == Command::drive && args.size() >= 2 && !args[1].starts_with("-")) {
@@ -756,8 +866,30 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             (a == "--format" ? o.floppy_format : a == "--label" ? o.floppy_label : o.floppy_to) = v.value();
             o.floppy_format_given = o.floppy_format_given || a == "--format";
+        } else if (o.command == Command::partition && (a == "--label" || a == "--create")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            (a == "--label" ? o.partition_label : o.partition_create) = v.value();
+        } else if (o.command == Command::partition && a == "--json") {
+            o.partition_json = true;
+        } else if (o.command == Command::partition && a == "--deep") {
+            o.partition_deep = true;
+        } else if (o.command == Command::partition && a == "--logical") {
+            o.partition_logical = true;
         } else if (a == "--replace" && o.command == Command::floppy) {
             o.floppy_replace = true;
+        } else if (o.command == Command::volume && a == "--to") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.volume_to = v.value();
+        } else if (a == "--replace" && o.command == Command::volume) {
+            o.volume_replace = true;
+        } else if (a == "--chkdsk" && o.command == Command::volume) {
+            o.volume_chkdsk = true;
         } else if (o.command == Command::floppy && a == "--device") {
             auto v = value(a);
             if (!v.ok()) {
@@ -1449,8 +1581,23 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         } else if (a == "--split-wim" && o.command == Command::usb) {
             o.usb_split_wim = true;
         } else if (a == "--yes" &&
-                   (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb)) {
+                   (o.command == Command::erase || o.command == Command::drive || o.command == Command::usb ||
+                    o.command == Command::partition || o.command == Command::wipe || o.command == Command::volume)) {
             o.yes = true;
+        } else if (a == "--deleted" && o.command == Command::wipe) {
+            o.wipe_deleted = true;
+        } else if (a == "--free-space" && o.command == Command::wipe) {
+            o.wipe_free_space = true;
+        } else if (a == "--mode" && o.command == Command::wipe) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto mode = parse_erase_mode(v.value());
+            if (!mode.ok() || mode.value() == EraseMode::signatures) {
+                return fail(ErrorCode::invalid_argument, "wipe --mode takes zeros, random or 3pass");
+            }
+            o.wipe_mode = v.value();
         } else if (a == "--speed") {
             auto n = number(a, 176, 65535);
             if (!n.ok()) {
@@ -1509,7 +1656,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
-        } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract)) {
+        } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract ||
+                                          o.command == Command::wipe || o.command == Command::volume)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -1647,6 +1795,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         }
         if (!o.checksum_kinds.any()) {
             o.checksum_kinds.set(ChecksumKind::sha256);
+        }
+    }
+    if (o.command == Command::wipe) {
+        const int asks = (o.wipe_paths.empty() ? 0 : 1) + (o.wipe_deleted ? 1 : 0) + (o.wipe_free_space ? 1 : 0);
+        if (asks != 1) {
+            return fail(ErrorCode::invalid_argument, "wipe takes paths, --deleted or --free-space (one of them)");
         }
     }
     if (o.command == Command::convert_audio && o.out_given) {

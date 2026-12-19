@@ -235,9 +235,14 @@ bool UsbPage::can_write() const noexcept {
     return state_ == State::idle && !chosen_.empty() && !image_field_->text().empty();
 }
 
-/// Shows a dialog that names each drive and its volumes, because the write removes all their data.
+/// Shows a dialog that names each drive and its volumes, because the write removes all their data. Forensic mode
+/// shows why there is no write.
 void UsbPage::confirm_write() {
     if (!can_write()) {
+        return;
+    }
+    if (source_.forensic_mode()) {
+        show_notice(ui::NoticeKind::warning, "Forensic mode is on", std::string(kForensicRefusal) + ".");
         return;
     }
     std::string text = "All data on these drives will be removed:";

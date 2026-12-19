@@ -3,12 +3,15 @@
 
 #include "explore_files_page.hpp"
 
+#include "erase_menu.hpp"
+
 #include <deckcast/audio/file_reader.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/file_drive.hpp>
 
 #include <deckcast/fs/archive.hpp>
 
@@ -149,10 +152,10 @@ std::string describe_browse(const BrowseInfo& info) {
         }
         return text;
     }
-    std::string text = info.disc ? "Disc" : fs::to_string(info.format);
+    std::string text = info.removable ? "USB drive" : info.disc ? "Disc" : fs::to_string(info.format);
     if (info.partition != 0) {
         text += " · partition " + std::to_string(info.partition) + " of " + std::to_string(info.partitions.size());
-    } else {
+    } else if (!info.removable) {
         text += " · session " + std::to_string(info.session) + " of " + std::to_string(info.sessions);
     }
     text += " · ";
@@ -255,14 +258,16 @@ void ExploreFilesPage::build() {
 
     auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     drive_row.set_align(ui::Align::center);
-    drive_row.emplace<ui::Label>("Or the disc in", ui::TextRole::caption);
-    drive_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
-    drive_list_->set_fixed_size({260, 0});
+    drive_row.emplace<ui::Label>("Or the drive", ui::TextRole::caption);
+    drive_list_ = &drive_row.emplace<ui::Dropdown>(std::vector<std::string>{"No drive"});
+    drive_list_->set_fixed_size({420, 0});
     refresh_button_ = &drive_row.emplace<ui::Button>("Refresh");
     refresh_button_->set_tooltip("List the drives again");
     refresh_button_->on_click([this] { refresh_drives(); });
-    open_disc_button_ = &drive_row.emplace<ui::Button>("Open disc");
-    open_disc_button_->set_tooltip("Show the files of the CD, DVD or BD in the drive");
+    open_disc_button_ = &drive_row.emplace<ui::Button>("Open drive");
+    open_disc_button_->set_tooltip(
+        "Show the files of the CD, DVD or BD in the drive, or of the USB drive or memory card. A USB drive stays "
+        "mounted: Dub only reads it");
     open_disc_button_->on_click([this] {
         if (const auto drive = selected_drive(); !drive.empty()) {
             open_disc(drive);
@@ -304,6 +309,24 @@ void ExploreFilesPage::build() {
     list_button_ = &path_row.emplace<ui::Button>("Save list...");
     list_button_->set_tooltip("Write the list of the files below this folder as text, HTML or XML");
     list_button_->on_click([this] { choose_list_file(); });
+    change_button_ = &path_row.emplace<ui::Button>("Change");
+    change_button_->set_tooltip(
+        "Add files and folders, make a folder, rename or delete (FAT, exFAT and NTFS on a USB drive, a memory card "
+        "or a disk image)");
+    change_button_->on_click([this] {
+        ui::PopupOptions options;
+        options.anchor = change_button_->bounds();
+        ui::Menu::open(root_.context(), change_menu_items(), options);
+    });
+    erase_button_ = &path_row.emplace<ui::Button>("Secure erase");
+    erase_button_->set_tooltip(
+        "Write over the selected files, the selected deleted files or the free space, so that no tool can recover "
+        "them (FAT, exFAT and NTFS on a USB drive, a memory card or a disk image)");
+    erase_button_->on_click([this] {
+        ui::PopupOptions options;
+        options.anchor = erase_button_->bounds();
+        ui::Menu::open(root_.context(), secure_erase_menu_items(), options);
+    });
 
     auto& body = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
     body.set_flex(1);
@@ -367,8 +390,7 @@ void ExploreFilesPage::build() {
 /// Forgets the files that hold the image, then opens it.
 void ExploreFilesPage::open_image(const std::filesystem::path& image, std::string password,
                                   std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing) {
+    if (busy()) {
         return;
     }
     clear_nesting();
@@ -391,8 +413,7 @@ void ExploreFilesPage::clear_nesting() {
 /// Opens the image on the worker thread. An extract in progress keeps the image.
 void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password,
                                  std::optional<int> partition) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing) {
+    if (busy()) {
         return;
     }
     partition_open_ = partition.has_value();
@@ -424,9 +445,14 @@ void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string
     });
 }
 
-/// Opens the image of the field again with the same password and another partition.
+/// Opens the USB drive, or the image of the field, again with the same password and another partition.
 void ExploreFilesPage::open_partition(int number) {
-    if (!image_field_->text().empty() && (!browser_ || browser_->info().partition != number)) {
+    if (browser_ && browser_->info().partition == number) {
+        return;
+    }
+    if (image_.empty() && removable_device(drive_)) {
+        open_disc_path(drive_, number);
+    } else if (!image_field_->text().empty()) {
         open_path(path_from_utf8(image_field_->text()), password_, number);
     }
 }
@@ -486,44 +512,67 @@ void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wro
 
 /// Forgets the files that held the image on the screen, then opens the disc.
 void ExploreFilesPage::open_disc(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing) {
+    if (busy()) {
         return;
     }
     clear_nesting();
     open_disc_path(drive);
 }
 
-/// Opens the disc on the worker thread, as open_path() does for an image.
-void ExploreFilesPage::open_disc_path(const std::string& drive) {
-    if (state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing) {
+/// Opens the disc or the USB drive on the worker thread, as open_path() does for an image.
+void ExploreFilesPage::open_disc_path(const std::string& drive, std::optional<int> partition) {
+    if (busy()) {
         return;
     }
-    partition_open_ = false;
+    const bool usb = removable_device(drive);
+    partition_open_ = partition.has_value();
     password_.clear();
     browser_.reset();
     entries_.clear();
     update_rows();
     set_state(State::opening);
-    show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
-    run_worker([this, drive] {
-        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(source_.browse_disc(drive, {}));
+    if (usb) {
+        show_notice(ui::NoticeKind::info, "Reading the drive", "The partition table and the file system");
+    } else {
+        show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
+    }
+    run_worker([this, drive, usb, partition] {
+        BrowseOptions options;
+        options.partition = partition;
+        auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(
+            usb ? source_.browse_usb(drive, options) : source_.browse_disc(drive, options));
         post_([this, drive, browser] { apply_open({}, drive, std::move(*browser)); });
     });
 }
 
-/// Fills the drive list from the source.
+/// Fills the drive list from the source: the CD, DVD and BD drives, then the USB drives and memory cards.
 void ExploreFilesPage::refresh_drives() {
-    drives_ = source_.drives();
-    drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
+    drives_.clear();
+    for (auto& drive : source_.drives()) {
+        drives_.push_back({drive, drive, false});
+    }
+    for (const auto& usb : source_.usb_drives()) {
+        drives_.push_back({usb.device, describe_removable_drive(usb), true});
+    }
+    std::vector<std::string> labels;
+    labels.reserve(drives_.size());
+    for (const auto& d : drives_) {
+        labels.push_back(d.label);
+    }
+    drive_list_->set_options(labels.empty() ? std::vector<std::string>{"No drive"} : std::move(labels));
     set_state(state_);
 }
 
-/// Gives the drive of the list, or an empty text when the list has no drive.
+/// Gives the device of the list, or an empty text when the list has no drive.
 std::string ExploreFilesPage::selected_drive() const {
     const auto i = drive_list_->selected();
-    return i < drives_.size() ? drives_[i] : std::string{};
+    return i < drives_.size() ? drives_[i].device : std::string{};
+}
+
+/// Looks for the device in the drive list.
+bool ExploreFilesPage::removable_device(const std::string& device) const {
+    return std::any_of(drives_.begin(), drives_.end(),
+                       [&](const DriveChoice& d) { return d.removable && d.device == device; });
 }
 
 /// Gives the file name of the image, or the label (else the drive) of the disc.
@@ -557,8 +606,12 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         update_partitions();
         set_state(State::empty);
         const auto code = browser.error().code;
+        const bool usb = disc && removable_device(drive);
         const char* title =
-            code == ErrorCode::not_found     ? (disc ? "The disc has no data track" : "The image has no data track")
+            usb                              ? (code == ErrorCode::not_found     ? "The drive has no such partition"
+                                                : code == ErrorCode::unsupported ? "Dub cannot read the file system of this drive"
+                                                                                 : "The drive could not be read")
+            : code == ErrorCode::not_found   ? (disc ? "The disc has no data track" : "The image has no data track")
             : code == ErrorCode::unsupported ? (disc ? "Dub cannot read the file system of this disc"
                                                      : "Dub cannot read the file system of this image")
                                              : (disc ? "The disc could not be read" : "The image could not be opened");
@@ -594,9 +647,12 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         password_row_->set_visible(true);
         show_notice(ui::NoticeKind::warning, "Some files of this archive are encrypted",
                     "The list shows all files. Type the password, then select Unlock to extract the encrypted files.");
+    } else if (notice_after_open_) {
+        show_notice(notice_after_open_->kind, notice_after_open_->title, notice_after_open_->detail);
     } else {
         show_notice(ui::NoticeKind::info, "", "");
     }
+    notice_after_open_.reset();
     set_state(State::ready);
     const std::string folder = restore_folder_.empty() ? std::string("/") : restore_folder_;
     restore_folder_.clear();
@@ -704,8 +760,7 @@ void ExploreFilesPage::open_inner(const std::string& path) {
 
 /// Closes the file on the screen, removes its temporary folder and opens the file or disc that held it.
 void ExploreFilesPage::go_back() {
-    if (parents_.empty() || state_ == State::extracting || state_ == State::opening || state_ == State::scanning ||
-        state_ == State::previewing) {
+    if (parents_.empty() || busy()) {
         return;
     }
     Level outer = std::move(parents_.back());
@@ -1314,6 +1369,476 @@ bool ExploreFilesPage::preview_shows_picture() const noexcept {
     return preview_pane_->visible() && preview_image_->visible() && preview_image_->image() != nullptr;
 }
 
+/// Needs forensic mode off, and a volume that the browser can erase, opened from the drive or the image file itself
+/// (not from a file of another image).
+bool ExploreFilesPage::can_secure_erase() const {
+    return !source_.forensic_mode() && browser_ != nullptr && parents_.empty() && browser_->can_erase() &&
+           (!image_.empty() || removable_device(drive_));
+}
+
+/// The same volumes as the secure erase, while the table shows a folder (not the files of a scan).
+bool ExploreFilesPage::can_change_files() const {
+    return !recovering_ && can_secure_erase() && browser_->can_write();
+}
+
+/// Gives a submenu of the secure modes for the selection (deleted files after a scan) and one for the free space.
+std::vector<ui::MenuItem> ExploreFilesPage::secure_erase_menu_items() {
+    const bool ready = state_ == State::ready && can_secure_erase();
+    const bool selected = ready && !table_->selected_rows().empty();
+    std::vector<ui::MenuItem> items;
+    ui::MenuItem files(
+        recovering_ ? "Selected deleted files" : "Selected files and folders",
+        erase_mode_items(false, selected, [this](EraseMode m) { confirm_secure_erase(EraseTarget::selected, m); }));
+    files.enabled = selected;
+    items.push_back(std::move(files));
+    ui::MenuItem space("All free space", erase_mode_items(false, ready, [this](EraseMode m) {
+                           confirm_secure_erase(EraseTarget::free_space, m);
+                       }));
+    space.enabled = ready;
+    items.push_back(std::move(space));
+    return items;
+}
+
+/// Says what is written over, what happens to the entries, and the limit of flash memory.
+void ExploreFilesPage::confirm_secure_erase(EraseTarget target, EraseMode mode) {
+    if (state_ != State::ready || !can_secure_erase()) {
+        return;
+    }
+    const usize count = table_->selected_rows().size();
+    const bool ntfs = browser_->info().file_system == BrowseFileSystem::ntfs;
+    std::string text;
+    if (target == EraseTarget::free_space) {
+        text = "Dub writes over all free clusters of " + source_name() + " (" + to_string(mode) +
+               "): the data of deleted files there cannot be recovered after this. The files stay. This can take a "
+               "long time.";
+    } else if (recovering_) {
+        text = "Dub writes over the data of " + std::to_string(count) + " deleted " + (count == 1 ? "file" : "files") +
+               " (" + to_string(mode) + "). Clusters that other files use now are not touched.";
+    } else {
+        text = "Dub writes over the data of " + std::to_string(count) +
+               (count == 1 ? " file or folder" : " files and folders") + " (" + to_string(mode) +
+               "), with all files in the folders" +
+               (ntfs ? ". On NTFS the files stay in their folders with the new data; delete them in the system after."
+                     : ", then deletes them and their names.") +
+               " This cannot be undone.";
+    }
+    text +=
+        " On flash memory (USB drives, memory cards and SSDs), the controller can keep old copies of sectors that no "
+        "write reaches.";
+    auto dialog = std::make_unique<ui::Dialog>(
+        target == EraseTarget::free_space ? "Write over the free space?" : "Securely erase the selection?", 540.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Erase", [this, target, mode] { post_([this, target, mode] { start_secure_erase(target, mode); }); },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Takes the paths or the indexes of the selection, gives the browser to the worker (which closes it before the
+/// writes), and opens the drive (DiscSource::open_usb()) or the image file (fs::FileDrive) for writes.
+void ExploreFilesPage::start_secure_erase(EraseTarget target, EraseMode mode) {
+    if (state_ != State::ready || !can_secure_erase()) {
+        return;
+    }
+    std::vector<std::string> paths;
+    std::vector<usize> indexes;
+    if (target == EraseTarget::selected) {
+        for (const usize row : table_->selected_rows()) {
+            if (recovering_ && row < recovered_.size()) {
+                indexes.push_back(row);
+            } else if (!recovering_ && row < entries_.size()) {
+                paths.push_back(child_path(folder_, entries_[row].name));
+            }
+        }
+        if (paths.empty() && indexes.empty()) {
+            show_notice(ui::NoticeKind::info, "Nothing is selected", "Select files or folders first");
+            return;
+        }
+    }
+    const bool usb = image_.empty();
+    const std::string what = target == EraseTarget::free_space ? "Free space written over"
+                             : recovering_                     ? "Deleted files written over"
+                                                               : "Securely erased";
+    erase_.reset();
+    restore_folder_ = recovering_ ? std::string("/") : folder_;
+    const int partition = browser_->info().partition;
+    const std::filesystem::path image = image_;
+    const std::string drive = drive_;
+    std::shared_ptr<ImageBrowser> browser(std::move(browser_));
+    set_state(State::erasing);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Erasing");
+    const std::string job = "Secure erase · " + (usb ? drive : path_to_utf8(image.filename()));
+    shell_.set_job(job, "Planning", 0.0f);
+    auto progress = worker_progress(State::erasing, job, "Erasing");
+    run_worker([this, browser, target, mode, paths = std::move(paths), indexes = std::move(indexes), usb, image, drive,
+                partition, what, progress]() mutable {
+        auto plan = target == EraseTarget::free_space ? browser->plan_free_space_erase()
+                    : indexes.empty()                 ? browser->plan_erase(paths)
+                                                      : browser->plan_recovered_erase(indexes);
+        browser.reset();  // The read handle closes before the drive opens for writes.
+        Result<FileEraseReport> result = FileEraseReport{};
+        if (!plan.ok()) {
+            result = plan.error();
+        } else {
+            auto opened = open_for_write(usb, image, drive);
+            if (!opened.ok()) {
+                result = opened.error();
+            } else {
+                result = write_erase_plan(*opened.value(), plan.value(), mode, progress, &cancel_);
+            }
+        }
+        post_([this, result = std::move(result), usb, image, drive, partition, what]() mutable {
+            apply_erase(std::move(result), what);
+            reopen_after_write(usb, image, drive, partition);
+        });
+    });
+}
+
+/// Keeps the report, and puts its result or its error in the notice that the next open shows.
+void ExploreFilesPage::apply_erase(Result<FileEraseReport> report, const std::string& what) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    if (!report.ok()) {
+        const bool cancelled = report.error().code == ErrorCode::conflict;
+        notice_after_open_ = NoticeText{
+            cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+            cancelled ? "The erase was stopped" : "The erase failed",
+            report.error().message +
+                (cancelled ? ". The part that was written over cannot be recovered; the files are still there." : "")};
+        return;
+    }
+    erase_ = std::move(report).value();
+    progress_->set_progress(1.0f);
+    std::string detail = format_size(erase_->overwritten) + " written over";
+    if (erase_->files != 0 || erase_->folders != 0) {
+        detail += ": " + std::to_string(erase_->files) + (erase_->files == 1 ? " file" : " files");
+        if (erase_->folders != 0) {
+            detail += ", " + std::to_string(erase_->folders) + (erase_->folders == 1 ? " folder" : " folders");
+        }
+        detail += erase_->removed ? ", now deleted" : "";
+    }
+    for (const auto& k : erase_->kept) {
+        detail += ". Not erased: " + k;
+    }
+    notice_after_open_ = NoticeText{ui::NoticeKind::success, what, detail};
+}
+
+/// Keeps the report, and puts its result or its error in the notice that the next open shows.
+void ExploreFilesPage::apply_change(Result<VolumeChangeReport> report, const std::string& what) {
+    shell_.set_job("", "", 0.0f);
+    progress_text_->set_text("");
+    if (!report.ok()) {
+        const bool cancelled = report.error().code == ErrorCode::conflict && cancel_;
+        notice_after_open_ =
+            NoticeText{cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                       cancelled ? "The copy was stopped" : "The change failed",
+                       report.error().message + (cancelled ? ". The files that were copied before stay." : "")};
+        return;
+    }
+    change_ = std::move(report).value();
+    progress_->set_progress(1.0f);
+    std::string detail;
+    if (change_->files != 0 || change_->folders != 0) {
+        detail = std::to_string(change_->files) + (change_->files == 1 ? " file" : " files");
+        if (change_->folders != 0) {
+            detail += ", " + std::to_string(change_->folders) + (change_->folders == 1 ? " folder" : " folders");
+        }
+        if (change_->bytes != 0) {
+            detail += " (" + format_size(change_->bytes) + ")";
+        }
+        detail += ". ";
+    }
+    detail += format_size(change_->free_bytes) + " free on the " + change_->file_system + " volume";
+    notice_after_open_ = NoticeText{ui::NoticeKind::success, what, detail};
+}
+
+/// The states of the worker jobs.
+bool ExploreFilesPage::busy() const noexcept {
+    return state_ != State::empty && state_ != State::ready;
+}
+
+/// A USB drive opens through the source (the demo drives too); an image file opens as a file drive. Forensic mode
+/// refuses both.
+Result<std::unique_ptr<fs::RawDrive>> ExploreFilesPage::open_for_write(bool usb, const std::filesystem::path& image,
+                                                                       const std::string& drive) {
+    if (usb) {
+        return source_.open_usb(drive, fs::DriveAccess::read_write);
+    }
+    if (source_.forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));  // Image files are evidence too.
+    }
+    auto file = fs::FileDrive::open(image, fs::DriveAccess::read_write);
+    if (!file.ok()) {
+        return file.error();
+    }
+    return std::unique_ptr<fs::RawDrive>(std::move(file).value());
+}
+
+/// Posts each fraction to the main thread, where it shows only while the job still runs.
+std::function<void(f64)> ExploreFilesPage::worker_progress(State state, std::string job, std::string verb) {
+    return [this, state, job = std::move(job), verb = std::move(verb)](f64 fraction) {
+        /// Shows the fraction on the main thread.
+        post_([this, state, job, verb, fraction] {
+            if (state_ != state) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(fraction));
+            progress_text_->set_text(verb + " " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+            shell_.set_job(job, verb, static_cast<f32>(fraction));
+            root_.context().invalidate();
+        });
+    };
+}
+
+/// Opens the drive or the image file again, which shows the notice of the write and the folder of restore_folder_.
+void ExploreFilesPage::reopen_after_write(bool usb, const std::filesystem::path& image, const std::string& drive,
+                                          int partition) {
+    set_state(State::ready);
+    const std::optional<int> part = partition != 0 ? std::optional<int>(partition) : std::nullopt;
+    if (usb) {
+        open_disc_path(drive, part);
+    } else {
+        open_path(image, password_, part);
+    }
+}
+
+/// Gives each action, enabled when it fits the selection.
+std::vector<ui::MenuItem> ExploreFilesPage::change_menu_items() {
+    const bool ready = state_ == State::ready && can_change_files();
+    const usize selected = ready ? table_->selected_rows().size() : 0;
+    std::vector<ui::MenuItem> items;
+    /// Adds one item of the menu.
+    const auto add = [&items](std::string label, bool enabled, std::function<void()> action) {
+        ui::MenuItem item(std::move(label), std::move(action));
+        item.enabled = enabled;
+        items.push_back(std::move(item));
+    };
+    add("Add files...", ready, [this] { choose_files_to_add(false); });
+    add("Add a folder...", ready, [this] { choose_files_to_add(true); });
+    add("New folder...", ready, [this] { ask_new_folder(); });
+    add("Rename...", selected == 1, [this] { ask_rename(); });
+    add("Delete", selected != 0, [this] { confirm_delete(); });
+    return items;
+}
+
+/// The open dialog takes many files; the folder dialog takes one folder.
+void ExploreFilesPage::choose_files_to_add(bool folder) {
+    if (state_ != State::ready || !can_change_files()) {
+        return;
+    }
+    ui::FileDialogOptions options;
+    options.mode = folder ? ui::FileDialogMode::folder : ui::FileDialogMode::open;
+    options.multiple = !folder;
+    options.title = folder ? "Add a folder to " + folder_ : "Add files to " + folder_;
+    options.accept_label = "Add";
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        start_volume_change(volume_add(std::move(result.paths), folder_), "Added");
+    });
+}
+
+/// Shows a dialog with a name field.
+void ExploreFilesPage::ask_new_folder() {
+    if (state_ != State::ready || !can_change_files()) {
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("New folder in " + folder_, 460.0F);
+    auto& field = dialog->set_body(std::make_unique<ui::TextField>("New folder", "Name"));
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Make",
+        [this, &field] {
+            VolumeChange change;
+            change.kind = VolumeChangeKind::make_folder;
+            change.paths = {child_path(folder_, field.text())};
+            post_([this, change = std::move(change)]() mutable {
+                start_volume_change(std::move(change), "Folder made");
+            });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows a dialog with the name of the selected entry.
+void ExploreFilesPage::ask_rename() {
+    const auto paths = selected_paths();
+    if (state_ != State::ready || !can_change_files() || paths.size() != 1) {
+        return;
+    }
+    const std::string path = paths.front();
+    const std::string old_name = path.substr(path.rfind('/') + 1);
+    auto dialog = std::make_unique<ui::Dialog>("Rename " + old_name, 460.0F);
+    auto& field = dialog->set_body(std::make_unique<ui::TextField>(old_name, "New name"));
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Rename",
+        [this, &field, path] {
+            VolumeChange change;
+            change.kind = VolumeChangeKind::rename;
+            change.paths = {path};
+            change.new_name = field.text();
+            post_([this, change = std::move(change)]() mutable { start_volume_change(std::move(change), "Renamed"); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Says how many entries go, that folders go with their contents, and that a normal delete leaves the data.
+void ExploreFilesPage::confirm_delete() {
+    auto paths = selected_paths();
+    if (state_ != State::ready || !can_change_files() || paths.empty()) {
+        return;
+    }
+    const usize count = paths.size();
+    const std::string text =
+        "Dub deletes " + std::to_string(count) + (count == 1 ? " file or folder" : " files and folders") + " from " +
+        source_name() +
+        ", with all files in the folders. This cannot be undone. The data stays in the free space until other files "
+        "use it: use Secure erase to write over it.";
+    auto dialog = std::make_unique<ui::Dialog>("Delete the selection?", 520.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Delete",
+        [this, paths = std::move(paths)] {
+            VolumeChange change;
+            change.kind = VolumeChangeKind::remove;
+            change.paths = paths;
+            post_([this, change = std::move(change)]() mutable { start_volume_change(std::move(change), "Deleted"); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// The paths of the selected rows, in the order of the rows.
+std::vector<std::string> ExploreFilesPage::selected_paths() const {
+    std::vector<std::string> paths;
+    if (recovering_) {
+        return paths;
+    }
+    for (const usize row : table_->selected_rows()) {
+        if (row < entries_.size()) {
+            paths.push_back(child_path(folder_, entries_[row].name));
+        }
+    }
+    return paths;
+}
+
+/// Takes the offset and the size of the volume from the browser, gives the browser to the worker (which closes it
+/// before the writes), and opens the volume again in the same folder after the change. With check_first, chkdsk runs
+/// on the volume before the change. A change that a volume not closed cleanly refuses asks to run chkdsk first.
+void ExploreFilesPage::start_volume_change(VolumeChange change, const std::string& what, bool check_first) {
+    if (state_ != State::ready || !can_change_files()) {
+        return;
+    }
+    const bool usb = image_.empty();
+    change_.reset();
+    check_output_.clear();
+    restore_folder_ = folder_;
+    const int partition = browser_->info().partition;
+    const u64 offset = browser_->volume_offset();
+    const u64 bytes = browser_->volume_bytes();
+    const std::filesystem::path image = image_;
+    const std::string drive = drive_;
+    std::shared_ptr<ImageBrowser> browser(std::move(browser_));
+    const bool can_check = usb && source_.can_check_usb_volumes();
+    VolumeChange retry = change;  // Without the progress of this page, for a retry after chkdsk.
+    set_state(State::changing);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    const std::string verb = check_first ? "Checking" : "Writing";
+    progress_text_->set_text(verb);
+    const std::string job = what + " · " + (usb ? drive : path_to_utf8(image.filename()));
+    shell_.set_job(job, verb, 0.0f);
+    change.progress = worker_progress(State::changing, job, "Writing");
+    change.cancel = &cancel_;
+    run_worker([this, browser, change = std::move(change), retry = std::move(retry), usb, image, drive, partition,
+                offset, bytes, what, check_first, can_check]() mutable {
+        browser.reset();  // The read handle closes before chkdsk runs or the drive opens for writes.
+        Result<VolumeChangeReport> result = VolumeChangeReport{};
+        std::string output;
+        if (check_first) {
+            auto checked = source_.check_usb_volume(drive, offset);
+            if (!checked.ok()) {
+                result = checked.error();
+            } else {
+                output = checked.value().output;
+                if (!checked.value().repaired()) {
+                    result = fail(ErrorCode::io, "chkdsk could not repair " + checked.value().volume + " (exit code " +
+                                                     std::to_string(checked.value().exit_code) +
+                                                     "). Run Dub as an administrator, or check the drive in Windows");
+                }
+            }
+        }
+        bool needs_check = false;
+        if (result.ok()) {
+            auto opened = open_for_write(usb, image, drive);
+            if (!opened.ok()) {
+                result = opened.error();
+            } else {
+                result = apply_volume_change(*opened.value(), offset, bytes, change);
+                if (!result.ok() && result.error().code == ErrorCode::unsupported && can_check && !check_first) {
+                    auto needs = fs::volume_needs_check(*opened.value(), offset, bytes);
+                    needs_check = needs.ok() && needs.value();
+                }
+            }
+        }  // The drive closes before the volume opens again.
+        post_([this, result = std::move(result), retry = std::move(retry), output = std::move(output), usb, image,
+               drive, partition, what, needs_check]() mutable {
+            const bool failed = !result.ok();
+            check_output_ = std::move(output);
+            apply_change(std::move(result), what);
+            reopen_after_write(usb, image, drive, partition);
+            if (needs_check) {
+                ask_check(std::move(retry), what);
+            } else if (failed && !check_output_.empty()) {
+                show_check_output();
+            }
+        });
+    });
+}
+
+/// Says why the volume needs a check and what chkdsk does, then checks and does the change again after the user
+/// agrees.
+void ExploreFilesPage::ask_check(VolumeChange change, const std::string& what) {
+    check_offered_ = true;
+    auto dialog = std::make_unique<ui::Dialog>("Check the drive with chkdsk?", 540.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(
+        "Windows did not close this NTFS volume cleanly: the drive was removed without \"Safely remove\", or the "
+        "computer was hibernated or shut down with Fast Startup. Dub writes only to a clean volume. chkdsk, the disk "
+        "check of Windows, can repair the volume now (it needs administrator rights). Then Dub does the change again.",
+        ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Check with chkdsk",
+        [this, change = std::move(change), what] {
+            post_([this, change, what]() mutable { start_volume_change(std::move(change), what, true); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Shows the lines of the last chkdsk in a dialog with a text area that cannot be changed.
+void ExploreFilesPage::show_check_output() {
+    auto dialog = std::make_unique<ui::Dialog>("chkdsk", 760.0F);
+    auto& area = dialog->set_body(std::make_unique<ui::TextArea>(check_output_));
+    area.set_read_only(true);
+    area.set_rows(16);
+    dialog->add_button("Close", {}, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
 /// Asks the worker to stop.
 void ExploreFilesPage::cancel() {
     cancel_ = true;
@@ -1362,31 +1887,33 @@ void ExploreFilesPage::update_rows() {
 /// Enables the controls of the state.
 void ExploreFilesPage::set_state(State state) {
     state_ = state;
-    const bool busy =
-        state == State::opening || state == State::extracting || state == State::scanning || state == State::previewing;
+    const bool working = busy();
     const bool ready = state == State::ready && browser_ != nullptr;
-    image_field_->set_enabled(!busy);
-    browse_button_->set_enabled(!busy);
-    open_button_->set_enabled(!busy);
-    password_field_->set_enabled(!busy);
-    unlock_button_->set_enabled(!busy);
-    drive_list_->set_enabled(!busy && !drives_.empty());
-    refresh_button_->set_enabled(!busy);
-    open_disc_button_->set_enabled(!busy && !drives_.empty());
+    image_field_->set_enabled(!working);
+    browse_button_->set_enabled(!working);
+    open_button_->set_enabled(!working);
+    password_field_->set_enabled(!working);
+    unlock_button_->set_enabled(!working);
+    drive_list_->set_enabled(!working && !drives_.empty());
+    refresh_button_->set_enabled(!working);
+    open_disc_button_->set_enabled(!working && !drives_.empty());
     up_button_->set_enabled(ready && !recovering_ && folder_ != "/");
     preview_button_->set_enabled(ready);
     recover_button_->set_enabled(ready);
     lost_box_->set_enabled(ready);
     files_button_->set_enabled(ready);
     list_button_->set_enabled(ready && !recovering_);
-    back_button_->set_enabled(!busy && !parents_.empty());
+    erase_button_->set_enabled(ready && can_secure_erase());
+    change_button_->set_enabled(ready && can_change_files());
+    back_button_->set_enabled(!working && !parents_.empty());
     table_->set_enabled(ready);
-    destination_field_->set_enabled(!busy);
-    destination_button_->set_enabled(!busy);
+    destination_field_->set_enabled(!working);
+    destination_button_->set_enabled(!working);
     const bool can_extract = ready && !destination_field_->text().empty();
     extract_selected_button_->set_enabled(can_extract);
     extract_all_button_->set_enabled(can_extract);
-    cancel_button_->set_enabled(state == State::extracting || state == State::scanning);
+    cancel_button_->set_enabled(state == State::extracting || state == State::scanning || state == State::erasing ||
+                                state == State::changing);
     relayout();
 }
 

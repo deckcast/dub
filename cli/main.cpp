@@ -24,6 +24,7 @@
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
 #include <deckcast/dub/floppy_batch.hpp>
@@ -35,6 +36,8 @@
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
+#include <deckcast/dub/partition_plan.hpp>
+#include <deckcast/dub/partition_tools.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
@@ -44,7 +47,10 @@
 #include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
+#include <deckcast/dub/volume_change.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/file_drive.hpp>
+#include <deckcast/fs/mount_block.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/net/musicbrainz.hpp>
 
@@ -52,6 +58,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -64,6 +71,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "about_info.hpp"
@@ -2289,6 +2297,572 @@ int run_floppy_batch(const dub::cli::Options& o) {
     return all_good ? 0 : 2;
 }
 
+/// Asks the user to type yes before a change of the partitions, unless --yes was given. Gives true for yes.
+bool confirm_partition_change(const dub::cli::Options& o, const std::string& what) {
+    if (o.yes) {
+        return true;
+    }
+    std::fprintf(stderr, "%s\nType yes to go on: ", what.c_str());
+    if (read_answer() != "yes") {
+        note("Nothing was written");
+        return false;
+    }
+    return true;
+}
+
+/// Reads a partition number argument. Gives 0 for text that is not a number from 1.
+dc::u32 partition_number(const std::string& text) {
+    dc::u32 n = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), n);
+    return ec == std::errc{} && end == text.data() + text.size() ? n : 0;
+}
+
+/// Gives the new size of a partition for resize, grow and shrink, and the limits of its file system when Dub can
+/// resize it. grow without a size takes the free space after the partition, and shrink without a size the smallest
+/// size of the file system (rounded up to the alignment of the table).
+dc::Result<std::pair<dc::u64, std::optional<dc::fs::ResizeLimits>>> new_partition_size(
+    dub::PartitionEditor& editor, const dc::fs::PartitionLayout& layout, const dc::fs::LayoutEntry& entry,
+    const std::string& act, const std::string& text) {
+    const dc::u64 sector = layout.sector_bytes();
+    std::optional<dc::fs::ResizeLimits> limits;
+    if (auto l = editor.volume_limits(entry); l.ok()) {
+        limits = std::move(l).value();
+    }
+    dc::u64 sectors = 0;
+    if (!text.empty()) {
+        auto value = dub::parse_partition_size(text, static_cast<dc::u32>(sector));
+        if (!value.ok() || value.value() == 0) {
+            return dc::fail(dc::ErrorCode::invalid_argument, act + " needs a size, for example 4G or 2048s");
+        }
+        sectors = value.value();
+    } else if (act == "grow") {
+        sectors = dub::end_of_space_after(layout, entry.number, entry.end(), entry.logical) - entry.first;
+        if (limits) {
+            sectors = std::min(sectors, limits->max_bytes / sector);
+        }
+    } else if (act == "shrink") {
+        if (!limits) {
+            return dc::fail(dc::ErrorCode::unsupported,
+                            "shrink without a size needs a FAT, exFAT, NTFS, ext, HFS+ or Linux swap file system");
+        }
+        const dc::u64 align = std::max<dc::u64>(layout.alignment(), 1);
+        sectors = ((limits->min_bytes + sector - 1) / sector + align - 1) / align * align;
+    } else {
+        return dc::fail(dc::ErrorCode::invalid_argument, "resize needs a size, for example 4G or 2048s");
+    }
+    if (act == "grow" && sectors <= entry.sectors) {
+        return dc::fail(dc::ErrorCode::invalid_argument,
+                        "grow needs a size larger than the partition, and free space "
+                        "after it");
+    }
+    if (act == "shrink" && sectors >= entry.sectors) {
+        return dc::fail(dc::ErrorCode::invalid_argument, "shrink needs a size smaller than the partition");
+    }
+    if (limits && sectors * sector < limits->min_bytes) {
+        return dc::fail(dc::ErrorCode::invalid_argument, "The " + limits->file_system + " file system needs at least " +
+                                                             std::to_string(limits->min_bytes) + " bytes");
+    }
+    if (limits && sectors * sector > limits->max_bytes) {
+        return dc::fail(dc::ErrorCode::invalid_argument, "The " + limits->file_system + " file system can be at most " +
+                                                             std::to_string(limits->max_bytes) + " bytes");
+    }
+    return std::make_pair(sectors, limits);
+}
+
+/// Runs the partition command: kinds, report and show read; new, add, delete, resize, grow, shrink, move, copy, name,
+/// boot, format and erase change the drive or the image (after a question, unless --yes) through a
+/// dc::dub::PartitionPlan.
+int run_partition(const dub::cli::Options& o) {
+    const auto& act = o.partition_action;
+    const auto& args = o.partition_args;
+    auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return e.code == dc::ErrorCode::conflict ? 2 : 1;
+    };
+    if (act == "kinds") {
+        for (const auto& k : dc::fs::partition_kinds()) {
+            std::printf("%-10s %-24s MBR %02Xh  GPT %s\n", std::string(k.key).c_str(), std::string(k.name).c_str(),
+                        unsigned{k.mbr_type}, std::string(k.gpt_type).c_str());
+        }
+        return 0;
+    }
+    const bool reads = act == "report" || act == "mbr" || act == "show";
+    if (act == "new" && !o.partition_create.empty()) {
+        auto bytes = dub::parse_partition_size(o.partition_create, 512);
+        if (!bytes.ok() || bytes.value() == 0) {
+            return fail_with(bytes.ok() ? dc::Error{dc::ErrorCode::invalid_argument, "--create needs a size"}
+                                        : bytes.error());
+        }
+        std::error_code ec;
+        const auto file = dc::path_from_utf8(o.partition_target);
+        if (std::filesystem::exists(file, ec) && !o.settings.overwrite) {
+            note("deckcast-dub-cli: " + o.partition_target + " is there already (use --overwrite)");
+            return 2;
+        }
+        if (auto made = dc::fs::FileDrive::create(file, bytes.value() * 512); !made.ok()) {
+            return fail_with(made.error());
+        }
+    }
+    auto editor = dub::PartitionEditor::open_target(
+        o.partition_target, reads ? dc::fs::DriveAccess::read_only : dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& ed = editor.value();
+    if (act == "report") {
+        dc::fs::PartitionScanOptions options;
+        options.deep = o.partition_deep;
+        if (!o.quiet) {
+            options.progress = [](f64 p) { std::fprintf(stderr, "\rScanning: %3.0f%%", p * 100.0); };
+        }
+        auto report = ed.report(options);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!report.ok()) {
+            return fail_with(report.error());
+        }
+        const std::string text = o.partition_json ? dc::fs::partition_report_json(report.value())
+                                                  : dc::fs::partition_report_text(report.value());
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        return 0;
+    }
+    if (act == "mbr") {
+        auto view = ed.mbr_view();
+        if (!view.ok()) {
+            return fail_with(view.error());
+        }
+        const std::string text =
+            o.partition_json ? dc::fs::mbr_view_json(view.value()) + "\n" : dc::fs::mbr_view_text(view.value());
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        return 0;
+    }
+    std::optional<dc::fs::PartitionLayout> disk;
+    if (auto read = ed.layout(); read.ok()) {
+        disk = std::move(read).value();
+    } else if (act != "new" && !(act == "erase" && args[0] == "all")) {
+        return fail_with(read.error());
+    }
+    if (act == "show") {
+        std::printf("%s", dub::partition_layout_text(*disk).c_str());
+        return 0;
+    }
+    // Each change is one operation of a PartitionPlan, which also copies the data of a move.
+    dub::PartitionPlan plan(disk, ed.drive().size(), ed.drive().sector_size());
+    const dc::u32 sector = ed.drive().sector_size();
+    dc::Result<dc::u32> pushed = dc::u32{0};
+    std::string warning;
+    const dc::u32 number = act == "new" || act == "add" ? 0 : partition_number(args[0]);
+    const dc::fs::LayoutEntry* entry = disk && number != 0 ? disk->find(number) : nullptr;
+    const bool whole_drive = act == "erase" && args[0] == "all";
+    if (act != "new" && act != "add" && !whole_drive && entry == nullptr) {
+        note("deckcast-dub-cli: there is no partition " + args[0]);
+        return 1;
+    }
+    if (act == "new") {
+        auto scheme = dub::parse_partition_scheme(args[0]);
+        if (!scheme.ok()) {
+            return fail_with(scheme.error());
+        }
+        pushed = plan.push(dub::PartitionOp::new_table(scheme.value()));
+        if (o.partition_create.empty()) {
+            warning = " The partitions of the old table can no longer be opened.";
+        }
+    } else if (act == "add") {
+        const auto* kind = dc::fs::find_partition_kind(args[0]);
+        if (kind == nullptr) {
+            note("deckcast-dub-cli: unknown partition kind " + args[0] + ". Run 'deckcast-dub-cli partition kinds'");
+            return 1;
+        }
+        auto sectors = dub::parse_partition_size(args.size() > 1 ? args[1] : "", sector);
+        if (!sectors.ok()) {
+            return fail_with(sectors.error());
+        }
+        dc::fs::LayoutEntry e;
+        e.sectors = sectors.value();
+        e.mbr_type = kind->mbr_type;
+        e.logical = o.partition_logical;
+        e.type_guid = dc::fs::parse_guid(kind->gpt_type).value_or(std::array<dc::u8, 16>{});
+        pushed = plan.push(dub::PartitionOp::create(e));
+    } else if (act == "delete") {
+        pushed = plan.push(dub::PartitionOp::remove(number));
+    } else if (act == "move") {
+        auto value = dub::parse_partition_size(args[1], sector);
+        if (!value.ok() || value.value() == 0) {
+            note("deckcast-dub-cli: move needs a first sector, for example 64M or 131072s");
+            return 1;
+        }
+        pushed = plan.push(dub::PartitionOp::move(number, value.value(), entry->sectors));
+        warning = " Dub copies the data of the partition to its new place.";
+    } else if (act == "resize" || act == "grow" || act == "shrink") {
+        auto size = new_partition_size(ed, *disk, *entry, act, args.size() > 1 ? args[1] : std::string());
+        if (!size.ok()) {
+            return fail_with(size.error());
+        }
+        const auto& [sectors, limits] = size.value();
+        pushed = plan.push(dub::PartitionOp::move(number, entry->first, sectors, limits.has_value()));
+        warning =
+            limits ? " Dub also makes the " + limits->file_system +
+                         " file system larger or smaller. Make a copy of the data first: if the resize stops "
+                         "(a power cut, a removed drive), the file system can be damaged."
+                   : " The file system in it does not change (Dub can resize only FAT, exFAT, NTFS, ext2, ext3, ext4, "
+                     "HFS+, XFS and Linux swap).";
+    } else if (act == "copy") {
+        dc::u64 first = 0;
+        if (args.size() > 1) {
+            auto value = dub::parse_partition_size(args[1], sector);
+            if (!value.ok() || value.value() == 0) {
+                note("deckcast-dub-cli: copy needs a first sector, for example 64M or 131072s");
+                return 1;
+            }
+            first = value.value();
+        }
+        pushed = plan.push(dub::PartitionOp::copy(number, first));
+        warning = " Dub copies the data of the partition to the new partition.";
+    } else if (act == "erase") {
+        auto mode = dub::parse_erase_mode(args.size() > 1 ? args[1] : "quick");
+        if (!mode.ok()) {
+            return fail_with(mode.error());
+        }
+        pushed = plan.push(dub::PartitionOp::erase(whole_drive ? 0 : number, mode.value()));
+        warning = mode.value() == dub::EraseMode::signatures
+                      ? " The data in the middle stays, and tools can find files in it."
+                      : " The data cannot be recovered. On flash memory, the controller can keep old copies of "
+                        "sectors.";
+    } else if (act == "name" || act == "boot") {
+        auto fields = *entry;
+        if (act == "name") {
+            fields.name = args[1];
+        } else if (args[1] == "on" || args[1] == "off") {
+            fields.bootable = args[1] == "on";
+        } else {
+            note("deckcast-dub-cli: boot takes on or off");
+            return 1;
+        }
+        pushed = plan.push(dub::PartitionOp::change(number, fields));
+    } else {
+        auto kind = dc::fs::parse_volume_kind(args[1]);
+        if (!kind.ok()) {
+            return fail_with(kind.error());
+        }
+        dc::fs::FormatOptions options;
+        options.kind = kind.value();
+        options.label = o.partition_label;
+        pushed = plan.push(dub::PartitionOp::format_as(number, options));
+        warning = " All data on the partition is removed.";
+    }
+    if (!pushed.ok()) {
+        return fail_with(pushed.error());
+    }
+    const std::string question = "Dub does this on " + o.partition_target + ": " + plan.operations().front().text +
+                                 "." + warning +
+                                 (plan.preview() ? " The new table:\n" + dub::partition_layout_text(*plan.preview())
+                                                 : std::string(" The drive then has no partition table."));
+    if (!(act == "new" && !o.partition_create.empty()) && !confirm_partition_change(o, question)) {
+        return 1;
+    }
+    std::function<void(f64)> progress;
+    if (!o.quiet && (act == "format" || act == "move" || act == "copy" || act == "erase" || act == "resize" ||
+                     act == "grow" || act == "shrink")) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rWorking: %3.0f%%", p * 100.0); };
+    }
+    auto applied = plan.apply(ed, progress);
+    if (progress) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!applied.ok()) {
+        return fail_with(applied.error());
+    }
+    if (plan.preview()) {
+        std::printf("%s", dub::partition_layout_text(*plan.preview()).c_str());
+    } else {
+        std::printf("The drive is erased. It has no partition table.\n");
+    }
+    return 0;
+}
+
+/// Runs the wipe command: opens the drive or the image for writes, plans the erase with the image browser (files and
+/// folders, the deleted files of a scan, or the free space), asks (unless --yes), and writes the plan.
+int run_wipe(const dub::cli::Options& o) {
+    const auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return 1;
+    };
+    auto mode = dub::parse_erase_mode(o.wipe_mode);
+    if (!mode.ok()) {
+        return fail_with(mode.error());
+    }
+    auto editor = dub::PartitionEditor::open_target(o.wipe_target, dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& drive = editor.value().drive();
+    dub::BrowseOptions options;
+    options.partition = o.browse.partition;
+    auto browser = dub::open_disk_browser(
+        std::make_unique<dc::fs::RawDriveSource>(std::make_unique<dc::fs::BorrowedDrive>(drive)), options);
+    if (!browser.ok()) {
+        return fail_with(browser.error());
+    }
+    auto& b = *browser.value();
+    dc::Result<dc::fs::ErasePlan> plan = dc::fs::ErasePlan{};
+    std::string what;
+    if (o.wipe_deleted) {
+        dub::RecoverScan scan;
+        scan.sessions = false;
+        auto found = b.find_recoverable(scan);
+        if (!found.ok()) {
+            return fail_with(found.error());
+        }
+        std::vector<dc::usize> all(found.value().entries.size());
+        for (dc::usize i = 0; i < all.size(); ++i) {
+            all[i] = i;
+        }
+        plan = b.plan_recovered_erase(all);
+        what = "the deleted files and folders that the scan found (" + std::to_string(all.size()) + ")";
+    } else if (o.wipe_free_space) {
+        plan = b.plan_free_space_erase();
+        what = "the free space";
+    } else {
+        plan = b.plan_erase(o.wipe_paths);
+        what =
+            std::to_string(o.wipe_paths.size()) + (o.wipe_paths.size() == 1 ? " file or folder" : " files and folders");
+    }
+    if (!plan.ok()) {
+        return fail_with(plan.error());
+    }
+    dc::u64 bytes = 0;
+    for (const auto& r : plan.value().data) {
+        bytes += r.length;
+    }
+    const bool ntfs = b.info().file_system == dub::BrowseFileSystem::ntfs;
+    const std::string question =
+        "Dub writes over " + what + " (" + dub::format_size(bytes) + ") on " + o.wipe_target + " with " +
+        dub::to_string(mode.value()) +
+        (o.wipe_paths.empty() ? std::string(".")
+         : ntfs               ? std::string(". NTFS keeps the files and folders, with the new data.")
+                              : std::string(", then deletes the files and folders and their names.")) +
+        " The data cannot be recovered. On flash memory, the controller can keep old copies of sectors.";
+    if (!confirm_partition_change(o, question)) {
+        return 1;
+    }
+    browser.value().reset();
+    std::function<void(f64)> progress;
+    if (!o.quiet) {
+        progress = [](f64 p) { std::fprintf(stderr, "\rWorking: %3.0f%%", p * 100.0); };
+    }
+    auto report = dub::write_erase_plan(drive, plan.value(), mode.value(), progress);
+    if (progress) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        return fail_with(report.error());
+    }
+    const auto& r = report.value();
+    /// Gives a count with its noun, for example "1 file" or "3 files".
+    const auto count = [](dc::u64 n, const char* noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); };
+    std::printf("Wrote over %s: %s and %s%s.\n", dub::format_size(r.overwritten).c_str(),
+                count(r.files, "file").c_str(), count(r.folders, "folder").c_str(), r.removed ? ", now deleted" : "");
+    for (const auto& k : r.kept) {
+        std::printf("Not erased: %s\n", k.c_str());
+    }
+    return 0;
+}
+
+/// Gives the file that keeps the restore data of the mount block between "forensic-mode on" and "off".
+std::filesystem::path forensic_state_file() {
+    return dub::config_dir() / "forensic-mode.txt";
+}
+
+/// Reads the restore data of the state file, or empty text when there is no file.
+std::string read_forensic_state() {
+    std::ifstream in(forensic_state_file(), std::ios::binary);
+    std::string data;
+    std::getline(in, data);
+    return data;
+}
+
+/// Runs the forensic-mode command. on: starts the mount block and keeps its restore data in the state file (macOS:
+/// holds the block until Enter). off: puts back the settings from the state file, then removes it. status: tells
+/// if the state file has restore data.
+int run_forensic_mode(const dub::cli::Options& o) {
+    const auto file = forensic_state_file();
+    const std::string saved = read_forensic_state();
+    if (o.forensic_action == "status") {
+        if (!dc::fs::can_block_mounts()) {
+            std::printf("This system cannot stop the mounts of drives\n");
+        } else if (saved.empty()) {
+            std::printf("Forensic mode is off\n");
+        } else {
+            std::printf("Forensic mode is on (%s)\n", saved.c_str());
+        }
+        return 0;
+    }
+    std::error_code ec;
+    if (o.forensic_action == "off") {
+        if (saved.empty()) {
+            note("Forensic mode is off");
+            return 0;
+        }
+        if (auto restored = dc::fs::restore_mount_block(saved); !restored.ok()) {
+            note("deckcast-dub-cli: " + restored.error().message);
+            return 1;
+        }
+        std::filesystem::remove(file, ec);
+        note(
+            "Forensic mode is off. The system mounts new drives again. On Windows, put a disk that stays offline "
+            "online in Disk Management");
+        return 0;
+    }
+    if (!saved.empty()) {
+        note("Forensic mode is already on");
+        return 0;
+    }
+    auto block = dc::fs::start_mount_block();
+    if (!block.ok()) {
+        note("deckcast-dub-cli: " + block.error().message);
+        return 1;
+    }
+    const std::string restore = block.value()->restore_data();
+    const char* method = dc::fs::mount_block_method_name(block.value()->method());
+    if (restore.empty()) {
+        // macOS: the block lives only while this process runs.
+        note(std::string("Forensic mode is on (") + method +
+             "). The system does not mount external drives that you connect now. Press Enter to stop");
+        (void)std::getchar();
+        (void)block.value()->stop();
+        note("Forensic mode is off");
+        return 0;
+    }
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << restore << '\n';
+    if (!out) {
+        note("deckcast-dub-cli: Cannot write " + dc::path_to_utf8(file) +
+             ". Turn the mode off with this restore data: " + restore);
+    }
+    note(std::string("Forensic mode is on (") + method +
+         "). The system does not mount drives that you connect now. Drives that are mounted now stay mounted. Turn "
+         "it off with: deckcast-dub-cli forensic-mode off");
+    return 0;
+}
+
+/// Runs the volume command: finds the volume with the image browser (the partition of --partition), closes the
+/// browser, asks before a delete (unless --yes), and applies the change (deckcast/dub/volume_change.hpp).
+int run_volume(const dub::cli::Options& o) {
+    const auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return 1;
+    };
+    dc::u64 offset = 0;
+    dc::u64 bytes = 0;
+    bool needs_check = false;
+    {
+        // The drive is open for reads only here, so that its volumes stay mounted and chkdsk can lock them.
+        auto reader = dub::PartitionEditor::open_target(o.volume_target, dc::fs::DriveAccess::read_only);
+        if (!reader.ok()) {
+            return fail_with(reader.error());
+        }
+        dub::BrowseOptions options;
+        options.partition = o.browse.partition;
+        auto browser = dub::open_disk_browser(
+            std::make_unique<dc::fs::RawDriveSource>(std::make_unique<dc::fs::BorrowedDrive>(reader.value().drive())),
+            options);
+        if (!browser.ok()) {
+            return fail_with(browser.error());
+        }
+        if (!browser.value()->can_write()) {
+            note(
+                "deckcast-dub-cli: Dub changes files only on FAT, exFAT and NTFS of a USB drive, a memory card or a "
+                "raw disk image");
+            return 1;
+        }
+        offset = browser.value()->volume_offset();
+        bytes = browser.value()->volume_bytes();
+        auto needs = dc::fs::volume_needs_check(reader.value().drive(), offset, bytes);
+        needs_check = needs.ok() && needs.value();
+    }  // The drive closes before chkdsk and the writes.
+    if (needs_check) {
+        if (!o.volume_chkdsk) {
+            note(
+                "deckcast-dub-cli: Windows did not close this NTFS volume cleanly. Run the command again with "
+                "--chkdsk (Windows, as an administrator) to repair it with chkdsk first");
+            return 1;
+        }
+        auto checked = dc::fs::check_removable_volume(o.volume_target, offset);
+        if (!checked.ok()) {
+            return fail_with(checked.error());
+        }
+        if (!o.quiet) {
+            std::printf("%s", checked.value().output.c_str());
+        }
+        if (!checked.value().repaired()) {
+            note("deckcast-dub-cli: chkdsk could not repair " + checked.value().volume + " (exit code " +
+                 std::to_string(checked.value().exit_code) + ")");
+            return 1;
+        }
+    }
+    auto editor = dub::PartitionEditor::open_target(o.volume_target, dc::fs::DriveAccess::read_write);
+    if (!editor.ok()) {
+        return fail_with(editor.error());
+    }
+    auto& drive = editor.value().drive();
+    const auto& act = o.volume_action;
+    dub::VolumeChange change;
+    if (act == "add") {
+        std::vector<std::filesystem::path> sources;
+        for (const auto& a : o.volume_args) {
+            sources.push_back(dc::path_from_utf8(a));
+        }
+        change = dub::volume_add(std::move(sources), o.volume_to, o.volume_replace);
+        if (!o.quiet) {
+            change.progress = [](f64 p) { std::fprintf(stderr, "\rCopying: %3.0f%%", p * 100.0); };
+        }
+    } else if (act == "mkdir") {
+        change.kind = dub::VolumeChangeKind::make_folder;
+        change.paths = o.volume_args;
+    } else if (act == "rename") {
+        change.kind = dub::VolumeChangeKind::rename;
+        change.paths = {o.volume_args[0]};
+        change.new_name = o.volume_args[1];
+    } else {
+        change.kind = dub::VolumeChangeKind::remove;
+        change.paths = o.volume_args;
+        const dc::usize n = o.volume_args.size();
+        const std::string question =
+            "Dub deletes " + std::to_string(n) + (n == 1 ? " file or folder" : " files and folders") + " on " +
+            o.volume_target +
+            ", with all files in the folders. The data stays in the free space until other files use it ('wipe' "
+            "writes over it).";
+        if (!confirm_partition_change(o, question)) {
+            return 1;
+        }
+    }
+    auto report = dub::apply_volume_change(drive, offset, bytes, change);
+    if (change.progress) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        return fail_with(report.error());
+    }
+    const auto& r = report.value();
+    /// Gives a count with its noun, for example "1 file" or "3 files".
+    const auto count = [](dc::u64 n, const char* noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); };
+    if (act == "add") {
+        std::printf("Added %s and %s (%s).\n", count(r.files, "file").c_str(), count(r.folders, "folder").c_str(),
+                    dub::format_size(r.bytes).c_str());
+    } else if (act == "mkdir") {
+        std::printf("Made %s.\n", count(r.folders, "folder").c_str());
+    } else if (act == "rename") {
+        std::printf("Renamed %s to %s.\n", o.volume_args[0].c_str(), o.volume_args[1].c_str());
+    } else {
+        std::printf("Deleted %s.\n",
+                    (std::to_string(r.files) + (r.files == 1 ? " file or folder" : " files and folders")).c_str());
+    }
+    std::printf("%s free on the %s volume.\n", dub::format_size(r.free_bytes).c_str(), r.file_system.c_str());
+    return 0;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2469,6 +3043,10 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic: return run_forensic(options.value());
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::floppy: return run_floppy(options.value());
+        case dub::cli::Command::partition: return run_partition(options.value());
+        case dub::cli::Command::wipe: return run_wipe(options.value());
+        case dub::cli::Command::volume: return run_volume(options.value());
+        case dub::cli::Command::forensic_mode: return run_forensic_mode(options.value());
         case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());

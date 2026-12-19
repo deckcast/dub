@@ -105,6 +105,7 @@ struct BrowseInfo {
     bool has_iso{false};                                      ///< The volume has ISO 9660.
     bool has_hfs{false};                                      ///< The volume has HFS or HFS+.
     bool disc{false};                         ///< The file system is on a disc in a drive, not in an image file.
+    bool removable{false};                    ///< The file system is on a USB drive or a memory card.
     std::string partition_scheme;             ///< "MBR", "GPT" or "Apple partition map" on a hard disk, else empty.
     int partition{0};                         ///< The open partition (BrowsePartition::number), or 0 for none.
     std::vector<BrowsePartition> partitions;  ///< The partitions of a hard disk image, in the order of the table.
@@ -231,6 +232,26 @@ public:
     /// Reads bytes of a recovered file (an index into the entries of the last find_recoverable()) from a byte offset.
     [[nodiscard]] Result<usize> read_recovered(usize index, u64 offset, std::span<u8> out);
 
+    /// Tells if a secure erase (deckcast/dub/file_erase.hpp) can write the open volume: FAT, exFAT or NTFS on a whole
+    /// disk (a USB drive or a memory card) or in a plain disk image file (.img, .dd).
+    [[nodiscard]] bool can_erase() const noexcept;
+    /// Gives the byte offset of the open volume on its disk: the start of its partition, or 0.
+    [[nodiscard]] u64 volume_offset() const noexcept;
+    /// Gives the size of the open volume in bytes: the size of its partition, or the size of the disk.
+    [[nodiscard]] u64 volume_bytes() const noexcept;
+    /// Tells if the volume writer (deckcast/dub/volume_change.hpp) can change the files of the open volume. The
+    /// conditions are the same as for can_erase().
+    [[nodiscard]] bool can_write() const noexcept { return can_erase(); }
+    /// Plans the secure erase of files and folders of the open volume (dc::fs::Volume::erase_plan()), at byte offsets
+    /// of the whole disk. It fails with unsupported when can_erase() is false.
+    [[nodiscard]] Result<fs::ErasePlan> plan_erase(const std::vector<std::string>& paths);
+    /// Plans to write over the data of deleted and lost files of the last find_recoverable() (indexes into its
+    /// entries), at byte offsets of the whole disk. Only the clusters that are free now are in the plan; a file whose
+    /// clusters other files use again, or whose data is in its record, is in ErasePlan::kept.
+    [[nodiscard]] Result<fs::ErasePlan> plan_recovered_erase(const std::vector<usize>& indexes);
+    /// Plans to write over all free clusters of the open volume, at byte offsets of the whole disk.
+    [[nodiscard]] Result<fs::ErasePlan> plan_free_space_erase();
+
 private:
     /// Lets open_image_browser() fill the browser.
     friend Result<std::unique_ptr<ImageBrowser>> open_image_browser(const std::filesystem::path& image,
@@ -242,6 +263,9 @@ private:
     /// Lets open_drive_browser() fill the browser.
     friend Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                                     const BrowseOptions& options);
+    /// Lets open_disk_browser() fill the browser.
+    friend Result<std::unique_ptr<ImageBrowser>> open_disk_browser(std::unique_ptr<fs::BlockSource> disk,
+                                                                   const BrowseOptions& options);
     /// Makes an empty browser; the open functions fill it.
     ImageBrowser();
 
@@ -309,6 +333,7 @@ private:
     std::vector<u64> session_starts_;             // The first data sector of each session, from the TOC, for the scans.
     std::vector<fs::RecoveredFile> recovered_;    // The items of the last find_recoverable().
     fs::BlockSource* recovered_source_{nullptr};  // The source that the extents of recovered_ use.
+    bool plain_disk_{false};  // source_ has the bytes of a whole disk or of a plain disk image file, from byte 0.
 };
 
 /// Opens the file system of a disc image. It fails with not_found when the image has no data track, and with
@@ -328,6 +353,15 @@ private:
 /// a session other than the last when the drive gives no full TOC.
 [[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Drive> drive,
                                                                        const BrowseOptions& options = {});
+
+/// Opens the file system of a whole disk, for example a USB drive or a memory card through fs::RawDriveSource. It
+/// reads the partition table (MBR, GPT or Apple) and opens the partition of the options, or the first partition with
+/// a file system that the browser reads. A disk with no table is one volume ("superfloppy"). The browser keeps the
+/// disk and sets BrowseInfo::removable. It fails with invalid_argument for an empty disk, with not_found for a
+/// partition that the table does not have, and with unsupported when no partition has a file system that the
+/// browser reads.
+[[nodiscard]] Result<std::unique_ptr<ImageBrowser>> open_disk_browser(std::unique_ptr<fs::BlockSource> disk,
+                                                                      const BrowseOptions& options = {});
 
 /// Gives a name of an image that is safe as one part of a path on this system: "." and ".." and an empty name become
 /// "_", and the characters "/", "\\", ":", "*", "?", "\"", "<", ">", "|" and the control characters become "_". An

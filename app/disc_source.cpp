@@ -10,6 +10,9 @@
 #include <deckcast/dub/cover_art.hpp>
 #include <deckcast/dub/demo_disc.hpp>
 #include <deckcast/dub/version.hpp>
+#include <deckcast/fs/fat32.hpp>
+#include <deckcast/fs/mount_block.hpp>
+#include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/net/musicbrainz.hpp>
 #include <deckcast/ui/image.hpp>
@@ -25,6 +28,7 @@
 #include <iterator>
 #include <mutex>
 #include <span>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -343,12 +347,33 @@ public:
     /// Lists the removable drives of the system.
     std::vector<fs::RemovableDrive> usb_drives() override { return fs::list_removable_drives(); }
 
-    /// Opens the drives and writes the image.
-    Result<UsbWriteResult> write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
-                                     const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
-                                     const std::atomic<bool>* cancel) override {
-        return write_usb_devices(image, devices, settings, progress, cancel);
+    /// Stops the mount block, so that the settings of the system come back when Dub closes.
+    ~DriveSource() override {
+        if (block_) {
+            (void)block_->stop();
+        }
     }
+
+    /// Makes a source with no mount block.
+    DriveSource() = default;
+    DriveSource(const DriveSource&) = delete;
+    DriveSource& operator=(const DriveSource&) = delete;
+    DriveSource(DriveSource&&) = delete;
+    DriveSource& operator=(DriveSource&&) = delete;
+
+    /// Gives the restore data of the mount block.
+    std::string mount_block_restore_data() const override {
+        const std::lock_guard lock(block_mutex_);
+        return block_ ? block_->restore_data() : std::string{};
+    }
+
+    /// Calls dc::fs::restore_mount_block().
+    Result<void> restore_mount_block(const std::string& restore_data) override {
+        return fs::restore_mount_block(restore_data);
+    }
+
+    /// Tells if the system has chkdsk.
+    bool can_check_usb_volumes() override { return fs::can_check_removable_volumes(); }
 
     /// Opens the drive and reads it into the image.
     Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
@@ -356,6 +381,53 @@ public:
                                       const std::atomic<bool>* cancel) override {
         return read_drive_device(device, image, format, verify, progress, cancel);
     }
+
+protected:
+    /// Opens the drive with dc::fs::open_removable_drive().
+    Result<std::unique_ptr<fs::RawDrive>> do_open_usb(const std::string& device, fs::DriveAccess access) override {
+        return fs::open_removable_drive(device, access);
+    }
+
+    /// Runs chkdsk with dc::fs::check_removable_volume().
+    Result<fs::VolumeCheckReport> do_check_usb_volume(const std::string& device, u64 offset) override {
+        return fs::check_removable_volume(device, offset);
+    }
+
+    /// Opens the drives and writes the image.
+    Result<UsbWriteResult> do_write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
+                                        const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
+                                        const std::atomic<bool>* cancel) override {
+        return write_usb_devices(image, devices, settings, progress, cancel);
+    }
+
+    /// Starts the mount block of the system, or stops it.
+    Result<void> block_mounts(bool on) override {
+        const std::lock_guard lock(block_mutex_);
+        if (on) {
+            if (block_) {
+                return {};
+            }
+            auto started = fs::start_mount_block();
+            if (!started.ok()) {
+                return started.error();
+            }
+            block_ = std::move(started).value();
+            return {};
+        }
+        if (!block_) {
+            return {};
+        }
+        auto stopped = block_->stop();
+        if (!stopped.ok()) {
+            return stopped;
+        }
+        block_.reset();
+        return {};
+    }
+
+private:
+    mutable std::mutex block_mutex_;         ///< Guards block_.
+    std::unique_ptr<fs::MountBlock> block_;  ///< The active mount block of forensic mode.
 };
 
 /// Reads the sectors of the audio in memory: the demo "disc" after a demo write. Sectors after the
@@ -919,38 +991,127 @@ public:
     }
 
     /// Writes the image to the demo drives in memory. The drives are made at the first write and keep their data.
-    Result<UsbWriteResult> write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
-                                     const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
-                                     const std::atomic<bool>* cancel) override {
+    Result<UsbWriteResult> do_write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
+                                        const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
+                                        const std::atomic<bool>* cancel) override {
         std::vector<UsbTarget> targets;
         for (const auto& device : devices) {
-            const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
-            if (index == kDemoUsbSizes.size()) {
-                return fail(ErrorCode::not_found, "There is no demo drive " + device);
+            auto drive = demo_drive(device, false);
+            if (!drive.ok()) {
+                return drive.error();
             }
-            if (!usb_[index]) {
-                usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
-            }
-            targets.push_back({device, usb_[index].get()});
+            targets.push_back({device, drive.value()});
         }
         return write_usb_image(image, targets, settings, progress, cancel);
+    }
+
+    /// Opens a demo drive. A drive that was never written gets an MBR and a FAT32 volume with one file first, so that
+    /// the demo shows a drive as it comes from a shop. The access has no effect on a drive in memory.
+    Result<std::unique_ptr<fs::RawDrive>> do_open_usb(const std::string& device, fs::DriveAccess /*access*/) override {
+        auto drive = demo_drive(device, true);
+        if (!drive.ok()) {
+            return drive.error();
+        }
+        return std::unique_ptr<fs::RawDrive>(std::make_unique<fs::BorrowedDrive>(*drive.value()));
+    }
+
+    /// Gives "demo" while the demo mount block is on, so that a test sees the restore data in the settings.
+    std::string mount_block_restore_data() const override { return demo_block_ ? "demo" : ""; }
+
+    /// Accepts the demo restore data and empty data.
+    Result<void> restore_mount_block(const std::string& restore_data) override {
+        if (!restore_data.empty() && restore_data != "demo") {
+            return fail(ErrorCode::invalid_argument, "Unknown mount block restore data: " + restore_data);
+        }
+        return {};
+    }
+
+    /// Records the demo mount block: the demo has no system settings to change.
+    Result<void> block_mounts(bool on) override {
+        demo_block_ = on;
+        return {};
+    }
+
+    /// Tells that the demo has a check, so that the window can show it on any system.
+    bool can_check_usb_volumes() override { return true; }
+
+    /// Gives a clean result: a demo volume is never left dirty by a system.
+    Result<fs::VolumeCheckReport> do_check_usb_volume(const std::string& device, u64 offset) override {
+        auto drive = demo_drive(device, false);
+        if (!drive.ok()) {
+            return drive.error();
+        }
+        fs::VolumeCheckReport report;
+        report.volume = device + " at byte " + std::to_string(offset);
+        report.output = "The demo volume has no problems.\n";
+        return report;
     }
 
     /// Reads a demo drive in memory into the image. A drive that was never written is zeros.
     Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
                                       DriveImageFormat format, bool verify, const std::function<void(f64)>& progress,
                                       const std::atomic<bool>* cancel) override {
+        auto drive = demo_drive(device, false);
+        if (!drive.ok()) {
+            return drive.error();
+        }
+        return read_drive_image(*drive.value(), image, format, verify, progress, cancel);
+    }
+
+private:
+    /// Gives a demo drive by its device name. A drive that does not exist yet is made: zeros, or with the format of
+    /// format_demo_drive() when formatted is true. It fails with not_found for another name.
+    Result<fs::MemoryDrive*> demo_drive(const std::string& device, bool formatted) {
         const usize index = device == "demo-usb-1" ? 0 : device == "demo-usb-2" ? 1 : kDemoUsbSizes.size();
         if (index == kDemoUsbSizes.size()) {
             return fail(ErrorCode::not_found, "There is no demo drive " + device);
         }
         if (!usb_[index]) {
             usb_[index] = std::make_unique<fs::MemoryDrive>(kDemoUsbSizes[index]);
+            if (formatted) {
+                if (auto made = format_demo_drive(*usb_[index]); !made.ok()) {
+                    return made.error();
+                }
+            }
         }
-        return read_drive_image(*usb_[index], image, format, verify, progress, cancel);
+        return usb_[index].get();
     }
 
-private:
+    /// Puts an MBR with one FAT32 partition from sector 2048 on a demo drive, with the file README.TXT. A drive that
+    /// is too small for FAT32 (the 8 MiB demo card) stays empty, as a card with no format.
+    static Result<void> format_demo_drive(fs::RawDrive& drive) {
+        constexpr u32 first = 2048;
+        const u64 bytes = drive.size() - u64{first} * drive.sector_size();
+        if (!fs::plan_fat32(bytes, drive.sector_size()).ok()) {
+            return {};
+        }
+        const std::array<fs::MbrPartition, 1> parts{
+            fs::MbrPartition{0x0C, false, first, static_cast<u32>(bytes / drive.sector_size())}};
+        auto mbr = fs::make_mbr(parts, fs::no_bios_boot_code(), 0x44434153);
+        if (!mbr.ok()) {
+            return mbr.error();
+        }
+        if (auto written = drive.write(0, mbr.value()); !written.ok()) {
+            return written;
+        }
+        static constexpr std::string_view kReadme = "This is the demo USB drive of DeckCast Dub.\r\n";
+        fs::FatNode readme;
+        readme.path = "README.TXT";
+        readme.size = kReadme.size();
+        readme.read = [](u64 offset, std::span<u8> out) -> Result<void> {
+            std::copy_n(kReadme.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+            return {};
+        };
+        fs::Fat32Options options;
+        options.label = "DEMO STICK";
+        options.hidden_sectors = first;
+        auto volume = fs::write_fat32(drive, u64{first} * drive.sector_size(), bytes, {readme}, options);
+        if (!volume.ok()) {
+            return volume.error();
+        }
+        return {};
+    }
+
     /// The sizes of the demo USB drives.
     static constexpr std::array<u64, 2> kDemoUsbSizes{u64{64} << 20, u64{8} << 20};
 
@@ -1044,10 +1205,59 @@ private:
     bool dvd_{false};              ///< The demo drive has the demo DVD-ROM in place of the audio CD.
     std::vector<s32> unreadable_;  ///< The sectors of the demo DVD-ROM that fail.
     std::optional<CoverArt> cover_;
-    std::mutex cover_mutex_;  ///< Guards cover_, which two threads can make.
+    std::mutex cover_mutex_;               ///< Guards cover_, which two threads can make.
+    std::atomic<bool> demo_block_{false};  ///< The demo mount block is on.
 };
 
 }  // namespace
+
+/// Refuses read_write in forensic mode, then calls do_open_usb().
+Result<std::unique_ptr<fs::RawDrive>> DiscSource::open_usb(const std::string& device, fs::DriveAccess access) {
+    if (access == fs::DriveAccess::read_write && forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));
+    }
+    return do_open_usb(device, access);
+}
+
+/// Refuses the check in forensic mode (chkdsk /f writes its repairs), then calls do_check_usb_volume().
+Result<fs::VolumeCheckReport> DiscSource::check_usb_volume(const std::string& device, u64 offset) {
+    if (forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));
+    }
+    return do_check_usb_volume(device, offset);
+}
+
+/// Refuses the write in forensic mode, then calls do_write_usb().
+Result<UsbWriteResult> DiscSource::write_usb(const std::filesystem::path& image,
+                                             const std::vector<std::string>& devices, const UsbWriteSettings& settings,
+                                             const std::function<void(f64)>& progress,
+                                             const std::atomic<bool>* cancel) {
+    if (forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));
+    }
+    return do_write_usb(image, devices, settings, progress, cancel);
+}
+
+/// Locks the writes before the mount block starts, and unlocks them after it stops, so that no write can come
+/// between the two.
+Result<void> DiscSource::set_forensic_mode(bool on) {
+    if (on) {
+        forensic_ = true;
+        return block_mounts(true);
+    }
+    auto stopped = block_mounts(false);
+    forensic_ = false;
+    return stopped;
+}
+
+/// Opens the drive for reads only and gives its sectors to open_disk_browser().
+Result<std::unique_ptr<ImageBrowser>> DiscSource::browse_usb(const std::string& device, const BrowseOptions& options) {
+    auto opened = open_usb(device, fs::DriveAccess::read_only);
+    if (!opened.ok()) {
+        return opened.error();
+    }
+    return open_disk_browser(std::make_unique<fs::RawDriveSource>(std::move(opened).value()), options);
+}
 
 /// Draws rings of the suite colours on a dark ground, then reads the PNG file back as bytes.
 Result<CoverArt> demo_cover() {

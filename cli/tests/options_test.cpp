@@ -722,6 +722,21 @@ TEST(Options, Menus) {
     EXPECT_FALSE(parse_options({"menus", "add"}).ok());
 }
 
+/// Checks the forensic-mode command: the default action, on, off and a bad action.
+TEST(Options, ForensicMode) {
+    auto o = parse_options({"forensic-mode"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::forensic_mode);
+    EXPECT_EQ(o.value().forensic_action, "status");
+    o = parse_options({"forensic-mode", "on"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().forensic_action, "on");
+    o = parse_options({"forensic-mode", "off"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().forensic_action, "off");
+    EXPECT_FALSE(parse_options({"forensic-mode", "hold"}).ok());
+}
+
 /// Reads the forensic and forensic-verify commands and their options, and refuses bad values.
 TEST(Options, ForensicImages) {
     auto o = parse_options({"forensic", "disc.cue", "case/disc.Ex01", "--compression", "best", "--segment", "650",
@@ -866,6 +881,116 @@ TEST(Options, ParsesFloppyBatch) {
     EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "b.img"}).ok());
     EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--first", "x"}).ok());
     EXPECT_FALSE(parse_options({"floppy", "batch", "a.img", "--count", "123456"}).ok());
+}
+
+/// Reads the volume command: the action, the target, the arguments, --to, --replace, --partition and --yes.
+TEST(Options, ParsesVolume) {
+    auto r = parse_options(
+        {"volume", "add", "/dev/sdb", "song.flac", "Album", "--to", "/Music", "--replace", "--partition", "2"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().command, Command::volume);
+    EXPECT_EQ(r.value().volume_action, "add");
+    EXPECT_EQ(r.value().volume_target, "/dev/sdb");
+    EXPECT_EQ(r.value().volume_args, (std::vector<std::string>{"song.flac", "Album"}));
+    EXPECT_EQ(r.value().volume_to, "/Music");
+    EXPECT_TRUE(r.value().volume_replace);
+    EXPECT_EQ(r.value().browse.partition, 2);
+    auto d = parse_options({"volume", "delete", "disk.img", "/a.txt", "--yes", "--chkdsk"});
+    ASSERT_TRUE(d.ok());
+    EXPECT_TRUE(d.value().yes);
+    EXPECT_TRUE(d.value().volume_chkdsk);
+    EXPECT_FALSE(r.value().volume_chkdsk);
+    EXPECT_EQ(d.value().volume_to, "/");
+    EXPECT_TRUE(parse_options({"volume", "rename", "disk.img", "/a.txt", "b.txt"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "rename", "disk.img", "/a.txt"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "mkdir", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "copy", "disk.img", "x"}).ok());
+    EXPECT_FALSE(parse_options({"volume", "add"}).ok());
+}
+
+/// Reads the wipe command: paths, --deleted or --free-space (one of them), the mode, the partition and --yes.
+TEST(Options, ParsesWipe) {
+    auto r =
+        parse_options({"wipe", "/dev/sdb", "/secret.txt", "/Private", "--mode", "3pass", "--partition", "2", "--yes"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().command, Command::wipe);
+    EXPECT_EQ(r.value().wipe_target, "/dev/sdb");
+    EXPECT_EQ(r.value().wipe_paths, (std::vector<std::string>{"/secret.txt", "/Private"}));
+    EXPECT_EQ(r.value().wipe_mode, "3pass");
+    EXPECT_EQ(r.value().browse.partition, 2);
+    EXPECT_TRUE(r.value().yes);
+
+    auto d = parse_options({"wipe", "disk.img", "--deleted"});
+    ASSERT_TRUE(d.ok()) << d.error().message;
+    EXPECT_TRUE(d.value().wipe_deleted);
+    EXPECT_EQ(d.value().wipe_mode, "zeros");
+    EXPECT_TRUE(parse_options({"wipe", "disk.img", "--free-space", "--mode", "random"}).value().wipe_free_space);
+
+    EXPECT_FALSE(parse_options({"wipe"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "/a", "--deleted"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "--deleted", "--free-space"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "/a", "--mode", "quick"}).ok());
+    EXPECT_FALSE(parse_options({"wipe", "disk.img", "/a", "--mode", "fast"}).ok());
+}
+
+/// Reads the actions of the partition command, their arguments and their options.
+TEST(Options, ParsesPartition) {
+    auto r = parse_options({"partition", "report", "/dev/sdb", "--deep", "--json"});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().command, Command::partition);
+    EXPECT_EQ(r.value().partition_action, "report");
+    EXPECT_EQ(r.value().partition_target, "/dev/sdb");
+    EXPECT_TRUE(r.value().partition_deep);
+    EXPECT_TRUE(r.value().partition_json);
+
+    auto n = parse_options({"partition", "new", "disk.img", "gpt", "--create", "64M"});
+    ASSERT_TRUE(n.ok()) << n.error().message;
+    EXPECT_EQ(n.value().partition_args, (std::vector<std::string>{"gpt"}));
+    EXPECT_EQ(n.value().partition_create, "64M");
+
+    auto a = parse_options({"partition", "add", "disk.img", "fat32", "512M", "--logical", "--yes"});
+    ASSERT_TRUE(a.ok()) << a.error().message;
+    EXPECT_EQ(a.value().partition_args, (std::vector<std::string>{"fat32", "512M"}));
+    EXPECT_TRUE(a.value().partition_logical);
+    EXPECT_TRUE(a.value().yes);
+
+    auto f = parse_options({"partition", "format", "disk.img", "2", "exfat", "--label", "STICK"});
+    ASSERT_TRUE(f.ok()) << f.error().message;
+    EXPECT_EQ(f.value().partition_label, "STICK");
+    EXPECT_TRUE(parse_options({"partition", "kinds"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "add", "disk.img", "efi"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "new", "disk.img", "amiga"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "move", "disk.img", "1", "4M"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "name", "disk.img", "1", "music"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "boot", "disk.img", "1", "on"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "move", "disk.img", "1"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "copy", "disk.img", "1"}).ok());
+    EXPECT_TRUE(parse_options({"partition", "erase", "disk.img", "all", "3pass"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "erase", "disk.img"}).ok());
+
+    EXPECT_FALSE(parse_options({"partition"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "wipe", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "show"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "show", "disk.img", "extra"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "add", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "resize", "disk.img", "1"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "format", "disk.img", "1"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--deep"}).ok());
+    auto grow = parse_options({"partition", "grow", "/dev/sdb", "2"});
+    ASSERT_TRUE(grow.ok()) << grow.error().message;
+    EXPECT_EQ(grow.value().partition_action, "grow");
+    EXPECT_EQ(grow.value().partition_args.size(), 1U);
+    auto shrink = parse_options({"partition", "shrink", "disk.img", "1", "8G", "--yes"});
+    ASSERT_TRUE(shrink.ok()) << shrink.error().message;
+    EXPECT_EQ(shrink.value().partition_args.size(), 2U);
+    EXPECT_FALSE(parse_options({"partition", "shrink", "disk.img"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "grow", "disk.img", "1", "2G", "3"}).ok());
+    auto mbr = parse_options({"partition", "mbr", "disk.img", "--json"});
+    ASSERT_TRUE(mbr.ok()) << mbr.error().message;
+    EXPECT_EQ(mbr.value().partition_action, "mbr");
+    EXPECT_TRUE(mbr.value().partition_json);
+    EXPECT_FALSE(parse_options({"partition", "mbr", "disk.img", "1"}).ok());
 }
 
 }  // namespace dc::dub::cli

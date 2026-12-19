@@ -206,6 +206,9 @@ MainWindow::MainWindow(ui::Root& root, Poster post, std::unique_ptr<DiscSource> 
     if (ask_database) {
         show_database_dialog();
     }
+    if (settings_.forensic_mode || !settings_.mount_block_restore.empty()) {
+        set_forensic_mode(settings_.forensic_mode);
+    }
 }
 
 /// Stops the rip, waits for the worker and the database thread, and saves the settings.
@@ -214,6 +217,11 @@ MainWindow::~MainWindow() {
     wait_for_worker();
     wait_for_database();
     wait_for_cover();
+    wait_for_forensic();
+    // Stop the mount block now, so that the next start has no restore data. The setting stays on.
+    if (source_->forensic_mode() && source_->set_forensic_mode(false).ok()) {
+        settings_.mount_block_restore.clear();
+    }
     if (!settings_path_.empty()) {
         save_settings(settings_, settings_path_);
     }
@@ -252,6 +260,14 @@ void MainWindow::build() {
     };
     actions.about = [this] { show_about(); };
     actions.menus = [this] { show_menus_dialog(); };
+    actions.forensic_mode = [this] { set_forensic_mode(!source_->forensic_mode()); };
+    actions.ask_admin = [this] {
+        settings_.ask_admin_at_start = !settings_.ask_admin_at_start;
+        shell_->set_ask_admin(settings_.ask_admin_at_start);
+        if (!settings_path_.empty()) {
+            save_settings(settings_, settings_path_);
+        }
+    };
     actions.quit = [this] {
         if (quit_) {
             quit_();
@@ -264,6 +280,7 @@ void MainWindow::build() {
         }
     };
     shell_ = std::make_unique<Shell>(root_, std::move(actions), settings_.show_start_page);
+    shell_->set_ask_admin(settings_.ask_admin_at_start);
     if (!settings_.show_start_page) {
         const auto last = page_from_key(settings_.last_page);
         shell_->show(last && *last != Page::start ? *last : Page::copy_disc);
@@ -275,6 +292,7 @@ void MainWindow::build() {
     checksum_page_ = std::make_unique<ChecksumPage>(root_, *shell_, post_, settings_);
     explore_files_page_ = std::make_unique<ExploreFilesPage>(root_, *shell_, post_, *source_, settings_);
     forensic_page_ = std::make_unique<ForensicPage>(root_, *shell_, post_);
+    partition_page_ = std::make_unique<PartitionPage>(root_, *shell_, post_, *source_);
     floppy_page_ = std::make_unique<FloppyPage>(root_, *shell_, post_, settings_);
     photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *shell_, post_, settings_);
     photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *shell_, post_, settings_);
@@ -494,6 +512,83 @@ void MainWindow::run_worker(std::function<void()> job) {
     wait_for_worker();
     cancel_ = false;
     worker_ = std::thread(std::move(job));
+}
+
+/// Runs the restore of a crashed run (when the settings have restore data), then the change, on the forensic
+/// thread. A second call while the thread runs does nothing.
+void MainWindow::set_forensic_mode(bool on) {
+    if (forensic_busy_) {
+        return;
+    }
+    wait_for_forensic();
+    forensic_busy_ = true;
+    const std::string old_restore = settings_.mount_block_restore;
+    forensic_thread_ = std::thread([this, on, old_restore] {
+        Result<void> result;
+        if (!old_restore.empty()) {
+            result = source_->restore_mount_block(old_restore);
+        }
+        if (result.ok() || on) {
+            auto changed = source_->set_forensic_mode(on);
+            if (result.ok()) {
+                result = std::move(changed);
+            }
+        }
+        std::string restore = source_->mount_block_restore_data();
+        if (!result.ok() && restore.empty()) {
+            restore = old_restore;  // Keep the old data when its restore failed.
+        }
+        post_([this, on, result, restore] { apply_forensic_result(on, result, restore); });
+    });
+}
+
+/// Shows a warning with what needs the rights, and how to stop the question.
+void MainWindow::show_no_admin(const std::string& error) {
+    show_notice(ui::NoticeKind::warning, "Dub runs without administrator rights",
+                (error.empty() ? std::string() : error + ". ") +
+                    "USB drives, memory cards, partitions and forensic mode need them. Close Dub and start it "
+                    "again, then click Yes. To stop the question, clear Tools › Ask for administrator rights at "
+                    "start.");
+}
+
+/// Joins the forensic thread.
+void MainWindow::wait_for_forensic() {
+    if (forensic_thread_.joinable()) {
+        forensic_thread_.join();
+    }
+}
+
+/// Saves the setting and the restore data, updates the shell and the pages, and tells what changed.
+void MainWindow::apply_forensic_result(bool on, const Result<void>& result, const std::string& restore_data) {
+    forensic_busy_ = false;
+    settings_.forensic_mode = source_->forensic_mode();
+    settings_.mount_block_restore = restore_data;
+    if (!settings_path_.empty()) {
+        save_settings(settings_, settings_path_);
+    }
+    shell_->set_forensic_mode(settings_.forensic_mode);
+    explore_files_page_->refresh_write_actions();
+    partition_page_->refresh_write_actions();
+    if (!on) {
+        if (result.ok()) {
+            show_notice(ui::NoticeKind::info, "Forensic mode is off",
+                        "Dub can write to drives again, and the system mounts new drives again. On Windows, a disk "
+                        "that was connected during forensic mode can stay offline: put it online in Disk Management.");
+        } else {
+            show_notice(ui::NoticeKind::warning, "The mount settings of the system did not come back",
+                        result.error().message + ". Dub tries again at the next start.");
+        }
+        return;
+    }
+    if (result.ok()) {
+        show_notice(ui::NoticeKind::success, "Forensic mode is on",
+                    "Dub does not write to drives, and the system does not mount drives that you connect now. "
+                    "Drives that are mounted now stay mounted: remove them and connect them again.");
+    } else {
+        show_notice(ui::NoticeKind::warning, "Forensic mode is on, but the system can still mount drives",
+                    "Dub does not write to drives. The mount block did not start: " + result.error().message +
+                        ". On Windows, start Dub as administrator.");
+    }
 }
 
 /// Joins the worker thread.

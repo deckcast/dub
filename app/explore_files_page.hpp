@@ -23,9 +23,11 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/volume_change.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -36,6 +38,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,6 +56,9 @@ namespace dc::dub::app {
 /// The widgets and the logic of the Explore › Files page.
 class ExploreFilesPage : public PageBase, public BackgroundWorker {
 public:
+    /// Enables the write actions again after a change of forensic mode.
+    void refresh_write_actions() { set_state(state_); }
+
     /// What the page does now.
     enum class State {
         empty,       ///< No image is open.
@@ -61,6 +67,13 @@ public:
         extracting,  ///< The worker extracts files.
         scanning,    ///< The worker searches for deleted, lost and earlier-session files.
         previewing,  ///< The worker reads a file for the preview.
+        erasing,     ///< The worker writes over files or free space (secure erase).
+        changing,    ///< The worker adds, renames or deletes files of the volume.
+    };
+    /// What a secure erase writes over.
+    enum class EraseTarget {
+        selected,    ///< The selected files and folders, or the selected deleted files after a scan.
+        free_space,  ///< All free clusters of the volume.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
@@ -80,11 +93,12 @@ public:
     void open_partition(int number);
     /// Opens the image of the image field again with the password.
     void unlock(const std::string& password);
-    /// Opens the disc in a drive on the worker thread, then shows its root folder.
+    /// Opens the disc in a drive (CD, DVD or BD), or a USB drive or memory card of DiscSource::usb_drives(), on the
+    /// worker thread, then shows its root folder.
     void open_disc(const std::string& drive);
-    /// Lists the drives of the source again.
+    /// Lists the drives of the source again: the CD, DVD and BD drives, then the USB drives and memory cards.
     void refresh_drives();
-    /// Gives the drive of the drive list, or an empty text when the list has no drive.
+    /// Gives the device of the drive list, or an empty text when the list has no drive.
     [[nodiscard]] std::string selected_drive() const;
     /// Shows a folder of the open image, for example "/PHOTOS".
     void open_folder(const std::string& path);
@@ -131,7 +145,42 @@ public:
     [[nodiscard]] bool can_save_samples() const noexcept;
     /// Selects the audio API of the preview. The tests use audio::Backend::null.
     void set_audio_backend(audio::Backend backend) noexcept { audio_backend_ = backend; }
-    /// Asks the extract or the scan to stop.
+    /// Tells if a secure erase can write the open volume: FAT, exFAT or NTFS on a USB drive, a memory card or a plain
+    /// disk image file (ImageBrowser::can_erase()), not inside another image.
+    [[nodiscard]] bool can_secure_erase() const;
+    /// Gives the items of the Secure erase menu: the selection, then the free space, each with the secure modes.
+    [[nodiscard]] std::vector<ui::MenuItem> secure_erase_menu_items();
+    /// Tells what the erase writes over and that it cannot be undone, then starts it after the user agrees.
+    void confirm_secure_erase(EraseTarget target, EraseMode mode);
+    /// Writes over the target on the worker thread: it plans the erase, closes the browser, opens the drive or the
+    /// image file for writes, writes the plan (deckcast/dub/file_erase.hpp), and opens the volume again. With nothing
+    /// selected, it shows a notice and does nothing.
+    void start_secure_erase(EraseTarget target, EraseMode mode);
+    /// Tells if the page can change the files of the open volume: FAT, exFAT or NTFS on a USB drive, a memory card or a
+    /// plain disk image file (ImageBrowser::can_write()), not inside another image, and not the list of a scan.
+    [[nodiscard]] bool can_change_files() const;
+    /// Gives the items of the Change menu: add files, add a folder, new folder, rename and delete.
+    [[nodiscard]] std::vector<ui::MenuItem> change_menu_items();
+    /// Asks for files (or one folder) of the computer with the file dialog, then copies them into the folder on the
+    /// screen.
+    void choose_files_to_add(bool folder);
+    /// Asks for the name of a new folder in the folder on the screen, then makes it.
+    void ask_new_folder();
+    /// Asks for the new name of the selected file or folder, then renames it.
+    void ask_rename();
+    /// Says what the delete removes, then deletes the selection after the user agrees.
+    void confirm_delete();
+    /// Does the change on the worker thread: it closes the browser, opens the drive or the image file for writes,
+    /// applies the change (deckcast/dub/volume_change.hpp), and opens the volume again in the same folder. what is the
+    /// title of the notice after it.
+    void start_volume_change(VolumeChange change, const std::string& what, bool check_first = false);
+    /// Gives the text of the last chkdsk, or an empty text.
+    [[nodiscard]] const std::string& last_check_output() const noexcept { return check_output_; }
+    /// Tells if the page asked to run chkdsk after a change that a volume not closed cleanly refused.
+    [[nodiscard]] bool check_offered() const noexcept { return check_offered_; }
+    /// Gives the paths of the selected rows in the folder on the screen.
+    [[nodiscard]] std::vector<std::string> selected_paths() const;
+    /// Asks the extract, the scan, the erase or the change to stop.
     void cancel();
 
     /// Gives the number of archives and images that hold the one on the screen (0 for a file that the user opened).
@@ -166,6 +215,10 @@ public:
     [[nodiscard]] const std::optional<ExtractReport>& last_report() const noexcept { return report_; }
     /// Gives the number of entries of the last list that start_save_list() wrote, if there is one.
     [[nodiscard]] const std::optional<usize>& last_list_count() const noexcept { return list_count_; }
+    /// Gives the report of the last secure erase, if there is one.
+    [[nodiscard]] const std::optional<FileEraseReport>& last_erase() const noexcept { return erase_; }
+    /// Gives the report of the last change of the files, if there is one.
+    [[nodiscard]] const std::optional<VolumeChangeReport>& last_change() const noexcept { return change_; }
     /// Gives the report of the last save of samples, if there is one.
     [[nodiscard]] const std::optional<EmuSampleReport>& last_samples() const noexcept { return samples_; }
     /// Gives the model of the file table.
@@ -187,8 +240,11 @@ private:
 
     /// Opens an image as open_image() does, but keeps the archives and images that hold it.
     void open_path(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
-    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it.
-    void open_disc_path(const std::string& drive);
+    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it. On a USB drive, the
+    /// partition selects the partition to open.
+    void open_disc_path(const std::string& drive, std::optional<int> partition = {});
+    /// Tells if a device is a USB drive or a memory card of the drive list, not a CD, DVD or BD drive.
+    [[nodiscard]] bool removable_device(const std::string& device) const;
     /// Extracts a file of the open image to a temporary folder on the worker thread and opens it.
     void open_inner(const std::string& path);
     /// Forgets the archives and images that hold the one on the screen and removes their temporary files.
@@ -223,6 +279,25 @@ private:
     void apply_samples(Result<EmuSampleReport> report, const std::filesystem::path& folder);
     /// Shows the result of a forensic scan.
     void apply_recover(Result<RecoverReport> report);
+    /// Shows the result of a secure erase and opens the volume again.
+    void apply_erase(Result<FileEraseReport> report, const std::string& what);
+    /// Asks to run chkdsk on a volume that Windows did not close cleanly, then does the change again.
+    void ask_check(VolumeChange change, const std::string& what);
+    /// Shows the text of the last chkdsk.
+    void show_check_output();
+    /// Keeps the result of a change of the files for the notice after the volume opens again.
+    void apply_change(Result<VolumeChangeReport> report, const std::string& what);
+    /// Tells if a worker job runs (open, extract, scan, preview, erase or change).
+    [[nodiscard]] bool busy() const noexcept;
+    /// Opens the USB drive (DiscSource::open_usb()) or the plain image file (fs::FileDrive) for writes. It runs on the
+    /// worker thread.
+    [[nodiscard]] Result<std::unique_ptr<fs::RawDrive>> open_for_write(bool usb, const std::filesystem::path& image,
+                                                                       const std::string& drive);
+    /// Gives a progress function for the worker that shows "verb N%" in the page and the job bar while the state
+    /// stays the same.
+    [[nodiscard]] std::function<void(f64)> worker_progress(State state, std::string job, std::string verb);
+    /// Opens the volume again after a write (the drive changed under the old browser), on the same partition.
+    void reopen_after_write(bool usb, const std::filesystem::path& image, const std::string& drive, int partition);
     /// Extracts recovered files (indexes into recovered_) on the worker thread.
     void start_extract_recovered(std::vector<usize> indexes);
     /// Makes the rows of the file table again.
@@ -241,7 +316,13 @@ private:
     State state_{State::empty};
     std::filesystem::path image_;
     std::string drive_;
-    std::vector<std::string> drives_;
+    /// One line of the drive list.
+    struct DriveChoice {
+        std::string device;     ///< The device name for the source.
+        std::string label;      ///< The text of the line.
+        bool removable{false};  ///< A USB drive or a memory card, not a CD, DVD or BD drive.
+    };
+    std::vector<DriveChoice> drives_;
     std::unique_ptr<ImageBrowser> browser_;
     std::string password_;                     // The password that opened the image, for another partition.
     bool partition_open_{false};               // The open job is for another partition of the same disk.
@@ -249,12 +330,24 @@ private:
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
-    bool recovering_{false};                  // The table shows recovered_, not entries_.
-    std::vector<RecoveredEntry> recovered_;   // The files of the last forensic scan.
-    std::optional<PreviewData> preview_;      // The file in the preview pane.
-    std::string preview_path_;                // The path of the file in the pane, or empty for a recovered file.
-    std::optional<EmuSampleReport> samples_;  // The report of the last save of samples.
-    std::optional<usize> list_count_;         // The entries of the last file list.
+    bool recovering_{false};                    // The table shows recovered_, not entries_.
+    std::vector<RecoveredEntry> recovered_;     // The files of the last forensic scan.
+    std::optional<PreviewData> preview_;        // The file in the preview pane.
+    std::string preview_path_;                  // The path of the file in the pane, or empty for a recovered file.
+    std::optional<EmuSampleReport> samples_;    // The report of the last save of samples.
+    std::optional<FileEraseReport> erase_;      // The report of the last secure erase.
+    std::optional<VolumeChangeReport> change_;  // The report of the last change of the files.
+    std::string check_output_;                  // The text of the last chkdsk.
+    bool check_offered_{false};                 // ask_check() showed its dialog.
+    /// A notice to show later.
+    struct NoticeText {
+        ui::NoticeKind kind{ui::NoticeKind::info};  ///< The kind of the notice.
+        std::string title;                          ///< The title.
+        std::string detail;                         ///< The text below the title.
+    };
+    /// The notice to show after the next open: the result of a secure erase, which opens the volume again.
+    std::optional<NoticeText> notice_after_open_;
+    std::optional<usize> list_count_;  // The entries of the last file list.
     audio::Backend audio_backend_{audio::Backend::automatic};
     std::unique_ptr<audio::Player> player_;  // Before output_: the output renders the player.
     std::unique_ptr<audio::AudioOutput> output_;
@@ -284,6 +377,8 @@ private:
     ui::CheckBox* lost_box_{nullptr};
     ui::Button* files_button_{nullptr};
     ui::Button* list_button_{nullptr};
+    ui::Button* erase_button_{nullptr};
+    ui::Button* change_button_{nullptr};
     ui::Button* preview_button_{nullptr};
     ui::Stack* preview_pane_{nullptr};
     ui::Label* preview_title_{nullptr};
