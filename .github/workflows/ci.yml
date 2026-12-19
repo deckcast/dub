@@ -410,3 +410,13 @@ jobs:
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-bench-${{ github.sha }}
+
+  # The nightly run (schedule) publishes the "nightly" pre-release when all the jobs above pass.
+  # nightly.yml builds the same commit (github.sha). See docs/nightly.md.
+  nightly:
+    name: Nightly
+    needs: [checks, cdi-programs, build, benchmarks]
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/nightly.yml

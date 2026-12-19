@@ -2,24 +2,22 @@
 # Makes the nightly packages of Dub and publishes them as the "nightly" pre-release on GitHub.
 # See docs/nightly.md.
 #
-# When. The nightly run of the CI workflow (ci.yml, cron) tests all the code of main. When it passes, this
-# workflow builds the Release packages of the same commit and replaces the files of the "nightly" release.
-# When main has no new commit since the last nightly release, nothing is published. A manual run
-# (workflow_dispatch) publishes the newest commit of main without the CI gate, also when it did not change.
+# When. The nightly run of the CI workflow (ci.yml, cron) tests all the code of main. When all its jobs pass,
+# its last job calls this workflow (workflow_call), which builds the Release packages of the same commit and
+# replaces the files of the "nightly" release. When main has no new commit since the last nightly release,
+# nothing is published. A manual run (workflow_dispatch) on main publishes the newest commit of main without
+# the CI gate, also when it did not change.
 #
-# Pull requests. A pull request that changes the packaging (this file, the build setup action, the presets
-# or cmake/DubPackaging.cmake) builds the packages and keeps them as workflow artifacts, but does not publish.
+# Trust. Each run checks out only the commit of its own event (github.sha), never a commit that comes from
+# another event. Thus a run that can save caches in the scope of main builds only code of main. An earlier
+# version started on "workflow_run" and checked out the head commit of the CI run. Code scanning reported
+# that as cache poisoning (actions/cache-poisoning/poisonable-step), because a workflow_run event can come
+# from a fork.
 #
-# Caches. The packages are Release builds, so they use their own ccache entries ("ccache-<preset>-<commit>").
-# A run on main saves them, also when the build fails. The vcpkg packages are the same as in the CI
-# workflow: this workflow only restores them.
 name: Nightly
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
   pull_request:
     paths:
@@ -48,13 +46,10 @@ env:
 
 jobs:
   # Finds the commit to package and the version text, and stops the workflow when there is nothing new.
+  # The commit is always the commit of this event (github.sha). Only main can publish.
   plan:
     name: Plan
     runs-on: ubuntu-24.04
-    # A CI run starts this workflow only when it was the nightly (cron) run on main and it passed.
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'success')
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
       short: ${{ steps.plan.outputs.short }}
@@ -67,20 +62,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          PR_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          case "$EVENT" in
-            workflow_run) sha="$RUN_SHA" ;;
-            pull_request) sha="$PR_SHA" ;;
-            *) sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" ;;
-          esac
-          published="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly" --jq .object.sha 2>/dev/null || true)"
+          sha="$GITHUB_SHA"
           build=true
           publish=false
           if [ "$EVENT" != pull_request ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Only main can publish a nightly release. This run is on $GITHUB_REF."
+              exit 1
+            fi
             publish=true
-            if [ "$EVENT" = workflow_run ] && [ "$published" = "$sha" ]; then
+            # The nightly CI run (schedule) publishes only a new commit. A manual run always publishes.
+            published="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly" --jq .object.sha 2>/dev/null || true)"
+            if [ "$EVENT" = schedule ] && [ "$published" = "$sha" ]; then
               echo "The nightly release already has commit $sha. Nothing to publish." >> "$GITHUB_STEP_SUMMARY"
               build=false
               publish=false
@@ -109,9 +103,9 @@ jobs:
     env:
       PACKAGE: deckcast-dub-nightly-${{ matrix.platform }}
     steps:
+      # No "ref": the checkout is the commit of this event (github.sha), the same commit as needs.plan.outputs.sha.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           submodules: recursive
       - name: Set up the build
         uses: ./.github/actions/setup-build
