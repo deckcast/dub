@@ -1262,7 +1262,7 @@ void BM_MapFileAt(benchmark::State& state) {
     for (auto _ : state) {
         std::size_t found = 0;
         for (std::size_t c = 0; c < kCells; ++c) {
-            found += map.file_at(c * per_cell) != nullptr ? 1 : 0;
+            found += map.file_at(c * per_cell) != nullptr ? 1U : 0U;
         }
         benchmark::DoNotOptimize(found);
     }
