@@ -1211,7 +1211,7 @@ void BM_ClassifyRawSectors(benchmark::State& state) {
                 dc::dub::classify_raw_sector(std::span<const dc::u8, dc::fs::kRawSectorBytes>(
                                                  sectors.data() + n * dc::fs::kRawSectorBytes, dc::fs::kRawSectorBytes),
                                              dc::fs::TrackMode::mode1, raw);
-            data += c == dc::dub::SectorClass::mode1 ? 1 : 0;
+            data += c == dc::dub::SectorClass::mode1 ? 1U : 0U;
         }
         benchmark::DoNotOptimize(data);
     }
