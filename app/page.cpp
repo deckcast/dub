@@ -83,7 +83,9 @@ std::function<void(f64)> PageBase::job_progress(ui::ProgressBar& bar, std::strin
     };
     auto shared =
         std::make_shared<const Job>(Job{bar, std::move(job), std::move(step), std::move(active), std::move(also)});
+    /// Posts the fraction to the UI thread.
     return [this, shared](f64 p) {
+        /// Shows the fraction while the job is active.
         post_([this, shared, p] {
             if (!shared->active()) {
                 return;
