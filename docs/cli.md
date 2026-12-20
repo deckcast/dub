@@ -303,10 +303,13 @@ The file types of `make` come from the names. Acorn: a name that ends with `,xxx
 | `add-chapter TITLE TIME` | A chapter (`--name`). TITLE is the id or the name of the title. TIME is `SS`, `MM:SS` or `HH:MM:SS`, with a fraction of up to 3 digits |
 | `scenes TITLE` | A scene selection menu (6 chapters on each page, Previous, Next and Back) and a Scenes button on the main menu |
 | `encode FOLDER` | An MPEG-2 program stream for each title (`TITLE_01.mpg`, `TITLE_02.mpg`, ...) in FOLDER: MPEG-2 video and stereo AC-3 audio at 48 kHz in 2048-byte packs. `--video-kbps N` (1000 to 9000) sets the video rate. The default is the highest rate (8000 at most) that puts all titles on the disc size of the project, with 5 % free. `--audio-kbps N` (96 to 448, default 192) sets the audio rate. A relative file path in the project is read from the folder of the project file |
+| `author FOLDER` | The `VIDEO_TS` and `AUDIO_TS` folders of the disc in FOLDER. Dub encodes each title (as `encode` does) and each menu page (a still picture with silence for the length of the menu, 0.5 s by default), then writes the IFO, VOB and BUP files with the button highlights and the chapters. The same rate options apply. `--keep-streams` keeps the encoded streams in `FOLDER/DUB_STREAMS`. The rules check must find no error |
 
 The buttons of a menu go in two columns of four under the title box of the default theme. When a page is full, a new page starts with a Previous button, and the page before gets a Next button. For example: `deckcast-dub-cli dvd add-chapter trip.dubdvd Beach 1:30 --name Waves`.
 
 The encode scales each picture and each video frame into the frame of the standard (720 × 480 or 720 × 576) with black bars, so that the picture keeps its shape. It changes the frame rate of a video, shows each picture for its time with a crossfade into the next picture, and uses the sound of the clips or the music of the title. For example: `deckcast-dub-cli dvd encode trip.dubdvd trip-video`.
+
+The command-line program needs no window system, so `author` draws the menu pages without text: the background picture, the picture items and a frame for each button. The window draws the text and the labels too. For example: `deckcast-dub-cli dvd author trip.dubdvd trip-disc`.
 
 ### E-mu samples
 

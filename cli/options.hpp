@@ -244,6 +244,7 @@ struct Options {
     std::string dvd_disc{"dvd5"};             ///< dvd new --disc: dvd5 or dvd9.
     u32 dvd_video_kbps{0};                    ///< dvd encode --video-kbps: the video rate, or 0 to fit the disc.
     u32 dvd_audio_kbps{192};                  ///< dvd encode --audio-kbps: the AC-3 rate.
+    bool dvd_keep_streams{false};             ///< dvd author --keep-streams: keep the encoded streams.
     std::string partition_action;             ///< partition: the action, for example "add".
     std::string partition_target;             ///< partition: the drive or the disk image file.
     std::vector<std::string> partition_args;  ///< partition: the other arguments of the action.

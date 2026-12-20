@@ -320,5 +320,34 @@ TEST(DvdPage, EncodesTheTitles) {
     EXPECT_NE(page.notice_text().find("cancelled"), std::string::npos) << page.notice_text();
 }
 
+/// Draws the menus, encodes the titles and the menus on the worker and writes the VIDEO_TS folder.
+TEST(DvdPage, MakesTheVideoTsFolder) {
+    Fixture f;
+    PostQueue posts;
+    DvdPage page(f.root, f.shell, posts.poster(), f.settings);
+    f.show();
+    write_ppm(f.dir.path() / "red.ppm", 32, 24, 220, 30, 30);
+    page.add_slideshow({"red.ppm"});
+    ASSERT_TRUE(page.save(f.dir.path() / "slides.dubdvd").ok());
+
+    page.author(f.dir.path() / "disc");
+    EXPECT_TRUE(page.encoding());
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.encoding());
+    ASSERT_TRUE(page.authored().has_value()) << page.notice_text();
+    EXPECT_EQ(page.authored()->titles, 1U);
+    EXPECT_EQ(page.authored()->menu_pages, 1U);
+    EXPECT_TRUE(std::filesystem::is_regular_file(f.dir.path() / "disc" / "VIDEO_TS" / "VIDEO_TS.IFO"));
+    EXPECT_NE(page.notice_text().find("ready"), std::string::npos) << page.notice_text();
+
+    page.author(f.dir.path() / "again");
+    page.cancel_encode();
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.authored().has_value());
+    EXPECT_NE(page.notice_text().find("cancelled"), std::string::npos) << page.notice_text();
+}
+
 }  // namespace
 }  // namespace dc::dub::app

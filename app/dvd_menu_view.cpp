@@ -5,6 +5,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/dvd_project.hpp>
+#include <deckcast/dub/menu_render.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -17,36 +18,6 @@ namespace {
 
 /// One pixel of the 720-pixel frame, in frame units: the step of an arrow key in edit mode.
 constexpr f64 kNudge = 1.0 / 720.0;
-
-/// Converts a colour of the project to a colour of the window.
-ui::Color to_color(const dvd::Rgba& c) noexcept {
-    return {c.r, c.g, c.b, c.a};
-}
-
-/// Gives the text of a menu item for the canvas: the text, the label of a button, or the file name of a picture.
-std::string item_text(const dvd::MenuItem& item) {
-    if (const auto* text = std::get_if<dvd::TextItem>(&item.content)) {
-        return text->text;
-    }
-    if (const auto* button = item.button()) {
-        return button->label;
-    }
-    if (const auto* picture = std::get_if<dvd::PictureItem>(&item.content)) {
-        return path_to_utf8(path_from_utf8(picture->path).filename());
-    }
-    return {};
-}
-
-/// Gives the text style of a menu item, or nullptr for a picture.
-const dvd::TextStyle* item_style(const dvd::MenuItem& item) {
-    if (const auto* text = std::get_if<dvd::TextItem>(&item.content)) {
-        return &text->style;
-    }
-    if (const auto* button = item.button()) {
-        return &button->style;
-    }
-    return nullptr;
-}
 
 /// Makes a text style of a size and a weight.
 ui::TextStyle text_style(f32 size, f32 weight, bool tabular = false) {
@@ -219,45 +190,15 @@ void DvdMenuView::paint(ui::Painter& p, ui::Context& ctx) const {
     p.stroke_rect(bounds(), {focused() ? c.focus : c.line, 1.0f});
 }
 
-/// Draws a picture as a framed box with its file name, text in its style, and buttons with their highlight.
+/// Draws the page with the shared menu drawing: dashed button frames in edit mode, highlights in the preview.
 void DvdMenuView::paint_page(ui::Painter& p, ui::Context& ctx, const dvd::Menu& menu, const dvd::MenuPage& page,
                              u64 highlight, bool activated) const {
-    const ui::Rect frame = dvd_frame_rect(bounds(), project_->aspect);
-    for (const auto& item : page.items) {
-        const ui::Rect r = to_window(item.rect);
-        const std::string text = item_text(item);
-        const auto* style = item_style(item);
-        if (style == nullptr) {
-            p.fill_rect(r, ui::Color{60, 60, 70, 255});
-            p.stroke_rect(r, {ui::Color{120, 120, 140, 255}, 1.0f});
-        }
-        if (const auto* button = item.button(); button != nullptr && player_ == nullptr) {
-            p.stroke_rect(r, {ui::Color{240, 240, 240, 90}, 1.0f, ui::LineCap::butt, 3.0f});
-        }
-        if (!text.empty()) {
-            const f32 size = style != nullptr && style->size > 0.0
-                                 ? static_cast<f32>(style->size) * frame.height
-                                 : std::max(8.0f, std::min(r.height * 0.7f, frame.height * 0.08f));
-            const ui::TextStyle ts = text_style(size, style != nullptr && style->bold ? 700.0f : 400.0f);
-            const auto& run = ctx.font().shape(text, ts);
-            const f32 x = r.x + std::max(0.0f, (r.width - run.width) / 2.0f);
-            const f32 y = r.y + (r.height + run.ascent - run.descent) / 2.0f;
-            const ui::Color color = style != nullptr ? to_color(style->color) : ui::Color{200, 200, 220, 255};
-            if (style != nullptr && style->shadow) {
-                p.draw_text(run, {x + 2.0f, y + 2.0f}, to_color(style->shadow_color));
-            }
-            p.draw_text(run, {x, y}, color);
-        }
-        if (player_ != nullptr && item.button() != nullptr) {
-            const auto& set_index = item.id == highlight ? (activated ? menu.colors.activated : menu.colors.selected)
-                                                         : menu.colors.inactive;
-            if (set_index && *set_index < project_->color_sets.size()) {
-                const auto& set = project_->color_sets[*set_index];
-                p.fill_rect(r, to_color(set.colors[1]));
-                p.stroke_rect(r, {to_color(set.colors[3]), 2.0f});
-            }
-        }
-    }
+    PagePaintStyle style;
+    style.edit_marks = player_ == nullptr;
+    style.highlights = player_ != nullptr;
+    style.highlight = highlight;
+    style.activated = activated;
+    paint_dvd_page(p, ctx.font(), dvd_frame_rect(bounds(), project_->aspect), *project_, menu, page, style);
 }
 
 /// Draws the name of the title and the time, as a stand-in for its video.

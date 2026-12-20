@@ -10,15 +10,6 @@
 namespace dc::dub {
 namespace {
 
-/// Gives the path as it is when it is absolute or empty, else the path in the base folder.
-std::filesystem::path full_path(const std::string& path, const std::filesystem::path& base) {
-    std::filesystem::path p(path);
-    if (p.empty() || p.is_absolute() || base.empty()) {
-        return p;
-    }
-    return base / p;
-}
-
 /// Gives the expected length of a clip in ticks: the picture time, the video part, or the rest of the video after
 /// its start. A video that does not give its length counts as 0.
 Result<s64> clip_length(const media::DvdClip& clip, s64 slide_time) {
@@ -36,6 +27,15 @@ Result<s64> clip_length(const media::DvdClip& clip, s64 slide_time) {
 }
 
 }  // namespace
+
+/// Keeps an absolute or empty path, else puts the path in the base folder.
+std::filesystem::path dvd_full_path(const std::string& path, const std::filesystem::path& base) {
+    std::filesystem::path p(path);
+    if (p.empty() || p.is_absolute() || base.empty()) {
+        return p;
+    }
+    return base / p;
+}
 
 /// Writes "TITLE_" and the number from 1 with two digits.
 std::string dvd_title_file_name(usize index) {
@@ -57,13 +57,13 @@ media::DvdVideoFormat dvd_video_format(const dvd::Project& project, const DvdEnc
 /// Copies the parts, the music and the times of a title, with full paths.
 media::DvdTitleSource dvd_title_source(const dvd::Title& title, const std::filesystem::path& base) {
     media::DvdTitleSource source;
-    source.music = full_path(title.music, base);
+    source.music = dvd_full_path(title.music, base);
     source.slide_time = title.slide_time;
     source.crossfade = title.crossfade;
     for (const auto& clip : title.clips) {
         media::DvdClip c;
         c.kind = clip.kind == dvd::ClipKind::picture ? media::DvdClip::Kind::picture : media::DvdClip::Kind::video;
-        c.path = full_path(clip.path, base);
+        c.path = dvd_full_path(clip.path, base);
         c.in = clip.in;
         c.out = clip.out;
         c.duration = clip.duration;
