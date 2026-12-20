@@ -24,6 +24,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::dub {
@@ -40,10 +41,17 @@ struct FloppyDriveSettings {
     bool stop_on_error{false};     ///< Stop at the first sector that stays bad after the retries (system drives).
 };
 
+/// The name of the Amiga double density format (880 KB, 11 sectors on each track side). FloppyDriveSettings::format
+/// takes it.
+inline constexpr std::string_view kAmigaDdFormat = "Amiga 880 KB";
+/// The name of the Amiga high density format (1.76 MB, 22 sectors on each track side).
+inline constexpr std::string_view kAmigaHdFormat = "Amiga 1.76 MB";
+
 /// The result of a floppy read: the format and the report of the sectors.
 struct FloppyDriveRead {
-    const fs::FloppyFormat* format{nullptr};  ///< The format of the disk.
-    fs::FloppyReport report;                  ///< The image and the bad sectors.
+    const fs::FloppyFormat* format{nullptr};  ///< The FAT format of the disk, or nullptr for an Amiga disk.
+    std::string format_name;                  ///< The name of the format, for example "1.44 MB" or "Amiga 880 KB".
+    fs::FloppyReport report;                  ///< The image and the bad sectors (an ADF image for an Amiga disk).
 };
 
 /// Opens a Greaseweazle board on a port (empty: the first one). Tests put an emulated board here.
@@ -88,14 +96,22 @@ void set_greaseweazle_opener(GreaseweazleOpener opener);
 [[nodiscard]] Result<const fs::FloppyFormat*> detect_floppy_format(fs::Greaseweazle& gw,
                                                                    const fs::FloppyDriveOptions& drive);
 
-/// Reads a whole disk: from the drive of settings.device (see read_floppy_block()), else from a Greaseweazle. A cancel
-/// stops it with conflict.
+/// Finds an Amiga disk in the drive: it reads track 0 of side 0 and decodes Amiga sectors at double and high density.
+/// It gives the Amiga geometry (see fs::amiga_track_geometry()), and fails with not_found when track 0 has no Amiga
+/// sectors.
+[[nodiscard]] Result<fs::FloppyTrackGeometry> detect_amiga_disk(fs::Greaseweazle& gw,
+                                                                const fs::FloppyDriveOptions& drive);
+
+/// Reads a whole disk: from the drive of settings.device (see read_floppy_block()), else from a Greaseweazle. With a
+/// Greaseweazle and no format, it finds the format from the boot sector, else it looks for an Amiga disk and gives an
+/// ADF image. A cancel stops it with conflict.
 [[nodiscard]] Result<FloppyDriveRead> read_floppy_drive(const FloppyDriveSettings& settings,
                                                         const fs::FloppyProgress& progress = {},
                                                         const std::atomic<bool>* cancel = nullptr);
 
 /// Writes an image to a disk: to the drive of settings.device (see write_floppy_block()), else through a Greaseweazle.
-/// The format comes from the size of the image. It fails with invalid_argument for an
+/// The format comes from the size of the image. Through a Greaseweazle, an image of 901120 or 1802240 bytes (an ADF
+/// image) is written as an Amiga disk. It fails with invalid_argument for an
 /// image that is not of a floppy format size. A cancel stops it with conflict.
 [[nodiscard]] Result<fs::FloppyReport> write_floppy_drive(const FloppyDriveSettings& settings,
                                                           std::span<const u8> image,
