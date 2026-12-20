@@ -29,6 +29,7 @@ struct DataImage {
     s64 sectors{0};              ///< The sectors of 2048 bytes in the file.
     bool iso9660{false};         ///< The file has an ISO 9660 volume.
     std::string label;           ///< The volume label of the ISO 9660 volume, or empty.
+    s32 dvd_layer_break{0};      ///< The layer break of a two-layer DVD-Video image (dvd_video_layer_break()), or 0.
 };
 
 /// Opens a data image: the size must be a whole number of 2048-byte sectors. The ISO 9660 volume
@@ -55,7 +56,8 @@ struct DataBurnSettings {
         false};  ///< Read each disc again after the write and compare it with the image (not after a test write).
     /// DVD-R DL and DVD+R DL: the sectors on layer 0 (a multiple of 16). 0 keeps the value of the drive, and
     /// kBalancedLayerBreak puts half of the data on each layer (only when the disc takes a layer break and
-    /// the data does not fit on layer 0).
+    /// the data does not fit on layer 0). A DVD-Video image gets its own break on a VOBU of a title in place of
+    /// the half (DataImage::dvd_layer_break).
     s32 layer_break{0};
 };
 

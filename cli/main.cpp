@@ -26,6 +26,7 @@
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_encode.hpp>
+#include <deckcast/dub/dvd_image.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_erase.hpp>
@@ -2979,6 +2980,31 @@ int run_dvd_author(const dub::cli::Options& o, const dc::dvd::Project& project) 
     return 0;
 }
 
+/// Writes the ISO 9660 and UDF image of an authored DVD-Video folder, with the project name as the volume label and the
+/// disc size of the project. Prints the progress on the error stream, then the sectors and the layer break.
+int run_dvd_image(const dub::cli::Options& o, const dc::dvd::Project& project) {
+    dub::DvdImageOptions options;
+    options.label = dub::dvd_volume_label(project.name);
+    options.disc = project.disc;
+    /// Prints the part done on one line of the error stream.
+    auto progress = [](dc::f64 part) { std::fprintf(stderr, "\rImage %3.0f%%", part * 100.0); };
+    auto report = dub::make_dvd_image(o.dvd_args[0], o.dvd_args[1], options, progress);
+    std::fprintf(stderr, "\n");
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    std::printf("%s: %s, %zu file(s), %llu sectors (%.1f MB)\n", r.image.string().c_str(), options.label.c_str(),
+                r.files.size(), static_cast<unsigned long long>(r.sectors),
+                static_cast<double>(r.sectors) * 2048.0 / 1e6);
+    if (r.layer_break > 0) {
+        std::printf("Layer break: %llu sectors on layer 0%s, %u sector(s) of padding\n",
+                    static_cast<unsigned long long>(r.layer_break), r.cell_start ? " (cell start)" : "", r.padding);
+    }
+    return 0;
+}
+
 /// Runs one action of the dvd command on a project file, and saves the project when the action changed it.
 int run_dvd(const dub::cli::Options& o) {
     namespace dvd = dc::dvd;
@@ -3050,6 +3076,9 @@ int run_dvd(const dub::cli::Options& o) {
     }
     if (act == "author") {
         return run_dvd_author(o, project);
+    }
+    if (act == "image") {
+        return run_dvd_image(o, project);
     }
     const dc::u64 main_menu = project.menus.empty() ? 0 : project.menus.front().id;
     if (act == "add-title") {
