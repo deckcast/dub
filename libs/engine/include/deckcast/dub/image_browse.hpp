@@ -315,6 +315,10 @@ private:
     /// Opens the exFAT, NTFS, FAT, HFS+ or HFS volume of a source that the browser keeps in part_.
     [[nodiscard]] Result<void> open_part_volume(std::unique_ptr<fs::BlockSource> part);
 
+    /// Reads part `part` of a split Ensoniq file (the same name and type, with that multi-file index) from a disk image
+    /// in the folder of this image, with the same extension. It gives nothing when no such image holds the part.
+    [[nodiscard]] std::optional<std::vector<u8>> read_ensoniq_part(const std::string& name, u8 type, u8 part) const;
+
     /// Finds the entry of a path in the open volume.
     [[nodiscard]] Result<fs::Entry> find(std::string_view path);
 
@@ -334,6 +338,7 @@ private:
     std::vector<fs::RecoveredFile> recovered_;    // The items of the last find_recoverable().
     fs::BlockSource* recovered_source_{nullptr};  // The source that the extents of recovered_ use.
     bool plain_disk_{false};  // source_ has the bytes of a whole disk or of a plain disk image file, from byte 0.
+    std::filesystem::path image_path_;  // The image file that open_image_browser opened, or empty.
 };
 
 /// Opens the file system of a disc image. It fails with not_found when the image has no data track, and with
