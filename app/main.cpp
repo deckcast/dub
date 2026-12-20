@@ -22,6 +22,7 @@
 //                       image, and draw its "Sector map" window with the middle track side or cell selected.
 //   --sector-view N     With --sector-map: show view N of the list (for a disc: 0 the disc, 1 the grid).
 //   --sector-layer N    With --sector-map: color by layer N (0 sector state, 1 tracks, 2 files).
+//   --sector-angle N    With --sector-map: take angle N of a disc with DPM data (0 measured, 1 estimated).
 //   --partitions        With --screenshot: draw the page Explore › Partitions with the demo USB stick and a pending
 //                       resize.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
@@ -89,6 +90,7 @@ struct Args {
     std::string sector_map;  ///< --sector-map: the image whose sector map the screenshot shows.
     int sector_view{0};      ///< --sector-view: the view of the sector map list.
     int sector_layer{0};     ///< --sector-layer: the layer of the "Color by" list.
+    int sector_angle{0};     ///< --sector-angle: the choice of the "Angle" list.
     bool partitions{false};  ///< --partitions: the screenshot shows Explore › Partitions.
     std::string convert_audio;
     std::string photo_cd_image;
@@ -149,6 +151,8 @@ Args parse_args(int argc, char** argv) {
             a.sector_view = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--sector-layer") == 0 && i + 1 < argc) {
             a.sector_layer = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--sector-angle") == 0 && i + 1 < argc) {
+            a.sector_angle = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
             a.convert_audio = argv[++i];
         } else if (std::strcmp(argv[i], "--checksums") == 0 || std::strcmp(argv[i], "--convert") == 0 ||
@@ -338,6 +342,8 @@ int screenshot(const Args& a) {
         if (panel != nullptr) {
             panel->show_view(static_cast<dc::usize>(std::max(a.sector_view, 0)));
             panel->show_layer(static_cast<dc::usize>(std::max(a.sector_layer, 0)));
+            panel->show_choice(dc::dub::app::SectorMapView::Setting::angle,
+                               static_cast<dc::usize>(std::max(a.sector_angle, 0)));
             panel->select(panel->view(panel->shown()).item_count() / 2);
         }
     } else if (!a.convert_image.empty()) {

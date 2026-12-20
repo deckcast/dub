@@ -1290,4 +1290,27 @@ void BM_RasterDisc(benchmark::State& state) {
 }
 BENCHMARK(BM_RasterDisc)->Unit(benchmark::kMillisecond);
 
+/// Puts each sector of a full 74-minute CD with measured angles (2000 DPM entries) into the polar grid of the disc
+/// view: the work of the disc view with the "Measured (DPM)" angle.
+void BM_RasterDiscDpm(benchmark::State& state) {
+    dc::dub::LinearMap map("Sectors", 0, 2352);
+    constexpr std::size_t kBlocks = 333000;
+    map.append(dc::dub::SectorClass::mode1, kBlocks);
+    map.set_disc("CD, 74 min", kBlocks);
+    dc::cd::DpmData dpm{0, 166, {}};
+    for (std::uint32_t i = 1; i <= 2000; ++i) {
+        dpm.entries.push_back(
+            static_cast<std::uint32_t>(256.0 * (std::sqrt(625.0 + i * 166.0 * 0.008225) - 25.0) / 0.00155));
+    }
+    map.set_dpm(std::move(dpm));
+    const std::vector<dc::dub::SectorClass> classes(kBlocks, dc::dub::SectorClass::mode1);
+    const auto spiral = dc::dub::disc_spiral(map);
+    for (auto _ : state) {
+        auto raster = dc::dub::raster_disc(spiral, classes, 110, 360);
+        benchmark::DoNotOptimize(raster.blocks.data());
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kBlocks));
+}
+BENCHMARK(BM_RasterDiscDpm)->Unit(benchmark::kMillisecond);
+
 }  // namespace

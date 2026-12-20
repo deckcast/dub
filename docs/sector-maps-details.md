@@ -34,6 +34,13 @@ Sectors in an audio track are audio. The sectors before the start of a track are
 - The radius is near the real radius. The angle is an estimate: an error of 1 % in the pitch moves the outer sectors by hundreds of turns, and the image does not keep the real pitch. Also, the start of the spiral has no fixed angle to the matrix code.
 - The view puts each sector into a polar grid of rings of 2 pixels and 360 angle cells (`raster_disc()`). Each grid cell has the color of its worst sector. The grid calculates the exact radius at the start of each run of 64 sectors and steps the ring and the angle in the run by the slope of the spiral. This removes most square roots; the error is less than a hundredth of an angle cell.
 - The pointer finds the turn of the track nearest to the point (`DiscSpiral::block_at()`). Up and down go one grid ring out and in.
+
+### Measured angles
+
+- `LinearMap::set_dpm()` keeps the DPM data of the image (`fs::DiscImage::dpm()`). `disc_spiral(map, true)` gives a spiral that takes the turn of each sector from the DPM data (`cd::DpmData::turns()`), linear between two entries. The radius stays the radius of the model. A sector outside the DPM data gets the turn of the model.
+- `DiscSpiral::block_at()` finds the sector of the model at the radius, then the sector near it whose measured turn is the turn of the point (`cd::DpmData::lba_at()`).
+- `raster_disc()` stops each run of 64 sectors at the next DPM entry, so the angle in a run stays linear.
+- The rip (`rip_image()` with `measure_dpm`) calls `RawSectorReader::set_dpm_speed(true)` (SET CD SPEED, 10x, CAV), measures with `ReaderDpmProbe` and `cd::measure_dpm()`, writes the DPM file, then sets the speed back. A failure or a cancel of the measure keeps the image and sets `dpm_problem`. `read_cd_image()` keeps the DPM data in an MDS file, or copies the DPM file next to another container. The method of the measure is in the core document `docs/modules/cd-dpm.md`.
 - The capacity of the disc is the smallest standard disc that holds the image: CD 74, 80 or 99 minutes, DVD with one or two layers, BD with one, two or three layers. An image with an audio track or raw sectors is a CD.
 
 ### File layer
@@ -52,5 +59,7 @@ Sectors in an audio track are audio. The sectors before the start of a track are
 | `BM_CdEdc` | core `dc_fs` | EDC of raw CD sectors |
 | `BM_ClassifyRawSectors` | Dub engine | Classification of raw sectors, with and without the EDC check |
 | `BM_RasterDisc` | Dub engine | Polar grid of the disc surface of a full single-layer DVD |
+| `BM_RasterDiscDpm` | Dub engine | Polar grid of a 74-minute CD with measured angles |
+| `BM_DpmTurns` | core `dc_cd` | Measured angle of each sector of a 74-minute CD |
 | `BM_LinearMapCells` | Dub engine | Cells of a full DVD map for one view width |
 | `BM_MapFileAt` | Dub engine | The file of each cell of a DVD map with 20 000 files |

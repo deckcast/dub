@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/dpm.hpp>
+#include <deckcast/fs/disc_image.hpp>
 #include "deckcast/dub/disc_read.hpp"
 #include "raw_disc.hpp"
 #include "test_dir.hpp"
@@ -209,6 +211,43 @@ TEST(DiscRead, ReadsACdToEachContainer) {
     ASSERT_EQ(bytes.size(), static_cast<usize>(kSectors) * kDataSectorSize);
     const auto sector = raw.sector(5);
     EXPECT_TRUE(std::equal(bytes.begin() + 5 * 2048, bytes.begin() + 6 * 2048, sector.begin() + 16));
+}
+
+/// Measures the sector angles: an MDS file keeps them in its DPM block, a CloneCD image gets a DPM file next to it,
+/// and the log tells how well the passes agree.
+TEST(DiscRead, KeepsTheSectorAngles) {
+    TestDir dir;
+    constexpr s32 kSectors = 3000;
+    RawDisc raw(kSectors);
+    raw.spin(0.025, 0.0016);
+    for (s32 s = 0; s < kSectors; ++s) {
+        raw.set_header(s, mode1_header());
+    }
+    CdReadSettings mds;
+    mds.output = dir.path() / "disc.mds";
+    mds.format = ImageOutput::alcohol;
+    mds.rip.measure_dpm = true;
+    mds.rip.dpm_samples = 50;
+    mds.rip.min_equal_reads = 1;
+    auto alcohol = read_cd_image(raw, data_cd(kSectors), {}, mds);
+    ASSERT_TRUE(alcohol.ok()) << alcohol.error().message;
+    EXPECT_EQ(alcohol.value().rip.dpm, dir.path() / "disc.mds");
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "disc.dpm"));
+    auto image = fs::open_disc_image(dir.path() / "disc.mds");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    ASSERT_EQ(image.value()->dpm().resolution, 60U);
+    EXPECT_NEAR(*image.value()->dpm().turns(2400), raw.turns(2400), 4.0 / cd::kDpmStepsPerTurn);
+    const auto log = test::read_file(alcohol.value().log);
+    EXPECT_NE(std::string(log.begin(), log.end()).find("Sector angles (DPM): measured"), std::string::npos);
+
+    CdReadSettings ccd = mds;
+    ccd.output = dir.path() / "copy.ccd";
+    ccd.format = ImageOutput::clonecd;
+    auto clone = read_cd_image(raw, data_cd(kSectors), {}, ccd);
+    ASSERT_TRUE(clone.ok()) << clone.error().message;
+    EXPECT_EQ(clone.value().rip.dpm, dir.path() / "copy.dpm");
+    EXPECT_EQ(clone.value().files.back(), dir.path() / "copy.dpm");
+    EXPECT_FALSE(fs::open_disc_image(dir.path() / "copy.ccd").value()->dpm().empty());
 }
 
 /// Refuses an ISO file of an audio CD before it reads the disc.

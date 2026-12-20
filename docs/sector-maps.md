@@ -41,6 +41,16 @@ The radius of each sector is near its real radius (a real disc can be some tenth
 
 ![Disc surface of a CD image with an arc scratch, a radial scratch and a stain](images/sector-map-damage-light.png)
 
+### Measured angles (DPM)
+
+A CD image can have measured angles: turn on **Measure angles (DPM)** next to **Disc image** on **Copy › CD or DVD**. After the rip, Dub sets the drive to a constant angular velocity and times reads of about 2000 sectors, two times each. This takes some minutes. An Alcohol 120% image keeps the angles in its MDS file. Another container gets a `.dpm` file next to it. Dub also reads the DPM data of an MDS file from Alcohol 120%, and a `.dpm` file next to any image.
+
+An image with measured angles has an **Angle** list: **Measured (DPM)** (the default) or **Estimated**. With measured angles, damage across the tracks (for example a radial scratch) shows at its real angle relative to the other damage. The start of the measure (the gray mark at the top) is not a mark on the disc, so turn the disc in your hand until one scratch that you can see agrees with the drawing; the other damage is then at its place. The radius is the same in both cases.
+
+![Disc surface with measured angles: the radial scratch is a straight line](images/sector-map-dpm-light.png)
+
+The measure needs a drive that accepts a constant angular velocity and gives the time of each read with little delay. A drive on USB adds more noise than a drive on SATA. If the measure fails, the image is good, and the notice and the log tell why. DVD and BD reads do not measure angles at this time.
+
 **Sector grid** shows the same sectors in rows.
 
 Each cell holds a group of sectors and has the color of its worst sector. A large image has more sectors in each cell. Move the pointer on a cell to see its first and last sector (LBA) and its track. Black lines show the starts of the tracks (index 0 when the track has a pregap, else index 1). Shorter lines in the accent color show the other indexes: index 1 after a pregap, and index 2 and up. The text under the map gives the track and the index of the first sector of a cell. **Cancel** stops the scan.

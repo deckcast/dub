@@ -249,6 +249,17 @@ TEST(SectorMap, MapsADiscImage) {
     EXPECT_EQ(m.index_at(59)->number, 0U);
     EXPECT_DOUBLE_EQ(last, 1.0);
     EXPECT_NE(m.summary().find("EDC checked"), std::string::npos);
+    EXPECT_FALSE(m.has_dpm());
+
+    // A DPM file next to the CUE sheet gives the measured angles.
+    ASSERT_TRUE(cd::write_dpm_file(cd::dpm_file_for(dir.path() / "disc.cue"), {0, 10, {100, 210, 330}}).ok());
+    auto measured = fs::open_disc_image(dir.path() / "disc.cue");
+    ASSERT_TRUE(measured.ok());
+    const auto with_dpm = map_disc_image(*measured.value());
+    ASSERT_TRUE(with_dpm.ok());
+    ASSERT_TRUE(with_dpm.value().has_dpm());
+    EXPECT_EQ(with_dpm.value().dpm()->entries.size(), 3U);
+    EXPECT_NE(with_dpm.value().summary().find("measured angles (DPM)"), std::string::npos);
 
     std::atomic<bool> stop{true};
     EXPECT_EQ(map_disc_image(*image.value(), {}, &stop).error().code, ErrorCode::conflict);

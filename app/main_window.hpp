@@ -410,6 +410,7 @@ private:
     ui::Button* rip_button_{nullptr};
     ui::CheckBox* image_box_{nullptr};
     ui::Dropdown* image_format_{nullptr};
+    ui::CheckBox* dpm_box_{nullptr};  ///< "Measure angles (DPM)" of a CD image rip.
     ui::CheckBox* hdcd_box_{nullptr};
     ui::ImageView* cover_view_{nullptr};
     ui::Button* cancel_button_{nullptr};

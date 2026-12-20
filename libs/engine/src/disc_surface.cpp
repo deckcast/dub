@@ -23,14 +23,39 @@ f64 DiscSpiral::radius(u64 block) const noexcept {
     return std::sqrt(inner_mm * inner_mm + s * sector_area / std::numbers::pi);
 }
 
-/// Gives the part of a turn after the whole turns from the inner edge.
+/// Gives the part of a turn of the measured angle, or else of the turns of the model from the inner edge.
 f64 DiscSpiral::turn(u64 block) const noexcept {
+    if (dpm) {
+        if (const auto t = dpm->turns(static_cast<s32>(static_cast<s64>(block) + first_address))) {
+            return *t - std::floor(*t);
+        }
+    }
     const f64 turns = (radius(block) - inner_mm) / pitch_mm;
     return turns - std::floor(turns);
 }
 
-/// Finds the turn of the track nearest to the radius at the angle, then the sector there.
+/// With measured angles: finds the block of the model at the radius, then the block near it whose measured angle is
+/// the turn. Otherwise the block of the model.
 f64 DiscSpiral::block_at(f64 radius_mm, f64 turn) const noexcept {
+    const f64 model = model_block_at(radius_mm, turn);
+    if (!dpm || model < 0) {
+        return model;
+    }
+    const f64 lba = model + static_cast<f64>(first_address);
+    const auto t = dpm->turns(static_cast<s32>(std::floor(lba)));
+    if (!t) {
+        return model;
+    }
+    f64 target = std::round(*t - turn) + turn;
+    if (target < 0) {
+        target += 1.0;
+    }
+    const auto at = dpm->lba_at(target);
+    return at ? *at - static_cast<f64>(first_address) : model;
+}
+
+/// Finds the turn of the track nearest to the radius at the angle, then the sector there.
+f64 DiscSpiral::model_block_at(f64 radius_mm, f64 turn) const noexcept {
     if (radius_mm < inner_mm || sector_area <= 0) {
         return -1.0;
     }
@@ -39,8 +64,9 @@ f64 DiscSpiral::block_at(f64 radius_mm, f64 turn) const noexcept {
     return std::max(std::numbers::pi * (r * r - inner_mm * inner_mm) / sector_area, 0.0) + static_cast<f64>(origin);
 }
 
-/// Picks the radius and the pitch of the media, then the area that fills the capacity up to 58 mm.
-DiscSpiral disc_spiral(const LinearMap& map) noexcept {
+/// Picks the radius and the pitch of the media, then the area that fills the capacity up to 58 mm, and takes the
+/// measured angles of the map when they are asked for.
+DiscSpiral disc_spiral(const LinearMap& map, bool measured) noexcept {
     DiscSpiral spiral;
     const std::string& media = map.disc_media();
     if (media.rfind("CD", 0) == 0) {
@@ -62,12 +88,17 @@ DiscSpiral disc_spiral(const LinearMap& map) noexcept {
     spiral.outer_mm = kOuterMm;
     const f64 capacity = static_cast<f64>(std::max<u64>({map.disc_capacity(), map.size(), 1}));
     spiral.sector_area = std::numbers::pi * (kOuterMm * kOuterMm - spiral.inner_mm * spiral.inner_mm) / capacity;
+    if (measured && map.has_dpm()) {
+        spiral.dpm = map.dpm();
+        spiral.first_address = map.first_address();
+    }
     return spiral;
 }
 
-/// Computes the exact radius and turn at the start of each run of kRunBlocks blocks, and steps the ring and the angle
-/// of the blocks in the run by the slope of the spiral there. In a run of 64 blocks the curve of the spiral moves the
-/// angle by less than a hundredth of an angle cell, and the run saves the square root of each block.
+/// Computes the exact radius and turn at the start of each run of kRunBlocks blocks (a run with measured angles stops
+/// at the next DPM entry), and steps the ring and the angle of the blocks in the run by the slope of the spiral there.
+/// In a run of 64 blocks the curve of the spiral moves the angle by less than a hundredth of an angle cell, and the run
+/// saves the square root of each block.
 DiscRaster raster_disc(const DiscSpiral& spiral, std::span<const SectorClass> classes, u32 rings, u32 angles) {
     constexpr usize kRunBlocks = 64;
     DiscRaster raster;
@@ -85,8 +116,8 @@ DiscRaster raster_disc(const DiscSpiral& spiral, std::span<const SectorClass> cl
     for (usize c = 0; c < rank_of.size(); ++c) {
         rank_of[c] = static_cast<u8>(sector_class_rank(static_cast<SectorClass>(c)) + 1);
     }
-    for (usize run = 0; run < classes.size(); run += kRunBlocks) {
-        const usize end = std::min(classes.size(), run + kRunBlocks);
+    for (usize run = 0, end = 0; run < classes.size(); run = end) {
+        end = std::min(classes.size(), run + kRunBlocks);
         const f64 s = std::max(static_cast<f64>(static_cast<s64>(run) - spiral.origin), 0.0);
         const f64 r = std::sqrt(r0 * r0 + s * area_over_pi);
         // dr/ds = (a / π) / 2r. Blocks before the origin stay at the inner edge.
@@ -94,7 +125,19 @@ DiscRaster raster_disc(const DiscSpiral& spiral, std::span<const SectorClass> cl
         const f64 turns = (r - r0) / spiral.pitch_mm;
         f64 angle = (turns - std::floor(turns)) * raster.angles;
         f64 ring = (r - r0) / ring_mm;
-        const f64 angle_step = dr * cells_per_mm;
+        f64 angle_step = dr * cells_per_mm;
+        if (spiral.dpm) {
+            // The measured angle is linear between two entries: a run stops at the next entry.
+            const auto lba = static_cast<s32>(static_cast<s64>(run) + spiral.first_address);
+            const auto t = spiral.dpm->turns(lba);
+            if (t) {
+                const auto& d = *spiral.dpm;
+                const s64 next = d.start + (static_cast<s64>(lba - d.start) / d.resolution + 1) * d.resolution;
+                end = std::min<usize>(end, static_cast<usize>(next - spiral.first_address));
+                angle = (*t - std::floor(*t)) * raster.angles;
+                angle_step = *d.density(lba) * raster.angles;
+            }
+        }
         const f64 ring_step = dr / ring_mm;
         for (usize b = run; b < end; ++b) {
             if (angle >= last_angle) {

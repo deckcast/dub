@@ -471,7 +471,10 @@ constexpr usize kLegendTracks = 24;
 }  // namespace
 
 /// Gives the names of the layers: the file layer only when the map has one.
-std::vector<std::string> CellMapView::layers() const {
+std::vector<std::string> CellMapView::choices(Setting setting) const {
+    if (setting != Setting::layer) {
+        return {};
+    }
     std::vector<std::string> out{"Sector state", "Tracks"};
     if (linear_->has_files()) {
         out.emplace_back("Files (" + linear_->file_system() + ")");
@@ -480,7 +483,10 @@ std::vector<std::string> CellMapView::layers() const {
 }
 
 /// Keeps the layer, then makes the cells and the legend again at the next layout.
-void CellMapView::set_layer(usize index) {
+void CellMapView::set_choice(Setting setting, usize index) {
+    if (setting != Setting::layer) {
+        return;
+    }
     const usize count = linear_->has_files() ? 3 : 2;
     const auto next = static_cast<Layer>(std::min(index, count - 1));
     if (next == layer_) {
@@ -807,6 +813,48 @@ f32 turn_of(ui::Point p, ui::Point center) noexcept {
 /// Keeps the map and finds the spiral of its disc.
 DiscMapView::DiscMapView(const LinearMap& map) : CellMapView(map), spiral_(disc_spiral(map)) {}
 
+/// Tells that the radius is to scale, and where the angle comes from.
+std::string DiscMapView::hint() const {
+    return std::string(
+               "To scale: each sector is at its place on the spiral, from the center to the edge. The radius "
+               "is near the real one; ") +
+           (spiral_.measured() ? "the angle was measured from the drive (DPM), from the gray mark at the top. "
+                               : "the angle is an estimate. ") +
+           "Black marks show where each track starts, short colored marks the other track indexes.";
+}
+
+/// Adds the angle setting for a map with DPM data; the layers come from CellMapView.
+std::vector<std::string> DiscMapView::choices(Setting setting) const {
+    if (setting == Setting::angle) {
+        return linear().has_dpm() ? std::vector<std::string>{"Measured (DPM)", "Estimated"}
+                                  : std::vector<std::string>{};
+    }
+    return CellMapView::choices(setting);
+}
+
+/// Gives 0 for measured angles and 1 for estimated angles, else the layer.
+usize DiscMapView::choice(Setting setting) const noexcept {
+    if (setting == Setting::angle) {
+        return spiral_.measured() ? 0 : 1;
+    }
+    return CellMapView::choice(setting);
+}
+
+/// Makes the spiral with or without the measured angles, and the grid again at the next layout.
+void DiscMapView::set_choice(Setting setting, usize index) {
+    if (setting != Setting::angle) {
+        CellMapView::set_choice(setting, index);
+        return;
+    }
+    const bool measured = index == 0 && linear().has_dpm();
+    if (measured == spiral_.measured()) {
+        return;
+    }
+    spiral_ = disc_spiral(linear(), measured);
+    raster_.blocks.clear();
+    reset_layout();
+}
+
 /// Puts the disc at the middle of the width, at the top of the map.
 std::pair<ui::Point, f32> DiscMapView::disc() const noexcept {
     const ui::Rect r = map_rect();
@@ -948,6 +996,7 @@ void DiscMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& /*
         const auto last_mm = spiral_.radius(linear().size() == 0 ? 0 : linear().size() - 1);
         const auto tenths = static_cast<int>(std::lround(last_mm * 10.0));
         label += ", last sector at " + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " mm";
+        label += spiral_.measured() ? ", measured angles" : "";
         const auto& run = ctx.font().shape(label, caption_style(ctx.theme()));
         p.draw_text(run, {center.x - run.width / 2.0f, center.y + radius + 6.0f + run.ascent}, c.text_muted);
     }

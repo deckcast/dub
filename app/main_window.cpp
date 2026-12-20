@@ -464,6 +464,11 @@ void MainWindow::build() {
     image_format_ = &track_row.emplace<ui::Dropdown>(std::move(image_formats), settings_.image_format);
     image_format_->set_fixed_size({220, 0});
     image_format_->on_change([this](u64 i) { settings_.image_format = static_cast<int>(i); });
+    dpm_box_ = &track_row.emplace<ui::CheckBox>("Measure angles (DPM)", settings_.measure_dpm);
+    dpm_box_->set_tooltip(
+        "After the rip, time reads of the disc to find the angle of each sector, for the disc surface of the sector "
+        "map. It takes some minutes.");
+    dpm_box_->on_change([this](bool on) { settings_.measure_dpm = on; });
     hdcd_box_ = &track_row.emplace<ui::CheckBox>("Decode HDCD", settings_.hdcd_decode);
     hdcd_box_->on_change([this](bool on) { settings_.hdcd_decode = on; });
     library_box_ = &track_row.emplace<ui::CheckBox>("Add to library", settings_.add_to_library);
@@ -1036,6 +1041,7 @@ void MainWindow::update_rip_controls() {
     hdcd_box_->set_enabled(state_ == State::ready && !image_mode());
     // A DVD or a BD always goes to an ISO file.
     image_format_->set_enabled(state_ == State::ready && image_mode() && !(loaded_ && loaded_->disc.dvd_or_bd()));
+    dpm_box_->set_enabled(image_format_->enabled());
 }
 
 /// Shows the notice of the kind with the texts, and hides the others. An empty title hides all.
@@ -1183,6 +1189,7 @@ void MainWindow::start_image_rip(const RipSettings& settings) {
     image.rip.min_equal_reads = settings.rip.min_reads;
     image.rip.max_reads = settings.rip.max_reads;
     image.rip.read_offset = settings.rip.read_offset;
+    image.rip.measure_dpm = settings_.measure_dpm;
     image_report_.reset();
     report_.reset();
     show_notice(ui::NoticeKind::info, "", "");
@@ -1234,6 +1241,13 @@ void MainWindow::apply_image_report(Result<CdReadReport> report) {
     }
     if (!r.cdt.empty()) {
         files += " The CD-TEXT is in the CDT file.";
+    }
+    if (!r.dpm.empty()) {
+        files += r.dpm.extension() == ".mds"
+                     ? " The sector angles (DPM) are in the MDS file."
+                     : " The sector angles (DPM) are in " + path_to_utf8(r.dpm.filename()) + ".";
+    } else if (!r.dpm_problem.empty()) {
+        files += " The sector angles were not measured: " + r.dpm_problem;
     }
     for (const auto& loss : image_report_->losses) {
         files += " " + loss;

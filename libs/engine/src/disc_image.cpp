@@ -6,6 +6,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/cdtext.hpp>
+#include <deckcast/cd/dpm.hpp>
 #include <deckcast/formats/cue.hpp>
 
 #include <algorithm>
@@ -295,7 +296,42 @@ std::vector<u8> image_cd_text_packs(const DiscInfo& disc, const AlbumMetadata& a
     return packs.ok() ? std::move(packs.value()) : std::vector<u8>{};
 }
 
-/// of each sector to the BIN file and its sub-channel, in channel form, to the SUB file.
+namespace {
+
+/// Measures the angles of the sectors of the image after the rip, at a constant angular velocity, and writes the DPM
+/// file. A failure or a cancel keeps the image: it clears report.dpm and tells why in report.dpm_problem.
+void measure_image_dpm(RawSectorReader& reader, s32 end, const ImageSettings& settings, ImageReport& report,
+                       const std::function<void(f64)>& progress, f64 rip_part, const std::atomic<bool>* cancel) {
+    reader.set_dpm_speed(true);
+    ReaderDpmProbe probe(reader);
+    cd::DpmSettings dpm;
+    dpm.samples = settings.dpm_samples;
+    auto m = cd::measure_dpm(
+        probe, report.first, end, dpm,
+        [&](f64 d) {
+            if (progress) {
+                progress(rip_part + (1.0 - rip_part) * d);
+            }
+        },
+        cancel);
+    reader.set_dpm_speed(false);
+    if (m.ok()) {
+        if (auto w = cd::write_dpm_file(report.dpm, m.value().data); w.ok()) {
+            report.dpm_spread = m.value().spread;
+            return;
+        } else {
+            report.dpm_problem = w.error().message;
+        }
+    } else {
+        report.dpm_problem = m.error().message;
+    }
+    report.dpm.clear();
+}
+
+}  // namespace
+
+/// Reads each session with re-reads, writes the raw bytes of each sector to the BIN file and its sub-channel, in
+/// channel form, to the SUB file, writes the CDT and CUE files, then measures the DPM data when asked.
 Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
                               const ImageSettings& settings, const std::function<void(f64)>& progress,
                               const std::atomic<bool>* cancel) {
@@ -342,7 +378,12 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
         report.cdt = settings.bin;
         report.cdt.replace_extension(".cdt");
     }
-    for (const auto& p : {report.bin, report.cue, report.sub, report.cdt}) {
+    if (settings.measure_dpm) {
+        report.dpm = cd::dpm_file_for(settings.bin);
+    }
+    // The part of the progress for the rip: the DPM measure takes the rest.
+    const f64 rip_part = settings.measure_dpm ? 0.75 : 1.0;
+    for (const auto& p : {report.bin, report.cue, report.sub, report.cdt, report.dpm}) {
         if (!p.empty() && !settings.overwrite && std::filesystem::exists(p)) {
             return fail(ErrorCode::conflict, "The file exists: " + p.string());
         }
@@ -455,7 +496,7 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
             }
             done += count;
             if (progress) {
-                progress(static_cast<f64>(done) / static_cast<f64>(report.sectors));
+                progress(rip_part * static_cast<f64>(done) / static_cast<f64>(report.sectors));
             }
         }
     }
@@ -522,6 +563,9 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
     }
     if (ec) {
         return fail(ErrorCode::io, "Cannot rename the image files: " + ec.message());
+    }
+    if (settings.measure_dpm) {
+        measure_image_dpm(reader, sessions.back().end, settings, report, progress, rip_part, cancel);
     }
     return report;
 }

@@ -63,13 +63,31 @@ public:
     /// Gives the line that tells how to use the view, for the time before the pointer is on it.
     [[nodiscard]] virtual std::string hint() const = 0;
 
-    /// Gives the names of the layers that the view can color the map by, for example "Sector state" and "Tracks".
-    /// The default has no layers.
-    [[nodiscard]] virtual std::vector<std::string> layers() const { return {}; }
+    /// The settings of a view that the dialog shows as lists above the map.
+    enum class Setting : u8 {
+        layer,  ///< "Color by": what colors the map, for example "Sector state" or "Tracks".
+        angle,  ///< "Angle": where the angle of a sector on a disc comes from (measured or estimated).
+    };
+    /// Gives the names of the choices of a setting, or nothing when the view does not have the setting. The default
+    /// has no settings.
+    [[nodiscard]] virtual std::vector<std::string> choices(Setting setting) const {
+        (void)setting;
+        return {};
+    }
+    /// Gives the index of the current choice of a setting.
+    [[nodiscard]] virtual usize choice(Setting setting) const noexcept {
+        (void)setting;
+        return 0;
+    }
+    /// Takes a choice of a setting (an index into choices()). The default does nothing.
+    virtual void set_choice(Setting setting, usize index) { (void)setting, (void)index; }
+
+    /// Gives the names of the layers that the view can color the map by (the choices of Setting::layer).
+    [[nodiscard]] std::vector<std::string> layers() const { return choices(Setting::layer); }
     /// Gives the index of the layer that colors the map.
-    [[nodiscard]] virtual usize layer() const noexcept { return 0; }
-    /// Colors the map by a layer (an index into layers()). The default does nothing.
-    virtual void set_layer(usize /*index*/) {}
+    [[nodiscard]] usize layer() const noexcept { return choice(Setting::layer); }
+    /// Colors the map by a layer (an index into layers()).
+    void set_layer(usize index) { set_choice(Setting::layer, index); }
 
     /// The view takes the keyboard focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -220,12 +238,14 @@ public:
         tracks,  ///< One color for each track.
         files,   ///< The use of each sector by the file system (only for a map with a file layer).
     };
-    /// Gives "Sector state", "Tracks" and, for a map with a file layer, "Files".
-    [[nodiscard]] std::vector<std::string> layers() const override;
+    /// Gives the layers "Sector state", "Tracks" and, for a map with a file layer, "Files".
+    [[nodiscard]] std::vector<std::string> choices(Setting setting) const override;
     /// Gives the index of the shown layer.
-    [[nodiscard]] usize layer() const noexcept override { return static_cast<usize>(layer_); }
+    [[nodiscard]] usize choice(Setting setting) const noexcept override {
+        return setting == Setting::layer ? static_cast<usize>(layer_) : 0;
+    }
     /// Colors the cells by a layer and makes the cells and the legend again.
-    void set_layer(usize index) override;
+    void set_choice(Setting setting, usize index) override;
     /// Gives the shown layer.
     [[nodiscard]] Layer cell_layer() const noexcept { return layer_; }
     /// Gives the color of a cell on the shown layer.
@@ -344,12 +364,16 @@ public:
     [[nodiscard]] ui::Point cell_point(usize cell) const noexcept;
     /// Finds the sector on the track under a point, and gives its cell.
     [[nodiscard]] usize item_at(ui::Point p) const noexcept override;
-    /// Tells how the view places the sectors, and what the marks are.
-    [[nodiscard]] std::string hint() const override {
-        return "To scale: each sector is at its place on the spiral, from the center to the edge. The radius is near "
-               "the real one; the angle is an estimate. Black marks show where each track starts, short colored marks "
-               "the other track indexes.";
-    }
+    /// Tells how the view places the sectors, where the angle comes from, and what the marks are.
+    [[nodiscard]] std::string hint() const override;
+
+    /// Gives the layers of CellMapView, and for a map with measured angles the angles "Measured (DPM)" and
+    /// "Estimated".
+    [[nodiscard]] std::vector<std::string> choices(Setting setting) const override;
+    /// Gives the current layer, or 0 for measured angles and 1 for estimated angles.
+    [[nodiscard]] usize choice(Setting setting) const noexcept override;
+    /// Takes a layer, or the source of the angles: the spiral and the grid are made again.
+    void set_choice(Setting setting, usize index) override;
 
 protected:
     /// Fits the disc in the width, and makes the grid again when the width or the layer changes.

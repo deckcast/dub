@@ -11,13 +11,15 @@
 #include <deckcast/dub/sector_map.hpp>
 #include <deckcast/ui/ui.hpp>
 
+#include "sector_map_view.hpp"
+
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace dc::dub::app {
 
-class SectorMapView;
 class FluxHistogramView;
 
 /// The body of the "Sector map" dialog. It owns the maps and makes the views of each map (two for an optical disc:
@@ -29,10 +31,14 @@ public:
 
     /// Shows the view at an index of the list.
     void show_view(usize index);
+    /// Takes a choice of a setting in all views that have it, as the list of the setting does.
+    void show_choice(SectorMapView::Setting setting, usize index);
+    /// Tells if the list of a setting shows: only for a view with the setting.
+    [[nodiscard]] bool choice_shown(SectorMapView::Setting setting) const noexcept;
     /// Colors the views by a layer (an index into SectorMapView::layers()), as the "Color by" list does.
     void show_layer(usize index);
     /// Tells if the "Color by" row shows: only for a view with layers.
-    [[nodiscard]] bool layers_shown() const noexcept { return layer_row_->visible(); }
+    [[nodiscard]] bool layers_shown() const noexcept;
     /// Selects an item of the shown view, as a click does: the detail line and the histogram follow.
     void select(usize item);
     /// Gives the index of the shown view.
@@ -49,12 +55,19 @@ public:
 private:
     /// Shows the histogram of the selected track side of the shown map, when it has one.
     void update_histogram();
+    /// Shows the hint of the shown view, or the text of its selected item.
+    void update_detail();
+
+    /// The row of the list of one setting.
+    struct ChoiceRow {
+        ui::Stack* row{nullptr};
+        ui::Dropdown* list{nullptr};
+    };
 
     std::vector<std::shared_ptr<const SectorMap>> maps_;
     std::vector<SectorMapView*> views_;
     ui::Dropdown* view_list_{nullptr};  ///< The list of the views, or nullptr for one view.
-    ui::Stack* layer_row_{nullptr};
-    ui::Dropdown* layer_list_{nullptr};
+    std::array<ChoiceRow, 2> rows_{};   ///< The lists of the settings, by SectorMapView::Setting.
     ui::Label* summary_{nullptr};
     ui::Label* detail_{nullptr};
     FluxHistogramView* histogram_{nullptr};

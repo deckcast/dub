@@ -764,10 +764,14 @@ Result<LinearMap> map_disc_image(fs::DiscImage& image, const MapProgress& progre
     }
     const DiscSize disc = disc_size_for(map.size(), cd);
     map.set_disc(disc.media, std::max<u64>(disc.capacity, map.size()));
+    if (!image.dpm().empty()) {
+        map.set_dpm(image.dpm());
+    }
     map.set_summary(std::to_string(layout.tracks.size()) + (layout.tracks.size() == 1 ? " track, " : " tracks, ") +
                     std::to_string(layout.sessions.size()) +
                     (layout.sessions.size() == 1 ? " session, " : " sessions, ") + std::to_string(end - first) +
-                    " sectors" + (all_raw ? ", raw sectors (EDC checked)" : ", user data only (no EDC check)"));
+                    " sectors" + (all_raw ? ", raw sectors (EDC checked)" : ", user data only (no EDC check)") +
+                    (map.has_dpm() ? ", measured angles (DPM)" : ""));
     return map;
 }
 

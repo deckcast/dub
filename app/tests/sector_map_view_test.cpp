@@ -325,6 +325,47 @@ TEST(SectorMapView, ShowsADiscAndAGridInADialog) {
     EXPECT_FALSE(flux->layers_shown());
 }
 
+/// Gives a disc map with measured angles an "Angle" list: measured angles by default, the estimate on request, and
+/// the hint and the label say which one shows.
+TEST(SectorMapView, ShowsMeasuredAngles) {
+    ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
+    auto map = disc_map();
+    cd::DpmData dpm{0, 100, {}};
+    for (u32 i = 1; i < 1000; ++i) {
+        dpm.entries.push_back(i * 2900);  // About 8.8 sectors for each turn.
+    }
+    map->set_dpm(dpm);
+    auto* panel = show_sector_map_dialog(root.context(), "Sector map: disc", {map});
+    ASSERT_NE(panel, nullptr);
+    root.layout({1000, 900});
+    auto& disc = dynamic_cast<DiscMapView&>(panel->view(0));
+    EXPECT_TRUE(panel->choice_shown(SectorMapView::Setting::angle));
+    EXPECT_EQ(disc.choices(SectorMapView::Setting::angle), (std::vector<std::string>{"Measured (DPM)", "Estimated"}));
+    EXPECT_TRUE(disc.spiral().measured());
+    EXPECT_EQ(disc.choice(SectorMapView::Setting::angle), 0U);
+    EXPECT_NE(panel->detail().find("measured from the drive"), std::string::npos) << panel->detail();
+    EXPECT_NEAR(disc.spiral().turn(150), 2900.0 * 1.5 / 256.0 - std::floor(2900.0 * 1.5 / 256.0), 1e-9);
+    // The layers and the angle are separate settings.
+    panel->show_layer(1);
+    EXPECT_EQ(disc.layer(), 1U);
+    EXPECT_TRUE(disc.spiral().measured());
+
+    panel->show_choice(SectorMapView::Setting::angle, 1);
+    root.layout({1000, 900});
+    EXPECT_FALSE(disc.spiral().measured());
+    EXPECT_GT(disc.raster().blocks.size(), 0U);
+    EXPECT_NE(panel->detail().find("estimate"), std::string::npos);
+    EXPECT_EQ(disc.layer(), 1U);
+
+    // The grid has no angle; a map without DPM data has no angle list.
+    panel->show_view(1);
+    EXPECT_FALSE(panel->choice_shown(SectorMapView::Setting::angle));
+    auto* plain = show_sector_map_dialog(root.context(), "Sector map: plain", {disc_map()});
+    root.layout({1000, 900});
+    EXPECT_FALSE(plain->choice_shown(SectorMapView::Setting::angle));
+    EXPECT_TRUE(plain->layers_shown());
+}
+
 /// The window parts that the pages need.
 struct Fixture {
     test::TestDir dir;

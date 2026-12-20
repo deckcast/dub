@@ -18,12 +18,16 @@
 /// estimate: an image does not keep the exact pitch and speed of the disc, and a small error in them turns the angle
 /// of the outer sectors by many turns.
 ///
+/// An image with measured angles (DPM, see deckcast/cd/dpm.hpp) gives the real angle of each sector from the start
+/// sector of the measure: the spiral then takes its turn from the DPM data, and keeps the radius of the model.
+///
 /// raster_disc() puts each sector into a polar grid of rings and angles, and keeps the sector of the highest rank of
 /// each cell of the grid, so that one bad sector stays visible.
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/sector_map.hpp>
 
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -31,24 +35,34 @@ namespace dc::dub {
 
 /// The spiral of an optical disc: where each block of a LinearMap is.
 struct DiscSpiral {
-    f64 inner_mm{25.0};    ///< The radius of the first sector of the data area.
-    f64 outer_mm{58.0};    ///< The radius of the last sector of a full disc.
-    f64 pitch_mm{0.0016};  ///< The distance between two turns of the track.
-    f64 sector_area{0};    ///< The area of one sector, in mm².
-    s64 origin{0};         ///< The block at the inner edge (the first sector of the data area).
+    f64 inner_mm{25.0};                      ///< The radius of the first sector of the data area.
+    f64 outer_mm{58.0};                      ///< The radius of the last sector of a full disc.
+    f64 pitch_mm{0.0016};                    ///< The distance between two turns of the track.
+    f64 sector_area{0};                      ///< The area of one sector, in mm².
+    s64 origin{0};                           ///< The block at the inner edge (the first sector of the data area).
+    std::shared_ptr<const cd::DpmData> dpm;  ///< The measured angles, or nullptr for the angles of the model.
+    s64 first_address{0};                    ///< The address of block 0, for the DPM data.
+
+    /// Tells if the turns come from measured angles.
+    [[nodiscard]] bool measured() const noexcept { return dpm != nullptr; }
 
     /// Gives the radius of a block, in mm. A block before the origin is at the inner edge.
     [[nodiscard]] f64 radius(u64 block) const noexcept;
-    /// Gives the turn of a block, from 0 to 1 (clockwise from the start of the track).
+    /// Gives the turn of a block, from 0 to 1 (clockwise from the start of the track, or from the start sector of the
+    /// measured angles). A block outside the measured angles gets the turn of the model.
     [[nodiscard]] f64 turn(u64 block) const noexcept;
     /// Gives the block on the track at a radius and a turn, or a negative value inside the inner edge.
     [[nodiscard]] f64 block_at(f64 radius_mm, f64 turn) const noexcept;
+
+private:
+    /// Gives the block on the track of the model at a radius and a turn.
+    [[nodiscard]] f64 model_block_at(f64 radius_mm, f64 turn) const noexcept;
 };
 
 /// Gives the spiral of the disc of a map (LinearMap::disc_media() and disc_capacity()): the radius and the track pitch
 /// of a CD, a DVD or a BD, and the sector area that puts the last sector of the capacity at 58 mm. A CD map starts at
-/// LBA −150, the first sector of the program area.
-[[nodiscard]] DiscSpiral disc_spiral(const LinearMap& map) noexcept;
+/// LBA −150, the first sector of the program area. With measured, a map with DPM data gives the measured angles.
+[[nodiscard]] DiscSpiral disc_spiral(const LinearMap& map, bool measured = true) noexcept;
 
 /// The sectors of a disc in a polar grid.
 struct DiscRaster {

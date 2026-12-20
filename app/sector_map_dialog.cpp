@@ -61,11 +61,17 @@ SectorMapPanel::SectorMapPanel(std::vector<std::shared_ptr<const SectorMap>> map
         view_list_->set_accessible_name("Map");
         view_list_->on_change([this](usize index) { show_view(index); });
     }
-    layer_row_ = &emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
-    layer_row_->emplace<ui::Label>("Color by", ui::TextRole::caption);
-    layer_list_ = &layer_row_->emplace<ui::Dropdown>(std::vector<std::string>{}, 0);
-    layer_list_->set_accessible_name("Color by");
-    layer_list_->on_change([this](usize index) { show_layer(index); });
+    // One row for each setting, side by side.
+    auto& settings = emplace<ui::Stack>(ui::Axis::horizontal, 24.0f);
+    for (const auto& [setting, name] :
+         {std::pair{SectorMapView::Setting::layer, "Color by"}, std::pair{SectorMapView::Setting::angle, "Angle"}}) {
+        auto& row = rows_[static_cast<usize>(setting)];
+        row.row = &settings.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+        row.row->emplace<ui::Label>(name, ui::TextRole::caption);
+        row.list = &row.row->emplace<ui::Dropdown>(std::vector<std::string>{}, 0);
+        row.list->set_accessible_name(name);
+        row.list->on_change([this, setting](usize index) { show_choice(setting, index); });
+    }
     summary_ = &emplace<ui::Label>("", ui::TextRole::caption);
     summary_->set_wrap(true);
     for (auto& e : entries) {
@@ -93,36 +99,59 @@ void SectorMapPanel::show_view(usize index) {
         views_[i]->set_visible(i == index);
     }
     const SectorMapView& view = *views_[index];
-    const auto layers = view.layers();
-    layer_row_->set_visible(!layers.empty());
-    if (!layers.empty()) {
-        layer_list_->set_options(layers);
-        layer_list_->set_selected(view.layer());
+    for (usize s = 0; s < rows_.size(); ++s) {
+        const auto setting = static_cast<SectorMapView::Setting>(s);
+        const auto choices = view.choices(setting);
+        rows_[s].row->set_visible(!choices.empty());
+        if (!choices.empty()) {
+            rows_[s].list->set_options(choices);
+            rows_[s].list->set_selected(view.choice(setting));
+        }
     }
     summary_->set_text(view.map().summary());
-    detail_->set_text(view.selected() == SectorMapView::npos ? view.hint() : view.describe_item(view.selected()));
+    update_detail();
     update_histogram();
 }
 
-/// Colors the shown view by the layer, and gives the same layer to the other views that have it.
-void SectorMapPanel::show_layer(usize index) {
-    if (layer_row_->visible() && layer_list_->selected() != index) {
-        layer_list_->set_selected(index);
+/// Takes the choice in the shown view and in the other views that have the setting, and shows it in the list.
+void SectorMapPanel::show_choice(SectorMapView::Setting setting, usize index) {
+    const ChoiceRow& row = rows_[static_cast<usize>(setting)];
+    if (row.row->visible() && row.list->selected() != index) {
+        row.list->set_selected(index);
     }
     for (SectorMapView* view : views_) {
-        if (view->layers().size() > index) {
-            view->set_layer(index);
+        if (view->choices(setting).size() > index) {
+            view->set_choice(setting, index);
         }
     }
+    update_detail();
+}
+
+/// Tells if the row of the setting shows.
+bool SectorMapPanel::choice_shown(SectorMapView::Setting setting) const noexcept {
+    return rows_[static_cast<usize>(setting)].row->visible();
+}
+
+/// Takes the layer as a choice of Setting::layer.
+void SectorMapPanel::show_layer(usize index) {
+    show_choice(SectorMapView::Setting::layer, index);
+}
+
+/// Tells if the "Color by" row shows.
+bool SectorMapPanel::layers_shown() const noexcept {
+    return choice_shown(SectorMapView::Setting::layer);
+}
+
+/// Gives the hint before a selection, then the text of the selected item.
+void SectorMapPanel::update_detail() {
     const SectorMapView& view = *views_[shown_];
     detail_->set_text(view.selected() == SectorMapView::npos ? view.hint() : view.describe_item(view.selected()));
 }
 
 /// Selects the item in the view, then shows its text and its histogram.
 void SectorMapPanel::select(usize item) {
-    SectorMapView& view = *views_[shown_];
-    view.select(item);
-    detail_->set_text(view.selected() == SectorMapView::npos ? view.hint() : view.describe_item(view.selected()));
+    views_[shown_]->select(item);
+    update_detail();
     update_histogram();
 }
 

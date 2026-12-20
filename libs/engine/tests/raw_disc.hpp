@@ -12,6 +12,7 @@
 #include <deckcast/dub/raw_reader.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <vector>
@@ -72,6 +73,26 @@ public:
     /// Gives the number of read commands.
     [[nodiscard]] int reads() const noexcept { return reads_; }
 
+    /// Makes the disc turn at a constant angular velocity, one turn in period seconds, with the spiral of a CD of a
+    /// track pitch in mm: each read waits for 0.3 to 2.6 turns of command time, then for its sector, and clock()
+    /// gives the emulated time.
+    void spin(f64 period, f64 pitch) {
+        period_ = period;
+        pitch_ = pitch;
+    }
+    /// Gives the turns of a sector from sector 0 on the spiral of spin().
+    [[nodiscard]] f64 turns(s32 lba) const {
+        const f64 a = (58.0 * 58.0 - 25.0 * 25.0) / 333000.0;
+        return (std::sqrt(625.0 + (lba + 150.0) * a) - std::sqrt(625.0 + 150.0 * a)) / pitch_;
+    }
+    /// Gives the emulated time.
+    [[nodiscard]] f64 clock() const override { return now_; }
+    /// Counts the calls that turn the DPM speed on, and the calls that turn it off.
+    void set_dpm_speed(bool on) override { ++(on ? dpm_on : dpm_off); }
+
+    int dpm_on{0};   ///< The calls of set_dpm_speed(true).
+    int dpm_off{0};  ///< The calls of set_dpm_speed(false).
+
     /// Gives the main data of a sector as it is on the disc.
     [[nodiscard]] std::vector<u8> sector(s32 lba) const {
         std::vector<u8> out(cd::sector_bytes);
@@ -94,6 +115,12 @@ public:
             return fail(ErrorCode::io, "Invalid field in CDB");
         }
         const usize size = raw_sector_size(subchannel);
+        if (period_ > 0) {
+            // The command time, then the wait for the sector under the head.
+            const f64 earliest = now_ + period_ * (0.3 + 0.1 * static_cast<f64>((reads_ * 7) % 24));
+            const f64 phase = turns(lba) - std::floor(turns(lba));
+            now_ = period_ * (std::ceil(earliest / period_ - phase) + phase) + 0.0001;
+        }
         for (u32 i = 0; i < count; ++i) {
             const s32 s = lba + static_cast<s32>(i);
             if (s < 0 || s >= sectors_ || failing_.count(s) != 0) {
@@ -136,6 +163,9 @@ private:
     std::map<s32, bool> failing_;
     bool refuse_raw_{false};
     int reads_{0};
+    f64 period_{0};
+    f64 pitch_{0.0016};
+    f64 now_{10.0};
 };
 
 }  // namespace dc::dub::test
