@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "app_settings.hpp"
@@ -190,6 +192,66 @@ TEST(FloppyPage, ReadsAndWritesADisk) {
     page.wait_for_worker();
     f.posts.drain();
     EXPECT_NE(page.notice_text().find("could not be written"), std::string::npos) << page.notice_text();
+    set_greaseweazle_opener({});
+}
+
+/// Runs the posted functions until the batch waits for the disk with the number, or for at most 10 s.
+bool wait_for_request(FloppyPage& page, PostQueue& posts, u32 number) {
+    for (int i = 0; i < 10000; ++i) {
+        posts.drain();
+        if (page.waiting_disk() == number) {
+            posts.drain();
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+/// Reads two disks from an emulated board in a batch: the page asks for each disk and waits for Next disk. A second
+/// batch with no count stops with Cancel while it waits.
+TEST(FloppyPage, ReadsABatchOfDisks) {
+    Fixture f;
+    fs::test::GwEmulatorState board;
+    /// Opens the emulated board on any port.
+    set_greaseweazle_opener([&board](const std::string&) {
+        return fs::Greaseweazle::open(std::make_unique<fs::test::GwEmulatorPort>(board));
+    });
+    auto source = FloppyImage::create("720 KB", {"BATCH", 0x42, "MSDOS5.0"});
+    ASSERT_TRUE(source.ok());
+    fs::test::load_gw_disk(board, fs::track_geometry(*fs::find_floppy_format("720 KB")).value(),
+                           source.value().bytes());
+
+    FloppyPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    page.next_disk();  // No batch waits: nothing happens.
+    page.start_batch(f.dir.path() / "disk##.img", 3, 2);
+    EXPECT_TRUE(page.busy());
+    ASSERT_TRUE(wait_for_request(page, f.posts, 3));
+    EXPECT_NE(page.notice_text().find("Put disk 3 in the drive"), std::string::npos) << page.notice_text();
+    page.next_disk();
+    ASSERT_TRUE(wait_for_request(page, f.posts, 4));
+    EXPECT_NE(page.batch_text().find("disk03.img: saved (label BATCH)"), std::string::npos) << page.batch_text();
+    page.next_disk();
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_FALSE(page.busy());
+    EXPECT_NE(page.notice_text().find("Saved 2 disks"), std::string::npos) << page.notice_text();
+    EXPECT_TRUE(std::filesystem::exists(f.dir.path() / "disk03.img"));
+    EXPECT_TRUE(std::filesystem::exists(f.dir.path() / "disk04.img"));
+
+    page.start_batch(f.dir.path() / "more###.img", 1, 0);
+    ASSERT_TRUE(wait_for_request(page, f.posts, 1));
+    page.cancel_drive();
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_FALSE(page.busy());
+    EXPECT_EQ(page.waiting_disk(), 0U);
+    EXPECT_NE(page.notice_text().find("Saved 0 disks"), std::string::npos) << page.notice_text();
+    EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "more001.img"));
+
+    page.start_batch({}, 1, 1);
+    EXPECT_FALSE(page.busy());
+    EXPECT_NE(page.notice_text().find("Give the names"), std::string::npos) << page.notice_text();
     set_greaseweazle_opener({});
 }
 

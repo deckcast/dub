@@ -6,6 +6,7 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/time_format.hpp>
 
+#include <charconv>
 #include <cstdio>
 #include <utility>
 
@@ -217,9 +218,135 @@ void FloppyPage::start_write() {
     });
 }
 
-/// Sets the stop flag; the job stops at the next track side.
+/// Stops the job: a read or a write stops at the next track side, and a batch that waits for a disk stops now.
 void FloppyPage::cancel_drive() {
-    cancel_ = true;
+    cancel_job();
+}
+
+/// Runs run_floppy_batch() on the worker thread. Before each disk it posts the request and waits for next_disk().
+void FloppyPage::start_batch(const std::filesystem::path& pattern, u32 first, u32 count) {
+    if (busy_) {
+        return;
+    }
+    if (pattern.empty() || !pattern.has_filename()) {
+        show_notice(ui::NoticeKind::error, "Give the names of the images",
+                    "For example a folder and disk###.img: # is the number of the disk, {label} is its label");
+        return;
+    }
+    FloppyBatchSettings settings;
+    settings.drive = drive_settings();
+    settings.pattern = pattern;
+    settings.first = first;
+    settings.count = count;
+    set_busy(true);
+    batch_label_->set_text("");
+    auto progress = make_drive_progress(post_, drive_label_, "Reading");
+    /// Reads the disks and posts the summary.
+    run_worker([this, settings, progress] {
+        /// Asks for the disk on the UI thread and waits for the user.
+        const NextDisk next = [this](u32 number) {
+            waiting_disk_ = number;
+            /// Shows the request and enables Next disk.
+            post_([this, number] {
+                show_notice(ui::NoticeKind::info, "Put disk " + std::to_string(number) + " in the drive",
+                            "Then press Next disk. Cancel stops the batch");
+                update_controls();
+            });
+            const bool go = wait_for_user();
+            waiting_disk_ = 0;
+            /// Disables Next disk.
+            post_([this] { update_controls(); });
+            return go;
+        };
+        /// Shows the result of one disk on the UI thread.
+        const DiskDone done = [this](const FloppyBatchDisk& disk) {
+            /// Sets the line of the disk.
+            post_([this, line = describe_batch_disk(disk)] { batch_label_->set_text(line); });
+        };
+        auto result = std::make_shared<Result<std::vector<FloppyBatchDisk>>>(
+            run_floppy_batch(settings, next, done, progress, &cancel_));
+        /// Shows the summary of the batch.
+        post_([this, result] {
+            set_busy(false);
+            if (!result->ok()) {
+                const bool stopped = result->error().code == ErrorCode::conflict;
+                show_notice(stopped ? ui::NoticeKind::info : ui::NoticeKind::error,
+                            stopped ? "The batch stopped" : "The batch could not go on", result->error().message);
+                return;
+            }
+            usize saved = 0;
+            usize bad = 0;
+            usize failed = 0;
+            for (const auto& disk : result->value()) {
+                if (!disk.error.empty()) {
+                    ++failed;
+                } else {
+                    ++saved;
+                    bad += disk.bad_sectors > 0 ? 1 : 0;
+                }
+            }
+            const std::string title = "Saved " + std::to_string(saved) + (saved == 1 ? " disk" : " disks");
+            std::string detail;
+            if (bad > 0) {
+                detail += std::to_string(bad) + " with bad sectors (zeros in the image). ";
+            }
+            if (failed > 0) {
+                detail += std::to_string(failed) + " reads failed and were asked again. ";
+            }
+            show_notice(bad + failed > 0 ? ui::NoticeKind::warning : ui::NoticeKind::success, title,
+                        detail.empty() ? batch_label_->text() : detail);
+        });
+    });
+}
+
+/// Resumes the batch only while it waits for a disk, so that an early press does not skip a request.
+void FloppyPage::next_disk() {
+    if (waiting_disk_ != 0) {
+        resume_job();
+    }
+}
+
+/// Parses the two number fields (empty is the default) and starts the batch with the pattern field.
+void FloppyPage::start_batch_from_fields() {
+    /// Parses a field as a number, or gives nothing.
+    const auto number = [](const std::string& text, u32 empty) -> std::optional<u32> {
+        if (text.empty()) {
+            return empty;
+        }
+        u32 value = 0;
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (ec != std::errc{} || end != text.data() + text.size()) {
+            return std::nullopt;
+        }
+        return value;
+    };
+    const auto first = number(batch_first_->text(), 1);
+    const auto count = number(batch_count_->text(), 0);
+    if (!first || !count) {
+        show_notice(ui::NoticeKind::error, "The first disk and the count must be numbers",
+                    "Count 0 reads disks until you press Cancel");
+        return;
+    }
+    start_batch(path_from_utf8(batch_pattern_->text()), *first, *count);
+}
+
+/// Shows the save dialog and puts the chosen name in the pattern field.
+void FloppyPage::choose_batch_pattern() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::save;
+    options.title = "Names of the batch images (# is the disk number)";
+    options.filters = image_filters();
+    const auto current = path_from_utf8(batch_pattern_->text());
+    options.folder = current.has_parent_path() ? current.parent_path() : settings_.output_dir;
+    options.file_name = current.has_filename() ? path_to_utf8(current.filename()) : std::string("disk###.img");
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+            batch_pattern_->set_text(path_to_utf8(result.paths.front()));
+        }
+    });
 }
 
 /// Lays out the page from the top: header, notices, status, folder bar, table, action rows.
@@ -321,6 +448,31 @@ void FloppyPage::build() {
     stop_box_->set_tooltip("Stop at the first sector that stays bad after the retries (drives of the system)");
     drive_label_ = &drive_row.emplace<ui::Label>("", ui::TextRole::caption);
     drive_label_->set_flex(1);
+
+    auto& batch_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    batch_row.set_align(ui::Align::center);
+    batch_row.emplace<ui::Label>("Batch read", ui::TextRole::body);
+    batch_pattern_ =
+        &batch_row.emplace<ui::TextField>(path_to_utf8(settings_.output_dir / "disk###.img"), "Image names");
+    batch_pattern_->set_fixed_size({300, 0});
+    batch_pattern_->set_tooltip("The image files: # is the number of the disk, {label} is the label of the disk");
+    auto& pattern_button = batch_row.emplace<ui::Button>("Choose...");
+    pattern_button.on_click([this] { choose_batch_pattern(); });
+    batch_row.emplace<ui::Label>("First", ui::TextRole::body);
+    batch_first_ = &batch_row.emplace<ui::TextField>("1", "1");
+    batch_first_->set_fixed_size({60, 0});
+    batch_row.emplace<ui::Label>("Disks", ui::TextRole::body);
+    batch_count_ = &batch_row.emplace<ui::TextField>("0", "0");
+    batch_count_->set_fixed_size({60, 0});
+    batch_count_->set_tooltip("The disks to read. 0 reads disks until you press Cancel");
+    batch_button_ = &batch_row.emplace<ui::Button>("Start batch");
+    batch_button_->set_tooltip("Read many disks, one after the other, into image files");
+    batch_button_->on_click([this] { start_batch_from_fields(); });
+    next_button_ = &batch_row.emplace<ui::Button>("Next disk", ui::ButtonKind::primary);
+    next_button_->set_tooltip("The next disk is in the drive");
+    next_button_->on_click([this] { next_disk(); });
+    batch_label_ = &batch_row.emplace<ui::Label>("", ui::TextRole::caption);
+    batch_label_->set_flex(1);
 
     image_buttons_ = {save_as_button_, up_button_, &inject_files, &inject_folder,
                       &boot_load,      &boot_save, &mkdir,        &label};
@@ -564,6 +716,8 @@ void FloppyPage::update_controls() {
     cancel_button_->set_enabled(busy_);
     adapter_list_->set_enabled(!busy_);
     stop_box_->set_enabled(!busy_);
+    batch_button_->set_enabled(!busy_);
+    next_button_->set_enabled(waiting_disk_ != 0);
     for (auto* b : image_buttons_) {
         b->set_enabled(image_.has_value());
     }

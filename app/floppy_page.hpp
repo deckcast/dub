@@ -11,6 +11,7 @@
 /// to a disk with a Greaseweazle adapter (dc::dub::floppy_drive.hpp); these jobs run on a worker thread.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/floppy_batch.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -48,8 +49,18 @@ public:
     void start_read();
     /// Writes the image to the disk in the drive on the worker thread, with a verify pass.
     void start_write();
-    /// Asks the drive job to stop.
+    /// Asks the drive job to stop. A batch that waits for the next disk stops too.
     void cancel_drive();
+    /// Reads many disks, one after the other, into image files with names from the pattern (see run_floppy_batch()),
+    /// from the disk number first. count 0 reads until the user stops. Before each disk, the page asks for it and
+    /// waits for next_disk().
+    void start_batch(const std::filesystem::path& pattern, u32 first, u32 count);
+    /// Tells the batch that the next disk is in the drive.
+    void next_disk();
+    /// Gives the number of the disk that the batch waits for, or 0 when it does not wait.
+    [[nodiscard]] u32 waiting_disk() const noexcept { return waiting_disk_; }
+    /// Gives the line of the last disk of the batch, for example "disk003.img: saved".
+    [[nodiscard]] const std::string& batch_text() const { return batch_label_->text(); }
     /// Tells if a drive job runs.
     [[nodiscard]] bool busy() const noexcept { return busy_; }
     /// Gives the names in the adapter list: the first entry picks the first board.
@@ -120,6 +131,10 @@ private:
     [[nodiscard]] FloppyDriveSettings drive_settings() const;
     /// Marks a drive job as running or done, and enables the controls.
     void set_busy(bool busy);
+    /// Reads the first number and the count of the batch fields, then starts the batch.
+    void start_batch_from_fields();
+    /// Shows the save dialog for the name pattern of the batch.
+    void choose_batch_pattern();
 
     AppSettings& settings_;
     bool busy_{false};                               ///< A drive job runs.
@@ -148,6 +163,13 @@ private:
     ui::TextField* name_field_{nullptr};             ///< The name for Rename, New folder and Set label.
     std::vector<ui::Button*> image_buttons_;         ///< The buttons that need an open image.
     std::vector<ui::Button*> selection_buttons_;     ///< The buttons that need a selection.
+    ui::TextField* batch_pattern_{nullptr};          ///< The name pattern of the batch images.
+    ui::TextField* batch_first_{nullptr};            ///< The number of the first disk.
+    ui::TextField* batch_count_{nullptr};            ///< The disks to read (0: until Cancel).
+    ui::Button* batch_button_{nullptr};              ///< Starts the batch.
+    ui::Button* next_button_{nullptr};               ///< Tells the batch that the next disk is in the drive.
+    ui::Label* batch_label_{nullptr};                ///< The result of the last disk of the batch.
+    std::atomic<u32> waiting_disk_{0};               ///< The disk that the batch waits for, or 0.
 };
 
 }  // namespace dc::dub::app
