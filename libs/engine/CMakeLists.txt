@@ -29,6 +29,7 @@ dub_add_library(engine
     src/file_list.cpp
     src/floppy_batch.cpp
     src/disk_maker.cpp
+    src/dvd_encode.cpp
     src/dvd_project.cpp
     src/floppy_drive.cpp
     src/floppy_image.cpp
@@ -102,6 +103,7 @@ dub_add_library(engine
     tests/file_list_test.cpp
     tests/floppy_batch_test.cpp
     tests/disk_maker_test.cpp
+    tests/dvd_encode_test.cpp
     tests/dvd_project_test.cpp
     tests/floppy_drive_test.cpp
     tests/floppy_image_test.cpp

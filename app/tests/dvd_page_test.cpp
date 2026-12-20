@@ -7,7 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <deque>
+#include <fstream>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -241,6 +244,80 @@ TEST(DvdPage, PreviewsLikeAPlayer) {
     page.stop_preview();
     EXPECT_FALSE(page.previewing());
     EXPECT_FALSE(page.view().previewing());
+}
+
+/// A queue of posted functions that the test runs on its own thread, as the event loop does.
+class PostQueue {
+public:
+    /// Gives the post function of the queue.
+    Poster poster() {
+        return [this](std::function<void()> fn) {
+            const std::lock_guard lock(mutex_);
+            queue_.push_back(std::move(fn));
+        };
+    }
+
+    /// Runs the posted functions until the queue is empty.
+    void drain() {
+        for (;;) {
+            std::function<void()> fn;
+            {
+                const std::lock_guard lock(mutex_);
+                if (queue_.empty()) {
+                    return;
+                }
+                fn = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            fn();
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    std::deque<std::function<void()>> queue_;
+};
+
+/// Writes a binary PPM picture of one colour.
+void write_ppm(const std::filesystem::path& file, u32 width, u32 height, u8 r, u8 g, u8 b) {
+    std::ofstream out(file, std::ios::binary);
+    out << "P6\n" << width << " " << height << "\n255\n";
+    for (u32 i = 0; i < width * height; ++i) {
+        out.put(static_cast<char>(r)).put(static_cast<char>(g)).put(static_cast<char>(b));
+    }
+}
+
+/// Encodes a saved slideshow project on the worker, with relative paths, then stops a second encode at once.
+TEST(DvdPage, EncodesTheTitles) {
+    Fixture f;
+    PostQueue posts;
+    DvdPage page(f.root, f.shell, posts.poster(), f.settings);
+    f.show();
+    write_ppm(f.dir.path() / "red.ppm", 32, 24, 220, 30, 30);
+    write_ppm(f.dir.path() / "green.ppm", 24, 32, 30, 220, 30);
+    page.add_slideshow({"red.ppm", "green.ppm"});
+    ASSERT_TRUE(page.save(f.dir.path() / "slides.dubdvd").ok());
+    ASSERT_EQ(page.project().titles.size(), 1U);
+
+    page.encode(f.dir.path() / "out");
+    EXPECT_TRUE(page.encoding());
+    page.start_preview();  // Off while the encode runs.
+    EXPECT_FALSE(page.previewing());
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.encoding());
+    ASSERT_EQ(page.encoded().size(), 1U) << page.notice_text();
+    EXPECT_EQ(page.encoded()[0].file, f.dir.path() / "out" / "TITLE_01.mpg");
+    EXPECT_GT(std::filesystem::file_size(page.encoded()[0].file), 0U);
+    EXPECT_NE(page.notice_text().find("encoded"), std::string::npos) << page.notice_text();
+
+    page.encode(f.dir.path() / "again");
+    page.cancel_encode();
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.encoding());
+    EXPECT_TRUE(page.encoded().empty());
+    EXPECT_NE(page.notice_text().find("cancelled"), std::string::npos) << page.notice_text();
 }
 
 }  // namespace

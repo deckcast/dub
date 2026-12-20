@@ -24,6 +24,7 @@
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/dvd_encode.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_erase.hpp>
@@ -2979,6 +2980,33 @@ int run_dvd(const dub::cli::Options& o) {
             std::printf("No problems\n");
         }
         return dvd::has_errors(issues) ? 2 : 0;
+    }
+    if (act == "encode") {
+        const dub::DvdEncodeOptions options{o.dvd_video_kbps, o.dvd_audio_kbps};
+        auto plan = dub::plan_dvd_encode(project, o.dvd_project.parent_path(), args[0], options);
+        if (!plan.ok()) {
+            return fail_with(plan.error());
+        }
+        std::printf("%zu title(s), %s, video %u kbit/s, audio %u kbit/s\n", plan.value().titles.size(),
+                    dub::format_dvd_time(plan.value().duration).c_str(), plan.value().format.video_kbps,
+                    plan.value().format.audio_kbps);
+        std::fflush(stdout);
+        /// Prints the title and the part done on one line of the error stream.
+        auto progress = [](const dub::DvdProjectProgress& p) {
+            const double part = p.total > 0 ? static_cast<double>(p.done) / static_cast<double>(p.total) : 0.0;
+            std::fprintf(stderr, "\rTitle %zu of %zu: %3.0f%%", std::min(p.title + 1, p.titles), p.titles,
+                         part * 100.0);
+        };
+        auto outputs = dub::encode_dvd_plan(plan.value(), progress);
+        std::fprintf(stderr, "\n");
+        if (!outputs.ok()) {
+            return fail_with(outputs.error());
+        }
+        for (const auto& out : outputs.value()) {
+            std::printf("%s  %s  %lld frames\n", out.file.string().c_str(),
+                        dub::format_dvd_time(out.report.duration).c_str(), static_cast<long long>(out.report.frames));
+        }
+        return 0;
     }
     const dc::u64 main_menu = project.menus.empty() ? 0 : project.menus.front().id;
     if (act == "add-title") {
