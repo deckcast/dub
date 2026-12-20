@@ -37,8 +37,8 @@ Sectors in an audio track are audio. The sectors before the start of a track are
 
 ### Measured angles
 
-- `LinearMap::set_dpm()` keeps the DPM data of the image (`fs::DiscImage::dpm()`). `disc_spiral(map, true)` gives a spiral that takes the turn of each sector from the DPM data (`cd::DpmData::turns()`), linear between two entries. The radius stays the radius of the model. A sector outside the DPM data gets the turn of the model.
-- `DiscSpiral::block_at()` finds the sector of the model at the radius, then the sector near it whose measured turn is the turn of the point (`cd::DpmData::lba_at()`).
+- `LinearMap::set_dpm()` keeps the DPM data of the image (`fs::DiscImage::dpm()`). `disc_spiral(map, true)` gives a spiral that takes the turn of each sector from the DPM data (`formats::DpmData::turns()`), linear between two entries. The radius stays the radius of the model. A sector outside the DPM data gets the turn of the model.
+- `DiscSpiral::block_at()` finds the sector of the model at the radius, then the sector near it whose measured turn is the turn of the point (`formats::DpmData::lba_at()`).
 - `raster_disc()` stops each run of 64 sectors at the next DPM entry, so the angle in a run stays linear.
 - The rip (`rip_image()` with `measure_dpm`) calls `RawSectorReader::set_dpm_speed(true)` (SET CD SPEED, 10x, CAV), measures with `ReaderDpmProbe` and `cd::measure_dpm()`, writes the DPM file, then sets the speed back. A failure or a cancel of the measure keeps the image and sets `dpm_problem`. `read_cd_image()` keeps the DPM data in an MDS file, or copies the DPM file next to another container. The method of the measure is in the core document `docs/modules/cd-dpm.md`.
 - The capacity of the disc is the smallest standard disc that holds the image: CD 74, 80 or 99 minutes, DVD with one or two layers, BD with one, two or three layers. An image with an audio track or raw sectors is a CD.
