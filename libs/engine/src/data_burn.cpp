@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include "deckcast/dub/data_burn.hpp"
+#include "deckcast/dub/dvd_image.hpp"
 
 #include "deckcast/dub/time_format.hpp"
 
@@ -58,6 +59,8 @@ Result<DataImage> read_data_image(const std::filesystem::path& file) {
             image.iso9660 = true;
             if (auto volume = fs::open_iso9660(*source.value()); volume.ok()) {
                 image.label = volume.value().info().label;
+                image.dvd_layer_break =
+                    static_cast<s32>(dvd_video_layer_break(volume.value(), static_cast<u64>(image.sectors)));
             }
         }
     }
@@ -104,9 +107,11 @@ Result<DataBurnResult> burn_data_image(cd::Drive& drive, const std::filesystem::
             if (settings.layer_break == kBalancedLayerBreak) {
                 // Half on each layer, only for a disc that takes a layer break.
                 auto current = drive.current_profile();
-                options.layer_break = current.ok() && cd::takes_layer_break(current.value())
-                                          ? cd::balanced_layer_break(result.image.sectors)
-                                          : 0;
+                options.layer_break =
+                    current.ok() && cd::takes_layer_break(current.value())
+                        ? (result.image.dvd_layer_break > 0 ? result.image.dvd_layer_break
+                                                            : cd::balanced_layer_break(result.image.sectors))
+                        : 0;
             }
             std::ifstream in(result.image.file, std::ios::binary);
             if (!in) {

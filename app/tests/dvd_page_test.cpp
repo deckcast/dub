@@ -349,5 +349,38 @@ TEST(DvdPage, MakesTheVideoTsFolder) {
     EXPECT_NE(page.notice_text().find("cancelled"), std::string::npos) << page.notice_text();
 }
 
+/// Writes the disc image of an authored folder on the worker. The engine test DvdImage.StopsWhenCancelled covers
+/// Cancel: this image is too small to stop it in time on each machine.
+TEST(DvdPage, MakesTheDiscImage) {
+    Fixture f;
+    PostQueue posts;
+    DvdPage page(f.root, f.shell, posts.poster(), f.settings);
+    f.show();
+    write_ppm(f.dir.path() / "red.ppm", 32, 24, 220, 30, 30);
+    page.add_slideshow({"red.ppm"});
+    ASSERT_TRUE(page.save(f.dir.path() / "slides.dubdvd").ok());
+    page.author(f.dir.path() / "disc");
+    page.wait_for_worker();
+    posts.drain();
+    ASSERT_TRUE(page.authored().has_value()) << page.notice_text();
+
+    page.make_image(f.dir.path() / "disc", f.dir.path() / "slides.iso");
+    EXPECT_TRUE(page.encoding());
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.encoding());
+    ASSERT_TRUE(page.imaged().has_value()) << page.notice_text();
+    EXPECT_EQ(page.imaged()->layer_break, 0U);
+    EXPECT_EQ(std::filesystem::file_size(f.dir.path() / "slides.iso"), page.imaged()->sectors * 2048);
+    EXPECT_NE(page.notice_text().find("ready"), std::string::npos) << page.notice_text();
+
+    page.make_image(f.dir.path() / "missing", f.dir.path() / "again.iso");
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.imaged().has_value());
+    EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "again.iso"));
+    EXPECT_NE(page.notice_text().find("not made"), std::string::npos) << page.notice_text();
+}
+
 }  // namespace
 }  // namespace dc::dub::app
