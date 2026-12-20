@@ -7,11 +7,17 @@
 /// (.dubdvd), add video titles, slideshows, chapters and scene selection menus, and edit the pages of the menus on
 /// a canvas (DvdMenuView): add text and buttons, move and size them, and set the text and the link of each item.
 /// The rules check of core runs after each change and its issues show under the canvas. Preview runs the project
-/// in a dvd::Player on the canvas; the edit actions do nothing while it runs. The project is small, so each action
-/// runs on the UI thread.
+/// in a dvd::Player on the canvas; the edit actions do nothing while it runs. The project is small, so each edit
+/// action runs on the UI thread. Encode (step 5) writes an MPEG-2 file for each title into a folder on the worker
+/// thread of BackgroundWorker, with a progress bar and Cancel; the edit actions and Preview are off while it runs.
+/// Make VIDEO_TS (step 6) draws the menu pages with dub_render on the UI thread, then encodes the titles and the
+/// menus and writes the VIDEO_TS folder on the same worker, with the same progress bar and Cancel.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/dvd_author.hpp>
+#include <deckcast/dub/dvd_encode.hpp>
+#include <deckcast/dub/menu_render.hpp>
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/navigation.hpp>
 #include <deckcast/dvd/project.hpp>
@@ -31,7 +37,7 @@
 namespace dc::dub::app {
 
 /// The widgets and the logic of the Create › DVD-Video menus page.
-class DvdPage : public PageBase {
+class DvdPage : public PageBase, public BackgroundWorker {
 public:
     /// One row of the part list: a menu, a title or a playlist.
     struct Part {
@@ -46,6 +52,8 @@ public:
     /// Builds the widgets in the page of the shell with a new project. The root, the shell and the settings must
     /// live longer than the page.
     DvdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    /// Stops an encode and waits for the worker.
+    ~DvdPage() override;
     DvdPage(const DvdPage&) = delete;
     DvdPage& operator=(const DvdPage&) = delete;
 
@@ -89,6 +97,21 @@ public:
     /// Tells if the preview runs.
     [[nodiscard]] bool previewing() const noexcept { return player_ != nullptr; }
 
+    /// Encodes each title into an MPEG-2 file in the folder on the worker thread, with the video rate that fits the
+    /// disc. Relative paths are read from the folder of the project file. The result shows as a notice.
+    void encode(const std::filesystem::path& folder);
+    /// Asks the encode to stop after the next frame.
+    void cancel_encode();
+    /// Tells if an encode runs.
+    [[nodiscard]] bool encoding() const noexcept { return encoding_; }
+    /// Gives the files of the last encode that finished.
+    [[nodiscard]] const std::vector<DvdTitleOutput>& encoded() const noexcept { return encoded_; }
+    /// Draws the menu pages, then encodes the titles and the menus and writes VIDEO_TS and AUDIO_TS into the folder
+    /// on the worker thread. Cancel stops it. The result shows as a notice.
+    void author(const std::filesystem::path& folder);
+    /// Gives the report of the last authoring that finished, or nothing.
+    [[nodiscard]] const std::optional<DvdAuthorReport>& authored() const noexcept { return authored_; }
+
     /// Selects a row of the part list (as a click does): a menu shows its first page on the canvas.
     void select_part(usize row);
     /// Gives the parts of the list in their order.
@@ -123,6 +146,13 @@ private:
     [[nodiscard]] u64 selected_title() const;
     /// Gives the links of the link drop-down, in its order.
     [[nodiscard]] std::vector<dvd::Link> link_targets() const;
+    /// Shows the result of an encode on the UI thread.
+    void finish_encode(Result<std::vector<DvdTitleOutput>> result);
+    /// Shows the result of an authoring on the UI thread.
+    void finish_author(Result<DvdAuthorReport> result);
+    /// Asks for a folder with the file dialog and calls the function with it.
+    void choose_folder(const std::string& title, const std::string& accept,
+                       std::function<void(const std::filesystem::path&)> then);
     /// Asks for a file with the file dialog and calls the function with it.
     void choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
                       std::function<void(std::vector<std::filesystem::path>)> then);
@@ -144,6 +174,14 @@ private:
     ui::Dropdown* item_link_{nullptr};
     ui::TextField* chapter_time_{nullptr};
     ui::Button* preview_button_{nullptr};
+    ui::Button* encode_button_{nullptr};
+    ui::Button* author_button_{nullptr};
+    ui::Button* cancel_button_{nullptr};
+    ui::ProgressBar* progress_{nullptr};
+    ui::Label* progress_text_{nullptr};
+    bool encoding_{false};
+    std::vector<DvdTitleOutput> encoded_;
+    std::optional<DvdAuthorReport> authored_;
     std::vector<ui::Widget*> edit_controls_;  ///< The controls that are off during the preview.
 };
 

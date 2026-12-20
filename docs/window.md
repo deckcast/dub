@@ -274,8 +274,10 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 5. Click an item on the canvas to select it. Drag it to move it, and drag the square handle at its corner to change its size. The arrow keys move it by one pixel (ten with Shift), and Delete deletes it. **Add text** and **Add button** add an item. Type the text or the label in the field, and select the link of a button in the list next to it.
 6. The line under the canvas gives the problems of the rules check: too many buttons, text outside the safe area, chapters less than 1 s apart, and links that go nowhere.
 7. Click **Preview** to try the disc as a DVD player does. The arrow keys move the highlight, Enter presses the button (the highlight shows the activated colours for 0.25 s), and Esc is the menu key. The mouse selects and presses buttons too. A title shows its name and its time. **Stop preview** goes back to the editor.
+8. Click **Encode...** and select a folder. Dub writes an MPEG-2 file for each title (`TITLE_01.mpg` and on), with the video rate that puts all titles on the disc. The bar shows the progress and **Cancel** stops the encode. The edit controls and **Preview** are off while the encode runs.
+9. Click **Make VIDEO_TS...** and select a folder. Dub draws each menu page as the canvas shows it (the background, the pictures, the text and the labels), encodes the titles and the menus, and writes the `VIDEO_TS` and `AUDIO_TS` folders. A DVD player or a player program such as VLC plays the folder. The bar shows the stage (titles, menus, `VIDEO_TS`) and **Cancel** stops it.
 
-The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)). The encode, the `VIDEO_TS` folder and the disc come in the next steps of milestone 7.
+The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)). The disc image and the burn come in the next step of milestone 7.
 
 ## Forensic image
 
@@ -356,7 +358,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
 | `app/cd_audio_page.cpp` | The page Create › Audio CD: the project, the edit rows, the transport (an audio output with the timeline player) and the worker thread for decode, clip check and export |
-| `app/dvd_page.cpp` | The page Create › DVD-Video menus: the project file, the part list, the page and item rows, the rules check and the preview |
+| `app/dvd_page.cpp` | The page Create › DVD-Video menus: the project file, the part list, the page and item rows, the rules check, the preview and the encode |
 | `app/dvd_menu_view.cpp` | The menu canvas: the frame, the safe areas, the items and their drags, and the preview of a `dvd::Player` |
 | `app/cd_timeline_view.cpp` | The disc timeline widget: the ruler, the markers, the two layers, and the drags that move, trim and mark |
 | `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |

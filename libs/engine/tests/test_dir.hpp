@@ -68,4 +68,36 @@ inline void write_text(const std::filesystem::path& file, std::string_view text)
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
+/// Writes a 24-bit BMP file of one colour.
+inline void write_bmp(const std::filesystem::path& file, u32 width, u32 height, u8 r, u8 g, u8 b) {
+    const u32 row = (width * 3 + 3) & ~3U;
+    const u32 size = 54 + row * height;
+    std::vector<u8> bytes(size, 0);
+    /// Stores a little-endian value of n bytes.
+    auto put = [&bytes](usize at, u32 value, int n) {
+        for (int i = 0; i < n; ++i) {
+            bytes[at + static_cast<usize>(i)] = static_cast<u8>(value >> (8 * i));
+        }
+    };
+    bytes[0] = 'B';
+    bytes[1] = 'M';
+    put(2, size, 4);
+    put(10, 54, 4);
+    put(14, 40, 4);
+    put(18, width, 4);
+    put(22, height, 4);
+    put(26, 1, 2);
+    put(28, 24, 2);
+    put(34, row * height, 4);
+    for (u32 y = 0; y < height; ++y) {
+        for (u32 x = 0; x < width; ++x) {
+            u8* p = &bytes[54 + static_cast<usize>(y) * row + x * 3];
+            p[0] = b;
+            p[1] = g;
+            p[2] = r;
+        }
+    }
+    write_file(file, bytes);
+}
+
 }  // namespace dc::dub::test

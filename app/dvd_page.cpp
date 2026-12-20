@@ -43,6 +43,11 @@ DvdPage::DvdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& setting
     new_project("DVD", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
 }
 
+/// Stops the encode before the widgets go.
+DvdPage::~DvdPage() {
+    stop_worker();
+}
+
 /// Lays out the page: the file row, the notices, the part list on the left, the canvas with its page and item rows
 /// in the middle, and the issues at the bottom.
 void DvdPage::build() {
@@ -76,6 +81,16 @@ void DvdPage::build() {
     });
     preview_button_ = &header.emplace<ui::Button>("Preview");
     preview_button_->on_click([this] { previewing() ? stop_preview() : start_preview(); });
+    encode_button_ = &header.emplace<ui::Button>("Encode...");
+    encode_button_->on_click([this] {
+        choose_folder("Encode the titles into a folder", "Encode here",
+                      [this](const std::filesystem::path& folder) { encode(folder); });
+    });
+    author_button_ = &header.emplace<ui::Button>("Make VIDEO_TS...");
+    author_button_->on_click([this] {
+        choose_folder("Make the VIDEO_TS folder of the disc in a folder", "Make here",
+                      [this](const std::filesystem::path& folder) { author(folder); });
+    });
     edit_controls_.insert(edit_controls_.end(), {&new_button, &open_button});
 
     for (const auto kind :
@@ -171,6 +186,14 @@ void DvdPage::build() {
 
     issues_label_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
     issues_label_->set_wrap(true);
+
+    auto& progress_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    progress_row.set_align(ui::Align::center);
+    progress_ = &progress_row.emplace<ui::ProgressBar>(0.0f);
+    progress_->set_flex(1);
+    progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::caption);
+    cancel_button_ = &progress_row.emplace<ui::Button>("Cancel");
+    cancel_button_->on_click([this] { cancel_encode(); });
 }
 
 /// Makes the project with core and shows its main menu.
@@ -436,7 +459,7 @@ void DvdPage::set_item_link(usize option) {
 
 /// Makes a player of the project and shows it on the canvas.
 void DvdPage::start_preview() {
-    if (previewing()) {
+    if (previewing() || encoding_) {
         return;
     }
     player_ = std::make_unique<dvd::Player>(project_);
@@ -600,10 +623,147 @@ void DvdPage::update_controls() {
                                           : menu->name + ", page " + std::to_string(view_->page() + 1) + " of " +
                                                 std::to_string(menu->pages.size()));
     for (auto* w : edit_controls_) {
-        w->set_enabled(!previewing());
+        w->set_enabled(!previewing() && !encoding_);
     }
+    preview_button_->set_enabled(!encoding_);
+    encode_button_->set_enabled(!encoding_ && !previewing());
+    author_button_->set_enabled(!encoding_ && !previewing());
+    cancel_button_->set_enabled(encoding_);
     update_item_fields();
     relayout();
+}
+
+/// Makes the plan and encodes the titles on the worker thread. The worker keeps its own copy of the project.
+void DvdPage::encode(const std::filesystem::path& folder) {
+    if (encoding_ || previewing()) {
+        return;
+    }
+    encoding_ = true;
+    encoded_.clear();
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Encoding");
+    show_notice(ui::NoticeKind::info, "Encoding the titles", path_to_utf8(folder));
+    update_controls();
+    run_worker([this, project = project_, base = file_.parent_path(), folder] {
+        auto plan = plan_dvd_encode(project, base, folder, {});
+        if (!plan.ok()) {
+            post_([this, error = plan.error()]() mutable { finish_encode(std::move(error)); });
+            return;
+        }
+        /// Sends the part done and the title to the UI thread.
+        auto progress = [this](const DvdProjectProgress& p) {
+            const f32 part = p.total > 0 ? static_cast<f32>(p.done) / static_cast<f32>(p.total) : 0.0f;
+            const usize title = std::min(p.title + 1, p.titles);
+            post_([this, part, title, titles = p.titles] {
+                progress_->set_progress(part);
+                progress_text_->set_text("Title " + std::to_string(title) + " of " + std::to_string(titles));
+            });
+        };
+        auto result = encode_dvd_plan(plan.value(), progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { finish_encode(std::move(result)); });
+    });
+}
+
+/// Sets the cancel flag of the worker.
+void DvdPage::cancel_encode() {
+    if (encoding_) {
+        cancel_job();
+    }
+}
+
+/// Keeps the files and shows the result: success, cancelled or the error.
+void DvdPage::finish_encode(Result<std::vector<DvdTitleOutput>> result) {
+    encoding_ = false;
+    if (result.ok()) {
+        encoded_ = std::move(result).value();
+        progress_->set_progress(1.0f);
+        progress_text_->set_text("Done");
+        show_notice(ui::NoticeKind::success, "The titles are encoded",
+                    std::to_string(encoded_.size()) + " file(s) in " +
+                        path_to_utf8(encoded_.empty() ? std::filesystem::path() : encoded_.front().file.parent_path()));
+    } else {
+        const bool cancelled = result.error().code == ErrorCode::conflict && cancel_.load();
+        progress_->set_progress(0.0f);
+        progress_text_->set_text("");
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The encode was cancelled" : "The titles were not encoded", result.error().message);
+    }
+    update_controls();
+}
+
+/// Paints the menu pages on the UI thread (the fonts of dc_ui are not thread-safe), then encodes and authors on the
+/// worker thread with its own copy of the project.
+void DvdPage::author(const std::filesystem::path& folder) {
+    if (encoding_ || previewing()) {
+        return;
+    }
+    const auto base = file_.parent_path();
+    SurfacePagePainter painter(base);
+    auto pages = paint_dvd_pages(project_, painter);
+    if (!pages.ok()) {
+        show_notice(ui::NoticeKind::error, "The menus could not be drawn", pages.error().message);
+        return;
+    }
+    encoding_ = true;
+    authored_.reset();
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Encoding");
+    show_notice(ui::NoticeKind::info, "Making the VIDEO_TS folder", path_to_utf8(folder));
+    update_controls();
+    run_worker([this, project = project_, base, folder, pages = std::move(pages).value()] {
+        /// Sends the stage and the part done to the UI thread.
+        auto progress = [this](const DvdAuthorProgress& p) {
+            static constexpr const char* kStages[] = {"Titles", "Menus", "VIDEO_TS"};
+            const f32 part = p.total > 0 ? static_cast<f32>(p.done) / static_cast<f32>(p.total) : 0.0f;
+            post_([this, part, stage = kStages[static_cast<int>(p.stage)]] {
+                progress_->set_progress(part);
+                progress_text_->set_text(stage);
+            });
+        };
+        auto result = author_dvd_project(project, base, folder, pages, {}, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { finish_author(std::move(result)); });
+    });
+}
+
+/// Keeps the report and shows the result: success, cancelled or the error.
+void DvdPage::finish_author(Result<DvdAuthorReport> result) {
+    encoding_ = false;
+    if (result.ok()) {
+        authored_ = std::move(result).value();
+        progress_->set_progress(1.0f);
+        progress_text_->set_text("Done");
+        const auto folder = authored_->files.empty() ? std::filesystem::path() : authored_->files.front().parent_path();
+        show_notice(ui::NoticeKind::success, "The VIDEO_TS folder is ready",
+                    std::to_string(authored_->files.size()) + " file(s), " +
+                        std::to_string(authored_->sectors * 2048 / 1000000) + " MB in " + path_to_utf8(folder));
+    } else {
+        const bool cancelled = result.error().code == ErrorCode::conflict && cancel_.load();
+        progress_->set_progress(0.0f);
+        progress_text_->set_text("");
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "Making the VIDEO_TS folder was cancelled" : "The VIDEO_TS folder was not made",
+                    result.error().message);
+    }
+    update_controls();
+}
+
+/// Shows the folder dialog, starting in the folder of the project, and calls the function with the chosen folder.
+void DvdPage::choose_folder(const std::string& title, const std::string& accept,
+                            std::function<void(const std::filesystem::path&)> then) {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::folder;
+    options.title = title;
+    options.accept_label = accept;
+    options.folder = file_.empty() ? settings_.output_dir : file_.parent_path();
+    ui::show_file_dialog(root_.context(), std::move(options),
+                         [this, then = std::move(then)](ui::FileDialogResult result) {
+                             if (result.status == ui::FileDialogStatus::failed) {
+                                 show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+                             }
+                             if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+                                 then(result.paths.front());
+                             }
+                         });
 }
 
 /// Gives the title of the selected row.
