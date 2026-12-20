@@ -17,6 +17,7 @@
 #include <deckcast/fs/partition_layout.hpp>
 #include <deckcast/fs/partition_report.hpp>
 #include <deckcast/fs/removable_drive.hpp>
+#include <deckcast/fs/volume_check.hpp>
 #include <deckcast/fs/volume_format.hpp>
 #include <deckcast/fs/volume_resize.hpp>
 
@@ -27,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace dc::dub {
 
@@ -88,7 +90,21 @@ public:
     /// drive.
     [[nodiscard]] Result<fs::ResizeLimits> volume_limits(const fs::LayoutEntry& entry);
 
+    /// Checks the file system of a partition of the table, read-only (dc::fs::check_volume()): NTFS, FAT, exFAT,
+    /// ext, HFS and HFS+. It fails with not_found for an unknown partition, with unsupported for a file system without
+    /// a check, and with the errors of layout() and of the check.
+    [[nodiscard]] Result<fs::ConsistencyReport> check(u32 number, const fs::CheckOptions& options = {});
+    /// Tells if repair() knows the file system of a partition of the table (FAT and exFAT).
+    [[nodiscard]] bool can_repair(u32 number);
+    /// Repairs the file system of a partition of the table in place (dc::fs::repair_volume()). A repair can lose
+    /// data: the caller must show dc::fs::repair_warning_text() and get a confirmation first. It fails like check(),
+    /// and with the write errors of the drive.
+    [[nodiscard]] Result<fs::RepairReport> repair(u32 number, const fs::RepairOptions& options = {});
+
 private:
+    /// Gives the byte offset and the bytes of a partition of the table.
+    [[nodiscard]] Result<std::pair<u64, u64>> partition_bytes(u32 number);
+
     std::unique_ptr<fs::RawDrive> owned_;  ///< The drive, when the editor owns it.
     fs::RawDrive* drive_;                  ///< The drive.
 };

@@ -7,12 +7,14 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/time_format.hpp>
 #include <deckcast/dub/usb_write.hpp>
+#include <deckcast/fs/volume_check.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
 #include <initializer_list>
+#include <memory>
 #include <utility>
 
 namespace dc::dub::app {
@@ -376,8 +378,130 @@ std::vector<ui::MenuItem> PartitionPage::partition_menu_items() {
     boot.checked = entry != nullptr && entry->bootable;
     items.push_back(std::move(boot));
     items.push_back(ui::MenuItem::separator());
+    // The check and the repair read the drive as it is, so they wait until the queue is empty.
+    items.push_back(command(
+        "Check file system",
+        [this] {
+            if (const auto n = selected_partition()) {
+                report_result(start_check(*n), "The file system was not checked");
+            }
+        },
+        part && !changed()));
+    items.push_back(command(
+        "Repair file system...",
+        [this] {
+            if (const auto n = selected_partition()) {
+                confirm_repair(*n);
+            }
+        },
+        part && !changed() && !source_.forensic_mode() && number && repairable(*number)));
     items.push_back(command("Information", [this] { information_dialog(); }, idle && number.has_value()));
     return items;
+}
+
+/// The repair knows FAT12, FAT16, FAT32 and exFAT, which the report names as the volume of the partition.
+bool PartitionPage::repairable(u32 number) const {
+    const auto fs_name = volume_of(number).first;
+    return fs_name == "FAT12" || fs_name == "FAT16" || fs_name == "FAT32" || fs_name == "exFAT";
+}
+
+/// Runs a job that reads the drive, checks the partition and keeps the text of the report for the dialog.
+Result<void> PartitionPage::start_check(u32 number) {
+    if (state_ != State::idle || changed()) {
+        return fail(ErrorCode::conflict, "Apply or clear the pending operations first");
+    }
+    auto text = std::make_shared<std::string>();
+    after_job_ = [this, text, number] {
+        check_text_ = *text;
+        if (!check_text_.empty()) {
+            check_result_dialog("File system of partition " + std::to_string(number));
+        }
+    };
+    run_job(
+        State::reading, "Check", fs::DriveAccess::read_only,
+        [this, number, text](PartitionEditor& editor, const std::function<void(f64)>& progress) -> Result<std::string> {
+            fs::CheckOptions options;
+            options.progress = progress;
+            options.cancel = &cancel_;
+            auto report = editor.check(number, options);
+            if (!report.ok()) {
+                return report.error();
+            }
+            *text = fs::consistency_report_text(report.value());
+            return std::string(report.value().clean() ? "The file system has no problems"
+                                                      : "The file system has problems: see the report");
+        });
+    return {};
+}
+
+/// Shows the warning of the core: a repair can delete damaged files.
+void PartitionPage::confirm_repair(u32 number) {
+    auto chosen = target();
+    if (state_ != State::idle || !chosen.ok()) {
+        return;
+    }
+    const std::string text = std::string(fs::repair_warning_text()) + "\n\nDub repairs the " + volume_of(number).first +
+                             " file system of partition " + std::to_string(number) + " on " + chosen.value().text +
+                             ", as fsck does. Dub unmounts the volumes of a drive first.";
+    auto dialog = std::make_unique<ui::Dialog>("Repair the file system? This may cause data loss", 600.0F);
+    auto& label = dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body));
+    label.set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Repair",
+        [this, number] {
+            post_([this, number] { report_result(start_repair(number), "The file system was not repaired"); });
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Runs a job that opens the drive for writes, repairs the partition and keeps the text of the report.
+Result<void> PartitionPage::start_repair(u32 number) {
+    if (state_ != State::idle || changed()) {
+        return fail(ErrorCode::conflict, "Apply or clear the pending operations first");
+    }
+    if (source_.forensic_mode()) {
+        return fail(ErrorCode::unsupported, std::string(kForensicRefusal));
+    }
+    auto text = std::make_shared<std::string>();
+    after_job_ = [this, text, number] {
+        check_text_ = *text;
+        if (!check_text_.empty()) {
+            check_result_dialog("Repair of partition " + std::to_string(number));
+        }
+    };
+    run_job(
+        State::applying, "Repair", fs::DriveAccess::read_write,
+        [this, number, text](PartitionEditor& editor, const std::function<void(f64)>& progress) -> Result<std::string> {
+            fs::RepairOptions options;
+            options.check.progress = progress;
+            options.check.cancel = &cancel_;
+            auto report = editor.repair(number, options);
+            if (!report.ok()) {
+                return report.error();
+            }
+            *text = fs::repair_report_text(report.value());
+            const usize n = report.value().actions.size();
+            if (n == 0) {
+                return std::string("The file system needed no repair");
+            }
+            return std::to_string(n) + (n == 1 ? " change" : " changes") +
+                   (report.value().repaired() ? ": the file system is clean now"
+                                              : ": the file system still has problems, see the report");
+        });
+    return {};
+}
+
+/// Shows the report in a text area that the user can select and copy.
+void PartitionPage::check_result_dialog(const std::string& title) {
+    auto dialog = std::make_unique<ui::Dialog>(title, 860.0F);
+    auto& text = dialog->set_body(std::make_unique<ui::TextArea>());
+    text.set_text(check_text_);
+    text.set_read_only(true);
+    text.set_rows(24);
+    dialog->add_button("Close", {}, ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
 /// Asks the source for the drives and puts them before the "Image file" entry. The selected drive stays selected.
@@ -489,6 +613,7 @@ void PartitionPage::run_job(
     std::function<Result<std::string>(PartitionEditor&, const std::function<void(f64)>&)> change) {
     auto chosen = target();
     if (!chosen.ok()) {
+        after_job_ = {};
         show_notice(ui::NoticeKind::error, "No drive", chosen.error().message);
         return;
     }
@@ -535,6 +660,16 @@ void PartitionPage::start_report() {
 void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
                           const std::optional<Error>& change_error) {
     const State was = state_;
+    // The result dialog of a check or a repair shows after the notice of the job.
+    struct AfterJob {
+        std::function<void()> run;
+        /// Runs the function when the job result is shown.
+        ~AfterJob() {
+            if (run) {
+                run();
+            }
+        }
+    } after{std::exchange(after_job_, {})};
     shell_.set_job("", "", 0.0f);
     set_state(State::idle);
     const bool cancelled = cancel_ && ((change_error && change_error->code == ErrorCode::conflict) ||
@@ -566,7 +701,9 @@ void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
     set_state(State::idle);
     if (change_error) {
         show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
-                    cancelled ? "Cancelled" : "The operations were not all applied",
+                    cancelled                ? "Cancelled"
+                    : was == State::applying ? "The operations were not all applied"
+                                             : "The job did not finish",
                     change_error->message + ". Dub read the drive again: the list shows the drive as it is now.");
     } else if (!done.empty()) {
         show_notice(ui::NoticeKind::success, done, "Dub read the drive again. The list shows the new state.");
