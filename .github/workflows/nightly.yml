@@ -107,7 +107,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up the build
-        uses: deckcast/.github/actions/setup-build@claude/project-thread-3819c3
+        uses: deckcast/.github/actions/setup-build@main
         with:
           preset: ${{ matrix.preset }}
           triplet: ${{ matrix.triplet }}

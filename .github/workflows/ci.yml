@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: deckcast/.github/.github/workflows/app-ci.yml@claude/project-thread-3819c3
+    uses: deckcast/.github/.github/workflows/app-ci.yml@main
     with:
       program: Dub
       bench-prefix: dub
