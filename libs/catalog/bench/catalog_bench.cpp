@@ -18,6 +18,7 @@
 
 #include "deckcast/dub/rip_catalog.hpp"
 #include "emulated_disc.hpp"
+#include "scratch_dir.hpp"
 
 using dc::s32;
 using dc::usize;
@@ -25,29 +26,7 @@ using dc::usize;
 namespace {
 
 namespace dub = dc::dub;
-
-/// A temporary folder that is removed at the end.
-class BenchDir {
-public:
-    /// Makes an empty folder with a name.
-    explicit BenchDir(const char* name) : path_(std::filesystem::temp_directory_path() / name) {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-        std::filesystem::create_directories(path_, ec);
-    }
-    /// Removes the folder.
-    ~BenchDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-    BenchDir(const BenchDir&) = delete;
-    BenchDir& operator=(const BenchDir&) = delete;
-    /// Gives the folder.
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
+using dc::dub::test::ScratchDir;
 
 /// Rips an emulated disc of 20 short tracks into FLAC files once, and gives the record of the rip.
 dub::RipRecord rip_twenty_tracks(const std::filesystem::path& dir, dub::DiscInfo& info) {
@@ -80,7 +59,7 @@ std::unique_ptr<dub::RipCatalog> memory_catalog() {
 /// Adds a rip of 20 FLAC files again: 20 library look-ups (the files do not change, so the tags are not read
 /// again), 21 rip rows and the change log, in one transaction.
 void BM_AddRip20Tracks(benchmark::State& state) {
-    BenchDir dir("dub_bench_catalog_add");
+    ScratchDir dir("dub_bench_catalog_add");
     dub::DiscInfo info;
     const auto record = rip_twenty_tracks(dir.path(), info);
     auto catalog = memory_catalog();

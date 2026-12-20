@@ -686,20 +686,12 @@ void DataDiscPage::start_build(bool burn) {
     report_.reset();
     set_state(State::building);
     show_notice(ui::NoticeKind::info, "", "");
-    progress_->set_progress(0.0f);
     progress_text_->set_text("Building");
-    auto progress = [this](f64 fraction) {
-        post_([this, fraction] {
-            if (state_ != State::building) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(fraction));
+    auto progress = job_progress(
+        *progress_, "Data disc", "Building the image", [this] { return state_ == State::building; },
+        [this](f64 fraction) {
             progress_text_->set_text("Building: " + std::to_string(static_cast<int>(fraction * 100.0)) + " %");
-            shell_.set_job("Data disc", "Building the image", static_cast<f32>(fraction));
-            root_.context().invalidate();
         });
-    };
-    shell_.set_job("Data disc", "Starting", 0.0f);
     run_worker([this, settings = std::move(settings), progress, burn] {
         auto report = build_data_image(settings, progress, &cancel_);
         post_([this, report = std::move(report), burn]() mutable { apply_report(std::move(report), burn); });

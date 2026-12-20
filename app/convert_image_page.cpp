@@ -466,21 +466,13 @@ void ConvertImagePage::start_check() {
     update_rows();
     set_state(State::checking);
     show_notice(ui::NoticeKind::info, "", "");
-    progress_->set_progress(0.0f);
     progress_text_->set_text("Checksums");
-    const std::string job = "Check · " + path_to_utf8(image_.filename());
-    shell_.set_job(job, "Starting", 0.0f);
-    auto progress = [this, job](f64 fraction) {
-        post_([this, job, fraction] {
-            if (state_ != State::checking) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(fraction));
+    auto progress = job_progress(
+        *progress_, "Check · " + path_to_utf8(image_.filename()), "Checksums",
+        [this] { return state_ == State::checking; },
+        [this](f64 fraction) {
             progress_text_->set_text("Checksums " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-            shell_.set_job(job, "Checksums", static_cast<f32>(fraction));
-            root_.context().invalidate();
         });
-    };
     run_worker([this, image = image_, password = password_, dats = split_paths(dat_field_->text()), progress] {
         auto check = [&]() -> Result<DiscCheck> {
             auto read = read_dats(dats);
@@ -507,21 +499,13 @@ void ConvertImagePage::start_sector_map() {
     }
     set_state(State::mapping);
     show_notice(ui::NoticeKind::info, "", "");
-    progress_->set_progress(0.0f);
     progress_text_->set_text("Sector map");
-    const std::string job = "Sector map · " + path_to_utf8(image_.filename());
-    shell_.set_job(job, "Starting", 0.0f);
-    auto progress = [this, job](f64 fraction) {
-        post_([this, job, fraction] {
-            if (state_ != State::mapping) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(fraction));
+    auto progress = job_progress(
+        *progress_, "Sector map · " + path_to_utf8(image_.filename()), "Reading sectors",
+        [this] { return state_ == State::mapping; },
+        [this](f64 fraction) {
             progress_text_->set_text("Sector map " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-            shell_.set_job(job, "Reading sectors", static_cast<f32>(fraction));
-            root_.context().invalidate();
         });
-    };
     run_worker([this, image = image_, password = password_, progress] {
         auto map = [&]() -> Result<LinearMap> {
             fs::ImageOpenOptions options;
