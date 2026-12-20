@@ -860,6 +860,15 @@ TEST(Options, ParsesTheDvdCommand) {
     EXPECT_EQ(slides.value().dvd_args.size(), 2U);
     EXPECT_TRUE(parse_options({"dvd", "check", "trip.dubdvd"}).ok());
     EXPECT_TRUE(parse_options({"dvd", "scenes", "trip.dubdvd", "3"}).ok());
+    auto encode = parse_options({"dvd", "encode", "trip.dubdvd", "out", "--video-kbps", "5000", "--audio-kbps", "224"});
+    ASSERT_TRUE(encode.ok());
+    EXPECT_EQ(encode.value().dvd_args, (std::vector<std::string>{"out"}));
+    EXPECT_EQ(encode.value().dvd_video_kbps, 5000U);
+    EXPECT_EQ(encode.value().dvd_audio_kbps, 224U);
+    EXPECT_EQ(parse_options({"dvd", "encode", "trip.dubdvd", "out"}).value().dvd_video_kbps, 0U);
+    EXPECT_FALSE(parse_options({"dvd", "encode", "trip.dubdvd"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "encode", "trip.dubdvd", "out", "--video-kbps", "12000"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "encode", "trip.dubdvd", "out", "--audio-kbps", "fast"}).ok());
 
     EXPECT_FALSE(parse_options({"dvd"}).ok());
     EXPECT_FALSE(parse_options({"dvd", "burn", "trip.dubdvd"}).ok());

@@ -56,7 +56,7 @@ The `-ninja` presets on Windows can use ccache. Run them from a developer comman
 The `dev` preset downloads missing libraries with CMake `FetchContent`, as in core. FFmpeg and libcurl must be installed. On Debian and Ubuntu:
 
 ```
-sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev libavutil-dev \
+sudo apt-get install pkg-config libavcodec-dev libavformat-dev libswresample-dev libswscale-dev libavutil-dev \
   libcurl4-openssl-dev libx11-dev libxkbcommon-dev libgl-dev
 cmake --preset dev
 cmake --build --preset dev
