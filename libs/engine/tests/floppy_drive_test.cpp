@@ -8,6 +8,7 @@
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/image_browse.hpp>
+#include <deckcast/fs/amiga.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -109,6 +110,40 @@ TEST(FloppyDrive, WritesAnImage) {
 
     board.state.write_protected = true;
     EXPECT_FALSE(write_floppy_drive({}, image).ok());
+}
+
+/// Writes an ADF image as an Amiga disk, reads it back without a format (Dub finds the Amiga disk) and with the
+/// format name, and finds no disk on a blank board.
+TEST(FloppyDrive, ReadsAndWritesAnAmigaDisk) {
+    EmulatedBoard board;
+    std::vector<u8> adf(fs::kAdfDoubleDensityBytes);
+    for (usize i = 0; i < adf.size(); ++i) {
+        adf[i] = static_cast<u8>(i * 7 + i / 512);
+    }
+    auto written = write_floppy_drive({}, adf);
+    ASSERT_TRUE(written.ok()) << written.error().message;
+    EXPECT_TRUE(written.value().bad.empty());
+    EXPECT_EQ(board.state.writes, 160);
+
+    FloppyDriveSettings quick;
+    quick.revolutions = 1;
+    auto read = read_floppy_drive(quick);
+    ASSERT_TRUE(read.ok()) << read.error().message;
+    EXPECT_EQ(read.value().format, nullptr);
+    EXPECT_EQ(read.value().format_name, kAmigaDdFormat);
+    EXPECT_EQ(read.value().report.image, adf);
+    EXPECT_TRUE(read.value().report.bad.empty());
+
+    auto gw = fs::Greaseweazle::open(std::make_unique<fs::test::GwEmulatorPort>(board.state));
+    ASSERT_TRUE(gw.ok());
+    auto found = detect_amiga_disk(gw.value(), {});
+    ASSERT_TRUE(found.ok()) << found.error().message;
+    EXPECT_EQ(found.value().sectors, 11U);
+
+    fs::test::GwEmulatorState blank;
+    auto empty = fs::Greaseweazle::open(std::make_unique<fs::test::GwEmulatorPort>(blank));
+    ASSERT_TRUE(empty.ok());
+    EXPECT_EQ(detect_amiga_disk(empty.value(), {}).error().code, ErrorCode::not_found);
 }
 
 /// Refuses a format that does not exist and an image of no floppy size, and describes bad sectors.

@@ -5,6 +5,8 @@
 
 #include <deckcast/dub/drive_image.hpp>
 
+#include <deckcast/fs/amiga.hpp>
+#include <deckcast/fs/amiga_track.hpp>
 #include <deckcast/fs/flux.hpp>
 #include <deckcast/fs/hfe.hpp>
 
@@ -168,6 +170,7 @@ Result<FloppyDriveRead> read_floppy_block(fs::RawDrive& drive, const FloppyDrive
     }
     FloppyDriveRead out;
     out.format = format.value();
+    out.format_name = out.format->name;
     const auto& f = *out.format;
     const usize track_bytes = usize{f.sectors_per_track} * kSectorBytes;
     out.report.image.assign(f.bytes(), 0);
@@ -309,6 +312,32 @@ Result<const fs::FloppyFormat*> detect_floppy_format(fs::Greaseweazle& gw, const
     return pick;
 }
 
+/// Decodes track 0 as Amiga sectors at 2 µs and at 1 µs cells, and keeps the density with more good sectors.
+Result<fs::FloppyTrackGeometry> detect_amiga_disk(fs::Greaseweazle& gw, const fs::FloppyDriveOptions& drive) {
+    auto flux = read_track_zero(gw, drive);
+    if (!flux.ok()) {
+        return flux.error();
+    }
+    usize best = 0;
+    bool high = false;
+    for (const bool hd : {false, true}) {
+        const auto cells = fs::flux_to_cells(flux.value(), hd ? 1.0 : 2.0, 0);
+        const auto sectors = fs::decode_amiga_mfm_track(cells.bits, cells.count);
+        const auto good = static_cast<usize>(
+            std::count_if(sectors.begin(), sectors.end(),
+                          /// Tells if the sector is a good sector of track 0.
+                          [](const fs::AmigaSector& a) { return a.header_ok && a.data_ok && a.track == 0; }));
+        if (good > best) {
+            best = good;
+            high = hd;
+        }
+    }
+    if (best == 0) {
+        return fail(ErrorCode::not_found, "Track 0 of the disk has no sectors that Dub reads (PC or Amiga MFM)");
+    }
+    return fs::amiga_track_geometry(high);
+}
+
 /// Opens the system drive or the board, finds or looks up the format and reads the disk.
 Result<FloppyDriveRead> read_floppy_drive(const FloppyDriveSettings& settings, const fs::FloppyProgress& progress,
                                           const std::atomic<bool>* cancel) {
@@ -324,19 +353,34 @@ Result<FloppyDriveRead> read_floppy_drive(const FloppyDriveSettings& settings, c
         return gw.error();
     }
     FloppyDriveRead out;
-    if (settings.format.empty()) {
+    Result<fs::FloppyTrackGeometry> geometry = fail(ErrorCode::not_found, "No format");
+    if (settings.format == kAmigaDdFormat || settings.format == kAmigaHdFormat) {
+        geometry = fs::amiga_track_geometry(settings.format == kAmigaHdFormat);
+    } else if (settings.format.empty()) {
         auto found = detect_floppy_format(gw.value(), settings.drive);
-        if (!found.ok()) {
+        if (found.ok()) {
+            out.format = found.value();
+        } else if (found.error().code == ErrorCode::not_found) {
+            // No PC sectors on track 0: look for an Amiga disk.
+            geometry = detect_amiga_disk(gw.value(), settings.drive);
+            if (!geometry.ok()) {
+                return geometry.error();
+            }
+        } else {
             return found.error();
         }
-        out.format = found.value();
     } else {
         out.format = fs::find_floppy_format(settings.format);
         if (out.format == nullptr) {
             return fail(ErrorCode::not_found, "There is no floppy format \"" + settings.format + "\"");
         }
     }
-    auto geometry = fs::track_geometry(*out.format);
+    if (out.format != nullptr) {
+        geometry = fs::track_geometry(*out.format);
+        out.format_name = out.format->name;
+    } else {
+        out.format_name = geometry.ok() && geometry.value().sectors == 22 ? kAmigaHdFormat : kAmigaDdFormat;
+    }
     if (!geometry.ok()) {
         return geometry.error();
     }
@@ -363,10 +407,14 @@ Result<fs::FloppyReport> write_floppy_drive(const FloppyDriveSettings& settings,
         return write_floppy_block(*drive.value(), settings, image, progress, cancel);
     }
     const auto* format = fs::find_floppy_format(u64{image.size()});
-    if (format == nullptr) {
+    Result<fs::FloppyTrackGeometry> geometry = fail(ErrorCode::invalid_argument, "No format");
+    if (format != nullptr) {
+        geometry = fs::track_geometry(*format);
+    } else if (image.size() == fs::kAdfDoubleDensityBytes || image.size() == fs::kAdfHighDensityBytes) {
+        geometry = fs::amiga_track_geometry(image.size() == fs::kAdfHighDensityBytes);
+    } else {
         return fail(ErrorCode::invalid_argument, "The image does not have the size of a floppy format");
     }
-    auto geometry = fs::track_geometry(*format);
     if (!geometry.ok()) {
         return geometry.error();
     }

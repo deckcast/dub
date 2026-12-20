@@ -160,6 +160,12 @@ void FloppyPage::start_read() {
                 return;
             }
             auto& done = read->value();
+            if (done.format == nullptr) {
+                show_notice(ui::NoticeKind::warning, "Read the " + done.format_name + " disk",
+                            "This page changes FAT images only. To save Amiga disks as ADF files, use Batch read "
+                            "with a name that ends in .adf");
+                return;
+            }
             auto opened = FloppyImage::from_sectors(std::move(done.report.image), {});
             if (!opened.ok()) {
                 show_notice(ui::NoticeKind::error, "The disk has no FAT volume that this page changes",
@@ -169,7 +175,7 @@ void FloppyPage::start_read() {
             image_.emplace(std::move(opened).value());
             folder_ = "/";
             refresh();
-            const std::string format(done.format->name);
+            const std::string format(done.format_name);
             if (done.report.bad.empty()) {
                 show_notice(ui::NoticeKind::success, "Read the " + format + " disk", "Save the image to keep it");
             } else {
