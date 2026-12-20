@@ -474,9 +474,149 @@ void FloppyPage::build() {
     batch_label_ = &batch_row.emplace<ui::Label>("", ui::TextRole::caption);
     batch_label_->set_flex(1);
 
+    build_other_row(page);
+
     image_buttons_ = {save_as_button_, up_button_, &inject_files, &inject_folder,
                       &boot_load,      &boot_save, &mkdir,        &label};
     selection_buttons_ = {&extract, &remove, &rename};
+}
+
+/// Lays out the row: the computer, the format, the label, the file buttons, the count and Make image.
+void FloppyPage::build_other_row(ui::Stack& page) {
+    auto& row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    row.set_align(ui::Align::center);
+    row.emplace<ui::Label>("Other computer", ui::TextRole::body);
+    std::vector<std::string> systems;
+    for (const auto* maker : disk_makers()) {
+        systems.emplace_back(maker->title());
+    }
+    other_system_list_ = &row.emplace<ui::Dropdown>(std::move(systems), 0);
+    other_system_list_->set_fixed_size({200, 0});
+    other_system_list_->set_tooltip("The computer of the new image");
+    other_system_list_->on_change([this](usize index) { select_other_system(index); });
+    other_format_list_ = &row.emplace<ui::Dropdown>(std::vector<std::string>{}, 0);
+    other_format_list_->set_fixed_size({280, 0});
+    other_format_list_->set_tooltip("The disk format of the new image");
+    other_label_ = &row.emplace<ui::TextField>("", "Disk name");
+    other_label_->set_fixed_size({140, 0});
+    auto& add_files = row.emplace<ui::Button>("Add files...");
+    add_files.on_click([this] { choose_other_sources(false); });
+    auto& add_folder = row.emplace<ui::Button>("Add folder...");
+    add_folder.on_click([this] { choose_other_sources(true); });
+    auto& clear = row.emplace<ui::Button>("Clear");
+    clear.on_click([this] { clear_other_sources(); });
+    other_count_ = &row.emplace<ui::Label>("", ui::TextRole::caption);
+    other_count_->set_flex(1);
+    auto& make = row.emplace<ui::Button>("Make image...");
+    make.set_tooltip("Make the image with the chosen files and save it");
+    make.on_click([this] { choose_other_image(); });
+    select_other_system(0);
+}
+
+/// Lists the formats of the computer and shows its notes on names as the tooltip of the label field.
+void FloppyPage::select_other_system(usize index) {
+    const auto makers = disk_makers();
+    if (index >= makers.size()) {
+        return;
+    }
+    other_system_list_->set_selected(index);
+    std::vector<std::string> formats;
+    for (const auto& f : makers[index]->formats()) {
+        formats.emplace_back(f.description);
+    }
+    other_format_list_->set_options(std::move(formats));
+    other_format_list_->set_selected(0);
+    other_label_->set_tooltip(std::string(makers[index]->file_notes()));
+    update_other_count();
+}
+
+/// Appends the sources and shows the count.
+void FloppyPage::add_other_sources(const std::vector<std::filesystem::path>& sources) {
+    other_sources_.insert(other_sources_.end(), sources.begin(), sources.end());
+    update_other_count();
+}
+
+/// Empties the list and shows the count.
+void FloppyPage::clear_other_sources() {
+    other_sources_.clear();
+    update_other_count();
+}
+
+/// Shows "N files and folders chosen", or a hint when there are none.
+void FloppyPage::update_other_count() {
+    const auto n = other_sources_.size();
+    other_count_->set_text(n == 0
+                               ? std::string("No files chosen: the image will be empty")
+                               : std::to_string(n) + (n == 1 ? " file or folder chosen" : " files and folders chosen"));
+}
+
+/// Reads the chosen files, makes the image with the maker and writes it.
+bool FloppyPage::make_other_image(const std::filesystem::path& file) {
+    const auto makers = disk_makers();
+    const auto index = other_system_list_->selected();
+    if (index >= makers.size()) {
+        return false;
+    }
+    const auto& maker = *makers[index];
+    const auto formats = maker.formats();
+    const auto format = other_format_list_->selected();
+    auto files = gather_disk_files(other_sources_, maker.folders());
+    if (!report(files.ok() ? Result<void>{} : Result<void>{files.error()}, "Cannot read the files")) {
+        return false;
+    }
+    DiskMakeRequest request;
+    request.format = format < formats.size() ? std::string(formats[format].name) : std::string();
+    request.label = other_label_->text();
+    request.files = std::move(files).value();
+    if (!report(make_disk_image_file(maker, request, file, true), "Cannot make the image")) {
+        return false;
+    }
+    show_notice(ui::NoticeKind::success, "Made " + path_to_utf8(file.filename()),
+                std::string(maker.title()) + ", " +
+                    (format < formats.size() ? std::string(formats[format].description) : std::string()));
+    return true;
+}
+
+/// Shows the open dialog for files, or the folder dialog, then adds the choice.
+void FloppyPage::choose_other_sources(bool folders) {
+    ui::FileDialogOptions options;
+    options.mode = folders ? ui::FileDialogMode::folder : ui::FileDialogMode::open;
+    options.title = folders ? "Add a folder" : "Add files";
+    options.accept_label = "Add";
+    options.multiple = !folders;
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen) {
+            add_other_sources(result.paths);
+        }
+    });
+}
+
+/// Shows the save dialog with the usual extension of the format, then makes the image.
+void FloppyPage::choose_other_image() {
+    const auto makers = disk_makers();
+    const auto index = other_system_list_->selected();
+    if (index >= makers.size()) {
+        return;
+    }
+    const auto formats = makers[index]->formats();
+    const auto format = other_format_list_->selected();
+    const std::string ext = format < formats.size() ? std::string(formats[format].extension) : std::string(".img");
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::save;
+    options.title = "Save the new image";
+    options.folder = settings_.output_dir;
+    options.file_name = "disk" + ext;
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+            make_other_image(result.paths.front());
+        }
+    });
 }
 
 /// Formats a new image and shows its root folder.
