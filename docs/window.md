@@ -281,6 +281,14 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 10. Click **Make disc image...** and type the name of the `.iso` file. Dub uses the last `VIDEO_TS` folder that it made, or asks for the folder that holds `VIDEO_TS`. The image is an ISO 9660 and UDF bridge with the files in DVD order. A DVD-9 image gets its layer break at the start of a video unit of a title. The notice gives the size and the layer break. **Cancel** stops it.
 11. Open the image on **Burn › Disc or floppy** to burn it. Select **Half** in **Layer break** for a DVD-9: Dub then uses the layer break of the DVD-Video.
 
+### Program the DVD
+
+1. Click **Create**, then **DVD programming**. The page shows the scripts of the project that is open on **DVD-Video menus**.
+2. Click **Add script**. Type a name in the field next to the script list. **Delete script** deletes the shown script and the links to it.
+3. **Blocks** shows each command as a sentence. **Add set** and **Add jump** add a command after the selected command. **Delete**, **Up** and **Down** change the list. Select a command to change it in the row under the buttons: the register, the operation and the value of a set (a number, `r1` or `s8`), or the condition and the link of a jump.
+4. **Text** shows the same commands as text (see [cli.md](cli.md#dvd-video-projects)). Each change that is valid goes into the project. A line that is not valid shows its error under the text, and the project does not change.
+5. On **DVD-Video menus**, select **Script: NAME** in the link list of a button, or select a script in **Start script** to run it before each page of the shown menu. **Preview** runs the scripts.
+
 The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)).
 
 ## Forensic image
@@ -362,7 +370,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
 | `app/cd_audio_page.cpp` | The page Create › Audio CD: the project, the edit rows, the transport (an audio output with the timeline player) and the worker thread for decode, clip check and export |
-| `app/dvd_page.cpp` | The page Create › DVD-Video menus: the project file, the part list, the page and item rows, the rules check, the preview and the encode |
+| `app/dvd_page.cpp` | The pages Create › DVD-Video menus and Create › DVD programming: the project file, the part list, the page and item rows, the start script, the script list, the rules check, the preview and the encode |
+| `app/dvd_script_editor.cpp` | The script editor: the command blocks with their fields, and the text view |
 | `app/dvd_menu_view.cpp` | The menu canvas: the frame, the safe areas, the items and their drags, and the preview of a `dvd::Player` |
 | `app/cd_timeline_view.cpp` | The disc timeline widget: the ruler, the markers, the two layers, and the drags that move, trim and mark |
 | `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |

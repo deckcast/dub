@@ -125,5 +125,56 @@ TEST(DvdProjectEngine, ReadsAndWritesTimes) {
     EXPECT_EQ(format_dvd_time(-dvd::kTicksPerSecond), "-0:00:01.000");
 }
 
+/// Lists the link choices of buttons and scripts, and names links with the names of their parts.
+TEST(DvdProjectEngine, NamesLinks) {
+    auto p = dvd::new_project("Disc", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    const u64 film = dvd::add_video_title(p, "Film", "film.mp4");
+    const u64 chapter = dvd::add_chapter(p, film, 10 * dvd::kTicksPerSecond);
+    const u64 pick = dvd::add_script(p, "Pick");
+    const auto choices = dvd_link_choices(p);
+    ASSERT_EQ(choices.size(), 9U);
+    EXPECT_EQ(choices[0].name, "None");
+    EXPECT_EQ(choices[1].name, "Menu: Main Menu");
+    EXPECT_EQ(choices[2].link, (dvd::Link{dvd::LinkKind::title, film, 0, 0}));
+    EXPECT_EQ(choices[3].name, "Script: Pick");
+    EXPECT_EQ(choices.back().name, "Stop");
+    EXPECT_EQ(dvd_link_choices(p, true).size(), 7U);  // No previous or next page.
+
+    EXPECT_EQ(dvd_link_name(p, {dvd::LinkKind::menu, p.menus[0].id, 1, 0}), "Menu: Main Menu, page 2");
+    EXPECT_EQ(dvd_link_name(p, {dvd::LinkKind::chapter, film, 0, chapter}), "Chapter 2 of Film");
+    EXPECT_EQ(dvd_link_name(p, {dvd::LinkKind::script, pick, 0, 0}), "Script: Pick");
+    EXPECT_EQ(dvd_link_name(p, {dvd::LinkKind::title, 999, 0, 0}), "Title: 999");
+    EXPECT_EQ(dvd_link_name(p, {dvd::LinkKind::calling_menu, 0, 0, 0}), "Calling menu");
+}
+
+/// Sets scripts from their text by name or id, keeps the project on a bad text, and describes the commands.
+TEST(DvdProjectEngine, SetsAndDescribesScripts) {
+    auto p = dvd::new_project("Disc", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    const u64 film = dvd::add_video_title(p, "Film", "film.mp4");
+    auto id = set_dvd_script(p, "Pick", "r0 = random 3\nif r0 == 1 go title " + std::to_string(film) + "\n");
+    ASSERT_TRUE(id.ok()) << id.error().message;
+    EXPECT_EQ(find_dvd_script(p, "Pick"), id.value());
+    EXPECT_EQ(find_dvd_script(p, std::to_string(id.value())), id.value());
+    EXPECT_EQ(find_dvd_script(p, "Other"), 0U);
+    const auto& commands = p.find_script(id.value())->commands;
+    ASSERT_EQ(commands.size(), 2U);
+    EXPECT_EQ(describe_dvd_command(p, commands[0]), "Set r0 to a random number from 1 to 3");
+    EXPECT_EQ(describe_dvd_command(p, commands[1]), "If r0 == 1, go to Title: Film");
+    EXPECT_EQ(describe_dvd_command(p, dvd::JumpCommand{{dvd::LinkKind::stop, 0, 0, 0}, std::nullopt}), "Go to Stop");
+    EXPECT_EQ(describe_dvd_command(p, dvd::AssignCommand{2, dvd::AssignOp::add, {dvd::OperandKind::system, 8}}),
+              "Add s8 to r2");
+
+    auto again = set_dvd_script(p, std::to_string(id.value()), "go stop\n");
+    ASSERT_TRUE(again.ok());
+    EXPECT_EQ(again.value(), id.value());
+    EXPECT_EQ(p.scripts.size(), 1U);
+    EXPECT_EQ(p.find_script(id.value())->commands.size(), 1U);
+
+    auto bad = set_dvd_script(p, "New", "r0 == 1\n");
+    ASSERT_FALSE(bad.ok());
+    EXPECT_NE(bad.error().message.find("Line 1"), std::string::npos);
+    EXPECT_EQ(p.scripts.size(), 1U);
+}
+
 }  // namespace
 }  // namespace dc::dub
