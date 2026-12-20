@@ -195,9 +195,11 @@ TEST(FloppyPage, ReadsAndWritesADisk) {
     set_greaseweazle_opener({});
 }
 
-/// Runs the posted functions until the batch waits for the disk with the number, or for at most 10 s.
+/// Runs the posted functions until the batch waits for the disk with the number, or for at most 60 s.
 bool wait_for_request(FloppyPage& page, PostQueue& posts, u32 number) {
-    for (int i = 0; i < 10000; ++i) {
+    // A whole disk read of the emulated board takes more than 10 s in the ASan build, so wait up to 60 s.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (std::chrono::steady_clock::now() < deadline) {
         posts.drain();
         if (page.waiting_disk() == number) {
             posts.drain();

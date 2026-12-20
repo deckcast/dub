@@ -24,6 +24,7 @@
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
@@ -49,6 +50,9 @@
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/dub/volume_change.hpp>
+#include <deckcast/dvd/check.hpp>
+#include <deckcast/dvd/navigation.hpp>
+#include <deckcast/dvd/project_file.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/mount_block.hpp>
@@ -2897,6 +2901,131 @@ int run_floppy_make(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Finds a title of a DVD project by its id or its name, or gives 0.
+dc::u64 find_dvd_title(const dc::dvd::Project& project, const std::string& key) {
+    for (const auto& t : project.titles) {
+        if (std::to_string(t.id) == key || t.name == key) {
+            return t.id;
+        }
+    }
+    return 0;
+}
+
+/// Prints the menus, titles and playlists of a DVD project with their ids.
+void print_dvd_project(const dc::dvd::Project& p) {
+    std::printf("%s: %s, %s, %s\n", p.name.c_str(), p.standard == dc::dvd::VideoStandard::ntsc ? "NTSC" : "PAL",
+                p.aspect == dc::dvd::Aspect::standard ? "4:3" : "16:9",
+                p.disc == dc::dvd::DiscSize::dvd5 ? "DVD-5" : "DVD-9");
+    for (const auto& m : p.menus) {
+        dc::usize buttons = 0;
+        for (const auto& page : m.pages) {
+            buttons += dc::dvd::page_buttons(page).size();
+        }
+        std::printf("menu %llu  %s  %zu page(s), %zu button(s)\n", static_cast<unsigned long long>(m.id),
+                    m.name.c_str(), m.pages.size(), buttons);
+    }
+    for (const auto& t : p.titles) {
+        std::printf("title %llu  %s  %zu clip(s)\n", static_cast<unsigned long long>(t.id), t.name.c_str(),
+                    t.clips.size());
+        for (const auto& c : t.chapters) {
+            std::printf("  chapter %llu  %s  %s\n", static_cast<unsigned long long>(c.id),
+                        dub::format_dvd_time(c.time).c_str(), c.name.c_str());
+        }
+    }
+    for (const auto& l : p.playlists) {
+        std::printf("playlist %llu  %s  %zu title(s)\n", static_cast<unsigned long long>(l.id), l.name.c_str(),
+                    l.titles.size());
+    }
+}
+
+/// Runs one action of the dvd command on a project file, and saves the project when the action changed it.
+int run_dvd(const dub::cli::Options& o) {
+    namespace dvd = dc::dvd;
+    const auto& act = o.dvd_action;
+    const auto& args = o.dvd_args;
+    auto fail_with = [](const dc::Error& e) {
+        /// Prints the error and gives the exit code.
+        note("deckcast-dub-cli: " + e.message);
+        return 1;
+    };
+    dvd::Project project;
+    if (act == "new") {
+        if (std::filesystem::exists(o.dvd_project)) {
+            note("deckcast-dub-cli: " + o.dvd_project.string() + " exists");
+            return 1;
+        }
+        const std::string name = o.dvd_name.empty() ? o.dvd_project.stem().string() : o.dvd_name;
+        project = dvd::new_project(name, o.dvd_standard == "pal" ? dvd::VideoStandard::pal : dvd::VideoStandard::ntsc,
+                                   o.dvd_aspect == "16:9" ? dvd::Aspect::widescreen : dvd::Aspect::standard);
+        project.disc = o.dvd_disc == "dvd9" ? dvd::DiscSize::dvd9 : dvd::DiscSize::dvd5;
+    } else {
+        auto read = dvd::read_project(o.dvd_project);
+        if (!read.ok()) {
+            return fail_with(read.error());
+        }
+        project = std::move(read.value());
+    }
+    if (act == "info") {
+        print_dvd_project(project);
+        return 0;
+    }
+    if (act == "check") {
+        const auto issues = dvd::check_project(project);
+        for (const auto& issue : issues) {
+            std::printf("%s: %s\n", issue.severity == dvd::Severity::error ? "error" : "warning",
+                        issue.message.c_str());
+        }
+        if (issues.empty()) {
+            std::printf("No problems\n");
+        }
+        return dvd::has_errors(issues) ? 2 : 0;
+    }
+    const dc::u64 main_menu = project.menus.empty() ? 0 : project.menus.front().id;
+    if (act == "add-title") {
+        const std::filesystem::path video = args[0];
+        const std::string name = o.dvd_name.empty() ? video.stem().string() : o.dvd_name;
+        const dc::u64 id = dvd::add_video_title(project, name, video.string());
+        if (main_menu != 0) {
+            dub::add_menu_button(project, main_menu, name, {dvd::LinkKind::title, id});
+        }
+        std::printf("title %llu  %s\n", static_cast<unsigned long long>(id), name.c_str());
+    } else if (act == "add-slideshow") {
+        const std::string name = o.dvd_name.empty() ? std::string("Slideshow") : o.dvd_name;
+        const dc::u64 id = dvd::add_slideshow(project, name, args);
+        if (main_menu != 0) {
+            dub::add_menu_button(project, main_menu, name, {dvd::LinkKind::title, id});
+        }
+        std::printf("title %llu  %s  %zu picture(s)\n", static_cast<unsigned long long>(id), name.c_str(), args.size());
+    } else if (act == "add-chapter" || act == "scenes") {
+        const dc::u64 title = find_dvd_title(project, args[0]);
+        if (title == 0) {
+            note("deckcast-dub-cli: no title " + args[0]);
+            return 1;
+        }
+        if (act == "scenes") {
+            const dc::u64 menu = dub::add_scene_menu(project, title);
+            if (main_menu != 0) {
+                dub::add_menu_button(project, main_menu, "Scenes", {dvd::LinkKind::menu, menu});
+            }
+            std::printf("menu %llu  %s\n", static_cast<unsigned long long>(menu),
+                        project.find_menu(menu)->name.c_str());
+        } else {
+            const auto time = dub::parse_dvd_time(args[1]);
+            if (!time) {
+                note("deckcast-dub-cli: not a time: " + args[1]);
+                return 1;
+            }
+            const dc::u64 chapter = dvd::add_chapter(project, title, *time, o.dvd_name);
+            std::printf("chapter %llu  %s\n", static_cast<unsigned long long>(chapter),
+                        dub::format_dvd_time(*time).c_str());
+        }
+    }
+    if (auto written = dvd::write_project(o.dvd_project, project); !written.ok()) {
+        return fail_with(written.error());
+    }
+    return 0;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -3091,6 +3220,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic: return run_forensic(options.value());
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::floppy: return run_floppy(options.value());
+        case dub::cli::Command::dvd: return run_dvd(options.value());
         case dub::cli::Command::partition: return run_partition(options.value());
         case dub::cli::Command::wipe: return run_wipe(options.value());
         case dub::cli::Command::volume: return run_volume(options.value());

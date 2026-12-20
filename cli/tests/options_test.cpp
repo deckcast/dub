@@ -839,6 +839,40 @@ TEST(Options, ParsesFloppy) {
     EXPECT_FALSE(parse_options({"rip", "--replace"}).ok());
 }
 
+/// Reads the actions of the dvd command, their arguments and the options of a new project.
+TEST(Options, ParsesTheDvdCommand) {
+    auto o = parse_options(
+        {"dvd", "new", "trip.dubdvd", "--standard", "pal", "--aspect", "16:9", "--disc", "dvd9", "--name", "Trip"});
+    ASSERT_TRUE(o.ok());
+    EXPECT_EQ(o.value().command, Command::dvd);
+    EXPECT_EQ(o.value().dvd_action, "new");
+    EXPECT_EQ(o.value().dvd_project, std::filesystem::path("trip.dubdvd"));
+    EXPECT_EQ(o.value().dvd_standard, "pal");
+    EXPECT_EQ(o.value().dvd_aspect, "16:9");
+    EXPECT_EQ(o.value().dvd_disc, "dvd9");
+    EXPECT_EQ(o.value().dvd_name, "Trip");
+
+    auto chapter = parse_options({"dvd", "add-chapter", "trip.dubdvd", "Beach", "1:30"});
+    ASSERT_TRUE(chapter.ok());
+    EXPECT_EQ(chapter.value().dvd_args, (std::vector<std::string>{"Beach", "1:30"}));
+    auto slides = parse_options({"dvd", "add-slideshow", "trip.dubdvd", "a.jpg", "b.jpg"});
+    ASSERT_TRUE(slides.ok());
+    EXPECT_EQ(slides.value().dvd_args.size(), 2U);
+    EXPECT_TRUE(parse_options({"dvd", "check", "trip.dubdvd"}).ok());
+    EXPECT_TRUE(parse_options({"dvd", "scenes", "trip.dubdvd", "3"}).ok());
+
+    EXPECT_FALSE(parse_options({"dvd"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "burn", "trip.dubdvd"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "info"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "info", "trip.dubdvd", "extra"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "add-title", "trip.dubdvd"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "add-chapter", "trip.dubdvd", "1"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "add-slideshow", "trip.dubdvd"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "new", "trip.dubdvd", "--standard", "secam"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "new", "trip.dubdvd", "--aspect", "21:9"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "new", "trip.dubdvd", "--disc", "bd25"}).ok());
+}
+
 /// Reads the drive actions of the floppy command and their options.
 TEST(Options, ParsesFloppyDrive) {
     auto r = parse_options({"floppy", "read", "disk.msa", "--port", "COM5", "--unit", "1", "--bus", "shugart",

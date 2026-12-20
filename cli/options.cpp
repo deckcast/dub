@@ -190,6 +190,12 @@ std::string usage() {
            "                 --first N, --count N); \"floppy adapters\" lists the drives;\n"
            "                 \"floppy make IMAGE SOURCE... --system SYSTEM\" makes an image of another computer\n"
            "                 (--format, --label); \"floppy systems\" lists the systems and their formats\n"
+           "  dvd ACTION PROJECT [ARG...]  Make or change a DVD-Video project (.dubdvd). ACTION is one of:\n"
+           "                 new (--name, --standard ntsc|pal, --aspect 4:3|16:9, --disc dvd5|dvd9), info,\n"
+           "                 check, add-title VIDEO (--name; adds a button to the main menu),\n"
+           "                 add-slideshow PICTURE... (--name), add-chapter TITLE TIME (--name; TITLE is\n"
+           "                 the id or the name, TIME is SS, MM:SS or HH:MM:SS with a fraction) and\n"
+           "                 scenes TITLE (a scene selection menu with a button on the main menu)\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -591,6 +597,19 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "forensic-verify needs the image (.E01, .Ex01 or .L01)");
             }
             o.forensic_output = args[1];
+        } else if (c == "dvd") {
+            o.command = Command::dvd;
+            static constexpr std::array<std::string_view, 7> kActions{
+                "new", "info", "check", "add-title", "add-slideshow", "add-chapter", "scenes"};
+            if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
+                return fail(ErrorCode::invalid_argument,
+                            "dvd takes new, info, check, add-title, add-slideshow, add-chapter or scenes");
+            }
+            o.dvd_action = args[1];
+            if (args.size() < 3 || args[2].starts_with("-")) {
+                return fail(ErrorCode::invalid_argument, "dvd " + o.dvd_action + " needs the project file");
+            }
+            o.dvd_project = args[2];
         } else if (c == "samples") {
             o.command = Command::samples;
         } else if (c == "floppy") {
@@ -702,6 +721,20 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         if ((o.command == Command::menus || o.command == Command::forensic_mode) && args.size() >= 2 &&
             !args[1].starts_with("-")) {
             i = 2;
+        }
+        if (o.command == Command::dvd) {
+            for (i = 3; i < args.size() && !args[i].starts_with("-"); ++i) {
+                o.dvd_args.push_back(args[i]);
+            }
+            const auto& act = o.dvd_action;
+            const usize n = o.dvd_args.size();
+            const bool good = act == "add-title" || act == "scenes" ? n == 1
+                              : act == "add-chapter"                ? n == 2
+                              : act == "add-slideshow"              ? n >= 1
+                                                                    : n == 0;
+            if (!good) {
+                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for dvd " + act);
+            }
         }
         if (o.command == Command::samples) {
             for (; i < args.size() && !args[i].starts_with("-"); ++i) {
@@ -862,6 +895,21 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return format.error();
             }
             o.usb_format = format.value();
+        } else if (o.command == Command::dvd &&
+                   (a == "--name" || a == "--standard" || a == "--aspect" || a == "--disc")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const std::string& t = v.value();
+            if ((a == "--standard" && t != "ntsc" && t != "pal") || (a == "--aspect" && t != "4:3" && t != "16:9") ||
+                (a == "--disc" && t != "dvd5" && t != "dvd9")) {
+                return fail(ErrorCode::invalid_argument, "Unknown value for " + a + ": " + t);
+            }
+            (a == "--name"       ? o.dvd_name
+             : a == "--standard" ? o.dvd_standard
+             : a == "--aspect"   ? o.dvd_aspect
+                                 : o.dvd_disc) = t;
         } else if (o.command == Command::floppy && a == "--system") {
             auto v = value(a);
             if (!v.ok()) {

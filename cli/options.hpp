@@ -76,6 +76,8 @@ enum class Command {
     volume,
     /// Stop the system from mounting new USB drives and memory cards (forensic mode), or permit it again.
     forensic_mode,
+    /// Make or change a DVD-Video project (.dubdvd): titles, slideshows, chapters, menus and the rules check.
+    dvd,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -233,6 +235,13 @@ struct Options {
     bool floppy_verify{true};                 ///< floppy write --no-verify: false.
     u32 floppy_first{1};                      ///< floppy batch --first: the number of the first disk.
     u32 floppy_count{0};                      ///< floppy batch --count: the disks to read (0: until the user stops).
+    std::string dvd_action;                   ///< dvd: the action, for example "add-title".
+    std::filesystem::path dvd_project;        ///< dvd: the project file (.dubdvd).
+    std::vector<std::string> dvd_args;        ///< dvd: the other arguments of the action.
+    std::string dvd_name;                     ///< dvd --name: the name of the project, title or chapter.
+    std::string dvd_standard{"ntsc"};         ///< dvd new --standard: ntsc or pal.
+    std::string dvd_aspect{"4:3"};            ///< dvd new --aspect: 4:3 or 16:9.
+    std::string dvd_disc{"dvd5"};             ///< dvd new --disc: dvd5 or dvd9.
     std::string partition_action;             ///< partition: the action, for example "add".
     std::string partition_target;             ///< partition: the drive or the disk image file.
     std::vector<std::string> partition_args;  ///< partition: the other arguments of the action.
