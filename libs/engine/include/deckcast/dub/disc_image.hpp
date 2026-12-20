@@ -51,6 +51,9 @@ struct ImageSettings {
     u32 block_sectors{16};    ///< The sectors of each read command.
     bool defeat_cache{true};  ///< Read far from a sector before each new read of it.
     bool overwrite{false};    ///< Replace files that exist.
+    bool measure_dpm{false};  ///< After the rip, measure the angles of the sectors (DPM) into a DPM file next to the
+                              ///< BIN file (see cd::measure_dpm()). It takes some minutes.
+    u32 dpm_samples{2000};    ///< The DPM entries.
 };
 
 /// The result of an image rip.
@@ -69,6 +72,9 @@ struct ImageReport {
     std::vector<std::pair<s32, s32>> sessions;  ///< Each session: its first sector on the disc and its sectors.
     bool no_subchannel{false};  ///< True when write_sub was set but the drive did not give the sub-channel.
     s32 read_offset{0};         ///< The read offset correction of the audio, in samples.
+    std::filesystem::path dpm;  ///< The DPM file, or empty.
+    f64 dpm_spread{0};          ///< The mean difference between the DPM passes, in turns.
+    std::string dpm_problem;    ///< Why the DPM measure failed or stopped, or empty. The image is good all the same.
 
     /// Tells if each sector had enough equal reads.
     [[nodiscard]] bool secure() const noexcept { return suspicious.empty() && unreadable.empty(); }
@@ -94,7 +100,8 @@ struct ImageReport {
 [[nodiscard]] std::vector<u8> image_cd_text_packs(const DiscInfo& disc, const AlbumMetadata& album);
 
 /// Rips all sessions of the disc to an image. The progress is 0 to 1. When cancel becomes true,
-/// the rip stops at the next block, removes its files, and fails with conflict. It fails with
+/// the rip stops at the next block, removes its files, and fails with conflict. With measure_dpm, the measure of the
+/// angles comes after the image files: a failure or a cancel there keeps the image and sets dpm_problem. It fails with
 /// conflict when a file exists and overwrite is false, and with io when it cannot write a file. A
 /// sector that no read gives does not stop the rip: it is zero in the image and the report names it.
 [[nodiscard]] Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, const AlbumMetadata& album,

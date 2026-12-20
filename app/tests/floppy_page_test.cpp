@@ -149,6 +149,11 @@ TEST(FloppyPage, ReadsAndWritesADisk) {
     ASSERT_TRUE(page.image().has_value()) << page.notice_text();
     EXPECT_EQ(page.image()->label(), "ONDISK");
     EXPECT_NE(page.notice_text().find("Read the 720 KB disk"), std::string::npos) << page.notice_text();
+    // The read keeps where each sector is, so that the sector map shows the read quality.
+    EXPECT_EQ(page.image()->flux_map().count(fs::FluxSectorState::good), 1440U);
+    const auto maps = page.sector_maps();
+    ASSERT_EQ(maps.size(), 2U);
+    EXPECT_EQ(maps[0]->title(), "Read quality");
 
     page.set_label("CHANGED");
     page.start_write();

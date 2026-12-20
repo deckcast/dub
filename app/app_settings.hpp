@@ -27,6 +27,7 @@ struct AppSettings {
     bool add_to_library{true};                      ///< Add the files of a rip to the shared library.
     bool disc_image{false};                         ///< Rip a disc image (BIN, CUE and SUB) and no track files.
     int image_format{0};  ///< The container of a disc image on Copy › CD or DVD: an index of dc::dub::kImageOutputs.
+    bool measure_dpm{false};        ///< After a CD image rip, measure the angles of the sectors (DPM).
     bool hdcd_decode{false};        ///< Also write a decoded 24-bit file of each HDCD track.
     int sacd_output{0};             ///< The SACD copy format: 0 DSF, 1 DSDIFF, 2 FLAC (SacdOutput).
     bool sacd_multichannel{false};  ///< Copy the multi-channel area of an SACD image.

@@ -4,11 +4,13 @@
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/cd/dpm.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/rip_log.hpp>
 #include <deckcast/dub/disc_read.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <string>
 #include <system_error>
@@ -305,6 +307,9 @@ Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc
         if (!report.rip.cdt.empty()) {
             report.files.push_back(report.rip.cdt);
         }
+        if (!report.rip.dpm.empty()) {
+            report.files.push_back(report.rip.dpm);
+        }
         if (settings.checksums.any()) {
             std::vector<FileDigests> digests;
             for (usize i = 0; i < report.files.size(); ++i) {
@@ -339,13 +344,30 @@ Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc
                 }
             },
             cancel);
-        clean();
         if (!converted.ok()) {
+            clean();
             return converted.error();
         }
         report.files = converted.value().files;
         report.checksum_files = converted.value().checksum_files;
         report.losses = converted.value().plan.losses;
+        if (!report.rip.dpm.empty()) {
+            // An MDS file keeps the DPM data; another container gets the DPM file next to it.
+            if (settings.format == ImageOutput::alcohol) {
+                report.rip.dpm = settings.output;
+            } else {
+                const auto dpm = formats::dpm_file_for(settings.output);
+                std::error_code ec;
+                std::filesystem::copy_file(report.rip.dpm, dpm, std::filesystem::copy_options::overwrite_existing, ec);
+                report.rip.dpm = ec ? std::filesystem::path{} : dpm;
+                if (ec) {
+                    report.rip.dpm_problem = "Cannot write the DPM file: " + ec.message();
+                } else {
+                    report.files.push_back(dpm);
+                }
+            }
+        }
+        clean();
         report.rip.bin.clear();
         report.rip.cue.clear();
         report.rip.sub.clear();
@@ -366,6 +388,13 @@ Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc
                                                                                 : "not read"}};
         if (r.read_offset != 0) {
             facts.push_back({"Read offset", std::to_string(r.read_offset) + " samples"});
+        }
+        if (settings.rip.measure_dpm) {
+            facts.push_back({"Sector angles (DPM)",
+                             !r.dpm.empty() ? "measured, passes agree within " +
+                                                  std::to_string(static_cast<int>(std::lround(r.dpm_spread * 360.0))) +
+                                                  " degrees on average"
+                                            : "not measured: " + r.dpm_problem});
         }
         for (const auto& loss : report.losses) {
             facts.push_back({"Not kept", loss});

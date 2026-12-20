@@ -5,6 +5,8 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdtext.hpp>
+#include <deckcast/cd/dpm.hpp>
+#include <deckcast/fs/disc_image.hpp>
 #include "deckcast/dub/disc_image.hpp"
 #include "raw_disc.hpp"
 #include "test_dir.hpp"
@@ -387,6 +389,49 @@ TEST(DiscImage, ExistingFilesAndCancel) {
     auto report = rip_image(raw, cd_i_disc(100), {}, settings, [&](f64) { cancel = true; }, &cancel);
     EXPECT_EQ(report.error().code, ErrorCode::conflict);
     EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
+/// Measures the angles of the sectors after the rip at CAV, writes the DPM file next to the BIN file, and opens the
+/// image with the measured angles. A disc too short for DPM keeps its image and tells why.
+TEST(DiscImage, MeasuresTheSectorAngles) {
+    TestDir dir;
+    RawDisc raw(6000);
+    raw.spin(0.025, 0.00155);
+    ImageSettings settings;
+    settings.bin = dir.path() / "disc.bin";
+    settings.write_sub = false;
+    settings.min_equal_reads = 1;
+    settings.measure_dpm = true;
+    settings.dpm_samples = 100;
+    f64 last = 0;
+    auto report = rip_image(raw, cd_i_disc(6000), {}, settings, [&](f64 p) { last = p; });
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_DOUBLE_EQ(last, 1.0);
+    EXPECT_EQ(raw.dpm_on, 1);
+    EXPECT_EQ(raw.dpm_off, 1);
+    EXPECT_TRUE(report.value().dpm_problem.empty()) << report.value().dpm_problem;
+    ASSERT_EQ(report.value().dpm, dir.path() / "disc.dpm");
+    auto dpm = formats::read_dpm_file(report.value().dpm);
+    ASSERT_TRUE(dpm.ok());
+    EXPECT_EQ(dpm.value().resolution, 60U);
+    for (const s32 lba : {120, 3000, 5940}) {
+        EXPECT_NEAR(*dpm.value().turns(lba), raw.turns(lba), 4.0 / formats::kDpmStepsPerTurn) << lba;
+    }
+    auto image = fs::open_disc_image(report.value().cue);
+    ASSERT_TRUE(image.ok());
+    EXPECT_EQ(image.value()->dpm().entries, dpm.value().entries);
+
+    // Too short for two entries: the image is good, the DPM file is not there.
+    TestDir short_dir;
+    RawDisc tiny(2);
+    tiny.spin(0.025, 0.0016);
+    settings.bin = short_dir.path() / "tiny.bin";
+    auto small = rip_image(tiny, cd_i_disc(2), {}, settings);
+    ASSERT_TRUE(small.ok()) << small.error().message;
+    EXPECT_TRUE(small.value().dpm.empty());
+    EXPECT_FALSE(small.value().dpm_problem.empty());
+    EXPECT_FALSE(std::filesystem::exists(short_dir.path() / "tiny.dpm"));
+    EXPECT_TRUE(std::filesystem::exists(short_dir.path() / "tiny.bin"));
 }
 
 }  // namespace

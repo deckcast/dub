@@ -18,6 +18,11 @@
 //   --dvd-preview       With --dvd-project: start the preview.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --explore-image F   Open a disc image on the page Explore › Files.
+//   --sector-map FILE   With --screenshot: open a floppy image on Create › Floppy, or a disc image on Convert › Disc
+//                       image, and draw its "Sector map" window with the middle track side or cell selected.
+//   --sector-view N     With --sector-map: show view N of the list (for a disc: 0 the disc, 1 the grid).
+//   --sector-layer N    With --sector-map: color by layer N (0 sector state, 1 tracks, 2 files).
+//   --sector-angle N    With --sector-map: take angle N of a disc with DPM data (0 measured, 1 estimated).
 //   --partitions        With --screenshot: draw the page Explore › Partitions with the demo USB stick and a pending
 //                       resize.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
@@ -35,6 +40,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -50,6 +56,7 @@
 #include <deckcast/base/process.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/ui/image.hpp>
@@ -61,6 +68,8 @@
 #include "app_settings.hpp"
 #include "disc_source.hpp"
 #include "main_window.hpp"
+#include "sector_map_dialog.hpp"
+#include "sector_map_view.hpp"
 
 namespace {
 
@@ -78,6 +87,10 @@ struct Args {
     std::string sacd_image;
     std::string convert_image;
     std::string explore_image;
+    std::string sector_map;  ///< --sector-map: the image whose sector map the screenshot shows.
+    int sector_view{0};      ///< --sector-view: the view of the sector map list.
+    int sector_layer{0};     ///< --sector-layer: the layer of the "Color by" list.
+    int sector_angle{0};     ///< --sector-angle: the choice of the "Angle" list.
     bool partitions{false};  ///< --partitions: the screenshot shows Explore › Partitions.
     std::string convert_audio;
     std::string photo_cd_image;
@@ -132,6 +145,14 @@ Args parse_args(int argc, char** argv) {
             a.convert_image = argv[++i];
         } else if (std::strcmp(argv[i], "--explore-image") == 0 && i + 1 < argc) {
             a.explore_image = argv[++i];
+        } else if (std::strcmp(argv[i], "--sector-map") == 0 && i + 1 < argc) {
+            a.sector_map = argv[++i];
+        } else if (std::strcmp(argv[i], "--sector-view") == 0 && i + 1 < argc) {
+            a.sector_view = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--sector-layer") == 0 && i + 1 < argc) {
+            a.sector_layer = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--sector-angle") == 0 && i + 1 < argc) {
+            a.sector_angle = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
             a.convert_audio = argv[++i];
         } else if (std::strcmp(argv[i], "--checksums") == 0 || std::strcmp(argv[i], "--convert") == 0 ||
@@ -300,6 +321,31 @@ int screenshot(const Args& a) {
         (void)page.resize_partition(1, "48M");
         (void)page.add_partition("ntfs", "");
         page.select_partition(1);
+    } else if (!a.sector_map.empty()) {
+        const auto file = dc::path_from_utf8(a.sector_map);
+        app::SectorMapPanel* panel = nullptr;
+        if (dc::dub::is_floppy_image_file(file)) {
+            window.show_page(app::Page::create_floppy);
+            window.floppy_page().open_image(file);
+            panel = window.floppy_page().show_sector_map();
+        } else {
+            auto& page = window.convert_image_page();
+            window.show_page(app::Page::convert_disc_image);
+            page.open_image(file);
+            page.wait_for_worker();
+            drain();
+            page.start_sector_map();
+            page.wait_for_worker();
+            drain();
+            panel = page.sector_map_panel();
+        }
+        if (panel != nullptr) {
+            panel->show_view(static_cast<dc::usize>(std::max(a.sector_view, 0)));
+            panel->show_layer(static_cast<dc::usize>(std::max(a.sector_layer, 0)));
+            panel->show_choice(dc::dub::app::SectorMapView::Setting::angle,
+                               static_cast<dc::usize>(std::max(a.sector_angle, 0)));
+            panel->select(panel->view(panel->shown()).item_count() / 2);
+        }
     } else if (!a.convert_image.empty()) {
         window.show_page(app::Page::convert_disc_image);
         window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));

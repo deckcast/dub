@@ -126,12 +126,15 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
         if (!image.ok()) {
             return image.error();
         }
-        return FloppyImage(std::move(image).value(), file, false);
+        FloppyImage opened(std::move(image).value(), file, false);
+        opened.flux_ = std::move(dump.value().flux);
+        return opened;
     }
     auto bytes = kind == FloppyFileKind::imz ? read_imz(file) : read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }
+    fs::FluxMap flux;
     if (kind == FloppyFileKind::msa) {
         auto disk = fs::decode_msa(bytes.value());
         if (!disk.ok()) {
@@ -148,6 +151,7 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
             return report.error();
         }
         bytes = std::move(report.value().image);
+        flux = std::move(report.value().flux);
     } else if (kind == FloppyFileKind::d88 || kind == FloppyFileKind::fdi) {
         auto disk = fs::is_d88(bytes.value()) ? fs::decode_d88(bytes.value())
                     : fs::is_fdi(bytes.value())
@@ -162,7 +166,9 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
     if (!image.ok()) {
         return image.error();
     }
-    return FloppyImage(std::move(image).value(), file, false);
+    FloppyImage opened(std::move(image).value(), file, false);
+    opened.flux_ = std::move(flux);
+    return opened;
 }
 
 /// Writes a temporary file next to the target and renames it.

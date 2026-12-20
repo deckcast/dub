@@ -14,6 +14,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/image_convert.hpp>
+#include <deckcast/dub/sector_map.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -31,6 +32,8 @@
 #include <vector>
 
 namespace dc::dub::app {
+
+class SectorMapPanel;
 
 /// Gives a count of sectors as "mm:ss:ff" (75 frames in a second).
 [[nodiscard]] std::string format_msf(s32 sectors);
@@ -54,6 +57,7 @@ public:
         ready,       ///< An image is open.
         converting,  ///< The worker converts the image.
         checking,    ///< The worker calculates the checksums of the tracks and checks them against the DAT files.
+        mapping,     ///< The worker reads each sector for the sector map.
     };
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
@@ -77,6 +81,13 @@ public:
     void start_convert();
     /// Calculates the checksums of each track on the worker thread, and checks them against the DAT files.
     void start_check();
+    /// Reads each sector of the open image on the worker thread, then shows the sector map in the "Sector map"
+    /// dialog. A CD image with raw sectors gets an EDC check of each data sector.
+    void start_sector_map();
+    /// Gives the sector map of the last run, or nullptr.
+    [[nodiscard]] const std::shared_ptr<const LinearMap>& last_sector_map() const noexcept { return sector_map_; }
+    /// Gives the body of the last "Sector map" dialog, or nullptr. It is not valid after the dialog closes.
+    [[nodiscard]] SectorMapPanel* sector_map_panel() const noexcept { return sector_map_panel_; }
     /// Sets the DAT files and folders, separated by ";", and keeps them in the settings.
     void set_dat_paths(const std::string& paths);
     /// Asks the conversion or the check to stop.
@@ -123,6 +134,8 @@ private:
     void apply_check(Result<DiscCheck> check);
     /// Asks for a DAT file with the file dialog, and adds it to the DAT files.
     void choose_dat();
+    /// Shows the sector map that the worker made in the dialog, or the error.
+    void apply_sector_map(Result<LinearMap> map);
     /// Shows the result of a conversion.
     void apply_report(Result<ImageConvertReport> report);
     /// Shows what the selected output cannot keep.
@@ -143,6 +156,8 @@ private:
     std::optional<ImageConvertPlan> plan_;
     std::optional<ImageConvertReport> report_;
     std::optional<DiscCheck> check_;
+    std::shared_ptr<const LinearMap> sector_map_;
+    SectorMapPanel* sector_map_panel_{nullptr};
     std::shared_ptr<ui::StringTableModel> model_;
 
     ui::TextField* image_field_{nullptr};
@@ -156,6 +171,7 @@ private:
     ui::TextField* dat_field_{nullptr};
     ui::Button* dat_button_{nullptr};
     ui::Button* check_button_{nullptr};
+    ui::Button* map_button_{nullptr};
     ui::Label* facts_{nullptr};
     ui::Table* table_{nullptr};
     ui::Dropdown* format_{nullptr};

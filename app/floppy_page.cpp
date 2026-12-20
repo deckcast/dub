@@ -3,6 +3,8 @@
 
 #include "floppy_page.hpp"
 
+#include "sector_map_dialog.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/time_format.hpp>
 
@@ -155,6 +157,8 @@ void FloppyPage::start_read() {
                 return;
             }
             image_.emplace(std::move(opened).value());
+            // A Greaseweazle read keeps where each sector is: "Sector map..." shows it.
+            image_->set_flux_map(std::move(done.report.flux));
             folder_ = "/";
             refresh();
             const std::string format(done.format_name);
@@ -359,6 +363,11 @@ void FloppyPage::build() {
     save_as_button_ = &header.emplace<ui::Button>("Save as...");
     save_as_button_->set_tooltip("Save as IMA, IMG, VFD, FLP or DSK (the sectors) or as IMZ (a ZIP file)");
     save_as_button_->on_click([this] { choose_save(); });
+    sector_map_button_ = &header.emplace<ui::Button>("Sector map...");
+    sector_map_button_->set_tooltip(
+        "Show where each sector is on the disk: how well a flux image was read, and what "
+        "the FAT volume keeps in each sector");
+    sector_map_button_->on_click([this] { show_sector_map(); });
 
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
@@ -457,8 +466,8 @@ void FloppyPage::build() {
 
     build_other_row(page);
 
-    image_buttons_ = {save_as_button_, up_button_, &inject_files, &inject_folder,
-                      &boot_load,      &boot_save, &mkdir,        &label};
+    image_buttons_ = {save_as_button_, sector_map_button_, up_button_, &inject_files, &inject_folder,
+                      &boot_load,      &boot_save,         &mkdir,     &label};
     selection_buttons_ = {&extract, &remove, &rename};
 }
 
@@ -964,6 +973,34 @@ void FloppyPage::choose_boot(bool load) {
             save_boot_sector(result.paths.front());
         }
     });
+}
+
+/// Gives the read map of a flux image first (from the flux map that the image kept when it opened), then the use map
+/// of the FAT volume.
+std::vector<std::shared_ptr<const SectorMap>> FloppyPage::sector_maps() const {
+    std::vector<std::shared_ptr<const SectorMap>> maps;
+    if (!image_) {
+        return maps;
+    }
+    if (!image_->flux_map().empty()) {
+        maps.push_back(std::make_shared<SurfaceMap>(surface_from_flux(image_->flux_map())));
+    }
+    if (auto usage = map_floppy_usage(image_->bytes()); usage.ok()) {
+        maps.push_back(std::make_shared<SurfaceMap>(std::move(usage).value()));
+    }
+    return maps;
+}
+
+/// Opens the dialog with the maps of the image, or shows why there is none.
+SectorMapPanel* FloppyPage::show_sector_map() {
+    auto maps = sector_maps();
+    if (maps.empty()) {
+        show_notice(ui::NoticeKind::warning, "No sector map", "Open or make an image first.");
+        return nullptr;
+    }
+    const std::string name =
+        image_->file().empty() ? std::string("new image") : path_to_utf8(image_->file().filename());
+    return show_sector_map_dialog(root_.context(), "Sector map: " + name, std::move(maps));
 }
 
 }  // namespace dc::dub::app

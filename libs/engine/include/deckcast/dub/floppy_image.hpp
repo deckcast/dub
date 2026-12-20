@@ -14,11 +14,13 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/fat_image.hpp>
+#include <deckcast/fs/flux_map.hpp>
 #include <deckcast/fs/iso9660.hpp>
 
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dc::dub {
@@ -106,6 +108,11 @@ public:
     [[nodiscard]] bool changed() const noexcept { return changed_; }
     /// Gives the file that the image was opened from or saved to, or an empty path for a new image.
     [[nodiscard]] const std::filesystem::path& file() const noexcept { return file_; }
+    /// Gives where each sector was found on each track side when the image was opened from a flux image (KryoFlux or
+    /// SCP), else an empty map. The map shows the read; a later change of the image does not change it.
+    [[nodiscard]] const fs::FluxMap& flux_map() const noexcept { return flux_; }
+    /// Keeps the sector map of a flux read, for example of a Greaseweazle read of the disk of the image.
+    void set_flux_map(fs::FluxMap map) { flux_ = std::move(map); }
 
 private:
     /// Keeps the opened or new image.
@@ -114,6 +121,7 @@ private:
     [[nodiscard]] Result<void> inject_one(const std::filesystem::path& source, const std::string& folder, bool replace);
 
     fs::FatImage image_;          ///< The FAT volume.
+    fs::FluxMap flux_;            ///< The sector map of the flux read, or empty.
     std::filesystem::path file_;  ///< The file of the image, or empty.
     bool changed_{false};         ///< True when a change is not saved.
 };
