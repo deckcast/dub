@@ -381,8 +381,9 @@ void FloppyPage::build() {
     save_as_button_->set_tooltip("Save as IMA, IMG, VFD, FLP or DSK (the sectors) or as IMZ (a ZIP file)");
     save_as_button_->on_click([this] { choose_save(); });
     sector_map_button_ = &header.emplace<ui::Button>("Sector map...");
-    sector_map_button_->set_tooltip("Show where each sector is on the disk: how well a flux image was read, and what "
-                                    "the FAT volume keeps in each sector");
+    sector_map_button_->set_tooltip(
+        "Show where each sector is on the disk: how well a flux image was read, and what "
+        "the FAT volume keeps in each sector");
     sector_map_button_->on_click([this] { show_sector_map(); });
 
     for (const auto kind :
@@ -1014,7 +1015,8 @@ SectorMapPanel* FloppyPage::show_sector_map() {
         show_notice(ui::NoticeKind::warning, "No sector map", "Open or make an image first.");
         return nullptr;
     }
-    const std::string name = image_->file().empty() ? std::string("new image") : path_to_utf8(image_->file().filename());
+    const std::string name =
+        image_->file().empty() ? std::string("new image") : path_to_utf8(image_->file().filename());
     return show_sector_map_dialog(root_.context(), "Sector map: " + name, std::move(maps));
 }
 

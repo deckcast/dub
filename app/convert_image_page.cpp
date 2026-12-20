@@ -167,8 +167,9 @@ void ConvertImagePage::build() {
     check_button_->set_tooltip("Give the CRC-32 and the SHA-1 of each track, and check them against the DAT files");
     check_button_->on_click([this] { start_check(); });
     map_button_ = &dat_row.emplace<ui::Button>("Sector map...");
-    map_button_->set_tooltip("Read each sector and show a map of the disc: the tracks, the data modes, empty sectors, "
-                             "and the sectors that a raw image shows as unreadable or with a bad EDC");
+    map_button_->set_tooltip(
+        "Read each sector and show a map of the disc: the tracks, the data modes, empty sectors, "
+        "and the sectors that a raw image shows as unreadable or with a bad EDC");
     map_button_->on_click([this] { start_sector_map(); });
 
     for (const auto kind :

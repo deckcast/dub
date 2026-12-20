@@ -267,7 +267,7 @@ bool SurfaceMapView::polar(ui::Point p, u32& head, u32& cylinder, f32& turn) con
         head = h;
         cylinder = std::min(static_cast<u32>((radius - r) / ring), surface_->cylinders() - 1);
         // The screen y goes down, so atan2 turns clockwise; a quarter turn puts 0 at the top.
-        const f32 a = std::atan2(dy, dx) / (2.0f * std::numbers::pi_v<f32>) + 0.25f;
+        const f32 a = std::atan2(dy, dx) / (2.0f * std::numbers::pi_v<f32>)+0.25f;
         turn = a - std::floor(a);
         return true;
     }
@@ -597,7 +597,8 @@ void FluxHistogramView::paint(ui::Painter& p, ui::Context& ctx) const {
     const f32 axis = ctx.theme().metrics.caption_size + 6.0f;
     const ui::Rect plot{b.x, b.y + axis, b.width, b.height - 2.0f * axis};
     p.fill_rect(plot, c.control, 4.0f);
-    const auto& title = ctx.font().shape(label_.empty() ? std::string("Select a track to see its flux") : label_, style);
+    const auto& title =
+        ctx.font().shape(label_.empty() ? std::string("Select a track to see its flux") : label_, style);
     p.draw_text(title, {b.x, b.y + title.ascent}, label_.empty() ? c.text_muted : c.text);
     if (histogram_ == nullptr) {
         return;

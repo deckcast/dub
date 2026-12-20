@@ -81,10 +81,15 @@ public:
         linear,   ///< A LinearMap: sectors in the order of their addresses.
     };
 
+    /// Destroys the map.
     virtual ~SectorMap() = default;
+    /// Copies a map.
     SectorMap(const SectorMap&) = default;
+    /// Copies a map.
     SectorMap& operator=(const SectorMap&) = default;
+    /// Moves a map.
     SectorMap(SectorMap&&) noexcept = default;
+    /// Moves a map.
     SectorMap& operator=(SectorMap&&) noexcept = default;
 
     /// Gives the shape of the map.
@@ -119,24 +124,24 @@ private:
 
 /// One sector on a track side.
 struct SurfaceSpot {
-    u32 sector{0};                       ///< The sector number.
-    f32 angle{0};                        ///< The start, from the index pulse: 0 to 1 is one rotation.
-    f32 span{0};                         ///< The part of the rotation that the sector uses.
+    u32 sector{0};                        ///< The sector number.
+    f32 angle{0};                         ///< The start, from the index pulse: 0 to 1 is one rotation.
+    f32 span{0};                          ///< The part of the rotation that the sector uses.
     SectorClass kind{SectorClass::good};  ///< What the sector holds, or how well it was read.
-    bool placed{true};                   ///< False when the angle is an estimate (a sector that was not found).
-    u16 reads{0};                        ///< The reads of the sector (flux images only).
-    u16 good_reads{0};                   ///< The reads with good data (flux images only).
-    u64 block{~u64{0}};                  ///< The sector in the order of the image, or ~0 when it has no place there.
+    bool placed{true};                    ///< False when the angle is an estimate (a sector that was not found).
+    u16 reads{0};                         ///< The reads of the sector (flux images only).
+    u16 good_reads{0};                    ///< The reads with good data (flux images only).
+    u64 block{~u64{0}};                   ///< The sector in the order of the image, or ~0 when it has no place there.
 };
 
 /// One track side of a surface map.
 struct SurfaceTrack {
-    u32 cylinder{0};                  ///< The cylinder.
-    u32 head{0};                      ///< The head.
-    f32 rpm{0};                       ///< The rotation speed from the index pulses, or 0 when it is not known.
-    bool has_histogram{false};        ///< True when the histogram holds the flux of the side.
-    fs::FluxHistogram histogram{};    ///< The flux intervals by length (flux images only).
-    std::vector<SurfaceSpot> spots;   ///< The sectors, in the order of their angles.
+    u32 cylinder{0};                 ///< The cylinder.
+    u32 head{0};                     ///< The head.
+    f32 rpm{0};                      ///< The rotation speed from the index pulses, or 0 when it is not known.
+    bool has_histogram{false};       ///< True when the histogram holds the flux of the side.
+    fs::FluxHistogram histogram{};   ///< The flux intervals by length (flux images only).
+    std::vector<SurfaceSpot> spots;  ///< The sectors, in the order of their angles.
 };
 
 /// The map of the track sides of a floppy disk.
@@ -225,8 +230,8 @@ private:
 
 /// Gives the class of a raw 2352-byte sector of a track of a mode. stored_raw tells that the image keeps the raw
 /// sector, so that the sync and the EDC can be checked; else only the user data is checked for zeros.
-[[nodiscard]] SectorClass classify_raw_sector(std::span<const u8, fs::kRawSectorBytes> sector,
-                                              fs::TrackMode mode, bool stored_raw) noexcept;
+[[nodiscard]] SectorClass classify_raw_sector(std::span<const u8, fs::kRawSectorBytes> sector, fs::TrackMode mode,
+                                              bool stored_raw) noexcept;
 
 /// The progress of map_disc_image(): the part done, from 0 to 1.
 using MapProgress = std::function<void(f64 done)>;

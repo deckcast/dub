@@ -58,8 +58,8 @@
 #include "deckcast/dub/photo_cd_make.hpp"
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
-#include "deckcast/dub/time_format.hpp"
 #include "deckcast/dub/sector_map.hpp"
+#include "deckcast/dub/time_format.hpp"
 #include "deckcast/dub/usb_write.hpp"
 #include "deckcast/dub/vcd_cdi.hpp"
 #include "deckcast/dub/wav_writer.hpp"
@@ -1199,18 +1199,17 @@ void BM_ClassifyRawSectors(benchmark::State& state) {
         for (std::size_t i = 0; i < user.size(); ++i) {
             user[i] = static_cast<dc::u8>(i * 13 + n);
         }
-        dc::fs::encode_mode1_sector(
-            static_cast<dc::u32>(n), std::span<const dc::u8, dc::fs::kUserSectorBytes>(user),
-            std::span<dc::u8, dc::fs::kRawSectorBytes>(sectors.data() + n * dc::fs::kRawSectorBytes,
-                                                        dc::fs::kRawSectorBytes));
+        dc::fs::encode_mode1_sector(static_cast<dc::u32>(n), std::span<const dc::u8, dc::fs::kUserSectorBytes>(user),
+                                    std::span<dc::u8, dc::fs::kRawSectorBytes>(
+                                        sectors.data() + n * dc::fs::kRawSectorBytes, dc::fs::kRawSectorBytes));
     }
     for (auto _ : state) {
         std::size_t data = 0;
         for (std::size_t n = 0; n < 1024; ++n) {
-            const auto c = dc::dub::classify_raw_sector(
-                std::span<const dc::u8, dc::fs::kRawSectorBytes>(sectors.data() + n * dc::fs::kRawSectorBytes,
-                                                                 dc::fs::kRawSectorBytes),
-                dc::fs::TrackMode::mode1, raw);
+            const auto c =
+                dc::dub::classify_raw_sector(std::span<const dc::u8, dc::fs::kRawSectorBytes>(
+                                                 sectors.data() + n * dc::fs::kRawSectorBytes, dc::fs::kRawSectorBytes),
+                                             dc::fs::TrackMode::mode1, raw);
             data += c == dc::dub::SectorClass::mode1 ? 1 : 0;
         }
         benchmark::DoNotOptimize(data);

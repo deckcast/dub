@@ -81,7 +81,8 @@ void SectorMapPanel::show_map(usize index) {
 void SectorMapPanel::select(usize item) {
     SectorMapView& view = *views_[shown_];
     view.select(item);
-    detail_->set_text(view.selected() == SectorMapView::npos ? hint(*maps_[shown_]) : view.describe_item(view.selected()));
+    detail_->set_text(view.selected() == SectorMapView::npos ? hint(*maps_[shown_])
+                                                             : view.describe_item(view.selected()));
     update_histogram();
 }
 
