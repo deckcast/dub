@@ -21,6 +21,7 @@
 /// FluxHistogramView draws the flux histogram of a track side.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/disc_surface.hpp>
 #include <deckcast/dub/sector_map.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -233,6 +234,14 @@ public:
     [[nodiscard]] u32 cell_key(usize cell) const noexcept;
     /// Tells if a cell shows an error, which the views draw on top.
     [[nodiscard]] bool cell_error(usize cell) const noexcept;
+    /// Gives the color of one block on the shown layer.
+    [[nodiscard]] ui::Color block_color(u64 block) const noexcept;
+    /// Gives a key that is the same for two blocks of the same color on the shown layer.
+    [[nodiscard]] u32 block_key(u64 block) const noexcept;
+    /// Tells if a block shows an error on the shown layer.
+    [[nodiscard]] bool block_error(u64 block) const noexcept;
+    /// Gives the classes of the blocks that rank the blocks of the shown layer: the file layer, else the state.
+    [[nodiscard]] const std::vector<SectorClass>& layer_classes() const noexcept;
     /// Gives the color of a track (an index into the bands): a palette of distinct colors, used in turn.
     [[nodiscard]] static ui::Color track_color(usize band) noexcept;
 
@@ -256,6 +265,7 @@ private:
     std::vector<SectorClass> cells_;
     std::vector<u32> cell_bands_;  ///< The band of the first sector of each cell, or kNoBand.
     std::vector<u8> cell_shade_;   ///< On the file layer: the shade (0 or 1) of the file of each cell.
+    std::vector<u8> file_shades_;  ///< The shade of each extent of LinearMap::files(): it changes at each file.
     std::vector<usize> band_cells_;
     std::vector<u64> index_marks_;
 };
@@ -297,63 +307,68 @@ private:
     u32 columns_{0};
 };
 
-/// The disc view of a LinearMap of an optical disc: the sectors on the spiral of the disc, from the inner edge of the
-/// data area to the outer edge, as a drive reads them. The disc turns at a constant linear speed, so each sector takes
-/// the same area: the sector at a part f of the disc capacity is at the radius sqrt(r0² + f × (r1² − r0²)). The view
-/// draws the spiral as rings; in a ring, the sectors start at the top and go clockwise. The part of the disc after the
-/// last sector stays empty.
+/// The disc view of a LinearMap of an optical disc, to physical scale: each sector at its place on the spiral of the
+/// disc (see disc_surface.hpp), so that damage at a radius of the disc shows at that radius. The view puts the
+/// sectors into a polar grid of thin rings and 1-degree cells, and each cell shows the sector of the highest rank
+/// there. The start of the track is at the top; the track turns clockwise. The part of the disc after the last
+/// sector stays empty.
 class DiscMapView final : public CellMapView {
 public:
     /// The largest diameter of the disc, in pixels.
     static constexpr f32 max_diameter = 440.0f;
-    /// The radius of the inner edge of the data area as a part of the radius of the disc (25 mm of 60 mm).
-    static constexpr f32 inner_part = 25.0f / 60.0f;
-    /// The radius of the outer edge of the data area as a part of the radius of the disc (58 mm of 60 mm).
-    static constexpr f32 outer_part = 58.0f / 60.0f;
-    /// The radius of the center hole as a part of the radius of the disc (7.5 mm of 60 mm).
-    static constexpr f32 hole_part = 7.5f / 60.0f;
-    /// The width of one ring of the spiral, in pixels.
-    static constexpr f32 ring_pitch = 4.0f;
-    /// The cells of the ring at the outer edge: the cells of the inner rings are fewer, in proportion to the radius.
-    static constexpr u32 outer_cells = 180;
+    /// The radius of the disc, in mm.
+    static constexpr f32 disc_mm = 60.0f;
+    /// The radius of the center hole, in mm.
+    static constexpr f32 hole_mm = 7.5f;
+    /// The width of one ring of the grid, in pixels.
+    static constexpr f32 ring_px = 2.0f;
+    /// The cells of one ring of the grid.
+    static constexpr u32 angle_cells = 360;
+    /// The most cells of the list that the arrow keys walk.
+    static constexpr u32 max_cells = 8192;
 
     /// Makes a view of a map. The map must live longer than the view.
-    explicit DiscMapView(const LinearMap& map) : CellMapView(map) {}
+    explicit DiscMapView(const LinearMap& map);
 
-    /// Gives the count of rings after the last layout.
-    [[nodiscard]] u32 rings() const noexcept { return rings_; }
+    /// Gives the spiral of the disc.
+    [[nodiscard]] const DiscSpiral& spiral() const noexcept { return spiral_; }
+    /// Gives the polar grid after the last layout.
+    [[nodiscard]] const DiscRaster& raster() const noexcept { return raster_; }
+    /// Gives the count of rings of the grid after the last layout.
+    [[nodiscard]] u32 rings() const noexcept { return raster_.rings; }
     /// Gives the center of the disc and its radius, in window coordinates.
     [[nodiscard]] std::pair<ui::Point, f32> disc() const noexcept;
-    /// Gives the point at the middle of a cell, in window coordinates.
+    /// Gives the point of a block on the disc, in window coordinates.
+    [[nodiscard]] ui::Point block_point(u64 block) const noexcept;
+    /// Gives the point of the middle sector of a cell, in window coordinates.
     [[nodiscard]] ui::Point cell_point(usize cell) const noexcept;
-    /// Finds the cell at a point.
+    /// Finds the sector on the track under a point, and gives its cell.
     [[nodiscard]] usize item_at(ui::Point p) const noexcept override;
-    /// Tells the direction of the spiral, and what the marks are.
+    /// Tells how the view places the sectors, and what the marks are.
     [[nodiscard]] std::string hint() const override {
-        return "The sectors go from the center to the edge, clockwise from the top. Point at the disc to see its "
-               "sectors. Black marks show where each track starts, short colored marks the other track indexes.";
+        return "To scale: each sector is at its place on the spiral, from the center to the edge. The radius is near "
+               "the real one; the angle is an estimate. Black marks show where each track starts, short colored marks "
+               "the other track indexes.";
     }
 
 protected:
-    /// Fits the disc in the width, makes the rings and puts the sectors in cells so that a cell of the outer ring
-    /// is about 2 degrees.
+    /// Fits the disc in the width, and makes the grid again when the width or the layer changes.
     f32 map_height(ui::Context& ctx, f32 width, f32 available_height) override;
-    /// Paints the disc, the runs of cells of one class in each ring (errors last and wider), the marks of the first
-    /// sector of each track, the selected cell and the name of the disc.
+    /// Paints the disc, the runs of grid cells of one color in each ring (errors last and wider), the marks of the
+    /// tracks and the indexes, the selected sector and the name of the disc.
     void paint_map(ui::Painter& painter, ui::Context& ctx, const ui::Rect& area) const override;
-    /// Left and right go to the cell before and after; up and down go one ring out and in.
+    /// Left and right go to the cell before and after; up and down go to the sector one grid ring out and in.
     [[nodiscard]] usize step_item(usize item, int dx, int dy) const noexcept override;
 
 private:
-    /// Gives the sector position (from block 0) of the inner edge of a ring, from 0 to rings_.
-    [[nodiscard]] f64 ring_start(u32 ring) const noexcept;
-    /// Gives the ring of a sector position.
-    [[nodiscard]] u32 ring_of(f64 position) const noexcept;
+    /// Gives the pixels of one mm after the last layout.
+    [[nodiscard]] f32 scale() const noexcept { return diameter_ / 2.0f / disc_mm; }
 
+    DiscSpiral spiral_;
+    DiscRaster raster_;
     f32 diameter_{0};
-    u32 rings_{0};
-    u64 capacity_{1};
-    std::vector<f64> ring_starts_;  ///< The sector position of the inner edge of each ring, and the end.
+    f32 raster_diameter_{-1.0f};        ///< The diameter of the last grid.
+    Layer raster_layer_{Layer::state};  ///< The layer of the last grid.
 };
 
 /// A bar chart of the flux histogram of a track side, with marks at 2, 3 and 4 bit cells.

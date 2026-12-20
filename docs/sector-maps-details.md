@@ -28,9 +28,12 @@ Sectors in an audio track are audio. The sectors before the start of a track are
 
 ### Disc surface
 
-- The data area of a 120 mm disc goes from a radius of 25 mm to 58 mm. The view keeps these parts of the radius of the disc.
-- The disc turns at a constant linear speed, so each sector takes the same area. The sector at a part f of the disc goes at the radius sqrt(r0² + f × (r1² − r0²)), where r0 and r1 are the inner and the outer radius.
-- The view draws rings of 4 pixels. A cell of the outer ring is about 2 degrees.
+- The view draws the disc to scale: a radius of 60 mm, the center hole at 7.5 mm, and the data area from r0 to 58 mm. r0 is 25 mm on a CD and 24 mm on a DVD or BD.
+- The disc turns at a constant linear speed, so each sector takes the same area a. The view sets a so that the last sector of a full disc of the capacity is at 58 mm: a = π × (58² − r0²) / capacity.
+- Sector s from the start of the data area is at the radius r(s) = sqrt(r0² + s × a / π), and at the turn frac((r(s) − r0) / p), where p is the track pitch: 1.6 µm on a 74-minute CD, 1.5 µm on an 80-minute CD, 1.4 µm on a 99-minute CD, 0.74 µm on a DVD, 0.32 µm on a BD. On a CD, s = LBA + 150.
+- The radius is near the real radius. The angle is an estimate: an error of 1 % in the pitch moves the outer sectors by hundreds of turns, and the image does not keep the real pitch. Also, the start of the spiral has no fixed angle to the matrix code.
+- The view puts each sector into a polar grid of rings of 2 pixels and 360 angle cells (`raster_disc()`). Each grid cell has the color of its worst sector. The grid calculates the exact radius at the start of each run of 64 sectors and steps the ring and the angle in the run by the slope of the spiral. This removes most square roots; the error is less than a hundredth of an angle cell.
+- The pointer finds the turn of the track nearest to the point (`DiscSpiral::block_at()`). Up and down go one grid ring out and in.
 - The capacity of the disc is the smallest standard disc that holds the image: CD 74, 80 or 99 minutes, DVD with one or two layers, BD with one, two or three layers. An image with an audio track or raw sectors is a CD.
 
 ### File layer
@@ -48,5 +51,6 @@ Sectors in an audio track are audio. The sectors before the start of a track are
 | `BM_FluxSideMap` | core `dc_fs` | Map of one decoded flux track side |
 | `BM_CdEdc` | core `dc_fs` | EDC of raw CD sectors |
 | `BM_ClassifyRawSectors` | Dub engine | Classification of raw sectors, with and without the EDC check |
+| `BM_RasterDisc` | Dub engine | Polar grid of the disc surface of a full single-layer DVD |
 | `BM_LinearMapCells` | Dub engine | Cells of a full DVD map for one view width |
 | `BM_MapFileAt` | Dub engine | The file of each cell of a DVD map with 20 000 files |

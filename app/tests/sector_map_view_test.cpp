@@ -235,7 +235,7 @@ std::shared_ptr<LinearMap> disc_map() {
     return map;
 }
 
-/// Lays the sectors on rings from the center, finds the cell under a point, moves along the spiral and between the
+/// Lays the sectors on the spiral to scale, finds the cell under a point, moves along the spiral and between the
 /// rings, and colors the cells by the tracks and the files.
 TEST(SectorMapView, ShowsARoundDisc) {
     ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
@@ -244,12 +244,17 @@ TEST(SectorMapView, ShowsARoundDisc) {
     root.layout({800, 900});
     ASSERT_GT(view.rings(), 10U);
     ASSERT_GT(view.item_count(), 100U);
-    // The cells of 100 000 sectors take less than a third of the area of a 74-minute CD.
+    // To scale: the data starts at 25 mm, and 100 000 sectors of a 74-minute CD end near 38 mm of the 60 mm radius.
     const auto [center, radius] = view.disc();
+    const f32 px_mm = radius / DiscMapView::disc_mm;
+    EXPECT_NEAR(view.spiral().radius(0), 25.0, 0.05);
+    EXPECT_NEAR(view.spiral().radius(332999), 58.0, 0.05);
+    const ui::Point first = view.block_point(0);
+    EXPECT_NEAR(std::hypot(first.x - center.x, first.y - center.y), 25.0f * px_mm, 1.5f);
     const ui::Point last = view.cell_point(view.item_count() - 1);
     const f32 r_last = std::hypot(last.x - center.x, last.y - center.y);
-    EXPECT_LT(r_last, radius * 0.75f);
-    EXPECT_GT(r_last, radius * DiscMapView::inner_part);
+    EXPECT_NEAR(r_last / px_mm, 38.0f, 1.5f);
+    EXPECT_GT(view.raster().blocks.size(), 0U);
     for (const usize cell : {usize{0}, view.item_count() / 3, view.item_count() - 1}) {
         EXPECT_EQ(view.item_at(view.cell_point(cell)), cell);
     }

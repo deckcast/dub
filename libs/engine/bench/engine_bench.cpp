@@ -41,6 +41,7 @@
 #include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
+#include "deckcast/dub/disc_surface.hpp"
 #include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/file_erase.hpp"
@@ -1268,5 +1269,25 @@ void BM_MapFileAt(benchmark::State& state) {
     state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kCells));
 }
 BENCHMARK(BM_MapFileAt)->Unit(benchmark::kMicrosecond);
+
+/// Puts each sector of a full single-layer DVD into the polar grid of the disc view (110 rings × 360 angles): the work
+/// of the disc view at each layout.
+void BM_RasterDisc(benchmark::State& state) {
+    dc::dub::LinearMap map("Sectors", 0, 2048);
+    constexpr std::size_t kBlocks = 2295104;
+    map.append(dc::dub::SectorClass::mode1, kBlocks);
+    map.set_disc("DVD, single layer", kBlocks);
+    std::vector<dc::dub::SectorClass> classes(kBlocks, dc::dub::SectorClass::mode1);
+    for (std::size_t b = 0; b < kBlocks; b += 997) {
+        classes[b] = dc::dub::SectorClass::edc_error;
+    }
+    const auto spiral = dc::dub::disc_spiral(map);
+    for (auto _ : state) {
+        auto raster = dc::dub::raster_disc(spiral, classes, 110, 360);
+        benchmark::DoNotOptimize(raster.blocks.data());
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kBlocks));
+}
+BENCHMARK(BM_RasterDisc)->Unit(benchmark::kMillisecond);
 
 }  // namespace

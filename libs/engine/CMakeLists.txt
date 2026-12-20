@@ -18,6 +18,7 @@ dub_add_library(engine
     src/data_burn.cpp
     src/mp3_disc.cpp
     src/file_preview.cpp
+    src/disc_surface.cpp
     src/disc_user_source.cpp
     src/image_browse.cpp
     src/image_formats.cpp
@@ -111,6 +112,7 @@ dub_add_library(engine
     tests/dvd_project_test.cpp
     tests/floppy_drive_test.cpp
     tests/floppy_image_test.cpp
+    tests/disc_surface_test.cpp
     tests/sector_map_test.cpp
     tests/forensic_image_test.cpp
     tests/image_formats_test.cpp

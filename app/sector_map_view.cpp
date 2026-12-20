@@ -510,6 +510,49 @@ ui::Color CellMapView::cell_color(usize cell) const noexcept {
     return cell < cell_shade_.size() && cell_shade_[cell] != 0 ? color.with_alpha(0.6f) : color;
 }
 
+/// Gives the classes of the file layer when it is shown, else the classes of the sector state.
+const std::vector<SectorClass>& CellMapView::layer_classes() const noexcept {
+    return layer_ == Layer::files && linear_->has_files() ? linear_->usage() : linear_->blocks();
+}
+
+/// Gives the color of the track of the block, else of its class, with the shade of its file on the file layer.
+ui::Color CellMapView::block_color(u64 block) const noexcept {
+    if (layer_ == Layer::tracks) {
+        const MapBand* band = linear_->band_at(block);
+        return band == nullptr ? class_color(SectorClass::gap)
+                               : track_color(static_cast<usize>(band - linear_->bands().data()));
+    }
+    const SectorClass c = layer_classes()[block];
+    const ui::Color color = class_color(c);
+    if (c == SectorClass::file && !file_shades_.empty()) {
+        if (const MapFile* f = linear_->file_at(block); f != nullptr) {
+            return file_shades_[static_cast<usize>(f - linear_->files().data())] != 0 ? color.with_alpha(0.6f) : color;
+        }
+    }
+    return color;
+}
+
+/// Gives the band on the tracks layer, else the class (and the shade of the file on the file layer).
+u32 CellMapView::block_key(u64 block) const noexcept {
+    if (layer_ == Layer::tracks) {
+        const MapBand* band = linear_->band_at(block);
+        return band == nullptr ? kNoBand : static_cast<u32>(band - linear_->bands().data());
+    }
+    const SectorClass c = layer_classes()[block];
+    u32 shade = 0;
+    if (c == SectorClass::file && !file_shades_.empty()) {
+        if (const MapFile* f = linear_->file_at(block); f != nullptr) {
+            shade = file_shades_[static_cast<usize>(f - linear_->files().data())];
+        }
+    }
+    return static_cast<u32>(c) * 2 + shade;
+}
+
+/// Tells if the class of the block is an error on the sector state layer.
+bool CellMapView::block_error(u64 block) const noexcept {
+    return layer_ == Layer::state && sector_class_rank(linear_->blocks()[block]) >= kErrorRank;
+}
+
 /// Gives the band on the tracks layer, else the class.
 u32 CellMapView::cell_key(usize cell) const noexcept {
     if (layer_ == Layer::tracks) {
@@ -579,18 +622,23 @@ void CellMapView::build_cells(u64 per_cell) {
             cell_bands_[i] = static_cast<u32>(b);
         }
     }
-    // On the file layer, a shade that changes at each new file along the cells, so that two files side by side differ.
+    // On the file layer, the shade of the file of each cell: two files side by side have two shades.
+    if (files && file_shades_.empty()) {
+        file_shades_.resize(linear_->files().size(), 0);
+        u8 shade = 0;
+        for (usize i = 0; i < file_shades_.size(); ++i) {
+            if (!linear_->files()[i].folder) {
+                file_shades_[i] = shade;
+                shade ^= 1;
+            }
+        }
+    }
     cell_shade_.assign(files ? count : 0, 0);
-    const MapFile* last_file = nullptr;
-    u8 shade = 1;
     for (u64 i = 0; i < cell_shade_.size(); ++i) {
         if (cells_[i] == SectorClass::file) {
-            const MapFile* f = linear_->file_at(i * per_cell);
-            if (f != last_file) {
-                shade ^= 1;
-                last_file = f;
+            if (const MapFile* f = linear_->file_at(i * per_cell); f != nullptr) {
+                cell_shade_[i] = file_shades_[static_cast<usize>(f - linear_->files().data())];
             }
-            cell_shade_[i] = shade;
         }
     }
     band_cells_.clear();
@@ -756,6 +804,9 @@ f32 turn_of(ui::Point p, ui::Point center) noexcept {
 
 }  // namespace
 
+/// Keeps the map and finds the spiral of its disc.
+DiscMapView::DiscMapView(const LinearMap& map) : CellMapView(map), spiral_(disc_spiral(map)) {}
+
 /// Puts the disc at the middle of the width, at the top of the map.
 std::pair<ui::Point, f32> DiscMapView::disc() const noexcept {
     const ui::Rect r = map_rect();
@@ -763,202 +814,160 @@ std::pair<ui::Point, f32> DiscMapView::disc() const noexcept {
     return {{r.x + r.width / 2.0f, r.y + radius}, radius};
 }
 
-/// Gives the sector position of the inner edge of a ring.
-f64 DiscMapView::ring_start(u32 ring) const noexcept {
-    return ring_starts_.empty() ? 0.0 : ring_starts_[std::min<usize>(ring, ring_starts_.size() - 1)];
-}
-
-/// Finds the last ring whose inner edge is at or before the position.
-u32 DiscMapView::ring_of(f64 position) const noexcept {
-    if (rings_ == 0) {
-        return 0;
-    }
-    const auto it = std::upper_bound(ring_starts_.begin(), ring_starts_.end() - 1, position);
-    const auto ring = static_cast<u32>(std::max<std::ptrdiff_t>(it - ring_starts_.begin() - 1, 0));
-    return std::min(ring, rings_ - 1);
-}
-
-/// Gives the point of the middle of the cell, on the middle line of its ring.
-ui::Point DiscMapView::cell_point(usize cell) const noexcept {
+/// Turns the radius and the turn of the block into a point; turn 0 is at the top.
+ui::Point DiscMapView::block_point(u64 block) const noexcept {
     const auto [center, radius] = disc();
-    if (rings_ == 0 || cell >= cells().size()) {
-        return center;
-    }
-    const f64 first = static_cast<f64>(cell * sectors_per_cell());
-    const f64 last = std::min<f64>(first + static_cast<f64>(sectors_per_cell()), static_cast<f64>(linear().size()));
-    const f64 pos = (first + last) / 2.0;
-    const u32 ring = ring_of(pos);
-    const f64 s0 = ring_start(ring);
-    const f64 s1 = ring_start(ring + 1);
-    const f32 turn = static_cast<f32>((pos - s0) / std::max(s1 - s0, 1.0));
-    const f32 r0 = radius * inner_part;
-    const f32 pitch = (radius * outer_part - r0) / static_cast<f32>(rings_);
-    const f32 mid = r0 + pitch * (static_cast<f32>(ring) + 0.5f);
-    const f32 a = (turn - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
-    return {center.x + mid * std::cos(a), center.y + mid * std::sin(a)};
+    const auto r = static_cast<f32>(spiral_.radius(block)) * scale();
+    const f32 a = (static_cast<f32>(spiral_.turn(block)) - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
+    return {center.x + r * std::cos(a), center.y + r * std::sin(a)};
 }
 
-/// Turns the point into a ring and a turn, then into the sector position and its cell.
+/// Gives the point of the middle block of the cell.
+ui::Point DiscMapView::cell_point(usize cell) const noexcept {
+    if (cell >= cells().size()) {
+        return disc().first;
+    }
+    const u64 first = cell * sectors_per_cell();
+    const u64 last = std::min<u64>(first + sectors_per_cell(), linear().size()) - 1;
+    return block_point((first + last) / 2);
+}
+
+/// Turns the point into a radius in mm and a turn, then into the sector of the track there.
 usize DiscMapView::item_at(ui::Point p) const noexcept {
-    if (rings_ == 0 || cells().empty()) {
+    if (cells().empty() || diameter_ <= 0) {
         return npos;
     }
     const auto [center, radius] = disc();
-    const f32 r0 = radius * inner_part;
-    const f32 r1 = radius * outer_part;
     const f32 dx = p.x - center.x;
     const f32 dy = p.y - center.y;
-    const f32 r = std::sqrt(dx * dx + dy * dy);
-    if (r < r0 || r >= r1) {
+    const f64 r_mm = std::sqrt(dx * dx + dy * dy) / scale();
+    if (r_mm < spiral_.inner_mm || r_mm > spiral_.outer_mm) {
         return npos;
     }
-    const u32 ring = std::min(static_cast<u32>((r - r0) / ((r1 - r0) / static_cast<f32>(rings_))), rings_ - 1);
-    const f64 s0 = ring_start(ring);
-    const f64 pos = s0 + static_cast<f64>(turn_of(p, center)) * (ring_start(ring + 1) - s0);
-    if (pos < 0 || pos >= static_cast<f64>(linear().size())) {
+    const f64 block = spiral_.block_at(r_mm, turn_of(p, center));
+    if (block < 0 || block >= static_cast<f64>(linear().size())) {
         return npos;
     }
-    return std::min<usize>(static_cast<usize>(pos / static_cast<f64>(sectors_per_cell())), cells().size() - 1);
+    return std::min<usize>(static_cast<usize>(block) / sectors_per_cell(), cells().size() - 1);
 }
 
-/// Fits the disc, makes the rings of equal width and gives each ring the sectors of its area of the disc.
+/// Fits the disc, puts the sectors into at most max_cells cells, and makes the grid of the shown layer again when
+/// the diameter or the layer changed.
 f32 DiscMapView::map_height(ui::Context& /*ctx*/, f32 width, f32 /*available_height*/) {
     diameter_ = std::max(std::min(width, max_diameter), 120.0f);
-    const f32 radius = diameter_ / 2.0f;
-    const f64 r0 = radius * inner_part;
-    const f64 r1 = radius * outer_part;
-    rings_ = static_cast<u32>(std::max((r1 - r0) / ring_pitch, 1.0));
-    capacity_ = std::max<u64>({linear().disc_capacity(), linear().size(), 1});
-    ring_starts_.resize(rings_ + 1);
-    const f64 area = r1 * r1 - r0 * r0;
-    for (u32 k = 0; k <= rings_; ++k) {
-        const f64 a = r0 + (r1 - r0) * static_cast<f64>(k) / static_cast<f64>(rings_);
-        ring_starts_[k] = static_cast<f64>(capacity_) * (a * a - r0 * r0) / area;
+    build_cells((linear().size() + max_cells - 1) / max_cells);
+    if (diameter_ != raster_diameter_ || cell_layer() != raster_layer_ || raster_.blocks.empty()) {
+        raster_diameter_ = diameter_;
+        raster_layer_ = cell_layer();
+        const f32 band_px = static_cast<f32>(spiral_.outer_mm - spiral_.inner_mm) * scale();
+        const auto rings = static_cast<u32>(std::max(band_px / ring_px, 1.0f));
+        raster_ = raster_disc(spiral_, layer_classes(), rings, angle_cells);
     }
-    const f64 outer = ring_starts_[rings_] - ring_starts_[rings_ - 1];
-    build_cells(static_cast<u64>(std::ceil(outer / outer_cells)));
     return diameter_ + kDiscLabel;
 }
 
-/// Paints the disc: the body, the cells of each ring as runs of one class (errors in a second pass, wider), the marks
-/// of the tracks, the selection, the hole and the name of the disc.
+/// Paints the disc: the body, the runs of grid cells of one color in each ring (errors in a second pass, wider), the
+/// marks of the tracks and the indexes, the selection, the hole and the name of the disc.
 void DiscMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& /*area*/) const {
     const ui::Palette& c = ctx.theme().colors;
     const auto [center, radius] = disc();
-    const f32 r0 = radius * inner_part;
-    const f32 pitch = (radius * outer_part - r0) / static_cast<f32>(std::max<u32>(rings_, 1));
-    const f32 width = pitch > 3.0f ? pitch - 0.5f : pitch;
-    const f64 size = static_cast<f64>(linear().size());
-    const f64 per_cell = static_cast<f64>(sectors_per_cell());
+    const f32 k = scale();
+    const auto r0 = static_cast<f32>(spiral_.inner_mm) * k;
+    const auto r1 = static_cast<f32>(spiral_.outer_mm) * k;
     p.fill_circle(center, radius, c.control);
     p.stroke_circle(center, radius, {c.line_strong, 1});
 
-    // Paints the part [from, to) of a ring, in sector positions, as one arc.
-    const auto arc = [&](u32 ring, f64 from, f64 to, ui::Color color, f32 stroke) {
-        const f64 s0 = ring_start(ring);
-        const f64 span = std::max(ring_start(ring + 1) - s0, 1.0);
-        const auto start = static_cast<f32>((from - s0) / span);
-        const auto sweep = static_cast<f32>((to - from) / span);
-        const f32 mid = r0 + pitch * (static_cast<f32>(ring) + 0.5f);
-        p.stroke_arc(center, mid, start * 360.0f - 90.0f, std::max(sweep * 360.0f, 0.4f), {color, stroke});
-    };
-
+    const u32 rings = raster_.rings;
+    const u32 angles = raster_.angles;
+    const f32 ring_w = rings == 0 ? 0.0f : (r1 - r0) / static_cast<f32>(rings);
+    const f32 sweep_cell = 360.0f / static_cast<f32>(std::max<u32>(angles, 1));
     for (int pass = 0; pass < 2; ++pass) {
-        for (u32 ring = 0; ring < rings_; ++ring) {
-            const f64 s0 = ring_start(ring);
-            const f64 s1 = std::min(ring_start(ring + 1), size);
-            if (s0 >= s1) {
-                break;
-            }
-            // Join the cells of one class in a run, so that a ring takes a few arcs.
-            auto cell = static_cast<usize>(s0 / per_cell);
-            while (cell < cells().size() && static_cast<f64>(cell) * per_cell < s1) {
-                const u32 key = cell_key(cell);
-                usize end = cell + 1;
-                while (end < cells().size() && cell_key(end) == key && static_cast<f64>(end) * per_cell < s1) {
+        for (u32 ring = 0; ring < rings; ++ring) {
+            const f32 mid = r0 + ring_w * (static_cast<f32>(ring) + 0.5f);
+            // Join the grid cells of one color in a run, so that a ring takes a few arcs.
+            u32 a = 0;
+            while (a < angles) {
+                const u32 block = raster_.at(ring, a);
+                if (block == DiscRaster::none) {
+                    ++a;
+                    continue;
+                }
+                const u32 key = block_key(block);
+                const bool error = block_error(block);
+                u32 end = a + 1;
+                while (end < angles && raster_.at(ring, end) != DiscRaster::none &&
+                       block_key(raster_.at(ring, end)) == key) {
                     ++end;
                 }
-                const bool error = cell_error(cell);
                 if (error == (pass == 1)) {
-                    const f64 from = std::max(static_cast<f64>(cell) * per_cell, s0);
-                    const f64 to = std::min(static_cast<f64>(end) * per_cell, s1);
-                    arc(ring, from, to, cell_color(cell), error ? pitch + 2.0f : width);
+                    p.stroke_arc(center, mid, static_cast<f32>(a) * sweep_cell - 90.0f,
+                                 static_cast<f32>(end - a) * sweep_cell,
+                                 {block_color(block), error ? std::max(ring_w + 2.0f, 4.0f) : ring_w + 0.3f});
                 }
-                cell = end;
+                a = end;
             }
         }
     }
 
-    // Paints a radial line across the ring of a sector position: a part of the ring width, from the inner edge.
-    const auto radial = [&](f64 pos, f32 part, ui::Color color, f32 stroke) {
-        if (pos >= size || rings_ == 0) {
+    // A radial line at a block: across a few rings, from the radius of the block outward.
+    const auto mark = [&](u64 block, f32 length, ui::Color color) {
+        if (block >= linear().size()) {
             return;
         }
-        const u32 ring = ring_of(pos);
-        const f64 s0 = ring_start(ring);
-        const auto turn = static_cast<f32>((pos - s0) / std::max(ring_start(ring + 1) - s0, 1.0));
-        const f32 a = (turn - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
-        const f32 in = r0 + pitch * static_cast<f32>(ring) - 2.0f;
-        const f32 out = in + (pitch + 4.0f) * part;
-        p.stroke_line({center.x + in * std::cos(a), center.y + in * std::sin(a)},
-                      {center.x + out * std::cos(a), center.y + out * std::sin(a)}, {color, stroke});
+        const auto r = static_cast<f32>(spiral_.radius(block)) * k;
+        const f32 a = (static_cast<f32>(spiral_.turn(block)) - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
+        p.stroke_line({center.x + (r - 1.0f) * std::cos(a), center.y + (r - 1.0f) * std::sin(a)},
+                      {center.x + (r + length) * std::cos(a), center.y + (r + length) * std::sin(a)}, {color, 2.5f});
     };
-    // A line across the ring at the first sector of each track, and a shorter line at each other index.
     for (const auto& band : linear().bands()) {
-        radial(static_cast<f64>(band.first), 1.0f, c.text, 2.5f);
+        mark(band.first, 8.0f, c.text);
     }
     for (const u64 block : index_marks()) {
-        radial(static_cast<f64>(block), 0.75f, c.accent, 2.5f);
+        mark(block, 5.0f, c.accent);
     }
 
     if (selected() != npos && selected() < cells().size()) {
-        const f64 from = static_cast<f64>(selected()) * per_cell;
-        const f64 to = std::min(from + per_cell, size);
-        for (u32 ring = ring_of(from); ring <= ring_of(std::max(to - 1.0, from)) && ring < rings_; ++ring) {
-            const f64 a = std::max(from, ring_start(ring));
-            const f64 b = std::min(to, ring_start(ring + 1));
-            arc(ring, a, b, focused() ? c.focus : c.accent, pitch + 5.0f);
-            arc(ring, a, b, cell_color(selected()), std::max(pitch - 2.0f, 1.0f));
-        }
+        p.stroke_circle(cell_point(selected()), 5.0f, {focused() ? c.focus : c.accent, 2.0f});
     }
 
     // The clamping area and the center hole.
     p.stroke_circle(center, r0 - 1.0f, {c.line_strong, 1});
-    p.fill_circle(center, radius * hole_part, c.surface);
-    p.stroke_circle(center, radius * hole_part, {c.line_strong, 1});
-    // The start of the spiral at the top.
-    p.fill_rect({center.x - 1.5f, center.y - r0 - 2.0f, 3.0f, 6.0f}, c.text);
+    p.fill_circle(center, hole_mm * k, c.surface);
+    p.stroke_circle(center, hole_mm * k, {c.line_strong, 1});
+    // Turn 0 of the spiral at the top, gray: the disc has no mark at the real start.
+    p.fill_rect({center.x - 1.0f, center.y - r0 - 2.0f, 2.0f, 6.0f}, c.text_muted);
 
     std::string label = linear().disc_media();
-    if (!label.empty() && linear().size() < capacity_) {
-        const auto used = static_cast<int>(std::lround(100.0 * size / static_cast<f64>(capacity_)));
-        label += ", " + std::to_string(used) + "% used";
-    }
     if (!label.empty()) {
+        const u64 capacity = std::max<u64>(linear().disc_capacity(), 1);
+        if (linear().size() < capacity) {
+            const auto used =
+                static_cast<int>(std::lround(100.0 * static_cast<f64>(linear().size()) / static_cast<f64>(capacity)));
+            label += ", " + std::to_string(used) + "% used";
+        }
+        const auto last_mm = spiral_.radius(linear().size() == 0 ? 0 : linear().size() - 1);
+        const auto tenths = static_cast<int>(std::lround(last_mm * 10.0));
+        label += ", last sector at " + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " mm";
         const auto& run = ctx.font().shape(label, caption_style(ctx.theme()));
         p.draw_text(run, {center.x - run.width / 2.0f, center.y + radius + 6.0f + run.ascent}, c.text_muted);
     }
 }
 
-/// Moves one cell along the spiral with left and right, and one ring out (up) or in (down) at the same turn.
+/// Moves one cell along the track with left and right, and to the sector one grid ring out (up) or in (down).
 usize DiscMapView::step_item(usize item, int dx, int dy) const noexcept {
     if (cells().empty()) {
         return npos;
     }
-    s64 next = static_cast<s64>(item) + dx;
-    if (dy != 0 && rings_ != 0) {
-        const f64 pos =
-            (static_cast<f64>(std::min(item, cells().size() - 1)) + 0.5) * static_cast<f64>(sectors_per_cell());
-        const u32 ring = ring_of(pos);
-        const f64 s0 = ring_start(ring);
-        const f64 turn = (pos - s0) / std::max(ring_start(ring + 1) - s0, 1.0);
-        const s64 target = std::clamp<s64>(static_cast<s64>(ring) - dy, 0, static_cast<s64>(rings_) - 1);
-        const auto t = static_cast<u32>(target);
-        const f64 at = ring_start(t) + turn * (ring_start(t + 1) - ring_start(t));
-        next = static_cast<s64>(at / static_cast<f64>(sectors_per_cell()));
+    if (dy == 0 || raster_.rings == 0) {
+        return static_cast<usize>(
+            std::clamp<s64>(static_cast<s64>(item) + dx, 0, static_cast<s64>(cells().size()) - 1));
     }
-    next = std::clamp<s64>(next, 0, static_cast<s64>(cells().size()) - 1);
-    return static_cast<usize>(next);
+    const usize cell = std::min(item, cells().size() - 1);
+    const u64 block = (cell * sectors_per_cell() + std::min<u64>((cell + 1) * sectors_per_cell(), linear().size())) / 2;
+    const f64 ring_mm = (spiral_.outer_mm - spiral_.inner_mm) / raster_.rings;
+    const f64 r = std::clamp(spiral_.radius(block) - dy * ring_mm, spiral_.inner_mm, spiral_.outer_mm);
+    const f64 next = std::clamp(spiral_.block_at(r, spiral_.turn(block)), 0.0, static_cast<f64>(linear().size() - 1));
+    return std::min<usize>(static_cast<usize>(next) / sectors_per_cell(), cells().size() - 1);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

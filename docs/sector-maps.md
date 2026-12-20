@@ -35,7 +35,13 @@ The map shows the sectors of a FAT12 or FAT16 image on the rings of the disk, in
 
 ![Disc surface of a mixed-mode CD image with bad sectors](images/sector-map-disc-light.png)
 
-**Disc surface** shows the disc as a drive reads it: the sectors go on a spiral from the inner edge of the data area to the outer edge, clockwise from the top. Each sector takes the same area of the disc, so an outer ring holds more sectors than an inner ring. The part of the disc after the last sector stays empty. The line under the disc gives the smallest standard disc that holds the image (for example "CD, 80 min" or "DVD, single layer") and the part of it that the image uses. **Sector grid** shows the same sectors in rows.
+**Disc surface** shows the disc to scale, as a drive reads it: the sectors go on the spiral track from the inner edge of the data area (25 mm on a CD, 24 mm on a DVD or BD) to the outer edge, clockwise from the top. Each sector takes the same area of the disc, so an outer ring holds more sectors than an inner ring. The part of the disc after the last sector stays empty. The line under the disc gives the smallest standard disc that holds the image (for example "CD, 80 min" or "DVD, single layer"), the part of it that the image uses, and the radius of the last sector.
+
+The radius of each sector is near its real radius (a real disc can be some tenths of a millimetre different). Thus a ring scratch, a stain or a damaged edge shows at the same distance from the center as on the disc, and you can find it with a ruler. The angle is an estimate: an image does not keep the track pitch and the speed of the disc, and the start of the spiral has no fixed angle to the matrix code or other marks. Do not use the angle to find damage on the disc. The short gray mark at the top of the inner edge is turn 0 of the drawing, not a mark on the disc.
+
+![Disc surface of a CD image with an arc scratch, a radial scratch and a stain](images/sector-map-damage-light.png)
+
+**Sector grid** shows the same sectors in rows.
 
 Each cell holds a group of sectors and has the color of its worst sector. A large image has more sectors in each cell. Move the pointer on a cell to see its first and last sector (LBA) and its track. Black lines show the starts of the tracks (index 0 when the track has a pregap, else index 1). Shorter lines in the accent color show the other indexes: index 1 after a pregap, and index 2 and up. The text under the map gives the track and the index of the first sector of a cell. **Cancel** stops the scan.
 
