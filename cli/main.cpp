@@ -2227,7 +2227,7 @@ int run_floppy_drive(const dub::cli::Options& o) {
             return 1;
         }
         if (!o.quiet) {
-            note(dc::path_to_utf8(o.floppy_image) + ": " + std::string(read.value().format->name) + ", " +
+            note(dc::path_to_utf8(o.floppy_image) + ": " + read.value().format_name + ", " +
                  std::to_string(read.value().report.bad.size()) + " bad sectors");
         }
         return code;
