@@ -35,6 +35,7 @@
 #include "convert_image_page.hpp"
 #include "data_disc_page.hpp"
 #include "disc_source.hpp"
+#include "dvd_page.hpp"
 #include "explore_files_page.hpp"
 #include "floppy_page.hpp"
 #include "folder_page.hpp"
@@ -129,6 +130,8 @@ public:
     [[nodiscard]] BurnPage& burn_page() noexcept { return *burn_page_; }
     /// Gives the Create › Folder page.
     [[nodiscard]] FolderPage& folder_page() noexcept { return *folder_page_; }
+    /// Gives the Create › DVD-Video menus page.
+    [[nodiscard]] DvdPage& dvd_page() noexcept { return *dvd_page_; }
     /// Gives the Burn › USB drive page.
     [[nodiscard]] UsbPage& usb_page() noexcept { return *usb_page_; }
     /// Gives the Create › Data disc page.
@@ -376,6 +379,7 @@ private:
     std::unique_ptr<BurnPage> burn_page_;      ///< The Burn › Disc or floppy page. It is destroyed before the shell.
     std::unique_ptr<UsbPage> usb_page_;        ///< The Burn › USB drive page. It is destroyed before the shell.
     std::unique_ptr<FolderPage> folder_page_;  ///< The Create › Folder page. It is destroyed before the shell.
+    std::unique_ptr<DvdPage> dvd_page_;  ///< The Create › DVD-Video menus page. It is destroyed before the shell.
     std::unique_ptr<CdAudioPage> cd_audio_page_;  ///< The Create › Audio CD page. It is destroyed before the shell
                                                   ///< and the Burn page.
     std::function<void()> quit_;                  ///< The action of File › Quit.

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+#pragma once
+
+/// @file
+/// The Create › DVD-Video menus page (roadmap milestone 7, steps 2 and 4): make or open a DVD-Video project
+/// (.dubdvd), add video titles, slideshows, chapters and scene selection menus, and edit the pages of the menus on
+/// a canvas (DvdMenuView): add text and buttons, move and size them, and set the text and the link of each item.
+/// The rules check of core runs after each change and its issues show under the canvas. Preview runs the project
+/// in a dvd::Player on the canvas; the edit actions do nothing while it runs. The project is small, so each action
+/// runs on the UI thread.
+
+#include <deckcast/base/result.hpp>
+#include <deckcast/base/types.hpp>
+#include <deckcast/dvd/check.hpp>
+#include <deckcast/dvd/navigation.hpp>
+#include <deckcast/dvd/project.hpp>
+#include <deckcast/ui/ui.hpp>
+
+#include "app_settings.hpp"
+#include "dvd_menu_view.hpp"
+#include "page.hpp"
+#include "shell.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace dc::dub::app {
+
+/// The widgets and the logic of the Create › DVD-Video menus page.
+class DvdPage : public PageBase {
+public:
+    /// One row of the part list: a menu, a title or a playlist.
+    struct Part {
+        enum class Kind {
+            menu,            ///< A menu.
+            title,           ///< A title.
+            playlist,        ///< A playlist.
+        } kind{Kind::menu};  ///< The kind of part.
+        u64 id{0};           ///< The id of the part.
+    };
+
+    /// Builds the widgets in the page of the shell with a new project. The root, the shell and the settings must
+    /// live longer than the page.
+    DvdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    DvdPage(const DvdPage&) = delete;
+    DvdPage& operator=(const DvdPage&) = delete;
+
+    /// Starts a new project with a main menu. The page forgets the file of the old project.
+    void new_project(const std::string& name, dvd::VideoStandard standard, dvd::Aspect aspect);
+    /// Opens a project file. Shows an error notice when it fails.
+    Result<void> open(const std::filesystem::path& file);
+    /// Saves the project to a file, and keeps the file for Save.
+    Result<void> save(const std::filesystem::path& file);
+
+    /// Adds a video title with a button on the main menu.
+    void add_video(const std::filesystem::path& video);
+    /// Adds a slideshow title with a button on the main menu.
+    void add_slideshow(const std::vector<std::filesystem::path>& pictures);
+    /// Adds a chapter at a time to the selected title. The time is in the forms of parse_dvd_time().
+    bool add_chapter(const std::string& time);
+    /// Makes a scene selection menu for the selected title, with a Scenes button on the main menu.
+    void add_scene_menu();
+    /// Deletes the selected part (and the links to it). The first menu stays.
+    void delete_part();
+
+    /// Adds a page to the shown menu and shows it.
+    void add_page();
+    /// Shows the page before or after the shown page.
+    void turn_page(int step);
+    /// Adds a text item to the shown page and selects it.
+    void add_text();
+    /// Adds a button with no link to the shown page and selects it.
+    void add_button();
+    /// Deletes the selected item of the canvas.
+    void delete_item();
+    /// Sets the text of the selected text item or the label of the selected button.
+    void set_item_text(const std::string& text);
+    /// Sets the link of the selected button to an entry of link_options().
+    void set_item_link(usize option);
+
+    /// Starts the preview from the first play.
+    void start_preview();
+    /// Stops the preview and goes back to edit mode.
+    void stop_preview();
+    /// Tells if the preview runs.
+    [[nodiscard]] bool previewing() const noexcept { return player_ != nullptr; }
+
+    /// Selects a row of the part list (as a click does): a menu shows its first page on the canvas.
+    void select_part(usize row);
+    /// Gives the parts of the list in their order.
+    [[nodiscard]] const std::vector<Part>& parts() const noexcept { return parts_; }
+    /// Gives the project.
+    [[nodiscard]] const dvd::Project& project() const noexcept { return project_; }
+    /// Gives the project file, or an empty path before the first save.
+    [[nodiscard]] const std::filesystem::path& file() const noexcept { return file_; }
+    /// Tells if the project changed after the last save or open.
+    [[nodiscard]] bool dirty() const noexcept { return dirty_; }
+    /// Gives the canvas.
+    [[nodiscard]] DvdMenuView& view() noexcept { return *view_; }
+    /// Gives the texts of the link drop-down.
+    [[nodiscard]] std::vector<std::string> link_options() const;
+    /// Gives the issues of the last rules check.
+    [[nodiscard]] const std::vector<dvd::Issue>& issues() const noexcept { return issues_; }
+    /// Gives the model of the part list.
+    [[nodiscard]] const ui::TableModel& part_model() const noexcept { return *model_; }
+
+private:
+    /// Makes the widgets.
+    void build();
+    /// Marks the project as changed, checks it and shows the result.
+    void changed();
+    /// Makes the rows of the part list and the link options from the project.
+    void update_parts();
+    /// Shows the text and the link of the selected item in the fields.
+    void update_item_fields();
+    /// Shows the page number and enables the controls.
+    void update_controls();
+    /// Gives the selected title, or 0.
+    [[nodiscard]] u64 selected_title() const;
+    /// Gives the links of the link drop-down, in its order.
+    [[nodiscard]] std::vector<dvd::Link> link_targets() const;
+    /// Asks for a file with the file dialog and calls the function with it.
+    void choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
+                      std::function<void(std::vector<std::filesystem::path>)> then);
+
+    AppSettings& settings_;
+    dvd::Project project_;
+    std::filesystem::path file_;
+    bool dirty_{false};
+    std::vector<Part> parts_;
+    std::vector<dvd::Issue> issues_;
+    std::unique_ptr<dvd::Player> player_;
+    std::shared_ptr<ui::StringTableModel> model_;
+
+    ui::Table* part_table_{nullptr};
+    DvdMenuView* view_{nullptr};
+    ui::Label* page_label_{nullptr};
+    ui::Label* issues_label_{nullptr};
+    ui::TextField* item_text_{nullptr};
+    ui::Dropdown* item_link_{nullptr};
+    ui::TextField* chapter_time_{nullptr};
+    ui::Button* preview_button_{nullptr};
+    std::vector<ui::Widget*> edit_controls_;  ///< The controls that are off during the preview.
+};
+
+}  // namespace dc::dub::app

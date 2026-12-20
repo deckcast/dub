@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include <deckcast/base/types.hpp>
+#include <deckcast/dub/dvd_project.hpp>
+#include <deckcast/dvd/navigation.hpp>
+
+#include <gtest/gtest.h>
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "app_settings.hpp"
+#include "dvd_menu_view.hpp"
+#include "dvd_page.hpp"
+#include "shell.hpp"
+#include "test_dir.hpp"
+
+namespace dc::dub::app {
+namespace {
+
+/// The window parts that the page needs. The page runs no worker, so posted functions run at once.
+struct Fixture {
+    test::TestDir dir;
+    ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
+    Shell shell{root, {}, true};
+    AppSettings settings;
+
+    /// Gives a post function that runs the function at once.
+    static Poster poster() {
+        return [](std::function<void()> fn) { fn(); };
+    }
+
+    /// Shows the page and lays out the window.
+    void show() {
+        shell.show(Page::create_dvd_menus);
+        root.layout({1400, 1000});
+    }
+
+    /// Sends a pointer event of a type at a point, with the left button for down and up.
+    void pointer(ui::PointerType type, ui::Point at) {
+        ui::PointerEvent e;
+        e.type = type;
+        e.position = at;
+        e.button = type == ui::PointerType::move ? ui::PointerButton::none : ui::PointerButton::left;
+        root.dispatch(e);
+    }
+
+    /// Sends a key press.
+    void key(ui::Key k) {
+        ui::KeyEvent e;
+        e.key = k;
+        root.dispatch(e);
+    }
+};
+
+/// Gives the point of the window at a point of the frame of the view.
+ui::Point frame_point(DvdMenuView& view, dvd::Aspect aspect, f64 x, f64 y) {
+    const ui::Rect frame = dvd_frame_rect(view.bounds(), aspect);
+    return {frame.x + static_cast<f32>(x) * frame.width, frame.y + static_cast<f32>(y) * frame.height};
+}
+
+/// Fits 4:3 and 16:9 frames into the view, and finds the top item and the top button at a point.
+TEST(DvdMenuView, FitsTheFrameAndFindsItems) {
+    const ui::Rect wide = dvd_frame_rect({0, 0, 800, 300}, dvd::Aspect::standard);
+    EXPECT_FLOAT_EQ(wide.height, 300.0f);
+    EXPECT_FLOAT_EQ(wide.width, 400.0f);
+    EXPECT_FLOAT_EQ(wide.x, 200.0f);
+    const ui::Rect tall = dvd_frame_rect({0, 0, 320, 600}, dvd::Aspect::widescreen);
+    EXPECT_FLOAT_EQ(tall.width, 320.0f);
+    EXPECT_FLOAT_EQ(tall.height, 180.0f);
+    EXPECT_FLOAT_EQ(tall.y, 210.0f);
+
+    dvd::MenuPage page;
+    page.items.push_back(dvd::MenuItem{1, {0.1, 0.1, 0.9, 0.9}, dvd::PictureItem{"back.png", 1.0}});
+    dvd::ButtonItem button;
+    button.label = "Play";
+    page.items.push_back(dvd::MenuItem{2, {0.4, 0.4, 0.6, 0.5}, button});
+    page.items.push_back(dvd::MenuItem{3, {0.45, 0.42, 0.55, 0.48}, dvd::TextItem{}});
+    EXPECT_EQ(dvd_item_at(page, 0.5, 0.45), 3U);
+    EXPECT_EQ(dvd_item_at(page, 0.5, 0.45, true), 2U);
+    EXPECT_EQ(dvd_item_at(page, 0.2, 0.2), 1U);
+    EXPECT_EQ(dvd_item_at(page, 0.2, 0.2, true), 0U);
+    EXPECT_EQ(dvd_item_at(page, 0.95, 0.95), 0U);
+}
+
+/// Adds video titles with their buttons, a chapter and a scene menu, and lists the parts.
+TEST(DvdPage, AddsTitlesChaptersAndSceneMenus) {
+    Fixture f;
+    DvdPage page(f.root, f.shell, Fixture::poster(), f.settings);
+    ASSERT_EQ(page.parts().size(), 1U);
+    EXPECT_FALSE(page.dirty());
+    page.add_video(f.dir.path() / "Beach.mp4");
+    page.add_video(f.dir.path() / "Party.mp4");
+    page.add_slideshow({f.dir.path() / "a.jpg", f.dir.path() / "b.jpg"});
+    EXPECT_TRUE(page.dirty());
+    ASSERT_EQ(page.parts().size(), 4U);
+    EXPECT_EQ(page.part_model().cell(1, 0), "Beach");
+    EXPECT_EQ(page.part_model().cell(1, 1), "Title");
+    EXPECT_EQ(page.part_model().cell(3, 1), "Slideshow");
+    EXPECT_EQ(dvd::page_buttons(page.project().menus[0].pages[0]).size(), 3U);
+    EXPECT_FALSE(dvd::has_errors(page.issues()));
+
+    EXPECT_FALSE(page.add_chapter("1:30"));  // No title is selected.
+    page.select_part(1);
+    EXPECT_FALSE(page.add_chapter("soon"));
+    EXPECT_TRUE(page.add_chapter("1:30"));
+    EXPECT_EQ(page.project().titles[0].chapters.size(), 2U);
+    page.add_scene_menu();
+    ASSERT_EQ(page.project().menus.size(), 2U);
+    EXPECT_EQ(page.view().menu(), page.project().menus[1].id);
+    EXPECT_EQ(dvd::page_buttons(page.project().menus[0].pages[0]).size(), 4U);
+    page.select_part(0);
+    EXPECT_EQ(page.view().menu(), page.project().menus[0].id);
+    page.delete_part();
+    EXPECT_NE(page.notice_text().find("main menu stays"), std::string::npos) << page.notice_text();
+    page.select_part(1);
+    page.delete_part();
+    EXPECT_EQ(page.project().menus.size(), 1U);
+
+    page.new_project("Trip", dvd::VideoStandard::pal, dvd::Aspect::widescreen);
+    EXPECT_EQ(page.project().name, "Trip");
+    EXPECT_EQ(page.parts().size(), 1U);
+    EXPECT_TRUE(page.file().empty());
+}
+
+/// Adds, names, links, moves and deletes items on the canvas, and adds and turns pages.
+TEST(DvdPage, EditsTheItemsOfAPage) {
+    Fixture f;
+    DvdPage page(f.root, f.shell, Fixture::poster(), f.settings);
+    page.add_video(f.dir.path() / "Beach.mp4");
+    f.show();
+
+    page.add_text();
+    const u64 text = page.view().selected();
+    ASSERT_NE(text, 0U);
+    page.set_item_text("Welcome");
+    page.add_button();
+    const u64 button = page.view().selected();
+    ASSERT_NE(button, text);
+    page.set_item_text("Watch");
+    const auto options = page.link_options();
+    const usize title_option =
+        static_cast<usize>(std::find(options.begin(), options.end(), "Title: Beach") - options.begin());
+    ASSERT_LT(title_option, options.size());
+    page.set_item_link(title_option);
+    EXPECT_EQ(options.back(), "Stop");
+
+    const auto& items = page.project().menus[0].pages[0].items;
+    const auto* watch = items.back().button();
+    ASSERT_NE(watch, nullptr);
+    EXPECT_EQ(watch->label, "Watch");
+    EXPECT_EQ(watch->link.kind, dvd::LinkKind::title);
+    EXPECT_EQ(std::get<dvd::TextItem>(items[items.size() - 2].content).text, "Welcome");
+
+    // Drag the button by a tenth of the frame to the right, then move it one pixel down with a key.
+    const dvd::Rect before = items.back().rect;
+    auto& view = page.view();
+    const f64 cx = (before.left + before.right) / 2.0;
+    const f64 cy = (before.top + before.bottom) / 2.0;
+    f.pointer(ui::PointerType::down, frame_point(view, dvd::Aspect::standard, cx, cy));
+    EXPECT_EQ(view.selected(), button);
+    f.pointer(ui::PointerType::move, frame_point(view, dvd::Aspect::standard, cx + 0.1, cy));
+    f.pointer(ui::PointerType::up, frame_point(view, dvd::Aspect::standard, cx + 0.1, cy));
+    EXPECT_NEAR(items.back().rect.left, before.left + 0.1, 0.01);
+    EXPECT_NEAR(items.back().rect.top, before.top, 0.01);
+    const f64 top = items.back().rect.top;
+    f.key(ui::Key::down);
+    EXPECT_NEAR(items.back().rect.top, top + 1.0 / 720.0, 1e-9);
+
+    // Drag the corner handle to make the button larger.
+    const dvd::Rect moved = items.back().rect;
+    f.pointer(ui::PointerType::down, frame_point(view, dvd::Aspect::standard, moved.right, moved.bottom));
+    f.pointer(ui::PointerType::move, frame_point(view, dvd::Aspect::standard, moved.right + 0.05, moved.bottom + 0.05));
+    f.pointer(ui::PointerType::up, frame_point(view, dvd::Aspect::standard, moved.right + 0.05, moved.bottom + 0.05));
+    EXPECT_NEAR(items.back().rect.right, moved.right + 0.05, 0.01);
+    EXPECT_NEAR(items.back().rect.left, moved.left, 1e-9);
+
+    const usize count = items.size();
+    f.key(ui::Key::del);
+    EXPECT_EQ(page.project().menus[0].pages[0].items.size(), count - 1);
+    EXPECT_EQ(page.view().selected(), 0U);
+
+    page.add_page();
+    EXPECT_EQ(page.project().menus[0].pages.size(), 2U);
+    EXPECT_EQ(page.view().page(), 1U);
+    page.turn_page(-1);
+    EXPECT_EQ(page.view().page(), 0U);
+    page.turn_page(-1);
+    EXPECT_EQ(page.view().page(), 0U);
+}
+
+/// Saves the project, opens it again, and reports a file that is not a project.
+TEST(DvdPage, SavesAndOpensProjects) {
+    Fixture f;
+    DvdPage page(f.root, f.shell, Fixture::poster(), f.settings);
+    page.add_video(f.dir.path() / "Beach.mp4");
+    const auto file = f.dir.path() / "trip.dubdvd";
+    ASSERT_TRUE(page.save(file).ok());
+    EXPECT_FALSE(page.dirty());
+    EXPECT_EQ(page.file(), file);
+    page.new_project("Other", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    ASSERT_TRUE(page.open(file).ok());
+    EXPECT_EQ(page.parts().size(), 2U);
+    EXPECT_FALSE(page.dirty());
+    EXPECT_FALSE(page.open(f.dir.path() / "missing.dubdvd").ok());
+    EXPECT_NE(page.notice_text().find("could not be opened"), std::string::npos) << page.notice_text();
+}
+
+/// Runs the preview: the arrow keys move the highlight, Enter plays a title after the activated time, and Esc goes
+/// back to the menu. The edit controls are off while the preview runs.
+TEST(DvdPage, PreviewsLikeAPlayer) {
+    Fixture f;
+    DvdPage page(f.root, f.shell, Fixture::poster(), f.settings);
+    page.add_video(f.dir.path() / "Beach.mp4");
+    page.add_video(f.dir.path() / "Party.mp4");
+    f.show();
+    page.start_preview();
+    ASSERT_TRUE(page.previewing());
+    EXPECT_TRUE(page.view().previewing());
+    EXPECT_NE(page.notice_text().find("arrow keys"), std::string::npos) << page.notice_text();
+    page.add_text();  // The canvas has no selection in the preview, so nothing is added.
+    EXPECT_EQ(page.project().menus[0].pages[0].items.size(), 3U);
+
+    f.key(ui::Key::down);
+    f.key(ui::Key::enter);
+    page.view().advance_preview(dvd::kActivatedTime);
+    EXPECT_NE(page.view().accessible_name().find("Party"), std::string::npos) << page.view().accessible_name();
+    f.key(ui::Key::escape);
+    EXPECT_NE(page.view().accessible_name().find("Main Menu"), std::string::npos) << page.view().accessible_name();
+
+    f.root.layout({1400, 1000});  // The preview notice moved the canvas.
+    const auto& items = page.project().menus[0].pages[0].items;
+    const auto& first = items[1].rect;
+    f.pointer(ui::PointerType::down, frame_point(page.view(), dvd::Aspect::standard, (first.left + first.right) / 2,
+                                                 (first.top + first.bottom) / 2));
+    page.view().advance_preview(dvd::kActivatedTime);
+    EXPECT_NE(page.view().accessible_name().find("Beach"), std::string::npos) << page.view().accessible_name();
+
+    page.stop_preview();
+    EXPECT_FALSE(page.previewing());
+    EXPECT_FALSE(page.view().previewing());
+}
+
+}  // namespace
+}  // namespace dc::dub::app

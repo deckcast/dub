@@ -1,0 +1,650 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "dvd_page.hpp"
+
+#include <deckcast/base/path.hpp>
+#include <deckcast/dub/dvd_project.hpp>
+#include <deckcast/dvd/project_file.hpp>
+
+#include <algorithm>
+#include <utility>
+
+namespace dc::dub::app {
+
+namespace {
+
+/// Gives the columns of the part list: the name and the kind.
+std::vector<ui::Column> part_columns() {
+    auto col = [](std::string title, f32 width, f32 flex) {
+        /// Makes one column that does not sort.
+        ui::Column c;
+        c.title = std::move(title);
+        c.width = width;
+        c.flex = flex;
+        c.sortable = false;
+        return c;
+    };
+    return {col("Part", 160, 1), col("Kind", 80, 0)};
+}
+
+/// The fixed links at the end of the link drop-down, with their texts.
+const std::vector<std::pair<dvd::LinkKind, const char*>>& fixed_links() {
+    static const std::vector<std::pair<dvd::LinkKind, const char*>> links{
+        {dvd::LinkKind::parent_menu, "Parent menu"},
+        {dvd::LinkKind::previous_page, "Previous page"},
+        {dvd::LinkKind::next_page, "Next page"},
+        {dvd::LinkKind::calling_menu, "Calling menu"},
+        {dvd::LinkKind::stop, "Stop"},
+    };
+    return links;
+}
+
+/// The size of a new item: a box of the title safe area width under the title box.
+constexpr dvd::Rect kNewItemRect{0.30, 0.45, 0.70, 0.53};
+
+}  // namespace
+
+/// Keeps the references, makes the widgets and starts a new NTSC 4:3 project.
+DvdPage::DvdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+    : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
+    build();
+    new_project("DVD", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+}
+
+/// Lays out the page: the file row, the notices, the part list on the left, the canvas with its page and item rows
+/// in the middle, and the issues at the bottom.
+void DvdPage::build() {
+    auto& page = shell_.page(Page::create_dvd_menus);
+    page.set_gap(10.0f);
+
+    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    header.set_align(ui::Align::center);
+    header.emplace<ui::Label>("DVD-Video menus", ui::TextRole::heading);
+    header.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
+    auto& new_button = header.emplace<ui::Button>("New");
+    new_button.on_click([this] { new_project("DVD", project_.standard, project_.aspect); });
+    auto& open_button = header.emplace<ui::Button>("Open...");
+    open_button.on_click([this] {
+        choose_files(false, false, "Open a DVD project", {{"DVD projects", {"*.dubdvd"}}},
+                     [this](std::vector<std::filesystem::path> files) { (void)open(files.front()); });
+    });
+    auto& save_button = header.emplace<ui::Button>("Save");
+    save_button.on_click([this] {
+        if (!file_.empty()) {
+            (void)save(file_);
+            return;
+        }
+        choose_files(true, false, "Save the DVD project", {{"DVD projects", {"*.dubdvd"}}},
+                     [this](std::vector<std::filesystem::path> files) { (void)save(files.front()); });
+    });
+    auto& save_as_button = header.emplace<ui::Button>("Save as...");
+    save_as_button.on_click([this] {
+        choose_files(true, false, "Save the DVD project", {{"DVD projects", {"*.dubdvd"}}},
+                     [this](std::vector<std::filesystem::path> files) { (void)save(files.front()); });
+    });
+    preview_button_ = &header.emplace<ui::Button>("Preview");
+    preview_button_->on_click([this] { previewing() ? stop_preview() : start_preview(); });
+    edit_controls_.insert(edit_controls_.end(), {&new_button, &open_button});
+
+    for (const auto kind :
+         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
+        auto& n = page.emplace<ui::Notice>(kind, "");
+        n.set_visible(false);
+        notices_.push_back(&n);
+    }
+
+    auto& body = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
+    body.set_flex(1);
+
+    auto& left = body.emplace<ui::Stack>(ui::Axis::vertical, 8.0f);
+    left.set_fixed_size({270.0f, 0.0f});
+    part_table_ = &left.emplace<ui::Table>(part_columns(), model_, ui::SelectionMode::single);
+    part_table_->set_flex(1);
+    part_table_->on_selection_change([this] {
+        const auto rows = part_table_->selected_rows();
+        if (!rows.empty()) {
+            select_part(rows.front());
+        }
+    });
+    auto& add_row = left.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    auto& add_video_button = add_row.emplace<ui::Button>("Add video...");
+    add_video_button.on_click([this] {
+        choose_files(false, true, "Add video files",
+                     {{"Video", {"*.mp4", "*.mkv", "*.mpg", "*.mpeg", "*.vob", "*.avi", "*.mov", "*.m2v"}}},
+                     [this](std::vector<std::filesystem::path> files) {
+                         for (const auto& f : files) {
+                             add_video(f);
+                         }
+                     });
+    });
+    auto& add_slides_button = add_row.emplace<ui::Button>("Add slideshow...");
+    add_slides_button.on_click([this] {
+        choose_files(false, true, "Add pictures",
+                     {{"Pictures", {"*.jpg", "*.jpeg", "*.png", "*.bmp", "*.tif", "*.tiff"}}},
+                     [this](std::vector<std::filesystem::path> files) { add_slideshow(files); });
+    });
+    auto& chapter_row = left.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    chapter_time_ = &chapter_row.emplace<ui::TextField>("", "0:01:30");
+    chapter_time_->set_flex(1);
+    auto& chapter_button = chapter_row.emplace<ui::Button>("Add chapter");
+    chapter_button.on_click([this] {
+        if (!add_chapter(chapter_time_->text())) {
+            show_notice(ui::NoticeKind::warning, "No chapter was added",
+                        "Select a title and type a time such as 1:30 or 0:01:30.500.");
+        }
+    });
+    auto& part_row = left.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    auto& scenes_button = part_row.emplace<ui::Button>("Scene menu");
+    scenes_button.on_click([this] { add_scene_menu(); });
+    auto& delete_part_button = part_row.emplace<ui::Button>("Delete part");
+    delete_part_button.on_click([this] { delete_part(); });
+    edit_controls_.insert(edit_controls_.end(), {part_table_, &add_video_button, &add_slides_button, chapter_time_,
+                                                 &chapter_button, &scenes_button, &delete_part_button});
+
+    auto& middle = body.emplace<ui::Stack>(ui::Axis::vertical, 8.0f);
+    middle.set_flex(1);
+    auto& page_row = middle.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    page_row.set_align(ui::Align::center);
+    auto& previous_button = page_row.emplace<ui::Button>("Previous page");
+    previous_button.on_click([this] { turn_page(-1); });
+    page_label_ = &page_row.emplace<ui::Label>("", ui::TextRole::body);
+    auto& next_button = page_row.emplace<ui::Button>("Next page");
+    next_button.on_click([this] { turn_page(1); });
+    auto& add_page_button = page_row.emplace<ui::Button>("Add page");
+    add_page_button.on_click([this] { add_page(); });
+    page_row.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
+
+    view_ = &middle.emplace<DvdMenuView>();
+    view_->set_flex(1);
+    view_->on_edit([this] { changed(); });
+    view_->on_select([this] { update_item_fields(); });
+    view_->on_delete([this] { delete_item(); });
+    view_->on_preview_change([this] { update_controls(); });
+
+    auto& item_row = middle.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    item_row.set_align(ui::Align::center);
+    auto& add_text_button = item_row.emplace<ui::Button>("Add text");
+    add_text_button.on_click([this] { add_text(); });
+    auto& add_button_button = item_row.emplace<ui::Button>("Add button");
+    add_button_button.on_click([this] { add_button(); });
+    auto& delete_item_button = item_row.emplace<ui::Button>("Delete item");
+    delete_item_button.on_click([this] { delete_item(); });
+    item_text_ = &item_row.emplace<ui::TextField>("", "Text or label");
+    item_text_->set_flex(1);
+    item_text_->on_change([this](const std::string& text) { set_item_text(text); });
+    item_link_ = &item_row.emplace<ui::Dropdown>(std::vector<std::string>{"None"});
+    item_link_->on_change([this](usize option) { set_item_link(option); });
+    edit_controls_.insert(edit_controls_.end(), {&previous_button, &next_button, &add_page_button, &add_text_button,
+                                                 &add_button_button, &delete_item_button, item_text_, item_link_});
+
+    issues_label_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
+    issues_label_->set_wrap(true);
+}
+
+/// Makes the project with core and shows its main menu.
+void DvdPage::new_project(const std::string& name, dvd::VideoStandard standard, dvd::Aspect aspect) {
+    stop_preview();
+    project_ = dvd::new_project(name, standard, aspect);
+    file_.clear();
+    view_->set_project(&project_);
+    changed();
+    dirty_ = false;
+    show_notice(ui::NoticeKind::info, "", "");
+}
+
+/// Reads the file with core and shows the main menu.
+Result<void> DvdPage::open(const std::filesystem::path& file) {
+    auto read = dvd::read_project(file);
+    if (!read.ok()) {
+        show_notice(ui::NoticeKind::error, "The DVD project could not be opened", read.error().message);
+        return read.error();
+    }
+    stop_preview();
+    project_ = std::move(read).value();
+    file_ = file;
+    view_->set_project(&project_);
+    changed();
+    dirty_ = false;
+    show_notice(ui::NoticeKind::success, "Opened " + path_to_utf8(file.filename()), "");
+    return {};
+}
+
+/// Writes the file with core and keeps its path.
+Result<void> DvdPage::save(const std::filesystem::path& file) {
+    if (auto written = dvd::write_project(file, project_); !written.ok()) {
+        show_notice(ui::NoticeKind::error, "The DVD project could not be saved", written.error().message);
+        return written.error();
+    }
+    file_ = file;
+    dirty_ = false;
+    show_notice(ui::NoticeKind::success, "Saved " + path_to_utf8(file.filename()), "");
+    return {};
+}
+
+/// Adds the title and its button with the engine.
+void DvdPage::add_video(const std::filesystem::path& video) {
+    if (previewing()) {
+        return;
+    }
+    const std::string name = path_to_utf8(video.stem());
+    const u64 id = dvd::add_video_title(project_, name, path_to_utf8(video));
+    if (!project_.menus.empty()) {
+        add_menu_button(project_, project_.menus.front().id, name, {dvd::LinkKind::title, id});
+    }
+    changed();
+}
+
+/// Adds the slideshow and its button with the engine.
+void DvdPage::add_slideshow(const std::vector<std::filesystem::path>& pictures) {
+    if (previewing()) {
+        return;
+    }
+    if (pictures.empty()) {
+        return;
+    }
+    std::vector<std::string> paths;
+    for (const auto& p : pictures) {
+        paths.push_back(path_to_utf8(p));
+    }
+    const std::string name = "Slideshow " + std::to_string(project_.titles.size() + 1);
+    const u64 id = dvd::add_slideshow(project_, name, paths);
+    if (!project_.menus.empty()) {
+        add_menu_button(project_, project_.menus.front().id, name, {dvd::LinkKind::title, id});
+    }
+    changed();
+}
+
+/// Reads the time and adds the chapter to the selected title.
+bool DvdPage::add_chapter(const std::string& time) {
+    if (previewing()) {
+        return false;
+    }
+    const u64 title = selected_title();
+    const auto ticks = parse_dvd_time(time);
+    if (title == 0 || !ticks || dvd::add_chapter(project_, title, *ticks) == 0) {
+        return false;
+    }
+    changed();
+    return true;
+}
+
+/// Makes the menu and its button with the engine, and shows the menu.
+void DvdPage::add_scene_menu() {
+    if (previewing()) {
+        return;
+    }
+    const u64 title = selected_title();
+    if (title == 0) {
+        show_notice(ui::NoticeKind::warning, "Select a title first", "The scene menu gets a button for each chapter.");
+        return;
+    }
+    const u64 menu = dub::add_scene_menu(project_, title);
+    if (!project_.menus.empty()) {
+        add_menu_button(project_, project_.menus.front().id, "Scenes", {dvd::LinkKind::menu, menu});
+    }
+    changed();
+    view_->show_page(menu, 0);
+    update_controls();
+}
+
+/// Removes the part with core. The first menu is the main menu and stays.
+void DvdPage::delete_part() {
+    if (previewing()) {
+        return;
+    }
+    const auto rows = part_table_->selected_rows();
+    if (rows.empty() || rows.front() >= parts_.size()) {
+        return;
+    }
+    const Part part = parts_[rows.front()];
+    if (part.kind == Part::Kind::menu && !project_.menus.empty() && project_.menus.front().id == part.id) {
+        show_notice(ui::NoticeKind::warning, "The main menu stays", "A DVD project needs its first menu.");
+        return;
+    }
+    dvd::remove_part(project_, part.id);
+    if (view_->menu() == part.id) {
+        view_->show_page(project_.menus.empty() ? 0 : project_.menus.front().id, 0);
+    }
+    changed();
+}
+
+/// Appends a page with the title texts of the first page.
+void DvdPage::add_page() {
+    if (previewing()) {
+        return;
+    }
+    auto* menu = project_.find_menu(view_->menu());
+    if (menu == nullptr) {
+        return;
+    }
+    dvd::MenuPage page;
+    for (const auto& item : menu->pages.front().items) {
+        if (const auto* text = std::get_if<dvd::TextItem>(&item.content); text != nullptr && text->title) {
+            page.items.push_back(dvd::MenuItem{project_.new_id(), item.rect, *text});
+        }
+    }
+    menu->pages.push_back(std::move(page));
+    view_->show_page(menu->id, static_cast<u32>(menu->pages.size() - 1));
+    changed();
+}
+
+/// Shows the next or the previous page when there is one.
+void DvdPage::turn_page(int step) {
+    const auto* menu = project_.find_menu(view_->menu());
+    if (menu == nullptr) {
+        return;
+    }
+    const s64 next = static_cast<s64>(view_->page()) + step;
+    if (next >= 0 && next < static_cast<s64>(menu->pages.size())) {
+        view_->show_page(menu->id, static_cast<u32>(next));
+        update_controls();
+    }
+}
+
+/// Adds a text item in the style of the default theme.
+void DvdPage::add_text() {
+    if (previewing()) {
+        return;
+    }
+    auto* menu = project_.find_menu(view_->menu());
+    if (menu == nullptr || view_->page() >= menu->pages.size()) {
+        return;
+    }
+    dvd::TextItem text;
+    text.text = "Text";
+    text.style = theme_button_style();
+    const u64 id = project_.new_id();
+    menu->pages[view_->page()].items.push_back(dvd::MenuItem{id, kNewItemRect, std::move(text)});
+    view_->select(id);
+    changed();
+}
+
+/// Adds a button in the style of the default theme.
+void DvdPage::add_button() {
+    if (previewing()) {
+        return;
+    }
+    auto* menu = project_.find_menu(view_->menu());
+    if (menu == nullptr || view_->page() >= menu->pages.size()) {
+        return;
+    }
+    dvd::ButtonItem button;
+    button.label = "Button";
+    button.style = theme_button_style();
+    const u64 id = project_.new_id();
+    menu->pages[view_->page()].items.push_back(dvd::MenuItem{id, kNewItemRect, std::move(button)});
+    view_->select(id);
+    changed();
+}
+
+/// Removes the selected item from the shown page.
+void DvdPage::delete_item() {
+    if (previewing()) {
+        return;
+    }
+    auto* menu = project_.find_menu(view_->menu());
+    const u64 id = view_->selected();
+    if (menu == nullptr || id == 0 || view_->page() >= menu->pages.size()) {
+        return;
+    }
+    auto& items = menu->pages[view_->page()].items;
+    items.erase(std::remove_if(items.begin(), items.end(),
+                               [id](const dvd::MenuItem& item) {
+                                   /// Compares the id of one item.
+                                   return item.id == id;
+                               }),
+                items.end());
+    view_->select(0);
+    changed();
+}
+
+/// Changes the text of a text item or the label of a button.
+void DvdPage::set_item_text(const std::string& text) {
+    if (previewing()) {
+        return;
+    }
+    auto* menu = project_.find_menu(view_->menu());
+    if (menu == nullptr || view_->page() >= menu->pages.size()) {
+        return;
+    }
+    for (auto& item : menu->pages[view_->page()].items) {
+        if (item.id != view_->selected()) {
+            continue;
+        }
+        if (auto* t = std::get_if<dvd::TextItem>(&item.content)) {
+            t->text = text;
+        } else if (auto* b = item.button()) {
+            b->label = text;
+        } else {
+            return;
+        }
+        changed();
+        return;
+    }
+}
+
+/// Sets the link of the selected button.
+void DvdPage::set_item_link(usize option) {
+    if (previewing()) {
+        return;
+    }
+    const auto targets = link_targets();
+    auto* menu = project_.find_menu(view_->menu());
+    if (option >= targets.size() || menu == nullptr || view_->page() >= menu->pages.size()) {
+        return;
+    }
+    for (auto& item : menu->pages[view_->page()].items) {
+        if (item.id == view_->selected() && item.button() != nullptr) {
+            item.button()->link = targets[option];
+            changed();
+            return;
+        }
+    }
+}
+
+/// Makes a player of the project and shows it on the canvas.
+void DvdPage::start_preview() {
+    if (previewing()) {
+        return;
+    }
+    player_ = std::make_unique<dvd::Player>(project_);
+    player_->start();
+    view_->set_player(player_.get());
+    preview_button_->set_text("Stop preview");
+    show_notice(ui::NoticeKind::info, "Preview",
+                "The arrow keys move between the buttons, Enter presses a button, and Esc is the menu key.");
+    update_controls();
+    root_.set_focus(view_);
+}
+
+/// Takes the player from the canvas and shows the menu that it showed.
+void DvdPage::stop_preview() {
+    if (!previewing()) {
+        return;
+    }
+    const u64 menu = view_->menu();
+    const u32 page = view_->page();
+    view_->set_player(nullptr);
+    player_.reset();
+    view_->show_page(menu, page);
+    preview_button_->set_text("Preview");
+    show_notice(ui::NoticeKind::info, "", "");
+    update_controls();
+}
+
+/// Shows a menu on the canvas.
+void DvdPage::select_part(usize row) {
+    if (row >= parts_.size()) {
+        return;
+    }
+    if (!part_table_->is_selected(row)) {
+        part_table_->preselect(row);
+    }
+    if (parts_[row].kind == Part::Kind::menu && parts_[row].id != view_->menu()) {
+        view_->show_page(parts_[row].id, 0);
+    }
+    update_controls();
+}
+
+/// Lists None, the menus, titles and playlists, then the fixed links.
+std::vector<std::string> DvdPage::link_options() const {
+    std::vector<std::string> out{"None"};
+    for (const auto& m : project_.menus) {
+        out.push_back("Menu: " + m.name);
+    }
+    for (const auto& t : project_.titles) {
+        out.push_back("Title: " + t.name);
+    }
+    for (const auto& l : project_.playlists) {
+        out.push_back("Playlist: " + l.name);
+    }
+    for (const auto& [kind, text] : fixed_links()) {
+        out.emplace_back(text);
+    }
+    return out;
+}
+
+/// Gives the links in the order of link_options().
+std::vector<dvd::Link> DvdPage::link_targets() const {
+    std::vector<dvd::Link> out{dvd::Link{}};
+    for (const auto& m : project_.menus) {
+        out.push_back({dvd::LinkKind::menu, m.id});
+    }
+    for (const auto& t : project_.titles) {
+        out.push_back({dvd::LinkKind::title, t.id});
+    }
+    for (const auto& l : project_.playlists) {
+        out.push_back({dvd::LinkKind::playlist, l.id});
+    }
+    for (const auto& [kind, text] : fixed_links()) {
+        out.push_back({kind});
+    }
+    return out;
+}
+
+/// Runs the rules check, and shows the parts, the fields and the issues again.
+void DvdPage::changed() {
+    dirty_ = true;
+    issues_ = dvd::check_project(project_);
+    std::string text;
+    for (const auto& issue : issues_) {
+        text += (issue.severity == dvd::Severity::error ? "Error: " : "Warning: ") + issue.message + "\n";
+    }
+    issues_label_->set_text(text.empty() ? "The rules check finds no problems." : text);
+    update_parts();
+    update_item_fields();
+    update_controls();
+}
+
+/// Lists the menus, the titles and the playlists, and keeps the selected row.
+void DvdPage::update_parts() {
+    const auto rows_before = part_table_->selected_rows();
+    const std::optional<Part> kept = rows_before.empty() || rows_before.front() >= parts_.size()
+                                         ? std::nullopt
+                                         : std::optional<Part>(parts_[rows_before.front()]);
+    parts_.clear();
+    std::vector<std::vector<std::string>> rows;
+    for (const auto& m : project_.menus) {
+        parts_.push_back({Part::Kind::menu, m.id});
+        rows.push_back({m.name, "Menu"});
+    }
+    for (const auto& t : project_.titles) {
+        parts_.push_back({Part::Kind::title, t.id});
+        rows.push_back(
+            {t.name, t.clips.size() == 1 && t.clips.front().kind == dvd::ClipKind::video ? "Title" : "Slideshow"});
+    }
+    for (const auto& l : project_.playlists) {
+        parts_.push_back({Part::Kind::playlist, l.id});
+        rows.push_back({l.name, "Playlist"});
+    }
+    model_->set_rows(std::move(rows));
+    part_table_->rows_changed(root_.context());
+    if (kept) {
+        for (usize i = 0; i < parts_.size(); ++i) {
+            if (parts_[i].id == kept->id) {
+                part_table_->preselect(i);
+            }
+        }
+    }
+    item_link_->set_options(link_options());
+    root_.context().invalidate();
+}
+
+/// Puts the text or label and the link of the selected item in the fields.
+void DvdPage::update_item_fields() {
+    const auto* menu = project_.find_menu(view_->menu());
+    const dvd::MenuItem* item = nullptr;
+    if (menu != nullptr && view_->page() < menu->pages.size()) {
+        for (const auto& i : menu->pages[view_->page()].items) {
+            if (i.id == view_->selected()) {
+                item = &i;
+            }
+        }
+    }
+    std::string text;
+    usize link = 0;
+    if (item != nullptr) {
+        if (const auto* t = std::get_if<dvd::TextItem>(&item->content)) {
+            text = t->text;
+        } else if (const auto* b = item->button()) {
+            text = b->label;
+            const auto targets = link_targets();
+            const auto it = std::find(targets.begin(), targets.end(), b->link);
+            link = it == targets.end() ? 0 : static_cast<usize>(it - targets.begin());
+        }
+    }
+    if (item_text_->text() != text) {
+        item_text_->set_text(text);
+    }
+    item_link_->set_selected(link);
+    item_text_->set_enabled(item != nullptr && !previewing());
+    item_link_->set_enabled(item != nullptr && item->button() != nullptr && !previewing());
+}
+
+/// Shows the page number, and turns the edit controls off during the preview.
+void DvdPage::update_controls() {
+    const auto* menu = project_.find_menu(view_->menu());
+    page_label_->set_text(menu == nullptr ? "No menu"
+                                          : menu->name + ", page " + std::to_string(view_->page() + 1) + " of " +
+                                                std::to_string(menu->pages.size()));
+    for (auto* w : edit_controls_) {
+        w->set_enabled(!previewing());
+    }
+    update_item_fields();
+    relayout();
+}
+
+/// Gives the title of the selected row.
+u64 DvdPage::selected_title() const {
+    const auto rows = part_table_->selected_rows();
+    if (rows.empty() || rows.front() >= parts_.size() || parts_[rows.front()].kind != Part::Kind::title) {
+        return 0;
+    }
+    return parts_[rows.front()].id;
+}
+
+/// Shows the file dialog in open or save mode and gives the chosen files to the function.
+void DvdPage::choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
+                           std::function<void(std::vector<std::filesystem::path>)> then) {
+    ui::FileDialogOptions options;
+    options.mode = save ? ui::FileDialogMode::save : ui::FileDialogMode::open;
+    options.title = title;
+    options.multiple = many;
+    options.filters = std::move(filters);
+    options.folder = file_.empty() ? settings_.output_dir : file_.parent_path();
+    if (save) {
+        options.file_name = (file_.empty() ? project_.name : path_to_utf8(file_.stem())) + ".dubdvd";
+    }
+    ui::show_file_dialog(root_.context(), std::move(options),
+                         [this, then = std::move(then)](ui::FileDialogResult result) {
+                             if (result.status == ui::FileDialogStatus::failed) {
+                                 show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+                             }
+                             if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+                                 then(std::move(result.paths));
+                             }
+                         });
+}
+
+}  // namespace dc::dub::app
