@@ -275,8 +275,9 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 6. The line under the canvas gives the problems of the rules check: too many buttons, text outside the safe area, chapters less than 1 s apart, and links that go nowhere.
 7. Click **Preview** to try the disc as a DVD player does. The arrow keys move the highlight, Enter presses the button (the highlight shows the activated colours for 0.25 s), and Esc is the menu key. The mouse selects and presses buttons too. A title shows its name and its time. **Stop preview** goes back to the editor.
 8. Click **Encode...** and select a folder. Dub writes an MPEG-2 file for each title (`TITLE_01.mpg` and on), with the video rate that puts all titles on the disc. The bar shows the progress and **Cancel** stops the encode. The edit controls and **Preview** are off while the encode runs.
+9. Click **Make VIDEO_TS...** and select a folder. Dub draws each menu page as the canvas shows it (the background, the pictures, the text and the labels), encodes the titles and the menus, and writes the `VIDEO_TS` and `AUDIO_TS` folders. A DVD player or a player program such as VLC plays the folder. The bar shows the stage (titles, menus, `VIDEO_TS`) and **Cancel** stops it.
 
-The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)). The `VIDEO_TS` folder and the disc come in the next steps of milestone 7.
+The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)). The disc image and the burn come in the next step of milestone 7.
 
 ## Forensic image
 

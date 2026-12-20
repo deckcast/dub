@@ -70,6 +70,10 @@ struct DvdProjectProgress {
 /// Gets the progress of a project encode.
 using DvdProjectProgressFn = std::function<void(const DvdProjectProgress&)>;
 
+/// Gives the path of a file of the project: the path as it is when it is absolute or empty, else the path in the
+/// base folder.
+[[nodiscard]] std::filesystem::path dvd_full_path(const std::string& path, const std::filesystem::path& base);
+
 /// Gives the name of the output file of the title at an index (from 0): "TITLE_01.mpg".
 [[nodiscard]] std::string dvd_title_file_name(usize index);
 

@@ -10,10 +10,14 @@
 /// in a dvd::Player on the canvas; the edit actions do nothing while it runs. The project is small, so each edit
 /// action runs on the UI thread. Encode (step 5) writes an MPEG-2 file for each title into a folder on the worker
 /// thread of BackgroundWorker, with a progress bar and Cancel; the edit actions and Preview are off while it runs.
+/// Make VIDEO_TS (step 6) draws the menu pages with dub_render on the UI thread, then encodes the titles and the
+/// menus and writes the VIDEO_TS folder on the same worker, with the same progress bar and Cancel.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_encode.hpp>
+#include <deckcast/dub/menu_render.hpp>
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/navigation.hpp>
 #include <deckcast/dvd/project.hpp>
@@ -102,6 +106,11 @@ public:
     [[nodiscard]] bool encoding() const noexcept { return encoding_; }
     /// Gives the files of the last encode that finished.
     [[nodiscard]] const std::vector<DvdTitleOutput>& encoded() const noexcept { return encoded_; }
+    /// Draws the menu pages, then encodes the titles and the menus and writes VIDEO_TS and AUDIO_TS into the folder
+    /// on the worker thread. Cancel stops it. The result shows as a notice.
+    void author(const std::filesystem::path& folder);
+    /// Gives the report of the last authoring that finished, or nothing.
+    [[nodiscard]] const std::optional<DvdAuthorReport>& authored() const noexcept { return authored_; }
 
     /// Selects a row of the part list (as a click does): a menu shows its first page on the canvas.
     void select_part(usize row);
@@ -139,6 +148,11 @@ private:
     [[nodiscard]] std::vector<dvd::Link> link_targets() const;
     /// Shows the result of an encode on the UI thread.
     void finish_encode(Result<std::vector<DvdTitleOutput>> result);
+    /// Shows the result of an authoring on the UI thread.
+    void finish_author(Result<DvdAuthorReport> result);
+    /// Asks for a folder with the file dialog and calls the function with it.
+    void choose_folder(const std::string& title, const std::string& accept,
+                       std::function<void(const std::filesystem::path&)> then);
     /// Asks for a file with the file dialog and calls the function with it.
     void choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
                       std::function<void(std::vector<std::filesystem::path>)> then);
@@ -161,11 +175,13 @@ private:
     ui::TextField* chapter_time_{nullptr};
     ui::Button* preview_button_{nullptr};
     ui::Button* encode_button_{nullptr};
+    ui::Button* author_button_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::ProgressBar* progress_{nullptr};
     ui::Label* progress_text_{nullptr};
     bool encoding_{false};
     std::vector<DvdTitleOutput> encoded_;
+    std::optional<DvdAuthorReport> authored_;
     std::vector<ui::Widget*> edit_controls_;  ///< The controls that are off during the preview.
 };
 
