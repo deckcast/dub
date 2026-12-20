@@ -289,6 +289,22 @@ Long names are written as VFAT entries. The file dates come with the files in bo
 
 The file types of `make` come from the names. Acorn: a name that ends with `,xxx` (for example `Game,ff8`) gets the RISC OS file type xxx. C64: the extension `.prg`, `.seq` or `.usr` gives the type and is removed, and a label `NAME,ID` gives the disk name and the ID. Apple II: `.txt` is text, `.bas` is Applesoft BASIC, `.sys` is a ProDOS system file, and other files are binary (DOS 3.3 gets the load address 2000h). For example: `deckcast-dub-cli floppy make work.adf Workbench S --system amiga --label Work`.
 
+### DVD-Video projects
+
+`dvd ACTION PROJECT [ARG...]` makes and changes a DVD-Video project file (`.dubdvd`, the JSON project file of core `dc_dvd`). Each action reads the project, changes it, and writes it again.
+
+| Action | Result |
+| --- | --- |
+| `new` | A new project with a main menu. `--name` (default: the file name), `--standard ntsc` or `pal`, `--aspect 4:3` or `16:9`, `--disc dvd5` or `dvd9`. The file must not exist |
+| `info` | The menus, titles with their chapters and playlists, with their ids |
+| `check` | The rules check: errors and warnings. Exit status 2 when there is an error |
+| `add-title VIDEO` | A title from a video file (`--name`, default: the file name), with a button on the main menu |
+| `add-slideshow PICTURE...` | A slideshow title (5 s for each picture, a chapter on each picture), with a button on the main menu |
+| `add-chapter TITLE TIME` | A chapter (`--name`). TITLE is the id or the name of the title. TIME is `SS`, `MM:SS` or `HH:MM:SS`, with a fraction of up to 3 digits |
+| `scenes TITLE` | A scene selection menu (6 chapters on each page, Previous, Next and Back) and a Scenes button on the main menu |
+
+The buttons of a menu go in two columns of four under the title box of the default theme. When a page is full, a new page starts with a Previous button, and the page before gets a Next button. For example: `deckcast-dub-cli dvd add-chapter trip.dubdvd Beach 1:30 --name Waves`.
+
 ### E-mu samples
 
 `deckcast-dub-cli samples FILE...` writes each sample of E-mu sampler files as a 16-bit WAV file in the folder of `--out` (default: the current folder). A FILE is an E4 bank (.E4B), an Emulator X bank (.exb) or an Emulator X sample file (.ebl). For an Emulator X bank, the program reads the samples from the `SamplePool` folder next to the bank (`BANKSL001.ebl` and on). Each WAV file has the name "NNN NAME.wav", with the sample number of the bank. A sample with a loop gets a `smpl` chunk with the loop. `--overwrite` replaces WAV files that are there. A missing sample file gives a line and exit status 2. Give each bank its own `--out` folder, because two banks can use the same numbers.

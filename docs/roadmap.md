@@ -186,6 +186,8 @@ Status: core has the disc timeline (`dc_mastering`: `timeline.hpp`, `timeline_re
 | 10 | Open an existing `VIDEO_TS` folder as a DVD-Video project: read the menus, titles, chapters and commands back into the project. Until this step is done, Dub burns these folders as they are |
 | 11 | DVD-Audio authoring moves to milestone 8 |
 
+Status: step 1 is done in core (`dc_dvd`: the project model, the rules check of the mechanics sheet and the project file). The player of step 4 is in core too (`deckcast/dvd/navigation.hpp`): the arrow keys, Enter, the menu key, the page links, the parent and calling menus, the playlists, the end actions and the timeouts. Dub opens and changes projects in the engine (`deckcast/dub/dvd_project.hpp`: menu buttons in the layout of the default theme, scene selection menus with 6 chapters on each page) and in the command-line program (`dvd`). The menu editor and the preview in the window come next.
+
 ## Milestone 8: high-resolution mastering (HDCD, DSD and SACD, DVD-Audio)
 
 Core plan: `docs/specs/dsd.md` and `docs/specs/hi-res-mastering.md` in DeckCast core. Core has the DSF and DSDIFF files, DSD to PCM and DoP (core PR 108).
