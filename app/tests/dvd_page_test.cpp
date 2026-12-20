@@ -194,6 +194,61 @@ TEST(DvdPage, EditsTheItemsOfAPage) {
     EXPECT_EQ(page.view().page(), 0U);
 }
 
+/// Adds, renames and edits a script on Create › DVD programming, links a button and a start script to it, and deletes
+/// it with its links.
+TEST(DvdPage, EditsScripts) {
+    Fixture f;
+    DvdPage page(f.root, f.shell, Fixture::poster(), f.settings);
+    page.add_video(f.dir.path() / "Beach.mp4");
+    f.show();
+    EXPECT_EQ(page.selected_script(), 0U);
+    EXPECT_TRUE(info_of(Page::create_dvd_program).plan.empty());
+
+    page.add_script();
+    ASSERT_EQ(page.project().scripts.size(), 1U);
+    const u64 script = page.project().scripts.front().id;
+    EXPECT_EQ(page.selected_script(), script);
+    EXPECT_EQ(page.parts().size(), 2U);  // The menu and the title: scripts are not parts of the list.
+    page.rename_script("Pick");
+    EXPECT_EQ(page.project().scripts.front().name, "Pick");
+    page.rename_script("");
+    EXPECT_EQ(page.project().scripts.front().name, "Pick");
+
+    f.shell.show(Page::create_dvd_program);
+    f.root.layout({1400, 1000});
+    page.script_editor().set_text_mode(true);
+    page.script_editor().set_text("r0 = random 2\nif r0 == 1 go title " +
+                                  std::to_string(page.project().titles.front().id) + "\n");
+    EXPECT_EQ(page.project().scripts.front().commands.size(), 2U);
+    EXPECT_TRUE(page.dirty());
+
+    // A second script shows in the editor; the first one shows again when it is selected.
+    page.add_script();
+    EXPECT_NE(page.selected_script(), script);
+    EXPECT_TRUE(page.script_editor().commands().empty());
+    page.select_script(script);
+    EXPECT_EQ(page.script_editor().commands().size(), 2U);
+
+    // The first menu: a button runs the script, and the script runs before each page.
+    page.add_button();
+    const auto options = page.link_options();
+    const usize script_option =
+        static_cast<usize>(std::find(options.begin(), options.end(), "Script: Pick") - options.begin());
+    ASSERT_LT(script_option, options.size());
+    page.set_item_link(script_option);
+    EXPECT_EQ(page.project().menus[0].pages[0].items.back().button()->link.kind, dvd::LinkKind::script);
+    EXPECT_EQ(page.start_script_options(), (std::vector<std::string>{"None", "Pick", "Script 2"}));
+    page.set_start_script(1);
+    EXPECT_EQ(page.project().menus[0].start_script, script);
+
+    // Delete the script: the links to it go, and the other script shows.
+    page.delete_script();
+    ASSERT_EQ(page.project().scripts.size(), 1U);
+    EXPECT_NE(page.selected_script(), script);
+    EXPECT_EQ(page.project().menus[0].start_script, 0U);
+    EXPECT_EQ(page.project().menus[0].pages[0].items.back().button()->link.kind, dvd::LinkKind::none);
+}
+
 /// Saves the project, opens it again, and reports a file that is not a project.
 TEST(DvdPage, SavesAndOpensProjects) {
     Fixture f;

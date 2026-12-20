@@ -296,7 +296,7 @@ The file types of `make` come from the names. Acorn: a name that ends with `,xxx
 | Action | Result |
 | --- | --- |
 | `new` | A new project with a main menu. `--name` (default: the file name), `--standard ntsc` or `pal`, `--aspect 4:3` or `16:9`, `--disc dvd5` or `dvd9`. The file must not exist |
-| `info` | The menus, titles with their chapters and playlists, with their ids |
+| `info` | The menus (with their start scripts), titles with their chapters, playlists and scripts, with their ids |
 | `check` | The rules check: errors and warnings. Exit status 2 when there is an error |
 | `add-title VIDEO` | A title from a video file (`--name`, default: the file name), with a button on the main menu |
 | `add-slideshow PICTURE...` | A slideshow title (5 s for each picture, a chapter on each picture), with a button on the main menu |
@@ -305,12 +305,26 @@ The file types of `make` come from the names. Acorn: a name that ends with `,xxx
 | `encode FOLDER` | An MPEG-2 program stream for each title (`TITLE_01.mpg`, `TITLE_02.mpg`, ...) in FOLDER: MPEG-2 video and stereo AC-3 audio at 48 kHz in 2048-byte packs. `--video-kbps N` (1000 to 9000) sets the video rate. The default is the highest rate (8000 at most) that puts all titles on the disc size of the project, with 5 % free. `--audio-kbps N` (96 to 448, default 192) sets the audio rate. A relative file path in the project is read from the folder of the project file |
 | `author FOLDER` | The `VIDEO_TS` and `AUDIO_TS` folders of the disc in FOLDER. Dub encodes each title (as `encode` does) and each menu page (a still picture with silence for the length of the menu, 0.5 s by default), then writes the IFO, VOB and BUP files with the button highlights and the chapters. The same rate options apply. `--keep-streams` keeps the encoded streams in `FOLDER/DUB_STREAMS`. The rules check must find no error |
 | `image FOLDER ISO` | The disc image of FOLDER (the folder that `author` wrote) in the file ISO: an ISO 9660 and UDF 1.02 bridge, with the files of `VIDEO_TS` one after the other in DVD order from an ECC block (16 sectors), and the project name as the volume label. A DVD-9 project whose files do not fit on one layer gets a layer break at the start of a video unit (VOBU) of a title, on an ECC block, preferably at the start of a cell. The program prints the size and the layer break. The image must fit on the disc size of the project |
+| `script NAME [FILE]` | Prints the script NAME (an id or a name) in the text view. With FILE, sets the commands of the script from the text in FILE (`-` reads the standard input) and adds the script when it is not there. A line that is not valid stops the action, and the project does not change |
+| `start-script MENU SCRIPT` | Runs the script SCRIPT (an id or a name) before each page of the menu MENU shows. `none` removes it |
+| `add-button MENU LINK...` | A button (`--name`, default: `Button`) on the menu MENU. LINK is a link of the text view, for example `script 7` or `title 3` |
 
 The buttons of a menu go in two columns of four under the title box of the default theme. When a page is full, a new page starts with a Previous button, and the page before gets a Next button. For example: `deckcast-dub-cli dvd add-chapter trip.dubdvd Beach 1:30 --name Waves`.
 
 The encode scales each picture and each video frame into the frame of the standard (720 × 480 or 720 × 576) with black bars, so that the picture keeps its shape. It changes the frame rate of a video, shows each picture for its time with a crossfade into the next picture, and uses the sound of the clips or the music of the title. For example: `deckcast-dub-cli dvd encode trip.dubdvd trip-video`.
 
 The command-line program needs no window system, so `author` draws the menu pages without text: the background picture, the picture items and a frame for each button. The window draws the text and the labels too. For example: `deckcast-dub-cli dvd author trip.dubdvd trip-disc`.
+
+A script is a list of commands that the DVD player runs. A button, the end of a title or a playlist, the first play and the start of a menu page can run a script. The text view has one command on each line, and `#` starts a comment:
+
+| Command | Result |
+| --- | --- |
+| `r0 = 3`, `r1 += r0`, `r2 = s8` | Sets a register. r0 to r13 are the script registers; they keep their values while the disc plays. The operations are `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `\|=` and `^=`. The value is a number from 0 to 65535, a register, or a system register (`s0` to `s23`, for example `s8`: the highlighted button × 1024) |
+| `r2 = random 6` | Sets the register to a random number from 1 to 6 |
+| `go LINK` | Goes to a link: `menu ID [page N]`, `title ID`, `chapter TITLE CHAPTER`, `playlist ID`, `script ID`, `parent`, `calling-menu`, `previous-page`, `next-page`, `loop` or `stop` |
+| `if r0 == 2 go LINK` | Goes to the link when the condition is true. The compare is `==`, `!=`, `>=`, `>`, `<=`, `<` or `&` (a bit is set). The left side is a register |
+
+A script that ends without a jump shows the menu that was shown before. For example: `echo "r0 = random 2" | deckcast-dub-cli dvd script trip.dubdvd Pick -`, then `deckcast-dub-cli dvd add-button trip.dubdvd 1 script 7 --name Surprise`.
 
 To burn the disc, write the image with `burn`. `--layer-break half` uses the layer break of the DVD-Video in the image, not the half of the data. For example: `deckcast-dub-cli dvd image trip.dubdvd trip-disc trip.iso`, then `deckcast-dub-cli burn trip.iso --layer-break half`.
 

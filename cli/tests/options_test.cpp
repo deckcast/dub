@@ -881,6 +881,19 @@ TEST(Options, ParsesTheDvdCommand) {
     ASSERT_TRUE(image.ok());
     EXPECT_EQ(image.value().dvd_args, (std::vector<std::string>{"disc", "trip.iso"}));
     EXPECT_FALSE(parse_options({"dvd", "image", "trip.dubdvd", "disc"}).ok());
+    auto script = parse_options({"dvd", "script", "trip.dubdvd", "Pick", "pick.txt"});
+    ASSERT_TRUE(script.ok());
+    EXPECT_EQ(script.value().dvd_args, (std::vector<std::string>{"Pick", "pick.txt"}));
+    EXPECT_TRUE(parse_options({"dvd", "script", "trip.dubdvd", "Pick"}).ok());
+    EXPECT_EQ(parse_options({"dvd", "script", "trip.dubdvd", "Pick", "-"}).value().dvd_args.size(), 2U);
+    EXPECT_FALSE(parse_options({"dvd", "script", "trip.dubdvd"}).ok());
+    EXPECT_TRUE(parse_options({"dvd", "start-script", "trip.dubdvd", "1", "none"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "start-script", "trip.dubdvd", "1"}).ok());
+    auto button = parse_options({"dvd", "add-button", "trip.dubdvd", "1", "script", "9", "--name", "Random"});
+    ASSERT_TRUE(button.ok());
+    EXPECT_EQ(button.value().dvd_args, (std::vector<std::string>{"1", "script", "9"}));
+    EXPECT_EQ(button.value().dvd_name, "Random");
+    EXPECT_FALSE(parse_options({"dvd", "add-button", "trip.dubdvd", "1"}).ok());
 
     EXPECT_FALSE(parse_options({"dvd"}).ok());
     EXPECT_FALSE(parse_options({"dvd", "burn", "trip.dubdvd"}).ok());
