@@ -69,6 +69,7 @@
 #include "hdcd_audio.hpp"
 #include "raw_disc.hpp"
 #include "sacd_image.hpp"
+#include "scratch_dir.hpp"
 
 using dc::f32;
 using dc::f64;
@@ -80,29 +81,7 @@ using dc::usize;
 namespace {
 
 namespace dub = dc::dub;
-
-/// A temporary folder that is removed at the end.
-class BenchDir {
-public:
-    /// Makes an empty folder with a name.
-    explicit BenchDir(const char* name) : path_(std::filesystem::temp_directory_path() / name) {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-        std::filesystem::create_directories(path_, ec);
-    }
-    /// Removes the folder.
-    ~BenchDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-    BenchDir(const BenchDir&) = delete;
-    BenchDir& operator=(const BenchDir&) = delete;
-    /// Gives the folder.
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
+using dc::dub::test::ScratchDir;
 
 /// Formats the times of a full 99-track table.
 void BM_FormatSectorTime99Tracks(benchmark::State& state) {
@@ -135,7 +114,7 @@ BENCHMARK(BM_PlanTrackFiles99Tracks);
 
 /// Writes 10 s of CD audio to a WAV file, in blocks of 16 sectors as the rip gives them.
 void BM_WavWriter10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_wav");
+    ScratchDir dir("dub_bench_wav");
     const std::vector<u8> block(16 * 2352, 0x5A);
     const int blocks = 10 * 75 / 16;
     for (auto _ : state) {
@@ -154,7 +133,7 @@ void BM_SacdCopy10Seconds(benchmark::State& state) {
     dc::fs::test::SacdTestDisc d;
     d.tracks.push_back({750, "Ten seconds", "", ""});
     const auto image = dc::fs::test::build_sacd(d);
-    BenchDir dir("dub_bench_sacd");
+    ScratchDir dir("dub_bench_sacd");
     dub::SacdCopySettings settings;
     settings.output_dir = dir.path();
     settings.output = static_cast<dub::SacdOutput>(state.range(0));
@@ -175,7 +154,7 @@ BENCHMARK(BM_SacdCopy10Seconds)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillis
 /// Masters a 10-second stereo WAV file to a CD master: decode, the mastering chain, the WAV file and the CUE sheet.
 /// The argument is the encoding: 0 dither, 1 HDCD with its decoder check.
 void BM_MasterCd10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_cd_master");
+    ScratchDir dir("dub_bench_cd_master");
     dc::formats::PcmAudio audio;
     audio.sample_rate = 44100;
     audio.channels = 2;
@@ -208,7 +187,7 @@ BENCHMARK(BM_MasterCd10Seconds)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 /// Opens a CD project from a 10-second WAV file and exports it as a DDP fileset: the decode, the clip check, the
 /// render, the dither and the fileset.
 void BM_CdProjectDdp10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_cd_project");
+    ScratchDir dir("dub_bench_cd_project");
     dc::formats::PcmAudio audio;
     audio.sample_rate = 44100;
     audio.channels = 2;
@@ -255,7 +234,7 @@ BENCHMARK(BM_HdcdScan10Seconds)->Unit(benchmark::kMillisecond);
 
 /// Writes the decoded 24-bit WAV file of 10 seconds of CD audio with HDCD codes.
 void BM_WriteHdcdWav10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_hdcd");
+    ScratchDir dir("dub_bench_hdcd");
     const auto cd = dir.path() / "cd.wav";
     {
         auto w = dub::WavWriter::create(cd);
@@ -274,7 +253,7 @@ BENCHMARK(BM_WriteHdcdWav10Seconds)->Unit(benchmark::kMillisecond);
 
 /// Rips an album of 10 s (three tracks) from an emulated disc. Argument 0 keeps WAV files, 1 encodes FLAC.
 void BM_RipAlbum10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_rip");
+    ScratchDir dir("dub_bench_rip");
     dc::cd::test::EmulatedDisc disc({0, 250, 500}, 750);
     auto info = dub::identify_disc(disc.toc, {}, std::nullopt).value();
     info.pregaps = {0, 75, 75};
@@ -316,7 +295,7 @@ dc::cd::Toc minute_toc(bool audio) {
 
 /// Measures the .cdg files of one minute of an emulated CD+G disc: the reads, the decode and the writes.
 void BM_RipCdgMinute(benchmark::State& state) {
-    BenchDir dir("dub_bench_cdg");
+    ScratchDir dir("dub_bench_cdg");
     dub::test::RawDisc disc(kMinute);
     disc.set_subchannel(dc::cd::encode_rw(dub::test::make_cdg_packs(kMinute), dc::cd::RwLayout::swap_delay));
     const auto toc = minute_toc(true);
@@ -336,7 +315,7 @@ BENCHMARK(BM_RipCdgMinute)->Unit(benchmark::kMillisecond);
 /// Measures the .mid files of one minute of an emulated CD+MIDI disc with a dense MIDI stream (110
 /// bytes in each 12 packs): the reads, the decode, the MIDI parse and the writes.
 void BM_RipMidiMinute(benchmark::State& state) {
-    BenchDir dir("dub_bench_midi");
+    ScratchDir dir("dub_bench_midi");
     std::vector<dc::cd::MidiByte> bytes;
     const auto packs = static_cast<dc::u64>(kMinute) * 4;
     for (dc::u64 p = 0; p < packs; p += 2) {
@@ -363,7 +342,7 @@ BENCHMARK(BM_RipMidiMinute)->Unit(benchmark::kMillisecond);
 
 /// Measures a disc image of one minute with two reads of each sector and the SUB file.
 void BM_RipImageMinute(benchmark::State& state) {
-    BenchDir dir("dub_bench_image");
+    ScratchDir dir("dub_bench_image");
     dub::test::RawDisc disc(kMinute);
     dub::DiscInfo info;
     info.toc = minute_toc(false);
@@ -380,7 +359,7 @@ BENCHMARK(BM_RipImageMinute)->Unit(benchmark::kMillisecond);
 /// Measures a disc image of one minute of audio with one read of each sector and the read offset correction, which
 /// moves each byte of the BIN file once more.
 void BM_RipImageOffsetMinute(benchmark::State& state) {
-    BenchDir dir("dub_bench_image_offset");
+    ScratchDir dir("dub_bench_image_offset");
     dub::test::RawDisc disc(kMinute);
     dub::DiscInfo info;
     info.toc = minute_toc(true);
@@ -490,7 +469,7 @@ BENCHMARK(BM_PhotoCdPng16Base)->Unit(benchmark::kMillisecond);
 /// Makes a Photo CD disc image from two PNG pictures (1600 x 1200, one of them portrait) at Base: the picture read,
 /// the fit, the encode, the temporary Image Pacs and the raw Mode 2 sectors of the disc.
 void BM_PhotoCdMakeTwoPictures(benchmark::State& state) {
-    BenchDir dir("dub_bench_photo_cd_make");
+    ScratchDir dir("dub_bench_photo_cd_make");
     dub::PhotoCdMakeSettings settings;
     for (const auto& [w, h] : {std::pair<dc::u32, dc::u32>{1600, 1200}, {1200, 1600}}) {
         dc::fs::PcdRgb picture{w, h, {}};
@@ -561,7 +540,7 @@ BENCHMARK(BM_VcdCdiFolder98Tracks)->Unit(benchmark::kMicrosecond);
 
 /// Reads a DSF file of 10 s of stereo DSD64 and converts it to 44.1 kHz PCM, as a CD master does for a DSD track.
 void BM_DsdFileToPcm10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_dsd_input");
+    ScratchDir dir("dub_bench_dsd_input");
     std::vector<dc::f32> pcm(441000 * 2);
     for (std::size_t i = 0; i < pcm.size(); ++i) {
         pcm[i] = 0.25F * static_cast<dc::f32>(std::sin(static_cast<double>(i / 2) * 0.0627));
@@ -588,7 +567,7 @@ BENCHMARK(BM_DsdFileToPcm10Seconds)->Unit(benchmark::kMillisecond);
 /// Gives the audio stream of a CUE sheet with a 30 s WAV file to the writer in 26-sector parts, as a
 /// burn does: the decode and the conversion to 16-bit samples.
 void BM_CueBurnStream30Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_cue_burn");
+    ScratchDir dir("dub_bench_cue_burn");
     dc::formats::PcmAudio audio;
     audio.sample_rate = 44100;
     audio.channels = 2;
@@ -624,7 +603,7 @@ BENCHMARK(BM_CueBurnStream30Seconds)->Unit(benchmark::kMillisecond);
 /// Gives the audio stream and the R-W sub-channel of a CUE sheet with a 30 s CD+G BIN file (2448-byte
 /// sectors), as the writer reads them: 26 sectors at a time.
 void BM_CueBurnCdg30Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_cue_burn_cdg");
+    ScratchDir dir("dub_bench_cue_burn_cdg");
     constexpr std::size_t kSectors = 30 * 75;
     {
         std::vector<char> bytes(kSectors * 2448);
@@ -659,7 +638,7 @@ BENCHMARK(BM_CueBurnCdg30Seconds)->Unit(benchmark::kMillisecond);
 /// Reads 10 s of a one-track emulated disc to a copy image: the layout scan, the secure read with two
 /// reads of each sector, and the BIN file.
 void BM_CopyImage10Seconds(benchmark::State& state) {
-    BenchDir dir("dub_bench_copy_image");
+    ScratchDir dir("dub_bench_copy_image");
     dc::cd::test::EmulatedDisc disc({0}, 750);
     dc::cd::test::EmulatedReader reader(disc, true);
     dub::CopySource source;
@@ -1078,7 +1057,7 @@ BENCHMARK(BM_CheckImage16MiB)->Unit(benchmark::kMillisecond);
 /// Checks 250 MP3 files of 64 KiB each (CBR frames without a tag, the slowest scan), as the plan of an MP3 disc
 /// does each time the list changes.
 void BM_CheckMp3Disc250Files(benchmark::State& state) {
-    const BenchDir dir("dub_bench_mp3_disc");
+    const ScratchDir dir("dub_bench_mp3_disc");
     std::vector<dc::u8> frames;
     while (frames.size() + 417 <= 64 * 1024) {
         const usize at = frames.size();
