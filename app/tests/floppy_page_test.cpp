@@ -255,5 +255,39 @@ TEST(FloppyPage, ReadsABatchOfDisks) {
     set_greaseweazle_opener({});
 }
 
+/// Makes an Amiga image and a C64 image in the "Other computer" row from chosen files. The C64 disk takes the files
+/// of a chosen folder and refuses a folder in that folder.
+TEST(FloppyPage, MakesImagesOfOtherComputers) {
+    Fixture f;
+    FloppyPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    ASSERT_EQ(page.other_system_names().size(), disk_makers().size());
+    EXPECT_EQ(page.other_system_names()[0], "Commodore Amiga");
+    EXPECT_EQ(page.other_format_names().size(), 4U);
+    const auto src = f.dir.path() / "src";
+    std::filesystem::create_directories(src / "S");
+    {
+        std::ofstream(src / "S" / "Startup-Sequence") << "echo hello\n";
+        std::ofstream(src / "README") << "hi\n";
+    }
+    page.add_other_sources({src / "README", src / "S"});
+    EXPECT_EQ(page.other_sources().size(), 2U);
+    page.select_other_format(2);  // 1.76 MB FFS.
+    ASSERT_TRUE(page.make_other_image(f.dir.path() / "work.adf")) << page.notice_text();
+    EXPECT_EQ(std::filesystem::file_size(f.dir.path() / "work.adf"), 1802240U);
+    EXPECT_NE(page.notice_text().find("Made work.adf"), std::string::npos) << page.notice_text();
+
+    page.select_other_system(2);  // Commodore 64.
+    EXPECT_EQ(page.other_format_names().size(), 1U);
+    // A disk without folders takes the files of a chosen folder.
+    ASSERT_TRUE(page.make_other_image(f.dir.path() / "c64.d64")) << page.notice_text();
+    EXPECT_EQ(std::filesystem::file_size(f.dir.path() / "c64.d64"), 174848U);
+    std::filesystem::create_directories(src / "S" / "DEEP");
+    EXPECT_FALSE(page.make_other_image(f.dir.path() / "bad.d64"));
+    EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "bad.d64"));
+    EXPECT_NE(page.notice_text().find("folder in a folder"), std::string::npos) << page.notice_text();
+    page.clear_other_sources();
+    EXPECT_TRUE(page.other_sources().empty());
+}
+
 }  // namespace
 }  // namespace dc::dub::app

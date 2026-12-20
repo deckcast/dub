@@ -8,9 +8,12 @@
 /// deletes and renames them, makes folders, sets the label, and loads or saves the boot sector. Save writes the
 /// image as a file of sectors or as an IMZ file. dc::dub::FloppyImage does the work. A floppy image has at most a few
 /// MiB, so each action runs on the UI thread. The floppy drive row reads a disk into a new image and writes the image
-/// to a disk with a Greaseweazle adapter (dc::dub::floppy_drive.hpp); these jobs run on a worker thread.
+/// to a disk with a Greaseweazle adapter (dc::dub::floppy_drive.hpp); these jobs run on a worker thread. The "Other
+/// computer" row makes an image of another computer (Amiga, Acorn, C64, Apple II or CP/M) from files of the computer
+/// with a DiskMaker (dc::dub::disk_maker.hpp).
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/disk_maker.hpp>
 #include <deckcast/dub/floppy_batch.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
@@ -97,6 +100,24 @@ public:
     /// Writes the boot sector to a file.
     void save_boot_sector(const std::filesystem::path& file);
 
+    /// Selects the computer of the "Other computer" row by its index in disk_makers(), and lists its formats.
+    void select_other_system(usize index);
+    /// Gives the names of the computers of the "Other computer" row.
+    [[nodiscard]] std::vector<std::string> other_system_names() const { return other_system_list_->options(); }
+    /// Gives the names of the formats of the selected computer.
+    [[nodiscard]] std::vector<std::string> other_format_names() const { return other_format_list_->options(); }
+    /// Selects a format of the selected computer by its index.
+    void select_other_format(usize index) { other_format_list_->set_selected(index); }
+    /// Adds files and folders of the computer to the list for a new image of another computer.
+    void add_other_sources(const std::vector<std::filesystem::path>& sources);
+    /// Empties the list of files and folders for a new image of another computer.
+    void clear_other_sources();
+    /// Gives the files and folders for a new image of another computer.
+    [[nodiscard]] const std::vector<std::filesystem::path>& other_sources() const noexcept { return other_sources_; }
+    /// Makes an image of the selected computer and format with the label of the row and the chosen files, and writes
+    /// it to a file. It shows the result as a notice and gives true when the image was written.
+    bool make_other_image(const std::filesystem::path& file);
+
     /// Gives the image, if one is open.
     [[nodiscard]] const std::optional<FloppyImage>& image() const noexcept { return image_; }
     /// Gives the shown folder.
@@ -135,41 +156,54 @@ private:
     void start_batch_from_fields();
     /// Shows the save dialog for the name pattern of the batch.
     void choose_batch_pattern();
+    /// Builds the "Other computer" row.
+    void build_other_row(ui::Stack& page);
+    /// Asks for files or a folder of the computer and adds them to the list for a new image of another computer.
+    void choose_other_sources(bool folders);
+    /// Asks for the file name of the new image of another computer and makes it.
+    void choose_other_image();
+    /// Shows the count of the chosen files and folders.
+    void update_other_count();
 
     AppSettings& settings_;
-    bool busy_{false};                               ///< A drive job runs.
-    std::vector<fs::SerialPortInfo> adapters_;       ///< The adapters of the list, after the first entry.
-    std::vector<fs::RemovableDrive> system_drives_;  ///< The floppy drives of the system, after the adapters.
-    ui::CheckBox* stop_box_{nullptr};                ///< Stop on disk reading error.
-    ui::Dropdown* adapter_list_{nullptr};            ///< The adapter of the drive.
-    ui::Button* read_button_{nullptr};               ///< Reads the disk.
-    ui::Button* write_button_{nullptr};              ///< Writes the image to the disk.
-    ui::Button* cancel_button_{nullptr};             ///< Stops the drive job.
-    ui::Label* drive_label_{nullptr};                ///< The progress of the drive job.
-    std::optional<FloppyImage> image_;               ///< The open image.
-    std::string folder_{"/"};                        ///< The shown folder.
-    std::vector<fs::Entry> entries_;                 ///< The entries of the shown folder, in the order of the rows.
-    std::shared_ptr<ui::StringTableModel> model_;    ///< The rows of the table.
-    ui::Dropdown* format_list_{nullptr};             ///< The format of a new image.
-    ui::TextField* label_field_{nullptr};            ///< The label of a new image, or the new label.
-    ui::Button* new_button_{nullptr};                ///< Makes a new image.
-    ui::Button* open_button_{nullptr};               ///< Opens an image file.
-    ui::Button* save_button_{nullptr};               ///< Saves to the open file.
-    ui::Button* save_as_button_{nullptr};            ///< Saves to another file.
-    ui::Label* status_label_{nullptr};               ///< The format, the label, the free space and the file.
-    ui::Label* folder_label_{nullptr};               ///< The shown folder.
-    ui::Button* up_button_{nullptr};                 ///< Shows the folder above.
-    ui::Table* table_{nullptr};                      ///< The entries of the shown folder.
-    ui::TextField* name_field_{nullptr};             ///< The name for Rename, New folder and Set label.
-    std::vector<ui::Button*> image_buttons_;         ///< The buttons that need an open image.
-    std::vector<ui::Button*> selection_buttons_;     ///< The buttons that need a selection.
-    ui::TextField* batch_pattern_{nullptr};          ///< The name pattern of the batch images.
-    ui::TextField* batch_first_{nullptr};            ///< The number of the first disk.
-    ui::TextField* batch_count_{nullptr};            ///< The disks to read (0: until Cancel).
-    ui::Button* batch_button_{nullptr};              ///< Starts the batch.
-    ui::Button* next_button_{nullptr};               ///< Tells the batch that the next disk is in the drive.
-    ui::Label* batch_label_{nullptr};                ///< The result of the last disk of the batch.
-    std::atomic<u32> waiting_disk_{0};               ///< The disk that the batch waits for, or 0.
+    bool busy_{false};                                  ///< A drive job runs.
+    std::vector<fs::SerialPortInfo> adapters_;          ///< The adapters of the list, after the first entry.
+    std::vector<fs::RemovableDrive> system_drives_;     ///< The floppy drives of the system, after the adapters.
+    ui::CheckBox* stop_box_{nullptr};                   ///< Stop on disk reading error.
+    ui::Dropdown* adapter_list_{nullptr};               ///< The adapter of the drive.
+    ui::Button* read_button_{nullptr};                  ///< Reads the disk.
+    ui::Button* write_button_{nullptr};                 ///< Writes the image to the disk.
+    ui::Button* cancel_button_{nullptr};                ///< Stops the drive job.
+    ui::Label* drive_label_{nullptr};                   ///< The progress of the drive job.
+    std::optional<FloppyImage> image_;                  ///< The open image.
+    std::string folder_{"/"};                           ///< The shown folder.
+    std::vector<fs::Entry> entries_;                    ///< The entries of the shown folder, in the order of the rows.
+    std::shared_ptr<ui::StringTableModel> model_;       ///< The rows of the table.
+    ui::Dropdown* format_list_{nullptr};                ///< The format of a new image.
+    ui::TextField* label_field_{nullptr};               ///< The label of a new image, or the new label.
+    ui::Button* new_button_{nullptr};                   ///< Makes a new image.
+    ui::Button* open_button_{nullptr};                  ///< Opens an image file.
+    ui::Button* save_button_{nullptr};                  ///< Saves to the open file.
+    ui::Button* save_as_button_{nullptr};               ///< Saves to another file.
+    ui::Label* status_label_{nullptr};                  ///< The format, the label, the free space and the file.
+    ui::Label* folder_label_{nullptr};                  ///< The shown folder.
+    ui::Button* up_button_{nullptr};                    ///< Shows the folder above.
+    ui::Table* table_{nullptr};                         ///< The entries of the shown folder.
+    ui::TextField* name_field_{nullptr};                ///< The name for Rename, New folder and Set label.
+    std::vector<ui::Button*> image_buttons_;            ///< The buttons that need an open image.
+    std::vector<ui::Button*> selection_buttons_;        ///< The buttons that need a selection.
+    ui::TextField* batch_pattern_{nullptr};             ///< The name pattern of the batch images.
+    ui::TextField* batch_first_{nullptr};               ///< The number of the first disk.
+    ui::TextField* batch_count_{nullptr};               ///< The disks to read (0: until Cancel).
+    ui::Button* batch_button_{nullptr};                 ///< Starts the batch.
+    ui::Button* next_button_{nullptr};                  ///< Tells the batch that the next disk is in the drive.
+    ui::Label* batch_label_{nullptr};                   ///< The result of the last disk of the batch.
+    std::atomic<u32> waiting_disk_{0};                  ///< The disk that the batch waits for, or 0.
+    ui::Dropdown* other_system_list_{nullptr};          ///< The computer of a new image of another computer.
+    ui::Dropdown* other_format_list_{nullptr};          ///< The format of the selected computer.
+    ui::TextField* other_label_{nullptr};               ///< The disk name of the new image.
+    ui::Label* other_count_{nullptr};                   ///< The count of the chosen files and folders.
+    std::vector<std::filesystem::path> other_sources_;  ///< The files and folders for the new image.
 };
 
 }  // namespace dc::dub::app

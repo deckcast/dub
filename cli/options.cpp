@@ -187,7 +187,9 @@ std::string usage() {
            "                 \"floppy formats\" lists the formats of --format (default: \"1.44 MB\")\n"
            "                 read and write use a drive (--port, --device); \"floppy batch PATTERN\" reads\n"
            "                 many disks into files named by PATTERN (# is the number, {label} the label;\n"
-           "                 --first N, --count N); \"floppy adapters\" lists the drives\n"
+           "                 --first N, --count N); \"floppy adapters\" lists the drives;\n"
+           "                 \"floppy make IMAGE SOURCE... --system SYSTEM\" makes an image of another computer\n"
+           "                 (--format, --label); \"floppy systems\" lists the systems and their formats\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -593,16 +595,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.command = Command::samples;
         } else if (c == "floppy") {
             o.command = Command::floppy;
-            static constexpr std::array<std::string_view, 17> kActions{
-                "formats",   "new",       "list", "add",  "extract", "delete", "rename", "mkdir",   "label",
-                "boot-load", "boot-save", "save", "info", "read",    "write",  "batch",  "adapters"};
+            static constexpr std::array<std::string_view, 19> kActions{
+                "formats",   "new",  "list", "add",  "extract", "delete", "rename",   "mkdir", "label",  "boot-load",
+                "boot-save", "save", "info", "read", "write",   "batch",  "adapters", "make",  "systems"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(ErrorCode::invalid_argument,
                             "floppy takes formats, new, info, list, add, extract, delete, rename, mkdir, label, "
-                            "boot-load, boot-save, save, read, write, batch or adapters");
+                            "boot-load, boot-save, save, read, write, batch, adapters, make or systems");
             }
             o.floppy_action = args[1];
-            if (o.floppy_action != "formats" && o.floppy_action != "adapters") {
+            if (o.floppy_action != "formats" && o.floppy_action != "adapters" && o.floppy_action != "systems") {
                 if (args.size() < 3 || args[2].starts_with("-")) {
                     return fail(ErrorCode::invalid_argument, "floppy " + o.floppy_action + " needs the image file");
                 }
@@ -710,7 +712,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         }
         if (o.command == Command::floppy) {
-            const bool no_image = o.floppy_action == "formats" || o.floppy_action == "adapters";
+            const bool no_image =
+                o.floppy_action == "formats" || o.floppy_action == "adapters" || o.floppy_action == "systems";
             for (i = no_image ? 2 : 3; i < args.size() && !args[i].starts_with("-"); ++i) {
                 o.floppy_args.push_back(args[i]);
             }
@@ -722,7 +725,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 : act == "rename"                                                                              ? n == 2
                 : act == "label"                                                                               ? n <= 1
                 : act == "boot-load" || act == "boot-save" || act == "save"                                    ? n == 1
-                : act == "extract"                                                                             ? true
+                : act == "extract" || act == "make"                                                            ? true
                                                                                                                : n >= 1;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for floppy " + act);
@@ -859,6 +862,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return format.error();
             }
             o.usb_format = format.value();
+        } else if (o.command == Command::floppy && a == "--system") {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            o.floppy_system = v.value();
         } else if (o.command == Command::floppy && (a == "--format" || a == "--label" || a == "--to")) {
             auto v = value(a);
             if (!v.ok()) {

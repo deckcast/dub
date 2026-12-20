@@ -20,6 +20,7 @@
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_read.hpp>
+#include <deckcast/dub/disk_maker.hpp>
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
@@ -2863,6 +2864,39 @@ int run_volume(const dub::cli::Options& o) {
     return 0;
 }
 
+/// Makes an image of another computer from files and folders (floppy make).
+int run_floppy_make(const dub::cli::Options& o) {
+    const auto* maker = dub::find_disk_maker(o.floppy_system);
+    if (maker == nullptr) {
+        note("deckcast-dub-cli: floppy make needs --system: amiga, acorn, c64, apple2 or cpm (see floppy systems)");
+        return 1;
+    }
+    std::vector<std::filesystem::path> sources;
+    for (const auto& a : o.floppy_args) {
+        sources.push_back(dc::path_from_utf8(a));
+    }
+    auto files = dub::gather_disk_files(sources, maker->folders());
+    if (!files.ok()) {
+        note("deckcast-dub-cli: " + files.error().message);
+        return 1;
+    }
+    dub::DiskMakeRequest request;
+    request.format = o.floppy_format_given ? o.floppy_format : std::string();
+    request.label = o.floppy_label;
+    request.files = std::move(files).value();
+    const auto count = request.files.size();
+    if (auto made = dub::make_disk_image_file(*maker, request, o.floppy_image, o.settings.overwrite); !made.ok()) {
+        note("deckcast-dub-cli: " + made.error().message +
+             (made.error().code == dc::ErrorCode::conflict ? " (use --overwrite)" : ""));
+        return made.error().code == dc::ErrorCode::conflict ? 2 : 1;
+    }
+    const auto* format = request.format.empty() ? maker->formats().data() : maker->find_format(request.format);
+    note(dc::path_to_utf8(o.floppy_image) + ": " + std::string(maker->title()) + ", " +
+         std::string(format->description) + ", " + std::to_string(count) +
+         (count == 1 ? " file or folder" : " files and folders"));
+    return 0;
+}
+
 /// Runs one action of the floppy command on an image, and saves the image when the action changed it.
 int run_floppy(const dub::cli::Options& o) {
     const auto& act = o.floppy_action;
@@ -2879,6 +2913,20 @@ int run_floppy(const dub::cli::Options& o) {
         note("deckcast-dub-cli: " + e.message);
         return e.code == dc::ErrorCode::conflict ? 2 : 1;
     };
+    if (act == "systems") {
+        for (const auto* maker : dub::disk_makers()) {
+            std::printf("%s: %s\n", std::string(maker->system()).c_str(), std::string(maker->title()).c_str());
+            for (const auto& f : maker->formats()) {
+                std::printf("  %-12s %-5s %s\n", std::string(f.name).c_str(), std::string(f.extension).c_str(),
+                            std::string(f.description).c_str());
+            }
+            std::printf("  %s\n", std::string(maker->file_notes()).c_str());
+        }
+        return 0;
+    }
+    if (act == "make") {
+        return run_floppy_make(o);
+    }
     if (act == "adapters") {
         for (const auto& port : dub::list_floppy_adapters()) {
             std::printf("%s%s%s\n", port.path.c_str(), port.description.empty() ? "" : "  ", port.description.c_str());

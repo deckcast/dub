@@ -217,7 +217,8 @@ struct Options {
     std::filesystem::path floppy_image;               ///< floppy: the image file (IMA, IMG, VFD, FLP, DSK or IMZ).
     std::vector<std::string> floppy_args;             ///< floppy: the other arguments of the action.
     std::string floppy_format{"1.44 MB"};             ///< floppy new --format: the name of the floppy format.
-    std::string floppy_label;                         ///< floppy new --label: the volume label.
+    std::string floppy_label;                         ///< floppy new and make --label: the volume label.
+    std::string floppy_system;                        ///< floppy make --system: the computer, for example "amiga".
     std::string floppy_to{"/"};                       ///< floppy add --to: the folder of the image.
     bool floppy_replace{false};                       ///< floppy add --replace: overwrite files with the same name.
     bool floppy_format_given{false};                  ///< floppy: --format was given (read finds the format else).

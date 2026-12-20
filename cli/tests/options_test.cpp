@@ -818,6 +818,17 @@ TEST(Options, ParsesFloppy) {
     ASSERT_TRUE(x.ok()) << x.error().message;
     EXPECT_TRUE(x.value().floppy_args.empty());
     EXPECT_TRUE(parse_options({"floppy", "formats"}).ok());
+    auto m =
+        parse_options({"floppy", "make", "disk.adf", "src", "README", "--system", "amiga", "--format", "880k-ofs"});
+    ASSERT_TRUE(m.ok()) << m.error().message;
+    EXPECT_EQ(m.value().floppy_action, "make");
+    EXPECT_EQ(m.value().floppy_system, "amiga");
+    EXPECT_EQ(m.value().floppy_args, (std::vector<std::string>{"src", "README"}));
+    EXPECT_TRUE(m.value().floppy_format_given);
+    EXPECT_TRUE(parse_options({"floppy", "make", "empty.d64", "--system", "c64"}).ok());
+    EXPECT_TRUE(parse_options({"floppy", "systems"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "make"}).ok());
+    EXPECT_FALSE(parse_options({"floppy", "make", "disk.adf", "--system"}).ok());
 
     EXPECT_FALSE(parse_options({"floppy"}).ok());
     EXPECT_FALSE(parse_options({"floppy", "format", "disk.ima"}).ok());
