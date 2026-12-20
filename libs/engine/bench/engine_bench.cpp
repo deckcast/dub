@@ -27,6 +27,7 @@
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/session_scan.hpp>
@@ -58,6 +59,7 @@
 #include "deckcast/dub/rip_session.hpp"
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/time_format.hpp"
+#include "deckcast/dub/sector_map.hpp"
 #include "deckcast/dub/usb_write.hpp"
 #include "deckcast/dub/vcd_cdi.hpp"
 #include "deckcast/dub/wav_writer.hpp"
@@ -1185,5 +1187,59 @@ void BM_PartitionPlan32(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_PartitionPlan32)->Unit(benchmark::kMillisecond);
+
+/// Classifies 1024 raw sectors of a CD image for the sector map: the sync check, the EDC of each Mode 1 sector and
+/// the check of the user data for zeros. Arg 1 checks the EDC (a raw BIN image); arg 0 has only the user data (an ISO
+/// image). This is the hot path of map_disc_image() after the read.
+void BM_ClassifyRawSectors(benchmark::State& state) {
+    const bool raw = state.range(0) != 0;
+    std::vector<dc::u8> sectors(std::size_t{1024} * dc::fs::kRawSectorBytes);
+    std::vector<dc::u8> user(dc::fs::kUserSectorBytes);
+    for (std::size_t n = 0; n < 1024; ++n) {
+        for (std::size_t i = 0; i < user.size(); ++i) {
+            user[i] = static_cast<dc::u8>(i * 13 + n);
+        }
+        dc::fs::encode_mode1_sector(
+            static_cast<dc::u32>(n), std::span<const dc::u8, dc::fs::kUserSectorBytes>(user),
+            std::span<dc::u8, dc::fs::kRawSectorBytes>(sectors.data() + n * dc::fs::kRawSectorBytes,
+                                                        dc::fs::kRawSectorBytes));
+    }
+    for (auto _ : state) {
+        std::size_t data = 0;
+        for (std::size_t n = 0; n < 1024; ++n) {
+            const auto c = dc::dub::classify_raw_sector(
+                std::span<const dc::u8, dc::fs::kRawSectorBytes>(sectors.data() + n * dc::fs::kRawSectorBytes,
+                                                                 dc::fs::kRawSectorBytes),
+                dc::fs::TrackMode::mode1, raw);
+            data += c == dc::dub::SectorClass::mode1 ? 1 : 0;
+        }
+        benchmark::DoNotOptimize(data);
+    }
+    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * 1024 * dc::fs::kRawSectorBytes);
+}
+BENCHMARK(BM_ClassifyRawSectors)->Arg(0)->Arg(1);
+
+/// Gives the worst class of each cell of a grid of 4096 cells over the linear map of a single-layer DVD (2.3 million
+/// sectors): the work of one layout of the sector map view.
+void BM_LinearMapCells(benchmark::State& state) {
+    dc::dub::LinearMap map("Sectors", 0, 2048);
+    constexpr std::size_t kBlocks = 2295104;
+    std::vector<dc::dub::SectorClass> classes(kBlocks, dc::dub::SectorClass::mode1);
+    for (std::size_t i = 0; i < kBlocks; i += 997) {
+        classes[i] = dc::dub::SectorClass::empty;
+    }
+    map.append(classes);
+    constexpr std::size_t kCells = 4096;
+    const std::size_t per_cell = (kBlocks + kCells - 1) / kCells;
+    for (auto _ : state) {
+        std::size_t worst = 0;
+        for (std::size_t c = 0; c < kCells; ++c) {
+            worst += static_cast<std::size_t>(map.worst(c * per_cell, per_cell));
+        }
+        benchmark::DoNotOptimize(worst);
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kBlocks));
+}
+BENCHMARK(BM_LinearMapCells)->Unit(benchmark::kMillisecond);
 
 }  // namespace

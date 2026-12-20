@@ -3,6 +3,8 @@
 
 #include "convert_image_page.hpp"
 
+#include "sector_map_dialog.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -164,6 +166,10 @@ void ConvertImagePage::build() {
     check_button_ = &dat_row.emplace<ui::Button>("Check tracks");
     check_button_->set_tooltip("Give the CRC-32 and the SHA-1 of each track, and check them against the DAT files");
     check_button_->on_click([this] { start_check(); });
+    map_button_ = &dat_row.emplace<ui::Button>("Sector map...");
+    map_button_->set_tooltip("Read each sector and show a map of the disc: the tracks, the data modes, empty sectors, "
+                             "and the sectors that a raw image shows as unreadable or with a bad EDC");
+    map_button_->on_click([this] { start_sector_map(); });
 
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
@@ -501,6 +507,61 @@ void ConvertImagePage::start_check() {
     });
 }
 
+/// Opens the image again on the worker thread (a DiscImage is for one thread), maps it, and posts the map.
+void ConvertImagePage::start_sector_map() {
+    if (state_ != State::ready || !plan_) {
+        return;
+    }
+    set_state(State::mapping);
+    show_notice(ui::NoticeKind::info, "", "");
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Sector map");
+    const std::string job = "Sector map · " + path_to_utf8(image_.filename());
+    shell_.set_job(job, "Starting", 0.0f);
+    auto progress = [this, job](f64 fraction) {
+        post_([this, job, fraction] {
+            if (state_ != State::mapping) {
+                return;
+            }
+            progress_->set_progress(static_cast<f32>(fraction));
+            progress_text_->set_text("Sector map " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
+            shell_.set_job(job, "Reading sectors", static_cast<f32>(fraction));
+            root_.context().invalidate();
+        });
+    };
+    run_worker([this, image = image_, password = password_, progress] {
+        auto map = [&]() -> Result<LinearMap> {
+            fs::ImageOpenOptions options;
+            options.password = password;
+            auto disc = fs::open_disc_image(image, options);
+            if (!disc.ok()) {
+                return disc.error();
+            }
+            return map_disc_image(*disc.value(), progress, &cancel_);
+        }();
+        post_([this, map = std::move(map)]() mutable { apply_sector_map(std::move(map)); });
+    });
+}
+
+/// Keeps the map and shows it, or shows why it failed.
+void ConvertImagePage::apply_sector_map(Result<LinearMap> map) {
+    shell_.set_job("", "", 0.0f);
+    set_state(State::ready);
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("");
+    if (!map.ok()) {
+        if (map.error().code == ErrorCode::conflict) {
+            show_notice(ui::NoticeKind::info, "The sector map was stopped", "");
+        } else {
+            show_notice(ui::NoticeKind::error, "The sector map could not be made", map.error().message);
+        }
+        return;
+    }
+    sector_map_ = std::make_shared<const LinearMap>(std::move(map).value());
+    sector_map_panel_ =
+        show_sector_map_dialog(root_.context(), "Sector map: " + path_to_utf8(image_.filename()), {sector_map_});
+}
+
 /// Fills the checksum columns and shows the result of the check.
 void ConvertImagePage::apply_check(Result<DiscCheck> check) {
     shell_.set_job("", "", 0.0f);
@@ -564,7 +625,7 @@ void ConvertImagePage::choose_dat() {
 
 /// Asks the worker to stop after the next part.
 void ConvertImagePage::cancel() {
-    if (state_ == State::checking) {
+    if (state_ == State::checking || state_ == State::mapping) {
         cancel_ = true;
         progress_text_->set_text("Cancelling...");
         return;
@@ -670,6 +731,7 @@ void ConvertImagePage::set_state(State state) {
     dat_field_->set_enabled(idle);
     dat_button_->set_enabled(idle);
     check_button_->set_enabled(state == State::ready);
+    map_button_->set_enabled(state == State::ready);
     format_->set_enabled(idle);
     for (auto* box : checksum_boxes_) {
         box->set_enabled(idle);
@@ -681,7 +743,7 @@ void ConvertImagePage::set_state(State state) {
     unlock_button_->set_enabled(idle);
     encrypt_field_->set_enabled(idle && fs::dmg_encryption_available());
     encrypt_row_->set_visible(is_dmg_output(output()));
-    cancel_button_->set_enabled(state == State::converting || state == State::checking);
+    cancel_button_->set_enabled(state == State::converting || state == State::checking || state == State::mapping);
     convert_button_->set_enabled(can_convert());
     relayout();
 }

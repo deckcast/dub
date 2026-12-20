@@ -17,5 +17,6 @@
 | [secure-file-erase.md](secure-file-erase.md) | Secure erase of files, deleted files and free space on FAT, exFAT and NTFS |
 | [usb-file-changes.md](usb-file-changes.md) | Add, rename and delete files and folders on FAT, exFAT and NTFS of a USB drive |
 | [forensic-mode.md](forensic-mode.md) | Forensic mode: no writes to drives, and the system does not mount new drives |
+| [sector-maps.md](sector-maps.md) | The sector maps of floppy images, flux images and disc images: what the colors tell and how Dub makes them |
 | [cli.md](cli.md) | The command-line program, and how to test a real drive |
 | [roadmap.md](roadmap.md) | The milestones and what each one contains |

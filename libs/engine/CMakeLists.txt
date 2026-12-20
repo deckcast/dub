@@ -32,6 +32,7 @@ dub_add_library(engine
     src/dvd_project.cpp
     src/floppy_drive.cpp
     src/floppy_image.cpp
+    src/sector_map.cpp
     src/forensic_image.cpp
     src/drive_image.cpp
     src/usb_write.cpp
@@ -105,6 +106,7 @@ dub_add_library(engine
     tests/dvd_project_test.cpp
     tests/floppy_drive_test.cpp
     tests/floppy_image_test.cpp
+    tests/sector_map_test.cpp
     tests/forensic_image_test.cpp
     tests/image_formats_test.cpp
     tests/image_burn_test.cpp

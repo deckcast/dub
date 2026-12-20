@@ -17,6 +17,7 @@
 #include <deckcast/dub/floppy_batch.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
+#include <deckcast/dub/sector_map.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -33,6 +34,8 @@
 #include <vector>
 
 namespace dc::dub::app {
+
+class SectorMapPanel;
 
 /// The widgets and the logic of the Create › Floppy page.
 class FloppyPage : public PageBase, public BackgroundWorker {
@@ -68,6 +71,13 @@ public:
     [[nodiscard]] bool busy() const noexcept { return busy_; }
     /// Gives the names in the adapter list: the first entry picks the first board.
     [[nodiscard]] std::vector<std::string> adapter_names() const { return adapter_list_->options(); }
+
+    /// Gives the sector maps of the open image: the read map of a flux image (KryoFlux or SCP), then the use map of
+    /// its FAT volume. It is empty without an image.
+    [[nodiscard]] std::vector<std::shared_ptr<const SectorMap>> sector_maps() const;
+    /// Shows the sector maps of the open image in the "Sector map" dialog, and gives its body, or nullptr without an
+    /// image.
+    SectorMapPanel* show_sector_map();
 
     /// Makes a new image of the format at the index of fs::floppy_formats(), with the label.
     void new_image(usize format, const std::string& label);
@@ -185,6 +195,7 @@ private:
     ui::Button* open_button_{nullptr};                  ///< Opens an image file.
     ui::Button* save_button_{nullptr};                  ///< Saves to the open file.
     ui::Button* save_as_button_{nullptr};               ///< Saves to another file.
+    ui::Button* sector_map_button_{nullptr};            ///< Shows the sector map of the image.
     ui::Label* status_label_{nullptr};                  ///< The format, the label, the free space and the file.
     ui::Label* folder_label_{nullptr};                  ///< The shown folder.
     ui::Button* up_button_{nullptr};                    ///< Shows the folder above.
