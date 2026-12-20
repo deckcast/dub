@@ -265,6 +265,18 @@ When you add only checksum files, the page checks them. The table shows each lin
 
 The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy-images)).
 
+## Make DVD-Video menus
+
+1. Click **Create**, then **DVD-Video menus**. A new project has a main menu with the title of the default theme. **New** starts a new project. **Open...** opens a `.dubdvd` file. **Save** and **Save as...** write it.
+2. **Add video...** adds a title for each video file, and **Add slideshow...** adds one title from the pictures (5 s for each picture). Each title gets a button on the main menu. When a page has 8 buttons, Dub adds a page with **Previous** and **Next** buttons.
+3. Select a title in the list. Type a time in the field (for example `1:30`) and click **Add chapter**. **Scene menu** makes a menu with a button for each chapter (6 on each page) and a **Scenes** button on the main menu. **Delete part** deletes the selected menu, title or playlist, and the links to it. The main menu stays.
+4. Select a menu in the list to show its first page on the canvas. **Previous page** and **Next page** show the other pages, and **Add page** adds a page. The blue dashed box is the title safe area and the orange dashed box is the action safe area.
+5. Click an item on the canvas to select it. Drag it to move it, and drag the square handle at its corner to change its size. The arrow keys move it by one pixel (ten with Shift), and Delete deletes it. **Add text** and **Add button** add an item. Type the text or the label in the field, and select the link of a button in the list next to it.
+6. The line under the canvas gives the problems of the rules check: too many buttons, text outside the safe area, chapters less than 1 s apart, and links that go nowhere.
+7. Click **Preview** to try the disc as a DVD player does. The arrow keys move the highlight, Enter presses the button (the highlight shows the activated colours for 0.25 s), and Esc is the menu key. The mouse selects and presses buttons too. A title shows its name and its time. **Stop preview** goes back to the editor.
+
+The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)). The encode, the `VIDEO_TS` folder and the disc come in the next steps of milestone 7.
+
 ## Forensic image
 
 1. Click **Explore**, then **Forensic image**.
@@ -322,6 +334,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--cd-project FILE` | Opens a CD project (`.dubcd`), imports a CUE sheet, or adds an audio file on **Create › Audio CD**. With `--screenshot`: draws that page in place of the rip |
+| `--dvd-project FILE` | Opens a DVD project (`.dubdvd`) on **Create › DVD-Video menus**. With `--screenshot`: draws that page in place of the rip |
+| `--dvd-preview` | With `--dvd-project`: starts the preview |
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--explore-image FILE` | Opens a disc image on **Explore › Files**. With `--screenshot`: draws that page in place of the rip |
@@ -342,6 +356,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
 | `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
 | `app/cd_audio_page.cpp` | The page Create › Audio CD: the project, the edit rows, the transport (an audio output with the timeline player) and the worker thread for decode, clip check and export |
+| `app/dvd_page.cpp` | The page Create › DVD-Video menus: the project file, the part list, the page and item rows, the rules check and the preview |
+| `app/dvd_menu_view.cpp` | The menu canvas: the frame, the safe areas, the items and their drags, and the preview of a `dvd::Player` |
 | `app/cd_timeline_view.cpp` | The disc timeline widget: the ruler, the markers, the two layers, and the drags that move, trim and mark |
 | `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |
 | `app/convert_image_page.cpp` | The page Convert › Disc image: the read of the image and the conversion on its own worker thread |

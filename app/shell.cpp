@@ -22,9 +22,7 @@ constexpr usize kForensicItem = 4;
 constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::start, Tab::start, "start", "Start", ""},
     {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD", ""},
-    {Page::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus",
-     "Design DVD menus that Dub draws itself: pages, buttons, highlights, themes, titles and chapters, with a "
-     "preview that operates like a DVD player. Milestone 7 of the roadmap adds this page."},
+    {Page::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus", ""},
     {Page::create_dvd_program, Tab::create, "create-dvd-program", "DVD programming",
      "Program the DVD navigation: registers, pre- and post-commands and button commands, as blocks or as "
      "text. Milestone 7 of the roadmap adds this page."},

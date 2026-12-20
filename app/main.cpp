@@ -14,6 +14,8 @@
 //   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
 //   --cd-project FILE   Open a CD project (.dubcd), import a CUE sheet or add an audio file on the page Create ›
 //                       Audio CD.
+//   --dvd-project FILE  Open a DVD project (.dubdvd) on the page Create › DVD-Video menus.
+//   --dvd-preview       With --dvd-project: start the preview.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --explore-image F   Open a disc image on the page Explore › Files.
 //   --partitions        With --screenshot: draw the page Explore › Partitions with the demo USB stick and a pending
@@ -82,6 +84,8 @@ struct Args {
     std::string photo_cd_pictures;
     std::string burn_cue;
     std::string cd_project;
+    std::string dvd_project;              ///< --dvd-project: the DVD project to open.
+    bool dvd_preview{false};              ///< --dvd-preview: start the preview of the DVD project.
     std::string menu_action;              ///< "checksums" for --checksums, "convert" for --convert, or empty.
     std::vector<std::string> menu_items;  ///< The items of --checksums, --convert or --gather.
     bool gather{false};                   ///< --gather: collect the items of other processes first.
@@ -120,6 +124,10 @@ Args parse_args(int argc, char** argv) {
             a.burn_cue = argv[++i];
         } else if (std::strcmp(argv[i], "--cd-project") == 0 && i + 1 < argc) {
             a.cd_project = argv[++i];
+        } else if (std::strcmp(argv[i], "--dvd-project") == 0 && i + 1 < argc) {
+            a.dvd_project = argv[++i];
+        } else if (std::strcmp(argv[i], "--dvd-preview") == 0) {
+            a.dvd_preview = true;
         } else if (std::strcmp(argv[i], "--convert-image") == 0 && i + 1 < argc) {
             a.convert_image = argv[++i];
         } else if (std::strcmp(argv[i], "--explore-image") == 0 && i + 1 < argc) {
@@ -260,6 +268,17 @@ int screenshot(const Args& a) {
         window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
         window.burn_page().wait_for_worker();
         drain();
+    } else if (!a.dvd_project.empty()) {
+        window.show_page(app::Page::create_dvd_menus);
+        (void)window.dvd_page().open(dc::path_from_utf8(a.dvd_project));
+        if (a.dvd_preview) {
+            window.dvd_page().start_preview();
+        } else if (!window.dvd_page().project().menus.empty()) {
+            const auto& items = window.dvd_page().project().menus.front().pages.front().items;
+            if (items.size() > 1) {
+                window.dvd_page().view().select(items[1].id);
+            }
+        }
     } else if (!a.cd_project.empty()) {
         window.show_page(app::Page::create_audio_cd);
         window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
@@ -411,6 +430,9 @@ int main(int argc, char** argv) {
     } else if (!a.burn_cue.empty()) {
         main_window.show_page(app::Page::burn_disc);
         main_window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
+    } else if (!a.dvd_project.empty()) {
+        main_window.show_page(app::Page::create_dvd_menus);
+        (void)main_window.dvd_page().open(dc::path_from_utf8(a.dvd_project));
     } else if (!a.cd_project.empty()) {
         main_window.show_page(app::Page::create_audio_cd);
         main_window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
