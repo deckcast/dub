@@ -3,6 +3,7 @@
 
 #include <deckcast/dub/file_list.hpp>
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 
 #include <cctype>
@@ -44,7 +45,7 @@ std::string escape_markup(std::string_view text) {
 /// Adds the entries of a folder, and of the folders below it when recursive is true, to the list.
 Result<void> collect_folder(ImageBrowser& browser, const std::string& folder, bool recursive,
                             const std::atomic<bool>* cancel, std::vector<FileListEntry>& out) {
-    if (cancel != nullptr && cancel->load()) {
+    if (is_cancelled(cancel)) {
         return fail(ErrorCode::conflict, "The list was stopped");
     }
     auto items = browser.list(folder);
@@ -68,10 +69,7 @@ Result<void> collect_folder(ImageBrowser& browser, const std::string& folder, bo
 
 /// Compares the lowercase extension with the three kinds.
 std::optional<FileListFormat> file_list_format(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
-    for (auto& c : ext) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
+    std::string ext = lower_extension(file);
     if (ext == ".txt") {
         return FileListFormat::text;
     }

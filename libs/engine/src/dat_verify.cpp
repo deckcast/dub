@@ -3,7 +3,9 @@
 
 #include "deckcast/dub/dat_verify.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -22,18 +24,11 @@ constexpr u32 kRaw = 2352;
 /// The sectors that digest_tracks() reads at one time: about 1 MiB.
 constexpr u32 kSectorsPerRead = 446;
 
-/// Gives a text in lower case (ASCII only).
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (auto& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
+using text::ascii_lower;
 
 /// Tells if a text ends with a suffix, without case.
 bool ends_with_nocase(std::string_view s, std::string_view suffix) {
-    return s.size() >= suffix.size() && lower(s.substr(s.size() - suffix.size())) == suffix;
+    return s.size() >= suffix.size() && ascii_lower(s.substr(s.size() - suffix.size())) == suffix;
 }
 
 /// Replaces the five XML entities and the numeric character references of the ASCII range.
@@ -125,7 +120,7 @@ Attributes read_attributes(std::string_view tag) {
         if (end == std::string_view::npos) {
             break;
         }
-        a[lower(name)] = xml_unescape(tag.substr(i, end - i));
+        a[ascii_lower(name)] = xml_unescape(tag.substr(i, end - i));
         i = end + 1;
     }
     return a;
@@ -154,10 +149,10 @@ DatRom make_rom(std::string name, const std::string& size, const std::string& cr
     DatRom r;
     r.name = std::move(name);
     r.size = size.empty() ? 0 : std::strtoull(size.c_str(), nullptr, 10);
-    r.crc32 = lower(crc);
-    r.md5 = lower(md5);
-    r.sha1 = lower(sha1);
-    r.sha256 = lower(sha256);
+    r.crc32 = ascii_lower(crc);
+    r.md5 = ascii_lower(md5);
+    r.sha1 = ascii_lower(sha1);
+    r.sha256 = ascii_lower(sha256);
     return r;
 }
 
@@ -257,7 +252,7 @@ Dat parse_cmp_dat(std::string_view text) {
     /// Reads the key and value pairs of a block from the token after its "(" to its ")".
     const auto read_block = [&t](usize& at, const std::function<void(const std::string&, usize&)>& on_key) {
         while (at < t.size() && t[at] != ")") {
-            const std::string key = lower(t[at]);
+            const std::string key = ascii_lower(t[at]);
             ++at;
             on_key(key, at);
         }
@@ -276,7 +271,7 @@ Dat parse_cmp_dat(std::string_view text) {
         }
     };
     while (i < t.size()) {
-        const auto key = lower(t[i]);
+        const auto key = ascii_lower(t[i]);
         ++i;
         if (i >= t.size() || t[i] != "(") {
             continue;
@@ -322,7 +317,7 @@ Dat parse_cmp_dat(std::string_view text) {
 Result<void> hash_sectors(fs::DiscImage& image, s32 first, u32 count, ChecksumSet& set, std::vector<u8>& buffer,
                           const std::function<void(u32)>& done, const std::atomic<bool>* cancel) {
     for (u32 at = 0; at < count;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The checksum was cancelled");
         }
         const u32 n = std::min(kSectorsPerRead, count - at);
@@ -360,7 +355,8 @@ Result<Dat> parse_dat(std::string_view text) {
     Dat dat;
     if (text.find("<datafile") != std::string_view::npos || text.find("<mame") != std::string_view::npos) {
         dat = parse_xml_dat(text);
-    } else if (lower(text.substr(0, std::min<usize>(text.size(), 4096))).find("clrmamepro") != std::string::npos ||
+    } else if (ascii_lower(text.substr(0, std::min<usize>(text.size(), 4096))).find("clrmamepro") !=
+                   std::string::npos ||
                text.find("game (") != std::string_view::npos) {
         dat = parse_cmp_dat(text);
     } else {
@@ -406,7 +402,7 @@ Result<std::vector<Dat>> read_dats(const std::vector<std::filesystem::path>& pat
         }
         std::vector<std::filesystem::path> files;
         for (std::filesystem::recursive_directory_iterator it(p, ec), end; !ec && it != end; it.increment(ec)) {
-            const auto ext = lower(path_to_utf8(it->path().extension()));
+            const auto ext = ascii_lower(path_to_utf8(it->path().extension()));
             if (it->is_regular_file(ec) && (ext == ".dat" || ext == ".xml")) {
                 files.push_back(it->path());
             }

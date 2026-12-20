@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/cd/dpm.hpp>
 #include <deckcast/cd/mmc.hpp>
@@ -37,9 +39,7 @@ std::filesystem::path with_extension(std::filesystem::path file, const char* ext
 
 /// Writes text to a file. It fails with io when the file cannot be written.
 Result<void> write_text(const std::filesystem::path& file, const std::string& text) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    if (!out) {
+    if (!write_file_atomic(file, text)) {
         return Error{ErrorCode::io, "Cannot write " + path_to_utf8(file)};
     }
     return {};
@@ -119,7 +119,7 @@ Result<DataReadReport> read_data_image(DataSectorReader& reader, s32 sectors, co
     const int max_reads = std::max(1, settings.max_reads);
     std::vector<u8> buffer(usize{block} * kDataSectorSize);
     for (s32 lba = 0; lba < sectors;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return abandon(Error{ErrorCode::conflict, "The read was cancelled"});
         }
         const auto n = static_cast<u32>(std::min<s64>(block, sectors - lba));

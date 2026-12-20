@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/partition_tools.hpp>
 #include <deckcast/dub/time_format.hpp>
 #include <deckcast/fs/file_drive.hpp>
@@ -254,9 +255,7 @@ std::span<const PartitionSchemeKey> partition_scheme_keys() noexcept {
 
 /// Looks for the key in lower case in the list, then in the other names.
 Result<fs::PartitionScheme> parse_partition_scheme(std::string_view key) {
-    std::string lower(key);
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    std::string lower = text::ascii_lower(key);
     for (const auto& list :
          {std::span<const PartitionSchemeKey>(kSchemeKeys), std::span<const PartitionSchemeKey>(kSchemeAliases)}) {
         for (const auto& k : list) {

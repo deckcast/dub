@@ -17,17 +17,9 @@ namespace {
 
 using test::TestDir;
 
-/// Writes bytes to a file.
-void write_file(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
-/// Writes text to a file.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out << text;
-}
+using test::write_text;
 
 /// The two tracks of the test disc, as the files of a split dump: a Mode 1 track of 300 sectors, and an audio track
 /// of 550 sectors whose first 150 sectors are its pregap.

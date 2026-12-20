@@ -5,6 +5,7 @@
 
 #include "deckcast/dub/time_format.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/cd/crc.hpp>
 
 #include <algorithm>
@@ -18,11 +19,6 @@ namespace {
 constexpr s64 kSectorSamples = 588;  ///< The stereo samples in one sector.
 constexpr s64 kSampleBytes = 4;      ///< The bytes of one stereo sample.
 constexpr s32 kTopUpSectors = 16;    ///< The sectors of one read when the MD5 needs more of the disc.
-
-/// Tells if cancel is set.
-bool cancelled(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load();
-}
 
 /// Adds count zero samples to an MD5.
 void add_zeros(cd::Md5& md5, s64 count) {
@@ -75,7 +71,7 @@ public:
     Result<std::string> finish(const std::atomic<bool>* cancel) {
         std::vector<u8> buffer;
         while (next_ < end_) {
-            if (cancelled(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
             const auto lba = static_cast<s32>(next_ / kSectorSamples);
@@ -120,7 +116,7 @@ public:
     Result<std::string> finish(const std::atomic<bool>* cancel) {
         std::vector<u8> buffer(static_cast<usize>(kTopUpSectors * kSectorSamples * kSampleBytes));
         while (given_ < total_) {
-            if (cancelled(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
             const auto n = static_cast<usize>(std::min<s64>(static_cast<s64>(buffer.size()), total_ - given_));
@@ -180,10 +176,10 @@ Result<DiscVerify> verify_against(cd::SectorReader& reader, const cd::DiscLayout
         if (progress) {
             progress(0.99 * p);
         }
-        return !cancelled(cancel);
+        return !is_cancelled(cancel);
     });
     if (!compared) {
-        return compared.error().code == ErrorCode::conflict && cancelled(cancel)
+        return compared.error().code == ErrorCode::conflict && is_cancelled(cancel)
                    ? fail(ErrorCode::conflict, "The verification was cancelled")
                    : Result<DiscVerify>(compared.error());
     }

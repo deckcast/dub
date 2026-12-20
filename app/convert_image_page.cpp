@@ -24,19 +24,11 @@ enum Col : usize { kNumber, kSession, kMode, kStart, kLength, kPregap, kIsrc, kC
 
 /// Gives the table columns.
 std::vector<ui::Column> track_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true),      col("Session", 72, 0, true), col("Type", 80, 0, false),
-            col("Start", 76, 0, true),  col("Length", 76, 0, true),  col("Pregap", 82, 0, true),
-            col("ISRC", 116, 0, false), col("CRC-32", 82, 0, false), col("SHA-1", 270, 0, false),
-            col("DAT", 80, 1, false)};
+    return {table_column("#", 44, 0, true),       table_column("Session", 72, 0, true),
+            table_column("Type", 80, 0, false),   table_column("Start", 76, 0, true),
+            table_column("Length", 76, 0, true),  table_column("Pregap", 82, 0, true),
+            table_column("ISRC", 116, 0, false),  table_column("CRC-32", 82, 0, false),
+            table_column("SHA-1", 270, 0, false), table_column("DAT", 80, 1, false)};
 }
 
 /// Gives the names of the output containers, in the order of kImageOutputs.

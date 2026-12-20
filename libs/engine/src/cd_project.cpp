@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/cd_project.hpp>
 #include <deckcast/dub/dsd_input.hpp>
 #include <deckcast/formats/cue.hpp>
@@ -21,24 +22,7 @@ namespace dc::dub {
 namespace {
 
 /// The frames that one decoder read gives.
-constexpr usize kReadFrames = 4096;
-
-/// Compares two tag keys without letter case.
-bool same_key(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
-}
-
-/// Gives the value of a tag, or empty.
-std::string tag_value(const std::vector<std::pair<std::string, std::string>>& tags, std::string_view key) {
-    for (const auto& [k, v] : tags) {
-        if (same_key(k, key)) {
-            return v;
-        }
-    }
-    return {};
-}
+constexpr usize kReadFrames = 16384;
 
 /// Gives the path of a media file as the project file stores it: relative when the file is in the folder of
 /// the project or below it.
@@ -105,6 +89,16 @@ Result<CdAudio> decode_cd_audio(const std::filesystem::path& file, const std::at
     return out;
 }
 
+/// Compares each key without letter case.
+std::string tag_value(const CdAudio& audio, std::string_view key) {
+    for (const auto& [k, v] : audio.tags) {
+        if (text::same_name_ascii(k, key)) {
+            return v;
+        }
+    }
+    return {};
+}
+
 /// Registers the media file with its length and keeps its audio.
 Result<u64> CdProject::add_audio(const std::filesystem::path& file, CdAudio decoded) {
     if (decoded.audio.frames() == 0) {
@@ -112,7 +106,7 @@ Result<u64> CdProject::add_audio(const std::filesystem::path& file, CdAudio deco
     }
     mastering::Media m;
     m.path = path_to_utf8(std::filesystem::absolute(file));
-    const auto title = tag_value(decoded.tags, "title");
+    const auto title = tag_value(decoded, "title");
     m.name = title.empty() ? path_to_utf8(file.stem()) : title;
     m.samples = static_cast<s64>(decoded.audio.frames());
     m.channels = decoded.audio.channels;
@@ -148,7 +142,7 @@ Result<void> CdProject::append_files(const std::vector<std::filesystem::path>& f
     timeline_.begin_group("Add Audio Files");
     Result<void> out;
     for (usize i = 0; i < files.size() && out.ok(); ++i) {
-        const auto artist = tag_value(decoded[i].tags, "artist");
+        const auto artist = tag_value(decoded[i], "artist");
         auto media = add_audio(files[i], std::move(decoded[i]));
         if (!media.ok()) {
             out = media.error();

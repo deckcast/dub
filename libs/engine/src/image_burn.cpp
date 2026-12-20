@@ -4,6 +4,8 @@
 
 #include "deckcast/dub/time_format.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/path.hpp>
 #include <deckcast/cd/crc.hpp>
 
 #include <algorithm>
@@ -27,18 +29,7 @@ constexpr s32 kVerifyBlock = 26;
 /// The most LBAs that a verification lists.
 constexpr usize kMaxListed = 100;
 
-/// Tells if cancel is set.
-bool cancelled(const std::atomic<bool>* cancel) {
-    return cancel != nullptr && cancel->load();
-}
-
-/// Gives the extension of a file in lower case, with the dot.
-std::string lower_extension(const std::filesystem::path& file) {
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return ext;
-}
+using dc::lower_extension;
 
 /// Gives the sector form of a track of an image.
 cd::SectorForm form_of(const fs::ImageTrack& track, u8 disc_type) {
@@ -170,7 +161,7 @@ Result<DataVerify> verify_image_disc(cd::Drive& drive, fs::DiscImage& image, con
             continue;
         }
         for (s32 lba = track.start; lba < track.end;) {
-            if (cancelled(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
             if (progress && total > 0) {
@@ -254,47 +245,29 @@ Result<ImageBurnReport> burn_image(cd::Drive& drive, const std::filesystem::path
     const auto source = [&image](s32 first, std::span<u8> out) -> Result<void> {
         return image.read_raw(first, static_cast<u32>(out.size() / kRawBytes), out);
     };
-    const f64 share = 1.0 / static_cast<f64>(settings.copies);
-    const bool verify = settings.verify && !settings.test_write;
-    const f64 write_share = verify ? 0.5 * share : share;
-    for (int copy = 1; copy <= settings.copies; ++copy) {
-        if (copy > 1) {
-            (void)drive.eject(true);
-            if (!next_disc || !next_disc(copy)) {
-                report.stopped = true;
-                return report;
-            }
-        }
-        if (cancelled(cancel)) {
-            return fail(ErrorCode::conflict, "The burn was cancelled");
-        }
-        const f64 base = share * static_cast<f64>(copy - 1);
-        auto written = cd::write_image_disc(drive, layout, source, options, [&](f64 p) {
-            if (progress) {
-                progress(base + write_share * p);
-            }
-            return !cancelled(cancel);
-        });
-        if (!written.ok()) {
-            return written.error().code == ErrorCode::conflict && cancelled(cancel)
-                       ? fail(ErrorCode::conflict, "The burn was cancelled")
-                       : Result<ImageBurnReport>(written.error());
-        }
-        ++report.copies;
-        if (verify) {
-            auto checked = verify_image_disc(
-                drive, image,
-                [&](f64 p) {
-                    if (progress) {
-                        progress(base + write_share + write_share * p);
-                    }
-                },
-                cancel);
+    CopyPlan copies;
+    copies.copies = settings.copies;
+    copies.verify = settings.verify && !settings.test_write;
+    auto run = burn_copies(
+        drive, copies, progress, next_disc, cancel,
+        [&](int, const cd::BurnProgress& on_write) -> Result<void> {
+            return cd::write_image_disc(drive, layout, source, options, on_write);
+        },
+        [&](int, const std::function<void(f64)>& on_verify) -> Result<void> {
+            auto checked = verify_image_disc(drive, image, on_verify, cancel);
             if (!checked.ok()) {
                 return checked.error();
             }
             report.verified.push_back(std::move(checked.value()));
-        }
+            return {};
+        });
+    if (!run.ok()) {
+        return run.error();
+    }
+    report.copies = run.value().copies;
+    if (run.value().stopped) {
+        report.stopped = true;
+        return report;
     }
     if (settings.eject_when_done) {
         (void)drive.eject(true);

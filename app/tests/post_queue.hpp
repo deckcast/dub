@@ -26,19 +26,21 @@ public:
         };
     }
 
-    /// Runs the posted functions until the queue is empty.
-    void drain() {
+    /// Runs the posted functions until the queue is empty, and tells if it ran one.
+    bool drain() {
+        bool ran = false;
         for (;;) {
             std::function<void()> fn;
             {
                 const std::lock_guard lock(mutex_);
                 if (queue_.empty()) {
-                    return;
+                    return ran;
                 }
                 fn = std::move(queue_.front());
                 queue_.pop_front();
             }
             fn();
+            ran = true;
         }
     }
 

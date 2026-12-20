@@ -20,43 +20,14 @@
 #include "app_settings.hpp"
 #include "cd_audio_page.hpp"
 #include "counting_painter.hpp"
+#include "post_queue.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub::app {
 namespace {
 
-/// A queue of posted functions that the test runs on its own thread, as the event loop does.
-class PostQueue {
-public:
-    /// Gives the post function of the queue.
-    Poster poster() {
-        return [this](std::function<void()> fn) {
-            const std::lock_guard lock(mutex_);
-            queue_.push_back(std::move(fn));
-        };
-    }
-
-    /// Runs the posted functions until the queue is empty.
-    void drain() {
-        for (;;) {
-            std::function<void()> fn;
-            {
-                const std::lock_guard lock(mutex_);
-                if (queue_.empty()) {
-                    return;
-                }
-                fn = std::move(queue_.front());
-                queue_.pop_front();
-            }
-            fn();
-        }
-    }
-
-private:
-    std::mutex mutex_;
-    std::deque<std::function<void()>> queue_;
-};
+using test::PostQueue;
 
 /// Writes a 16-bit 44.1 kHz stereo WAV file of a sine with a length in seconds.
 void write_tone(const std::filesystem::path& file, f64 seconds, f64 hz) {

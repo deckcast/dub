@@ -48,11 +48,7 @@ void write_mp3(const std::filesystem::path& file, const std::vector<u32>& rates)
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 }
 
-/// Writes a file with some text.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary) << text;
-}
+using test::write_text;
 
 /// Checks the level of folder paths.
 TEST(Mp3Disc, FolderLevel) {

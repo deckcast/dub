@@ -48,11 +48,7 @@ void write_iso(const std::filesystem::path& file, const std::vector<u8>& data) {
     ASSERT_TRUE(builder.build(*sink.value(), options).ok());
 }
 
-/// Writes bytes to a file.
-void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
 /// The list knows the new containers and ignores case; other files are not disc images.
 TEST(ImageFormats, KnowsTheExtensions) {
@@ -90,7 +86,7 @@ TEST(ImageFormats, BrowsesAContainerReadFromItsSectors) {
     auto bytes = std::vector<u8>(777, 0x5A);
     const auto iso = read_file(dir.path() / "in.iso");
     bytes.insert(bytes.end(), iso.begin(), iso.end());
-    write_bytes(dir.path() / "disc.pdi", bytes);
+    write_file(dir.path() / "disc.pdi", bytes);
 
     auto browser = open_image_browser(dir.path() / "disc.pdi");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
@@ -143,7 +139,7 @@ TEST(ImageFormats, PlansTheConversionOfABlindWriteImage) {
     to_bin.format = ImageOutput::bin_cue;
     ASSERT_TRUE(convert_image(to_bin).ok());
     std::filesystem::rename(dir.path() / "copy.bin", dir.path() / "disc.b6i");
-    write_bytes(dir.path() / "disc.b6t", std::vector<u8>(64, 0x42));
+    write_file(dir.path() / "disc.b6t", std::vector<u8>(64, 0x42));
 
     auto plan = plan_image_convert(dir.path() / "disc.b6t", ImageOutput::iso);
     ASSERT_TRUE(plan.ok()) << plan.error().message;

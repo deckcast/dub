@@ -19,17 +19,8 @@ namespace {
 /// Gives the table columns: the name, the size, the date and the kind.
 std::vector<ui::Column> entry_columns() {
     /// Makes one column that cannot sort, so that the rows keep the order of the folder list.
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("Name", 280, 1, false), col("Size", 110, 0, true), col("Modified", 150, 0, false),
-            col("Kind", 90, 0, false)};
+    return {table_column("Name", 280, 1, false), table_column("Size", 110, 0, true),
+            table_column("Modified", 150, 0, false), table_column("Kind", 90, 0, false)};
 }
 
 /// Gives the names of the floppy formats, in the order of fs::floppy_formats().
@@ -55,16 +46,6 @@ usize default_format() {
 /// Joins a folder of the image and a name with one '/'.
 std::string join(const std::string& folder, const std::string& name) {
     return folder == "/" ? "/" + name : folder + "/" + name;
-}
-
-/// Gives a date as "YYYY-MM-DD hh:mm", or an empty text.
-std::string date_text(const fs::DateTime& d) {
-    if (!d.valid()) {
-        return {};
-    }
-    char text[32];
-    std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
-    return text;
 }
 
 /// The file dialog filters of floppy images.

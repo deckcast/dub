@@ -3,6 +3,7 @@
 
 #include <deckcast/dub/floppy_batch.hpp>
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 
@@ -145,7 +146,7 @@ Result<std::vector<FloppyBatchDisk>> run_floppy_batch(const FloppyBatchSettings&
     u32 number = settings.first;
     u32 saved = 0;
     while (settings.count == 0 || saved < settings.count) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The batch was stopped");
         }
         if (!next || !next(number)) {

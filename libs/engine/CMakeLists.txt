@@ -15,6 +15,7 @@ dub_add_library(engine
     src/ctdb.cpp
     src/cue_burn.cpp
     src/data_build.cpp
+    src/host_tree.cpp
     src/data_burn.cpp
     src/mp3_disc.cpp
     src/file_preview.cpp

@@ -3,7 +3,9 @@
 
 #include <deckcast/dub/drive_image.hpp>
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
@@ -31,7 +33,7 @@ RawDriveOpener g_opener;
 
 /// Gives a failure when cancel is true.
 Result<void> check_cancel(const std::atomic<bool>* cancel) {
-    if (cancel != nullptr && cancel->load()) {
+    if (is_cancelled(cancel)) {
         return fail(ErrorCode::conflict, "The drive job was stopped");
     }
     return {};
@@ -202,10 +204,7 @@ const char* drive_image_format_name(DriveImageFormat format) noexcept {
 
 /// Compares the name with each name of the table (case ignored).
 Result<DriveImageFormat> parse_drive_image_format(std::string_view name) {
-    std::string lower(name);
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   /// Makes a letter small.
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    std::string lower = text::ascii_lower(name);
     if (lower == "vhd") {
         return DriveImageFormat::vhd_dynamic;
     }
@@ -220,10 +219,7 @@ Result<DriveImageFormat> parse_drive_image_format(std::string_view name) {
 
 /// Reads the extension.
 DriveImageFormat drive_image_format_of(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   /// Makes a letter small.
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    std::string ext = lower_extension(file);
     return ext == ".vhd"     ? DriveImageFormat::vhd_dynamic
            : ext == ".vhdx"  ? DriveImageFormat::vhdx
            : ext == ".vmdk"  ? DriveImageFormat::vmdk

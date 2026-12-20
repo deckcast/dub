@@ -21,33 +21,18 @@ struct CopyItem {
     bool folder{false};            ///< The item is a folder.
 };
 
-/// Joins a folder of the volume and a name with one '/'.
-std::string join(std::string_view folder, std::string_view name) {
-    std::string out(folder);
-    while (!out.empty() && out.back() == '/') {
-        out.pop_back();
-    }
-    out += '/';
-    out += name;
-    return out;
-}
-
 /// Adds the source, and for a folder each of its entries in name order, to the list (depth first, so that each
 /// folder comes before its contents).
 Result<void> collect(const std::filesystem::path& source, const std::string& folder, std::vector<CopyItem>& out) {
     std::error_code ec;
-    const std::string target = join(folder, path_to_utf8(source.filename()));
+    const std::string target = join_image_path(folder, path_to_utf8(source.filename()));
     if (std::filesystem::is_directory(source, ec)) {
         out.push_back(CopyItem{source, target, 0, true});
-        std::vector<std::filesystem::path> children;
-        for (const auto& item : std::filesystem::directory_iterator(source, ec)) {
-            children.push_back(item.path());
+        auto children = sorted_entries(source);
+        if (!children.ok()) {
+            return children.error();
         }
-        if (ec) {
-            return fail(ErrorCode::io, "Cannot read the folder " + path_to_utf8(source));
-        }
-        std::sort(children.begin(), children.end());
-        for (const auto& child : children) {
+        for (const auto& child : children.value()) {
             if (auto r = collect(child, target, out); !r.ok()) {
                 return r;
             }

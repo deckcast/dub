@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/crypto.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/cd/crc.hpp>
@@ -577,7 +578,7 @@ Result<void> write_bin_cue(const std::filesystem::path& cue, fs::DiscImage& imag
                 text << line.data() << cue_time(position + (t.indexes[k] - first)) << "\r\n";
             }
             for (s32 lba = first; lba < t.end;) {
-                if (cancel != nullptr && cancel->load()) {
+                if (is_cancelled(cancel)) {
                     out.close();
                     remove_parts();
                     return fail(ErrorCode::conflict, "The conversion was cancelled");

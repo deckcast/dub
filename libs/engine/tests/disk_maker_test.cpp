@@ -23,11 +23,7 @@
 namespace dc::dub {
 namespace {
 
-/// Writes bytes to a file of the computer.
-void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
 /// Gives bytes of a pattern.
 std::vector<u8> pattern(usize size, u8 seed) {
@@ -106,9 +102,9 @@ TEST(DiskMaker, MakesEachFormat) {
     test::TestDir dir;
     const auto hello = pattern(3000, 1);
     const auto inner = pattern(200, 2);
-    write_bytes(dir.path() / "HELLO", hello);
+    write_file(dir.path() / "HELLO", hello);
     std::filesystem::create_directories(dir.path() / "DIR");
-    write_bytes(dir.path() / "DIR" / "INNER", inner);
+    write_file(dir.path() / "DIR" / "INNER", inner);
     for (const auto* m : disk_makers()) {
         for (const auto& format : m->formats()) {
             const bool folders = m->folders() && format.name != "dos33";
@@ -212,7 +208,7 @@ TEST(DiskMaker, Refuses) {
 
     test::TestDir dir;
     std::filesystem::create_directories(dir.path() / "TOP" / "SUB");
-    write_bytes(dir.path() / "TOP" / "A", {1});
+    write_file(dir.path() / "TOP" / "A", {1});
     const std::vector<std::filesystem::path> top{dir.path() / "TOP"};
     EXPECT_EQ(gather_disk_files(top, false).error().code, ErrorCode::invalid_argument);
     auto nested = gather_disk_files(top, true);

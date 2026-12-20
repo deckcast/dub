@@ -19,17 +19,12 @@ enum Col : usize { kNumber, kFile, kLargest, kTurn, kScanned, kStatus, kColumnCo
 
 /// Gives the table columns.
 std::vector<ui::Column> picture_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true),      col("File", 120, 1, false),    col("Largest size", 170, 0, false),
-            col("Turn", 110, 0, false), col("Scanned", 100, 0, false), col("Status", 200, 1, false)};
+    return {table_column("#", 44, 0, true),
+            table_column("File", 120, 1, false),
+            table_column("Largest size", 170, 0, false),
+            table_column("Turn", 110, 0, false),
+            table_column("Scanned", 100, 0, false),
+            table_column("Status", 200, 1, false)};
 }
 
 /// The texts of the size list, from the smallest.
