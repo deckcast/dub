@@ -356,7 +356,7 @@ Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc
             if (settings.format == ImageOutput::alcohol) {
                 report.rip.dpm = settings.output;
             } else {
-                const auto dpm = cd::dpm_file_for(settings.output);
+                const auto dpm = formats::dpm_file_for(settings.output);
                 std::error_code ec;
                 std::filesystem::copy_file(report.rip.dpm, dpm, std::filesystem::copy_options::overwrite_existing, ec);
                 report.rip.dpm = ec ? std::filesystem::path{} : dpm;

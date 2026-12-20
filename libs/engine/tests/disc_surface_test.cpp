@@ -72,14 +72,14 @@ TEST(DiscSurface, PutsTheBlocksIntoAPolarGrid) {
 }
 
 /// Gives DPM data of a CD whose pitch is 1.5 µm in place of 1.6 µm: 1/256 turns at each 100 sectors from LBA 0.
-cd::DpmData measured_cd(u32 sectors) {
-    cd::DpmData dpm{0, 100, {}};
+formats::DpmData measured_cd(u32 sectors) {
+    formats::DpmData dpm{0, 100, {}};
     const auto turns = [](f64 lba) {
         const f64 a = (58.0 * 58.0 - 25.0 * 25.0) / 333000.0;
         return (std::sqrt(625.0 + (lba + 150.0) * a) - std::sqrt(625.0 + 150.0 * a)) / 0.0015;
     };
     for (u32 lba = 100; lba < sectors; lba += 100) {
-        dpm.entries.push_back(static_cast<u32>(std::lround(turns(lba) * cd::kDpmStepsPerTurn)));
+        dpm.entries.push_back(static_cast<u32>(std::lround(turns(lba) * formats::kDpmStepsPerTurn)));
     }
     return dpm;
 }

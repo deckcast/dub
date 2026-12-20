@@ -18,7 +18,7 @@
 /// estimate: an image does not keep the exact pitch and speed of the disc, and a small error in them turns the angle
 /// of the outer sectors by many turns.
 ///
-/// An image with measured angles (DPM, see deckcast/cd/dpm.hpp) gives the real angle of each sector from the start
+/// An image with measured angles (DPM, see deckcast/formats/dpm.hpp) gives the real angle of each sector from the start
 /// sector of the measure: the spiral then takes its turn from the DPM data, and keeps the radius of the model.
 ///
 /// raster_disc() puts each sector into a polar grid of rings and angles, and keeps the sector of the highest rank of
@@ -26,6 +26,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/sector_map.hpp>
+#include <deckcast/formats/dpm.hpp>
 
 #include <memory>
 #include <span>
@@ -35,13 +36,13 @@ namespace dc::dub {
 
 /// The spiral of an optical disc: where each block of a LinearMap is.
 struct DiscSpiral {
-    f64 inner_mm{25.0};                      ///< The radius of the first sector of the data area.
-    f64 outer_mm{58.0};                      ///< The radius of the last sector of a full disc.
-    f64 pitch_mm{0.0016};                    ///< The distance between two turns of the track.
-    f64 sector_area{0};                      ///< The area of one sector, in mm².
-    s64 origin{0};                           ///< The block at the inner edge (the first sector of the data area).
-    std::shared_ptr<const cd::DpmData> dpm;  ///< The measured angles, or nullptr for the angles of the model.
-    s64 first_address{0};                    ///< The address of block 0, for the DPM data.
+    f64 inner_mm{25.0};                           ///< The radius of the first sector of the data area.
+    f64 outer_mm{58.0};                           ///< The radius of the last sector of a full disc.
+    f64 pitch_mm{0.0016};                         ///< The distance between two turns of the track.
+    f64 sector_area{0};                           ///< The area of one sector, in mm².
+    s64 origin{0};                                ///< The block at the inner edge (the first sector of the data area).
+    std::shared_ptr<const formats::DpmData> dpm;  ///< The measured angles, or nullptr for the angles of the model.
+    s64 first_address{0};                         ///< The address of block 0, for the DPM data.
 
     /// Tells if the turns come from measured angles.
     [[nodiscard]] bool measured() const noexcept { return dpm != nullptr; }

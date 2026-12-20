@@ -302,7 +302,7 @@ void measure_image_dpm(RawSectorReader& reader, s32 end, const ImageSettings& se
         cancel);
     reader.set_dpm_speed(false);
     if (m.ok()) {
-        if (auto w = cd::write_dpm_file(report.dpm, m.value().data); w.ok()) {
+        if (auto w = formats::write_dpm_file(report.dpm, m.value().data); w.ok()) {
             report.dpm_spread = m.value().spread;
             return;
         } else {
@@ -365,7 +365,7 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
         report.cdt.replace_extension(".cdt");
     }
     if (settings.measure_dpm) {
-        report.dpm = cd::dpm_file_for(settings.bin);
+        report.dpm = formats::dpm_file_for(settings.bin);
     }
     // The part of the progress for the rip: the DPM measure takes the rest.
     const f64 rip_part = settings.measure_dpm ? 0.75 : 1.0;

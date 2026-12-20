@@ -411,11 +411,11 @@ TEST(DiscImage, MeasuresTheSectorAngles) {
     EXPECT_EQ(raw.dpm_off, 1);
     EXPECT_TRUE(report.value().dpm_problem.empty()) << report.value().dpm_problem;
     ASSERT_EQ(report.value().dpm, dir.path() / "disc.dpm");
-    auto dpm = cd::read_dpm_file(report.value().dpm);
+    auto dpm = formats::read_dpm_file(report.value().dpm);
     ASSERT_TRUE(dpm.ok());
     EXPECT_EQ(dpm.value().resolution, 60U);
     for (const s32 lba : {120, 3000, 5940}) {
-        EXPECT_NEAR(*dpm.value().turns(lba), raw.turns(lba), 4.0 / cd::kDpmStepsPerTurn) << lba;
+        EXPECT_NEAR(*dpm.value().turns(lba), raw.turns(lba), 4.0 / formats::kDpmStepsPerTurn) << lba;
     }
     auto image = fs::open_disc_image(report.value().cue);
     ASSERT_TRUE(image.ok());

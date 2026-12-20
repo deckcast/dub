@@ -252,7 +252,7 @@ TEST(SectorMap, MapsADiscImage) {
     EXPECT_FALSE(m.has_dpm());
 
     // A DPM file next to the CUE sheet gives the measured angles.
-    ASSERT_TRUE(cd::write_dpm_file(cd::dpm_file_for(dir.path() / "disc.cue"), {0, 10, {100, 210, 330}}).ok());
+    ASSERT_TRUE(formats::write_dpm_file(formats::dpm_file_for(dir.path() / "disc.cue"), {0, 10, {100, 210, 330}}).ok());
     auto measured = fs::open_disc_image(dir.path() / "disc.cue");
     ASSERT_TRUE(measured.ok());
     const auto with_dpm = map_disc_image(*measured.value());

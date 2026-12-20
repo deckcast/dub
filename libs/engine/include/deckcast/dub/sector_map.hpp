@@ -18,6 +18,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/dpm.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/flux_map.hpp>
@@ -250,9 +251,9 @@ public:
     [[nodiscard]] u64 disc_capacity() const noexcept { return disc_capacity_; }
     /// Sets the measured angles of the sectors of the disc (DPM, see fs::DiscImage::dpm()). Its sectors are
     /// addresses: block 0 is first_address().
-    void set_dpm(cd::DpmData dpm) { dpm_ = std::make_shared<const cd::DpmData>(std::move(dpm)); }
+    void set_dpm(formats::DpmData dpm) { dpm_ = std::make_shared<const formats::DpmData>(std::move(dpm)); }
     /// Gives the measured angles of the sectors, or nullptr.
-    [[nodiscard]] const std::shared_ptr<const cd::DpmData>& dpm() const noexcept { return dpm_; }
+    [[nodiscard]] const std::shared_ptr<const formats::DpmData>& dpm() const noexcept { return dpm_; }
     /// Tells if the map has measured angles.
     [[nodiscard]] bool has_dpm() const noexcept { return dpm_ != nullptr && !dpm_->empty(); }
 
@@ -280,7 +281,7 @@ private:
     u32 block_bytes_;
     u64 disc_capacity_{0};
     std::string disc_media_;
-    std::shared_ptr<const cd::DpmData> dpm_;
+    std::shared_ptr<const formats::DpmData> dpm_;
     std::vector<SectorClass> usage_;
     SectorClassCounts usage_counts_{};
     std::vector<MapFile> files_;

@@ -1297,7 +1297,7 @@ void BM_RasterDiscDpm(benchmark::State& state) {
     constexpr std::size_t kBlocks = 333000;
     map.append(dc::dub::SectorClass::mode1, kBlocks);
     map.set_disc("CD, 74 min", kBlocks);
-    dc::cd::DpmData dpm{0, 166, {}};
+    dc::formats::DpmData dpm{0, 166, {}};
     for (std::uint32_t i = 1; i <= 2000; ++i) {
         dpm.entries.push_back(
             static_cast<std::uint32_t>(256.0 * (std::sqrt(625.0 + i * 166.0 * 0.008225) - 25.0) / 0.00155));

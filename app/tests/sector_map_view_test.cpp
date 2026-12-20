@@ -330,7 +330,7 @@ TEST(SectorMapView, ShowsADiscAndAGridInADialog) {
 TEST(SectorMapView, ShowsMeasuredAngles) {
     ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
     auto map = disc_map();
-    cd::DpmData dpm{0, 100, {}};
+    formats::DpmData dpm{0, 100, {}};
     for (u32 i = 1; i < 1000; ++i) {
         dpm.entries.push_back(i * 2900);  // About 8.8 sectors for each turn.
     }

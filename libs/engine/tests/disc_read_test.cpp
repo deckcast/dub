@@ -236,7 +236,7 @@ TEST(DiscRead, KeepsTheSectorAngles) {
     auto image = fs::open_disc_image(dir.path() / "disc.mds");
     ASSERT_TRUE(image.ok()) << image.error().message;
     ASSERT_EQ(image.value()->dpm().resolution, 60U);
-    EXPECT_NEAR(*image.value()->dpm().turns(2400), raw.turns(2400), 4.0 / cd::kDpmStepsPerTurn);
+    EXPECT_NEAR(*image.value()->dpm().turns(2400), raw.turns(2400), 4.0 / formats::kDpmStepsPerTurn);
     const auto log = test::read_file(alcohol.value().log);
     EXPECT_NE(std::string(log.begin(), log.end()).find("Sector angles (DPM): measured"), std::string::npos);
 
