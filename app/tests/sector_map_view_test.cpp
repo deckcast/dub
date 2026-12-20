@@ -222,6 +222,10 @@ std::shared_ptr<LinearMap> disc_map() {
     map->append(SectorClass::audio, 70000);
     map->add_band({0, 30000, "Track 1, Mode 1"});
     map->add_band({30000, 70000, "Track 2, Audio"});
+    map->add_index({0, 1, 1});
+    map->add_index({30000, 2, 0});
+    map->add_index({30150, 2, 1});
+    map->add_index({60000, 2, 2});
     map->set_disc("CD, 74 min", 333000);
     std::vector<SectorClass> usage(map->blocks());
     std::fill(usage.begin(), usage.begin() + 16, SectorClass::system_area);
@@ -256,6 +260,11 @@ TEST(SectorMapView, ShowsARoundDisc) {
     EXPECT_EQ(view.cells()[bad], SectorClass::edc_error);
     EXPECT_TRUE(view.cell_error(bad));
     EXPECT_NE(view.describe_item(bad).find("EDC error"), std::string::npos);
+    // Index 1 and index 2 of track 2 get index marks; the other indexes start a track and have its mark.
+    EXPECT_EQ(view.index_marks(), (std::vector<u64>{30150, 60000}));
+    EXPECT_NE(view.describe_item(60000 / view.sectors_per_cell() + 1).find("(Track 2, Audio, index 2)"),
+              std::string::npos)
+        << view.describe_item(60000 / view.sectors_per_cell() + 1);
 
     root.set_focus(&view, true);
     view.select(view.item_count() / 2);

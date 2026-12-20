@@ -597,6 +597,17 @@ void CellMapView::build_cells(u64 per_cell) {
     for (const auto& band : bands) {
         band_cells_.push_back(band.first / per_cell);
     }
+    // The index marks: the indexes that do not start a band, which has a track mark already.
+    index_marks_.clear();
+    usize next_band = 0;
+    for (const auto& index : linear_->indexes()) {
+        while (next_band < bands.size() && bands[next_band].first < index.first) {
+            ++next_band;
+        }
+        if (next_band >= bands.size() || bands[next_band].first != index.first) {
+            index_marks_.push_back(index.first);
+        }
+    }
     if (selected() >= cells_.size()) {
         select(npos);
     }
@@ -620,7 +631,8 @@ std::string CellMapView::describe_item(usize item) const {
         text += " to " + std::to_string(base + static_cast<s64>(last));
     }
     if (const MapBand* band = linear_->band_at(first); band != nullptr) {
-        text += " (" + band->label + ")";
+        const MapIndex* index = linear_->index_at(first);
+        text += " (" + band->label + (index != nullptr ? ", index " + std::to_string(index->number) : "") + ")";
     }
     text += ": ";
     text += to_string(cells_[item]);
@@ -700,7 +712,15 @@ void LinearMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& 
     for (const usize cell : band_cells()) {
         if (cell < cells().size()) {
             const ui::Rect r = cell_rect(cell);
-            p.fill_rect({r.x - 1.0f, r.y - 1.0f, 2.0f, cell_pitch + 1.0f}, c.text);
+            p.fill_rect({r.x - 1.5f, r.y - 1.0f, 3.0f, cell_pitch + 1.0f}, c.text);
+        }
+    }
+    // An index mark is half as high as a track mark, in the accent color.
+    for (const u64 block : index_marks()) {
+        const auto cell = static_cast<usize>(block / sectors_per_cell());
+        if (cell < cells().size()) {
+            const ui::Rect r = cell_rect(cell);
+            p.fill_rect({r.x - 1.5f, r.y - 1.0f, 3.0f, cell_pitch / 2.0f + 2.0f}, c.accent);
         }
     }
     if (selected() != npos && selected() < cells().size()) {
@@ -869,20 +889,26 @@ void DiscMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& /*
         }
     }
 
-    // A short radial line at the first sector of each track.
-    for (const auto& band : linear().bands()) {
-        const auto pos = static_cast<f64>(band.first);
+    // Paints a radial line across the ring of a sector position: a part of the ring width, from the inner edge.
+    const auto radial = [&](f64 pos, f32 part, ui::Color color, f32 stroke) {
         if (pos >= size || rings_ == 0) {
-            continue;
+            return;
         }
         const u32 ring = ring_of(pos);
         const f64 s0 = ring_start(ring);
         const auto turn = static_cast<f32>((pos - s0) / std::max(ring_start(ring + 1) - s0, 1.0));
         const f32 a = (turn - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
-        const f32 in = r0 + pitch * static_cast<f32>(ring) - 1.0f;
-        const f32 out = in + pitch + 2.0f;
+        const f32 in = r0 + pitch * static_cast<f32>(ring) - 2.0f;
+        const f32 out = in + (pitch + 4.0f) * part;
         p.stroke_line({center.x + in * std::cos(a), center.y + in * std::sin(a)},
-                      {center.x + out * std::cos(a), center.y + out * std::sin(a)}, {c.text, 1.5f});
+                      {center.x + out * std::cos(a), center.y + out * std::sin(a)}, {color, stroke});
+    };
+    // A line across the ring at the first sector of each track, and a shorter line at each other index.
+    for (const auto& band : linear().bands()) {
+        radial(static_cast<f64>(band.first), 1.0f, c.text, 2.5f);
+    }
+    for (const u64 block : index_marks()) {
+        radial(static_cast<f64>(block), 0.75f, c.accent, 2.5f);
     }
 
     if (selected() != npos && selected() < cells().size()) {

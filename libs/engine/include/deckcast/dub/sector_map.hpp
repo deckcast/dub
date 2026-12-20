@@ -186,7 +186,13 @@ struct MapBand {
     std::string label;  ///< The name, for example "Track 2, Mode 1".
 };
 
-/// The map of the sectors of a disc in the order of their addresses.
+/// An index of a track of a CD (index 0 is the pregap, index 1 the start of the track).
+struct MapIndex {
+    u64 first{0};   ///< The first block of the index.
+    u32 track{0};   ///< The track number.
+    u32 number{0};  ///< The index number.
+};
+
 /// A file or a folder of the file system of a disc, and the blocks of one of its extents.
 struct MapFile {
     std::string path;    ///< The path from the root, for example "/VIDEO_TS/VTS_01_1.VOB".
@@ -195,6 +201,7 @@ struct MapFile {
     bool folder{false};  ///< True for a folder.
 };
 
+/// The map of the sectors of a disc in the order of their addresses.
 class LinearMap final : public SectorMap {
 public:
     /// Makes an empty map whose block 0 has an address (an LBA) and blocks of a size in bytes.
@@ -220,6 +227,12 @@ public:
     void append(std::span<const SectorClass> classes);
     /// Adds a band. Bands must be added in order.
     void add_band(MapBand band) { bands_.push_back(std::move(band)); }
+    /// Adds a track index. Indexes must be added in order.
+    void add_index(MapIndex index) { indexes_.push_back(index); }
+    /// Gives the track indexes, in order.
+    [[nodiscard]] const std::vector<MapIndex>& indexes() const noexcept { return indexes_; }
+    /// Gives the index that holds a block (the last index at or before it), or nullptr.
+    [[nodiscard]] const MapIndex* index_at(u64 block) const noexcept;
     /// Gives the class of the highest rank in a range of blocks (see sector_class_rank()), or gap for an empty range.
     [[nodiscard]] SectorClass worst(u64 first, u64 count) const noexcept;
 
@@ -266,6 +279,7 @@ private:
     std::string file_system_;
     std::vector<SectorClass> blocks_;
     std::vector<MapBand> bands_;
+    std::vector<MapIndex> indexes_;
 };
 
 /// Makes the read map of a flux image from the map of its read: one spot for each sector with its read state, and

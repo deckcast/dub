@@ -16,7 +16,7 @@ When the window has more than one map, select the map in the list at the top. Mo
 
 ## Read quality of a flux image or a Greaseweazle read
 
-The window shows the two sides of the disk as rings. Cylinder 0 is the outer ring. Each sector is at the angle where its ID is on the track, from the index hole at the top, clockwise. An empty ring is a track without sectors (not formatted).
+The window shows the two sides of the disk as rings. Cylinder 0 is the outer ring. Each sector is at the angle where its ID is on the track, from the index hole at the top (the black mark), clockwise. An empty ring is a track without sectors (not formatted).
 
 | Color | Meaning |
 | --- | --- |
@@ -37,7 +37,7 @@ The map shows the sectors of a FAT12 or FAT16 image on the rings of the disk, in
 
 **Disc surface** shows the disc as a drive reads it: the sectors go on a spiral from the inner edge of the data area to the outer edge, clockwise from the top. Each sector takes the same area of the disc, so an outer ring holds more sectors than an inner ring. The part of the disc after the last sector stays empty. The line under the disc gives the smallest standard disc that holds the image (for example "CD, 80 min" or "DVD, single layer") and the part of it that the image uses. **Sector grid** shows the same sectors in rows.
 
-Each cell holds a group of sectors and has the color of its worst sector. A large image has more sectors in each cell. Move the pointer on a cell to see its first and last sector (LBA) and its track. Short black lines show the starts of the tracks. **Cancel** stops the scan.
+Each cell holds a group of sectors and has the color of its worst sector. A large image has more sectors in each cell. Move the pointer on a cell to see its first and last sector (LBA) and its track. Black lines show the starts of the tracks (index 0 when the track has a pregap, else index 1). Shorter lines in the accent color show the other indexes: index 1 after a pregap, and index 2 and up. The text under the map gives the track and the index of the first sector of a cell. **Cancel** stops the scan.
 
 Select the colors in **Color by**:
 

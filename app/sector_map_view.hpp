@@ -202,6 +202,9 @@ public:
     [[nodiscard]] const std::vector<SectorClass>& cells() const noexcept { return cells_; }
     /// Gives the linear map.
     [[nodiscard]] const LinearMap& linear() const noexcept { return *linear_; }
+    /// Gives the first block of each track index that does not start a band (index 1 after a pregap, index 2 and
+    /// up), after the last build_cells().
+    [[nodiscard]] const std::vector<u64>& index_marks() const noexcept { return index_marks_; }
 
     /// Gives the count of cells.
     [[nodiscard]] usize item_count() const noexcept override { return cells_.size(); }
@@ -254,6 +257,7 @@ private:
     std::vector<u32> cell_bands_;  ///< The band of the first sector of each cell, or kNoBand.
     std::vector<u8> cell_shade_;   ///< On the file layer: the shade (0 or 1) of the file of each cell.
     std::vector<usize> band_cells_;
+    std::vector<u64> index_marks_;
 };
 
 /// The grid view of a LinearMap: the cells in rows, in the order of their addresses. The first cell of each track
@@ -274,7 +278,8 @@ public:
     [[nodiscard]] usize item_at(ui::Point p) const noexcept override;
     /// Tells to point at a cell, and what the marks are.
     [[nodiscard]] std::string hint() const override {
-        return "Point at a cell to see its sectors. The marks show where each track starts.";
+        return "Point at a cell to see its sectors. Black marks show where each track starts, short colored marks "
+               "the other track indexes.";
     }
 
 protected:
@@ -326,7 +331,7 @@ public:
     /// Tells the direction of the spiral, and what the marks are.
     [[nodiscard]] std::string hint() const override {
         return "The sectors go from the center to the edge, clockwise from the top. Point at the disc to see its "
-               "sectors. The marks show where each track starts.";
+               "sectors. Black marks show where each track starts, short colored marks the other track indexes.";
     }
 
 protected:

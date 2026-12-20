@@ -52,6 +52,7 @@ private:
 
     std::vector<std::shared_ptr<const SectorMap>> maps_;
     std::vector<SectorMapView*> views_;
+    ui::Dropdown* view_list_{nullptr};  ///< The list of the views, or nullptr for one view.
     ui::Stack* layer_row_{nullptr};
     ui::Dropdown* layer_list_{nullptr};
     ui::Label* summary_{nullptr};

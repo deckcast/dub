@@ -217,7 +217,7 @@ TEST(SectorMap, MapsADiscImage) {
     write_file(dir.path() / "disc.bin", bin);
     write_text(dir.path() / "disc.cue",
                "FILE \"disc.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n"
-               "  TRACK 02 AUDIO\r\n    INDEX 00 00:00:40\r\n    INDEX 01 00:00:60\r\n");
+               "  TRACK 02 AUDIO\r\n    INDEX 00 00:00:40\r\n    INDEX 01 00:00:60\r\n    INDEX 02 00:01:05\r\n");
     auto image = fs::open_disc_image(dir.path() / "disc.cue");
     ASSERT_TRUE(image.ok()) << image.error().message;
     f64 last = 0;
@@ -237,6 +237,16 @@ TEST(SectorMap, MapsADiscImage) {
     EXPECT_EQ(m.bands()[1].label, "Track 2, Audio");
     EXPECT_EQ(m.bands()[1].first, 40U);
     EXPECT_EQ(m.bands()[1].count, 50U);
+    // The indexes: 1 of track 1, then 0, 1 and 2 of track 2 (1:05 is sector 80).
+    ASSERT_EQ(m.indexes().size(), 4U);
+    EXPECT_EQ(m.indexes()[1].first, 40U);
+    EXPECT_EQ(m.indexes()[1].number, 0U);
+    EXPECT_EQ(m.indexes()[2].first, 60U);
+    EXPECT_EQ(m.indexes()[3].first, 80U);
+    EXPECT_EQ(m.indexes()[3].track, 2U);
+    EXPECT_EQ(m.indexes()[3].number, 2U);
+    EXPECT_EQ(m.index_at(85)->number, 2U);
+    EXPECT_EQ(m.index_at(59)->number, 0U);
     EXPECT_DOUBLE_EQ(last, 1.0);
     EXPECT_NE(m.summary().find("EDC checked"), std::string::npos);
 

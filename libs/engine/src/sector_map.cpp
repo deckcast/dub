@@ -303,6 +303,13 @@ SectorClass LinearMap::worst(u64 first, u64 count) const noexcept {
     return best;
 }
 
+/// Finds the last index that starts at or before the block.
+const MapIndex* LinearMap::index_at(u64 block) const noexcept {
+    auto it =
+        std::upper_bound(indexes_.begin(), indexes_.end(), block, [](u64 b, const MapIndex& x) { return b < x.first; });
+    return it == indexes_.begin() ? nullptr : &*(it - 1);
+}
+
 /// Keeps the layer, counts its classes, and sorts the extents by their first block.
 void LinearMap::set_files(std::vector<SectorClass> usage, std::vector<MapFile> files, std::string file_system) {
     usage_ = std::move(usage);
@@ -693,6 +700,15 @@ Result<LinearMap> map_disc_image(fs::DiscImage& image, const MapProgress& progre
             at = track.pregap;
         }
         const u64 band_first = static_cast<u64>(at - first);
+        // The indexes of the track: 0 (the pregap) when there is one, 1, then 2 and up.
+        const auto track_number = static_cast<u32>(std::max(track.number, 0));
+        if (track.pregap < track.start) {
+            map.add_index({static_cast<u64>(track.pregap - first), track_number, 0});
+        }
+        map.add_index({static_cast<u64>(track.start - first), track_number, 1});
+        for (usize i = 0; i < track.indexes.size(); ++i) {
+            map.add_index({static_cast<u64>(track.indexes[i] - first), track_number, static_cast<u32>(i + 2)});
+        }
         while (at < track.end) {
             if (cancel != nullptr && cancel->load()) {
                 return fail(ErrorCode::conflict, "The sector map was stopped");

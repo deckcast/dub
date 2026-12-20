@@ -57,9 +57,9 @@ SectorMapPanel::SectorMapPanel(std::vector<std::shared_ptr<const SectorMap>> map
         for (const auto& e : entries) {
             names.push_back(e.name);
         }
-        auto& list = emplace<ui::Dropdown>(std::move(names), 0);
-        list.set_accessible_name("Map");
-        list.on_change([this](usize index) { show_view(index); });
+        view_list_ = &emplace<ui::Dropdown>(std::move(names), 0);
+        view_list_->set_accessible_name("Map");
+        view_list_->on_change([this](usize index) { show_view(index); });
     }
     layer_row_ = &emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     layer_row_->emplace<ui::Label>("Color by", ui::TextRole::caption);
@@ -86,6 +86,9 @@ void SectorMapPanel::show_view(usize index) {
         return;
     }
     shown_ = index;
+    if (view_list_ != nullptr && view_list_->selected() != index) {
+        view_list_->set_selected(index);
+    }
     for (usize i = 0; i < views_.size(); ++i) {
         views_[i]->set_visible(i == index);
     }
