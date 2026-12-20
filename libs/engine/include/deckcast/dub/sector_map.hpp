@@ -57,10 +57,14 @@ enum class SectorClass : u8 {
     empty,        ///< A data sector whose user data is all zeros.
     unreadable,   ///< A raw data sector without the sync pattern: a sector that the drive could not read.
     edc_error,    ///< A raw data sector whose EDC does not match its data.
+    // The file system of a disc image (the file layer of a LinearMap).
+    system_area,     ///< The 16 sectors of the system area before the ISO 9660 volume descriptors.
+    volume_records,  ///< The volume descriptors, the path tables and the other records before the first folder.
+    unused,          ///< A data sector that no file or folder of the file system holds.
 };
 
 /// The count of sector classes.
-inline constexpr usize kSectorClassCount = static_cast<usize>(SectorClass::edc_error) + 1;
+inline constexpr usize kSectorClassCount = static_cast<usize>(SectorClass::unused) + 1;
 
 /// The count of sectors of each class, by the value of the class.
 using SectorClassCounts = std::array<u64, kSectorClassCount>;
@@ -183,6 +187,14 @@ struct MapBand {
 };
 
 /// The map of the sectors of a disc in the order of their addresses.
+/// A file or a folder of the file system of a disc, and the blocks of one of its extents.
+struct MapFile {
+    std::string path;    ///< The path from the root, for example "/VIDEO_TS/VTS_01_1.VOB".
+    u64 first{0};        ///< The first block of the extent (from block 0 of the map).
+    u64 count{0};        ///< The blocks of the extent.
+    bool folder{false};  ///< True for a folder.
+};
+
 class LinearMap final : public SectorMap {
 public:
     /// Makes an empty map whose block 0 has an address (an LBA) and blocks of a size in bytes.
@@ -211,9 +223,47 @@ public:
     /// Gives the class of the highest rank in a range of blocks (see sector_class_rank()), or gap for an empty range.
     [[nodiscard]] SectorClass worst(u64 first, u64 count) const noexcept;
 
+    /// Tells that the blocks are on the spiral of an optical disc, from the center to the edge, and gives the disc:
+    /// its name (for example "CD, 80 min") and its sectors from block 0 to the outer edge.
+    void set_disc(std::string media, u64 capacity) {
+        disc_media_ = std::move(media);
+        disc_capacity_ = capacity;
+    }
+    /// Gives the name of the disc, or an empty text when the map is not of an optical disc.
+    [[nodiscard]] const std::string& disc_media() const noexcept { return disc_media_; }
+    /// Gives the sectors of the disc from block 0 to the outer edge (at least size()), or 0 when the map is not of an
+    /// optical disc.
+    [[nodiscard]] u64 disc_capacity() const noexcept { return disc_capacity_; }
+
+    /// Sets the file layer: the use of each block by the file system (as many classes as blocks), the extents of the
+    /// files and folders, and the name of the file system, for example "ISO 9660 (Joliet)". It counts the classes and
+    /// sorts the extents.
+    void set_files(std::vector<SectorClass> usage, std::vector<MapFile> files, std::string file_system);
+    /// Tells if the map has a file layer.
+    [[nodiscard]] bool has_files() const noexcept { return !usage_.empty(); }
+    /// Gives the use of each block by the file system, or an empty list.
+    [[nodiscard]] const std::vector<SectorClass>& usage() const noexcept { return usage_; }
+    /// Gives the counts of the classes of the file layer.
+    [[nodiscard]] const SectorClassCounts& usage_counts() const noexcept { return usage_counts_; }
+    /// Gives the extents of the files and folders, in the order of their first block.
+    [[nodiscard]] const std::vector<MapFile>& files() const noexcept { return files_; }
+    /// Gives the name of the file system of the file layer, or an empty text.
+    [[nodiscard]] const std::string& file_system() const noexcept { return file_system_; }
+    /// Gives the file or folder whose extent holds a block, or nullptr.
+    [[nodiscard]] const MapFile* file_at(u64 block) const noexcept;
+    /// Gives the class of the highest rank of the file layer in a range of blocks, or gap for an empty range.
+    [[nodiscard]] SectorClass worst_use(u64 first, u64 count) const noexcept;
+
 private:
     s64 first_address_;
     u32 block_bytes_;
+    u64 disc_capacity_{0};
+    std::string disc_media_;
+    std::vector<SectorClass> usage_;
+    SectorClassCounts usage_counts_{};
+    std::vector<MapFile> files_;
+    u64 longest_file_{0};  ///< The most blocks of one extent: file_at() looks back this far.
+    std::string file_system_;
     std::vector<SectorClass> blocks_;
     std::vector<MapBand> bands_;
 };
@@ -233,11 +283,29 @@ private:
 [[nodiscard]] SectorClass classify_raw_sector(std::span<const u8, fs::kRawSectorBytes> sector, fs::TrackMode mode,
                                               bool stored_raw) noexcept;
 
+/// An optical disc of a standard size.
+struct DiscSize {
+    const char* media;  ///< The name, for example "CD, 80 min" or "DVD, single layer".
+    u64 capacity;       ///< The sectors of the data area.
+};
+
+/// Gives the smallest standard disc that holds a count of sectors: a CD when cd is true or the sectors fit on an
+/// 80-minute CD, else a DVD or a BD. When no standard disc holds them, it gives the count itself.
+[[nodiscard]] DiscSize disc_size_for(u64 sectors, bool cd) noexcept;
+
 /// The progress of map_disc_image(): the part done, from 0 to 1.
 using MapProgress = std::function<void(f64 done)>;
 
-/// Reads each sector of a disc image and makes its linear map, with a band for each track. A read that fails marks
-/// its sectors unreadable. A cancel stops it with conflict. Run it on a worker thread.
+/// Adds the file layer to the map of a disc image: for the first data track of each session, it opens UDF (at sector
+/// 0) or ISO 9660, and marks the system area, the volume records, the folders, the files and the data sectors that no
+/// file holds. A session without a file system that Dub reads stays without files. It fails with not_found when no
+/// session has one, and with conflict on a cancel.
+[[nodiscard]] Result<void> map_disc_files(fs::DiscImage& image, LinearMap& map,
+                                          const std::atomic<bool>* cancel = nullptr);
+
+/// Reads each sector of a disc image and makes its linear map, with a band for each track, then adds the file layer
+/// when the image has a file system (map_disc_files()). A read that fails marks its sectors unreadable. A cancel stops
+/// it with conflict. Run it on a worker thread.
 [[nodiscard]] Result<LinearMap> map_disc_image(fs::DiscImage& image, const MapProgress& progress = {},
                                                const std::atomic<bool>* cancel = nullptr);
 

@@ -9,12 +9,12 @@ A sector map shows the sectors of a floppy image, a flux image or a disc image a
 | Image | Page | Maps |
 | --- | --- | --- |
 | Floppy image (IMA, IMG, MSA, D88 and the other sector images) | **Create** › **Floppy**, then **Sector map...** | **Disk use** |
-| Flux image (SCP, KryoFlux) | **Create** › **Floppy**, then **Sector map...** | **Read quality** and **Disk use** |
-| CD, DVD or BD image (CUE, ISO, CCD, MDS, NRG, CDI, DMG and the other containers) | **Convert** › **Disc image**, then **Sector map...** | One grid of the full disc |
+| Flux image (SCP, KryoFlux), or a disk that **Read disk** read with a Greaseweazle | **Create** › **Floppy**, then **Sector map...** | **Read quality** and **Disk use** |
+| CD, DVD or BD image (CUE, ISO, CCD, MDS, NRG, CDI, DMG and the other containers) | **Convert** › **Disc image**, then **Sector map...** | **Disc surface** and **Sector grid** |
 
 When the window has more than one map, select the map in the list at the top. Move the pointer on the map, or use the arrow keys, to see the facts of a track or a group of sectors below the map. **Home** and **End** go to the first and the last item.
 
-## Read quality of a flux image
+## Read quality of a flux image or a Greaseweazle read
 
 The window shows the two sides of the disk as rings. Cylinder 0 is the outer ring. Each sector is at the angle where its ID is on the track, from the index hole at the top, clockwise. An empty ring is a track without sectors (not formatted).
 
@@ -25,16 +25,30 @@ The window shows the two sides of the disk as rings. Cylinder 0 is the outer rin
 | Orange | Bad ID CRC: Dub found an ID mark with a bad CRC |
 | Pink | Missing: the track has no ID for this sector number. Dub shows the sector at its estimated angle |
 
-Errors are on top of the good sectors and are wider, so you can see them on a full disk. Below the map, the histogram shows the time between the flux changes of the selected track. A good MFM track has three sharp peaks, at 2, 3 and 4 bit cells (dashed lines). Wide or shifted peaks show a weak or a damaged disk, or a drive with a speed error.
+Errors are on top of the good sectors and are wider, so you can see them on a full disk. Below the map, the histogram shows the time between the flux changes of the selected track. A good MFM track has three sharp peaks, at 2, 3 and 4 bit cells (dashed lines). Wide or shifted peaks show a weak or a damaged disk, or a drive with a speed error. For a Greaseweazle read, the map shows the last read of each track. A sector that an earlier try read well is green.
 
 ## Disk use of a floppy image
 
-The map shows each sector of a FAT12 or FAT16 image in a grid, in the sequence of the logical sector numbers: the boot sector, the FAT, the root folder, the folders, the files, the free space, and lost clusters (in use in the FAT, but no file uses them).
+The map shows the sectors of a FAT12 or FAT16 image on the rings of the disk, in the sequence of the sector numbers: the boot sector, the FAT, the root folder, the folders, the files, the free space, and lost clusters (in use in the FAT, but no file uses them).
 
 ## Disc image
 
-![Sector map of a mixed-mode disc image](images/sector-map-disc-light.png)
+![Disc surface of a mixed-mode CD image with bad sectors](images/sector-map-disc-light.png)
 
-The grid has a cell for each group of sectors. A large image has more sectors in each cell. Move the pointer on a cell to see its first and last sector (LBA) and the track. Each cell has the color of its worst sector. Marks between the cells show the starts of the tracks. The types are audio, Mode 1 data, Mode 2 Form 1 and Form 2 data, pregap, empty (all zeros), unreadable (no sync pattern) and EDC error. Dub checks the EDC only when the image has raw 2352-byte sectors. A DVD or BD image (ISO) has 2048-byte sectors without EDC, so the map shows data and empty sectors only. **Cancel** stops the scan.
+**Disc surface** shows the disc as a drive reads it: the sectors go on a spiral from the inner edge of the data area to the outer edge, clockwise from the top. Each sector takes the same area of the disc, so an outer ring holds more sectors than an inner ring. The part of the disc after the last sector stays empty. The line under the disc gives the smallest standard disc that holds the image (for example "CD, 80 min" or "DVD, single layer") and the part of it that the image uses. **Sector grid** shows the same sectors in rows.
+
+Each cell holds a group of sectors and has the color of its worst sector. A large image has more sectors in each cell. Move the pointer on a cell to see its first and last sector (LBA) and its track. Short black lines show the starts of the tracks. **Cancel** stops the scan.
+
+Select the colors in **Color by**:
+
+| Color by | What the colors show |
+| --- | --- |
+| **Sector state** | Audio, Mode 1 data, Mode 2 Form 1 and Form 2 data, pregap, empty (all zeros), unreadable (no sync pattern) and EDC error. Errors are wider. Dub checks the EDC only when the image has raw 2352-byte sectors. A DVD or BD image (ISO) has 2048-byte sectors without EDC, so the map shows data and empty sectors only. |
+| **Tracks** | One color for each track. The legend names the tracks. |
+| **Files** | The file system of the data tracks (ISO 9660, Joliet, Rock Ridge or UDF): the system area, the volume records, the folders, the files and the data sectors that no file holds. Two files side by side have two shades. The pointer gives the name of the file. Only an image with a file system that Dub reads has this item. |
+
+![Files of a UDF image with DVD-Video files](images/sector-map-files-light.png)
+
+![Tracks of a mixed-mode CD image](images/sector-map-tracks-light.png)
 
 For the rules that Dub uses, see [sector-maps-details.md](sector-maps-details.md).

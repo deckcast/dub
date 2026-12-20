@@ -20,6 +20,8 @@
 //   --explore-image F   Open a disc image on the page Explore › Files.
 //   --sector-map FILE   With --screenshot: open a floppy image on Create › Floppy, or a disc image on Convert › Disc
 //                       image, and draw its "Sector map" window with the middle track side or cell selected.
+//   --sector-view N     With --sector-map: show view N of the list (for a disc: 0 the disc, 1 the grid).
+//   --sector-layer N    With --sector-map: color by layer N (0 sector state, 1 tracks, 2 files).
 //   --partitions        With --screenshot: draw the page Explore › Partitions with the demo USB stick and a pending
 //                       resize.
 //   --convert-audio P   Add an audio file or the audio files of a folder on the page Convert › Audio files.
@@ -37,6 +39,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -84,6 +87,8 @@ struct Args {
     std::string convert_image;
     std::string explore_image;
     std::string sector_map;  ///< --sector-map: the image whose sector map the screenshot shows.
+    int sector_view{0};      ///< --sector-view: the view of the sector map list.
+    int sector_layer{0};     ///< --sector-layer: the layer of the "Color by" list.
     bool partitions{false};  ///< --partitions: the screenshot shows Explore › Partitions.
     std::string convert_audio;
     std::string photo_cd_image;
@@ -140,6 +145,10 @@ Args parse_args(int argc, char** argv) {
             a.explore_image = argv[++i];
         } else if (std::strcmp(argv[i], "--sector-map") == 0 && i + 1 < argc) {
             a.sector_map = argv[++i];
+        } else if (std::strcmp(argv[i], "--sector-view") == 0 && i + 1 < argc) {
+            a.sector_view = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--sector-layer") == 0 && i + 1 < argc) {
+            a.sector_layer = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
             a.convert_audio = argv[++i];
         } else if (std::strcmp(argv[i], "--checksums") == 0 || std::strcmp(argv[i], "--convert") == 0 ||
@@ -327,7 +336,9 @@ int screenshot(const Args& a) {
             panel = page.sector_map_panel();
         }
         if (panel != nullptr) {
-            panel->select(panel->view(0).item_count() / 2);
+            panel->show_view(static_cast<dc::usize>(std::max(a.sector_view, 0)));
+            panel->show_layer(static_cast<dc::usize>(std::max(a.sector_layer, 0)));
+            panel->select(panel->view(panel->shown()).item_count() / 2);
         }
     } else if (!a.convert_image.empty()) {
         window.show_page(app::Page::convert_disc_image);

@@ -20,22 +20,26 @@ namespace dc::dub::app {
 class SectorMapView;
 class FluxHistogramView;
 
-/// The body of the "Sector map" dialog. It owns the maps and makes one view for each map; the list shows one view
-/// at a time.
+/// The body of the "Sector map" dialog. It owns the maps and makes the views of each map (two for an optical disc:
+/// the disc and the grid); the list shows one view at a time.
 class SectorMapPanel final : public ui::Stack {
 public:
     /// Builds the list, the summary, a view for each map, the detail line and the histogram. maps must not be empty.
     explicit SectorMapPanel(std::vector<std::shared_ptr<const SectorMap>> maps);
 
-    /// Shows the map at an index of the list.
-    void show_map(usize index);
+    /// Shows the view at an index of the list.
+    void show_view(usize index);
+    /// Colors the views by a layer (an index into SectorMapView::layers()), as the "Color by" list does.
+    void show_layer(usize index);
+    /// Tells if the "Color by" row shows: only for a view with layers.
+    [[nodiscard]] bool layers_shown() const noexcept { return layer_row_->visible(); }
     /// Selects an item of the shown view, as a click does: the detail line and the histogram follow.
     void select(usize item);
-    /// Gives the index of the shown map.
+    /// Gives the index of the shown view.
     [[nodiscard]] usize shown() const noexcept { return shown_; }
-    /// Gives the count of maps.
-    [[nodiscard]] usize map_count() const noexcept { return maps_.size(); }
-    /// Gives the view of a map.
+    /// Gives the count of views. A map of an optical disc has two views: the disc and the grid.
+    [[nodiscard]] usize view_count() const noexcept { return views_.size(); }
+    /// Gives a view by its index in the list.
     [[nodiscard]] SectorMapView& view(usize index) const noexcept { return *views_[index]; }
     /// Gives the text of the detail line.
     [[nodiscard]] const std::string& detail() const { return detail_->text(); }
@@ -48,6 +52,8 @@ private:
 
     std::vector<std::shared_ptr<const SectorMap>> maps_;
     std::vector<SectorMapView*> views_;
+    ui::Stack* layer_row_{nullptr};
+    ui::Dropdown* layer_list_{nullptr};
     ui::Label* summary_{nullptr};
     ui::Label* detail_{nullptr};
     FluxHistogramView* histogram_{nullptr};

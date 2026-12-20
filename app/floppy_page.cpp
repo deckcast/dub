@@ -176,6 +176,8 @@ void FloppyPage::start_read() {
                 return;
             }
             image_.emplace(std::move(opened).value());
+            // A Greaseweazle read keeps where each sector is: "Sector map..." shows it.
+            image_->set_flux_map(std::move(done.report.flux));
             folder_ = "/";
             refresh();
             const std::string format(done.format_name);

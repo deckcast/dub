@@ -43,6 +43,9 @@ constexpr std::array<ClassColor, kSectorClassCount> kClassColors{{
     {0x8B949E, 0.35f},  // empty
     {0xDB61A2, 1.0f},   // unreadable
     {0xE5534B, 1.0f},   // edc_error
+    {0xD29922, 1.0f},   // system_area
+    {0xBC8CFF, 1.0f},   // volume_records
+    {0x8B949E, 0.30f},  // unused
 }};
 
 /// The size of a legend swatch, in pixels.
@@ -96,7 +99,7 @@ void SectorMapView::build_legend() {
     for (usize i = 0; i < kSectorClassCount; ++i) {
         const auto c = static_cast<SectorClass>(i);
         if (map_->count(c) != 0) {
-            legend_.push_back({c, std::string(to_string(c)) + ": " + grouped(map_->count(c))});
+            add_legend(class_color(c), std::string(to_string(c)) + ": " + grouped(map_->count(c)));
         }
     }
 }
@@ -151,7 +154,7 @@ void SectorMapView::paint_legend(ui::Painter& p, ui::Context& ctx) const {
         const ui::Point at{bounds().x + legend_places_[i].x, top + legend_places_[i].y};
         const ui::Rect swatch{at.x, at.y + (kLegendLine - kSwatch) / 2.0f - 2.0f, kSwatch, kSwatch};
         p.fill_rect(swatch, c.field, 2.0f);
-        p.fill_rect(swatch, class_color(legend_[i].kind), 2.0f);
+        p.fill_rect(swatch, legend_[i].color, 2.0f);
         p.stroke_rect(swatch, {c.line_strong, 1}, 2.0f);
         const auto& run = ctx.font().shape(legend_[i].text, caption_style(ctx.theme()));
         p.draw_text(run, {at.x + kSwatch + 6.0f, at.y + run.ascent}, c.text);
@@ -451,6 +454,206 @@ usize SurfaceMapView::step_item(usize item, int dx, int dy) const noexcept {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// CellMapView
+
+namespace {
+
+/// The band of a cell that no band holds.
+constexpr u32 kNoBand = ~u32{0};
+
+/// The colors of the tracks layer, used in turn. Red is left out: it tells an error on the other layers.
+constexpr std::array<u32, 8> kTrackColors{0x58A6FF, 0x3FB950, 0xD29922, 0xBC8CFF,
+                                          0xF0883E, 0x2EA0A0, 0xDB61A2, 0x6E7681};
+
+/// The most tracks that the legend of the tracks layer names.
+constexpr usize kLegendTracks = 24;
+
+}  // namespace
+
+/// Gives the names of the layers: the file layer only when the map has one.
+std::vector<std::string> CellMapView::layers() const {
+    std::vector<std::string> out{"Sector state", "Tracks"};
+    if (linear_->has_files()) {
+        out.emplace_back("Files (" + linear_->file_system() + ")");
+    }
+    return out;
+}
+
+/// Keeps the layer, then makes the cells and the legend again at the next layout.
+void CellMapView::set_layer(usize index) {
+    const usize count = linear_->has_files() ? 3 : 2;
+    const auto next = static_cast<Layer>(std::min(index, count - 1));
+    if (next == layer_) {
+        return;
+    }
+    layer_ = next;
+    const u64 per_cell = per_cell_;
+    per_cell_ = 0;
+    if (per_cell != 0) {
+        build_cells(per_cell);
+    }
+    reset_layout();
+}
+
+/// Gives a palette color in turn.
+ui::Color CellMapView::track_color(usize band) noexcept {
+    return ui::Color::hex(kTrackColors[band % kTrackColors.size()]);
+}
+
+/// Gives the color of the band on the tracks layer, else the color of the class of the cell.
+ui::Color CellMapView::cell_color(usize cell) const noexcept {
+    if (layer_ == Layer::tracks) {
+        const u32 band = cell < cell_bands_.size() ? cell_bands_[cell] : kNoBand;
+        return band == kNoBand ? class_color(SectorClass::gap) : track_color(band);
+    }
+    const ui::Color color = class_color(cells_[cell]);
+    return cell < cell_shade_.size() && cell_shade_[cell] != 0 ? color.with_alpha(0.6f) : color;
+}
+
+/// Gives the band on the tracks layer, else the class.
+u32 CellMapView::cell_key(usize cell) const noexcept {
+    if (layer_ == Layer::tracks) {
+        return cell < cell_bands_.size() ? cell_bands_[cell] : kNoBand;
+    }
+    const u32 shade = cell < cell_shade_.size() ? cell_shade_[cell] : 0;
+    return static_cast<u32>(cells_[cell]) * 2 + shade;
+}
+
+/// Tells if the class of the cell is an error on the sector state layer.
+bool CellMapView::cell_error(usize cell) const noexcept {
+    return layer_ == Layer::state && sector_class_rank(cells_[cell]) >= kErrorRank;
+}
+
+/// Gives the classes of the shown layer with their counts, or one entry for each track.
+void CellMapView::build_legend() {
+    if (layer_ == Layer::tracks) {
+        const auto& bands = linear_->bands();
+        for (usize i = 0; i < bands.size() && i < kLegendTracks; ++i) {
+            add_legend(track_color(i), bands[i].label);
+        }
+        if (bands.size() > kLegendTracks) {
+            add_legend(class_color(SectorClass::gap),
+                       std::to_string(bands.size() - kLegendTracks) + " more tracks (point at them)");
+        }
+        return;
+    }
+    if (layer_ == Layer::files) {
+        const auto& counts = linear_->usage_counts();
+        for (usize i = 0; i < kSectorClassCount; ++i) {
+            if (counts[i] != 0) {
+                const auto c = static_cast<SectorClass>(i);
+                add_legend(class_color(c), std::string(to_string(c)) + ": " + grouped(counts[i]));
+            }
+        }
+        return;
+    }
+    SectorMapView::build_legend();
+}
+
+/// Computes the class of each cell and the cell of each band, once for each count of sectors in a cell.
+void CellMapView::build_cells(u64 per_cell) {
+    per_cell = std::max<u64>(per_cell, 1);
+    if (per_cell == per_cell_) {
+        return;
+    }
+    per_cell_ = per_cell;
+    const u64 count = (linear_->size() + per_cell - 1) / per_cell;
+    cells_.resize(count);
+    const bool files = layer_ == Layer::files && linear_->has_files();
+    for (u64 i = 0; i < count; ++i) {
+        cells_[i] = files ? linear_->worst_use(i * per_cell, per_cell) : linear_->worst(i * per_cell, per_cell);
+    }
+    // The band of the first sector of each cell, in one pass over the bands in order.
+    cell_bands_.assign(count, kNoBand);
+    const auto& bands = linear_->bands();
+    usize b = 0;
+    for (u64 i = 0; i < count && !bands.empty(); ++i) {
+        const u64 first = i * per_cell;
+        while (b < bands.size() && bands[b].first + bands[b].count <= first) {
+            ++b;
+        }
+        if (b == bands.size()) {
+            break;
+        }
+        if (bands[b].first <= first) {
+            cell_bands_[i] = static_cast<u32>(b);
+        }
+    }
+    // On the file layer, a shade that changes at each new file along the cells, so that two files side by side differ.
+    cell_shade_.assign(files ? count : 0, 0);
+    const MapFile* last_file = nullptr;
+    u8 shade = 1;
+    for (u64 i = 0; i < cell_shade_.size(); ++i) {
+        if (cells_[i] == SectorClass::file) {
+            const MapFile* f = linear_->file_at(i * per_cell);
+            if (f != last_file) {
+                shade ^= 1;
+                last_file = f;
+            }
+            cell_shade_[i] = shade;
+        }
+    }
+    band_cells_.clear();
+    for (const auto& band : bands) {
+        band_cells_.push_back(band.first / per_cell);
+    }
+    if (selected() >= cells_.size()) {
+        select(npos);
+    }
+}
+
+/// Describes the cell under the point.
+std::string CellMapView::describe_point(ui::Point p) const {
+    return describe_item(item_at(p));
+}
+
+/// Gives the addresses of the cell, the track of its first sector and its class.
+std::string CellMapView::describe_item(usize item) const {
+    if (item == npos || item >= cells_.size()) {
+        return {};
+    }
+    const u64 first = item * per_cell_;
+    const u64 last = std::min<u64>(first + per_cell_, linear_->size()) - 1;
+    const s64 base = linear_->first_address();
+    std::string text = "LBA " + std::to_string(base + static_cast<s64>(first));
+    if (last != first) {
+        text += " to " + std::to_string(base + static_cast<s64>(last));
+    }
+    if (const MapBand* band = linear_->band_at(first); band != nullptr) {
+        text += " (" + band->label + ")";
+    }
+    text += ": ";
+    text += to_string(cells_[item]);
+    if (last != first) {
+        // Name the other classes in the cell, so that one bad sector in a large cell is easy to find.
+        const bool files = layer_ == Layer::files && linear_->has_files();
+        const auto& classes = files ? linear_->usage() : linear_->blocks();
+        std::array<u32, kSectorClassCount> counts{};
+        for (u64 b = first; b <= last; ++b) {
+            ++counts[static_cast<usize>(classes[b])];
+        }
+        std::string rest;
+        for (usize i = 0; i < counts.size(); ++i) {
+            if (counts[i] != 0) {
+                rest += (rest.empty() ? "" : ", ") + std::to_string(counts[i]) + " " +
+                        to_string(static_cast<SectorClass>(i));
+            }
+        }
+        text += " (" + rest + ")";
+    }
+    if (layer_ == Layer::files) {
+        // Name the file or the folder of the first sector of the cell that one holds.
+        for (u64 b = first; b <= last; ++b) {
+            if (const MapFile* f = linear_->file_at(b); f != nullptr) {
+                text += ", " + std::string(f->folder ? "folder " : "file ") + f->path;
+                break;
+            }
+        }
+    }
+    return text;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // LinearMapView
 
 /// Gives the rectangle of a cell from its row and column.
@@ -473,91 +676,34 @@ usize LinearMapView::item_at(ui::Point p) const noexcept {
         return npos;
     }
     const usize cell = row * columns_ + col;
-    return cell < cells_.size() ? cell : npos;
+    return cell < cells().size() ? cell : npos;
 }
 
-/// Describes the cell under the point.
-std::string LinearMapView::describe_point(ui::Point p) const {
-    return describe_item(item_at(p));
-}
-
-/// Gives the addresses of the cell, the track of its first sector and its class.
-std::string LinearMapView::describe_item(usize item) const {
-    if (item == npos || item >= cells_.size()) {
-        return {};
-    }
-    const u64 first = item * per_cell_;
-    const u64 last = std::min<u64>(first + per_cell_, linear_->size()) - 1;
-    const s64 base = linear_->first_address();
-    std::string text = "LBA " + std::to_string(base + static_cast<s64>(first));
-    if (last != first) {
-        text += " to " + std::to_string(base + static_cast<s64>(last));
-    }
-    if (const MapBand* band = linear_->band_at(first); band != nullptr) {
-        text += " (" + band->label + ")";
-    }
-    text += ": ";
-    text += to_string(cells_[item]);
-    if (last != first) {
-        // Name the other classes in the cell, so that one bad sector in a large cell is easy to find.
-        std::array<u32, kSectorClassCount> counts{};
-        for (u64 b = first; b <= last; ++b) {
-            ++counts[static_cast<usize>(linear_->blocks()[b])];
-        }
-        std::string rest;
-        for (usize i = 0; i < counts.size(); ++i) {
-            if (counts[i] != 0) {
-                rest += (rest.empty() ? "" : ", ") + std::to_string(counts[i]) + " " +
-                        to_string(static_cast<SectorClass>(i));
-            }
-        }
-        text += " (" + rest + ")";
-    }
-    return text;
-}
-
-/// Gives the columns for the width, the sectors of a cell for max_rows, and the class of each cell. The classes
-/// are computed again only when the width changes.
+/// Gives the columns for the width and the sectors of a cell for max_rows.
 f32 LinearMapView::map_height(ui::Context& /*ctx*/, f32 width, f32 /*available_height*/) {
-    const auto cols = static_cast<u32>(std::max(std::floor(width / cell_pitch), 1.0f));
-    if (width != layout_width_ || cols != columns_) {
-        layout_width_ = width;
-        columns_ = cols;
-        const u64 blocks = linear_->size();
-        const u64 capacity = u64{cols} * max_rows;
-        per_cell_ = std::max<u64>((blocks + capacity - 1) / std::max<u64>(capacity, 1), 1);
-        const u64 count = (blocks + per_cell_ - 1) / per_cell_;
-        cells_.resize(count);
-        for (u64 i = 0; i < count; ++i) {
-            cells_[i] = linear_->worst(i * per_cell_, per_cell_);
-        }
-        band_cells_.clear();
-        for (const auto& band : linear_->bands()) {
-            band_cells_.push_back(band.first / per_cell_);
-        }
-        if (selected() >= cells_.size()) {
-            select(npos);
-        }
-    }
-    const u64 rows = (cells_.size() + columns_ - 1) / columns_;
+    columns_ = static_cast<u32>(std::max(std::floor(width / cell_pitch), 1.0f));
+    const u64 blocks = linear().size();
+    const u64 capacity = u64{columns_} * max_rows;
+    build_cells((blocks + capacity - 1) / capacity);
+    const u64 rows = (cells().size() + columns_ - 1) / columns_;
     return static_cast<f32>(std::max<u64>(rows, 1)) * cell_pitch;
 }
 
 /// Paints each cell in its color, a mark on the first cell of each track, and the selection.
 void LinearMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& /*area*/) const {
     const ui::Palette& c = ctx.theme().colors;
-    for (usize i = 0; i < cells_.size(); ++i) {
+    for (usize i = 0; i < cells().size(); ++i) {
         const ui::Rect r = cell_rect(i);
         p.fill_rect(r, c.control);
-        p.fill_rect(r, class_color(cells_[i]));
+        p.fill_rect(r, cell_color(i));
     }
-    for (const usize cell : band_cells_) {
-        if (cell < cells_.size()) {
+    for (const usize cell : band_cells()) {
+        if (cell < cells().size()) {
             const ui::Rect r = cell_rect(cell);
             p.fill_rect({r.x - 1.0f, r.y - 1.0f, 2.0f, cell_pitch + 1.0f}, c.text);
         }
     }
-    if (selected() != npos && selected() < cells_.size()) {
+    if (selected() != npos && selected() < cells().size()) {
         const ui::Rect r = cell_rect(selected());
         p.stroke_rect({r.x - 1.0f, r.y - 1.0f, r.width + 2.0f, r.height + 2.0f}, {focused() ? c.focus : c.accent, 2});
     }
@@ -565,11 +711,227 @@ void LinearMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& 
 
 /// Moves one cell left or right, or one row up or down, within the cells.
 usize LinearMapView::step_item(usize item, int dx, int dy) const noexcept {
-    if (cells_.empty()) {
+    if (cells().empty()) {
         return npos;
     }
     s64 next = static_cast<s64>(item) + dx + static_cast<s64>(dy) * columns_;
-    next = std::clamp<s64>(next, 0, static_cast<s64>(cells_.size()) - 1);
+    next = std::clamp<s64>(next, 0, static_cast<s64>(cells().size()) - 1);
+    return static_cast<usize>(next);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// DiscMapView
+
+namespace {
+
+/// The height of the line of the disc name under the disc, in pixels.
+constexpr f32 kDiscLabel = 24.0f;
+
+/// Gives the turn (0 to 1, from the top, clockwise) of a point around a center.
+f32 turn_of(ui::Point p, ui::Point center) noexcept {
+    // The screen y goes down, so atan2 turns clockwise; a quarter turn puts 0 at the top.
+    const f32 a = std::atan2(p.y - center.y, p.x - center.x) / (2.0f * std::numbers::pi_v<f32>)+0.25f;
+    return a - std::floor(a);
+}
+
+}  // namespace
+
+/// Puts the disc at the middle of the width, at the top of the map.
+std::pair<ui::Point, f32> DiscMapView::disc() const noexcept {
+    const ui::Rect r = map_rect();
+    const f32 radius = diameter_ / 2.0f;
+    return {{r.x + r.width / 2.0f, r.y + radius}, radius};
+}
+
+/// Gives the sector position of the inner edge of a ring.
+f64 DiscMapView::ring_start(u32 ring) const noexcept {
+    return ring_starts_.empty() ? 0.0 : ring_starts_[std::min<usize>(ring, ring_starts_.size() - 1)];
+}
+
+/// Finds the last ring whose inner edge is at or before the position.
+u32 DiscMapView::ring_of(f64 position) const noexcept {
+    if (rings_ == 0) {
+        return 0;
+    }
+    const auto it = std::upper_bound(ring_starts_.begin(), ring_starts_.end() - 1, position);
+    const auto ring = static_cast<u32>(std::max<std::ptrdiff_t>(it - ring_starts_.begin() - 1, 0));
+    return std::min(ring, rings_ - 1);
+}
+
+/// Gives the point of the middle of the cell, on the middle line of its ring.
+ui::Point DiscMapView::cell_point(usize cell) const noexcept {
+    const auto [center, radius] = disc();
+    if (rings_ == 0 || cell >= cells().size()) {
+        return center;
+    }
+    const f64 first = static_cast<f64>(cell * sectors_per_cell());
+    const f64 last = std::min<f64>(first + static_cast<f64>(sectors_per_cell()), static_cast<f64>(linear().size()));
+    const f64 pos = (first + last) / 2.0;
+    const u32 ring = ring_of(pos);
+    const f64 s0 = ring_start(ring);
+    const f64 s1 = ring_start(ring + 1);
+    const f32 turn = static_cast<f32>((pos - s0) / std::max(s1 - s0, 1.0));
+    const f32 r0 = radius * inner_part;
+    const f32 pitch = (radius * outer_part - r0) / static_cast<f32>(rings_);
+    const f32 mid = r0 + pitch * (static_cast<f32>(ring) + 0.5f);
+    const f32 a = (turn - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
+    return {center.x + mid * std::cos(a), center.y + mid * std::sin(a)};
+}
+
+/// Turns the point into a ring and a turn, then into the sector position and its cell.
+usize DiscMapView::item_at(ui::Point p) const noexcept {
+    if (rings_ == 0 || cells().empty()) {
+        return npos;
+    }
+    const auto [center, radius] = disc();
+    const f32 r0 = radius * inner_part;
+    const f32 r1 = radius * outer_part;
+    const f32 dx = p.x - center.x;
+    const f32 dy = p.y - center.y;
+    const f32 r = std::sqrt(dx * dx + dy * dy);
+    if (r < r0 || r >= r1) {
+        return npos;
+    }
+    const u32 ring = std::min(static_cast<u32>((r - r0) / ((r1 - r0) / static_cast<f32>(rings_))), rings_ - 1);
+    const f64 s0 = ring_start(ring);
+    const f64 pos = s0 + static_cast<f64>(turn_of(p, center)) * (ring_start(ring + 1) - s0);
+    if (pos < 0 || pos >= static_cast<f64>(linear().size())) {
+        return npos;
+    }
+    return std::min(static_cast<usize>(pos) / sectors_per_cell(), cells().size() - 1);
+}
+
+/// Fits the disc, makes the rings of equal width and gives each ring the sectors of its area of the disc.
+f32 DiscMapView::map_height(ui::Context& /*ctx*/, f32 width, f32 /*available_height*/) {
+    diameter_ = std::max(std::min(width, max_diameter), 120.0f);
+    const f32 radius = diameter_ / 2.0f;
+    const f64 r0 = radius * inner_part;
+    const f64 r1 = radius * outer_part;
+    rings_ = static_cast<u32>(std::max((r1 - r0) / ring_pitch, 1.0));
+    capacity_ = std::max<u64>({linear().disc_capacity(), linear().size(), 1});
+    ring_starts_.resize(rings_ + 1);
+    const f64 area = r1 * r1 - r0 * r0;
+    for (u32 k = 0; k <= rings_; ++k) {
+        const f64 a = r0 + (r1 - r0) * static_cast<f64>(k) / static_cast<f64>(rings_);
+        ring_starts_[k] = static_cast<f64>(capacity_) * (a * a - r0 * r0) / area;
+    }
+    const f64 outer = ring_starts_[rings_] - ring_starts_[rings_ - 1];
+    build_cells(static_cast<u64>(std::ceil(outer / outer_cells)));
+    return diameter_ + kDiscLabel;
+}
+
+/// Paints the disc: the body, the cells of each ring as runs of one class (errors in a second pass, wider), the marks
+/// of the tracks, the selection, the hole and the name of the disc.
+void DiscMapView::paint_map(ui::Painter& p, ui::Context& ctx, const ui::Rect& /*area*/) const {
+    const ui::Palette& c = ctx.theme().colors;
+    const auto [center, radius] = disc();
+    const f32 r0 = radius * inner_part;
+    const f32 pitch = (radius * outer_part - r0) / static_cast<f32>(std::max<u32>(rings_, 1));
+    const f32 width = pitch > 3.0f ? pitch - 0.5f : pitch;
+    const f64 size = static_cast<f64>(linear().size());
+    const f64 per_cell = static_cast<f64>(sectors_per_cell());
+    p.fill_circle(center, radius, c.control);
+    p.stroke_circle(center, radius, {c.line_strong, 1});
+
+    // Paints the part [from, to) of a ring, in sector positions, as one arc.
+    const auto arc = [&](u32 ring, f64 from, f64 to, ui::Color color, f32 stroke) {
+        const f64 s0 = ring_start(ring);
+        const f64 span = std::max(ring_start(ring + 1) - s0, 1.0);
+        const auto start = static_cast<f32>((from - s0) / span);
+        const auto sweep = static_cast<f32>((to - from) / span);
+        const f32 mid = r0 + pitch * (static_cast<f32>(ring) + 0.5f);
+        p.stroke_arc(center, mid, start * 360.0f - 90.0f, std::max(sweep * 360.0f, 0.4f), {color, stroke});
+    };
+
+    for (int pass = 0; pass < 2; ++pass) {
+        for (u32 ring = 0; ring < rings_; ++ring) {
+            const f64 s0 = ring_start(ring);
+            const f64 s1 = std::min(ring_start(ring + 1), size);
+            if (s0 >= s1) {
+                break;
+            }
+            // Join the cells of one class in a run, so that a ring takes a few arcs.
+            auto cell = static_cast<usize>(s0 / per_cell);
+            while (cell < cells().size() && static_cast<f64>(cell) * per_cell < s1) {
+                const u32 key = cell_key(cell);
+                usize end = cell + 1;
+                while (end < cells().size() && cell_key(end) == key && static_cast<f64>(end) * per_cell < s1) {
+                    ++end;
+                }
+                const bool error = cell_error(cell);
+                if (error == (pass == 1)) {
+                    const f64 from = std::max(static_cast<f64>(cell) * per_cell, s0);
+                    const f64 to = std::min(static_cast<f64>(end) * per_cell, s1);
+                    arc(ring, from, to, cell_color(cell), error ? pitch + 2.0f : width);
+                }
+                cell = end;
+            }
+        }
+    }
+
+    // A short radial line at the first sector of each track.
+    for (const auto& band : linear().bands()) {
+        const auto pos = static_cast<f64>(band.first);
+        if (pos >= size || rings_ == 0) {
+            continue;
+        }
+        const u32 ring = ring_of(pos);
+        const f64 s0 = ring_start(ring);
+        const auto turn = static_cast<f32>((pos - s0) / std::max(ring_start(ring + 1) - s0, 1.0));
+        const f32 a = (turn - 0.25f) * 2.0f * std::numbers::pi_v<f32>;
+        const f32 in = r0 + pitch * static_cast<f32>(ring) - 1.0f;
+        const f32 out = in + pitch + 2.0f;
+        p.stroke_line({center.x + in * std::cos(a), center.y + in * std::sin(a)},
+                      {center.x + out * std::cos(a), center.y + out * std::sin(a)}, {c.text, 1.5f});
+    }
+
+    if (selected() != npos && selected() < cells().size()) {
+        const f64 from = static_cast<f64>(selected()) * per_cell;
+        const f64 to = std::min(from + per_cell, size);
+        for (u32 ring = ring_of(from); ring <= ring_of(std::max(to - 1.0, from)) && ring < rings_; ++ring) {
+            const f64 a = std::max(from, ring_start(ring));
+            const f64 b = std::min(to, ring_start(ring + 1));
+            arc(ring, a, b, focused() ? c.focus : c.accent, pitch + 5.0f);
+            arc(ring, a, b, cell_color(selected()), std::max(pitch - 2.0f, 1.0f));
+        }
+    }
+
+    // The clamping area and the center hole.
+    p.stroke_circle(center, r0 - 1.0f, {c.line_strong, 1});
+    p.fill_circle(center, radius * hole_part, c.surface);
+    p.stroke_circle(center, radius * hole_part, {c.line_strong, 1});
+    // The start of the spiral at the top.
+    p.fill_rect({center.x - 1.5f, center.y - r0 - 2.0f, 3.0f, 6.0f}, c.text);
+
+    std::string label = linear().disc_media();
+    if (!label.empty() && linear().size() < capacity_) {
+        const auto used = static_cast<int>(std::lround(100.0 * size / static_cast<f64>(capacity_)));
+        label += ", " + std::to_string(used) + "% used";
+    }
+    if (!label.empty()) {
+        const auto& run = ctx.font().shape(label, caption_style(ctx.theme()));
+        p.draw_text(run, {center.x - run.width / 2.0f, center.y + radius + 6.0f + run.ascent}, c.text_muted);
+    }
+}
+
+/// Moves one cell along the spiral with left and right, and one ring out (up) or in (down) at the same turn.
+usize DiscMapView::step_item(usize item, int dx, int dy) const noexcept {
+    if (cells().empty()) {
+        return npos;
+    }
+    s64 next = static_cast<s64>(item) + dx;
+    if (dy != 0 && rings_ != 0) {
+        const f64 pos =
+            (static_cast<f64>(std::min(item, cells().size() - 1)) + 0.5) * static_cast<f64>(sectors_per_cell());
+        const u32 ring = ring_of(pos);
+        const f64 s0 = ring_start(ring);
+        const f64 turn = (pos - s0) / std::max(ring_start(ring + 1) - s0, 1.0);
+        const s64 target = std::clamp<s64>(static_cast<s64>(ring) - dy, 0, static_cast<s64>(rings_) - 1);
+        const auto t = static_cast<u32>(target);
+        const f64 at = ring_start(t) + turn * (ring_start(t + 1) - ring_start(t));
+        next = static_cast<s64>(at / static_cast<f64>(sectors_per_cell()));
+    }
+    next = std::clamp<s64>(next, 0, static_cast<s64>(cells().size()) - 1);
     return static_cast<usize>(next);
 }
 

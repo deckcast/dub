@@ -6,6 +6,7 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/data_session.hpp>
+#include <deckcast/dub/disc_user_source.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/sample_bank_volume.hpp>
 #include <deckcast/formats/akai_sample.hpp>
@@ -53,82 +54,8 @@ namespace dc::dub {
 
 namespace {
 
-/// The sectors that one read of the image takes.
-constexpr u32 kRun = 32;
-
 /// The bytes of one read of a file during an extract.
 constexpr usize kExtractChunk = usize{1} << 20;
-
-/// A source of the 2048-byte user data of a disc image, where block N is sector (LBA) N. ISO 9660 and UDF give
-/// absolute sector numbers, so a volume of a later session must read through this source. A sector of an audio track
-/// or outside the tracks (the gap between two sessions) gives zeros.
-class DiscUserSource final : public fs::BlockSource {
-public:
-    /// Makes the source of the sectors 0 to count - 1 of an image.
-    DiscUserSource(fs::DiscImage& image, u64 count)
-        : image_(image), count_(count), raw_(usize{kRun} * fs::kRawSectorBytes) {}
-
-    /// Gives the size of one block: 2048 bytes.
-    [[nodiscard]] u32 block_size() const noexcept override { return fs::kUserSectorBytes; }
-
-    /// Gives the number of blocks.
-    [[nodiscard]] u64 block_count() const noexcept override { return count_; }
-
-    /// Reads the user data of count sectors from first.
-    Result<void> read(u64 first, u32 count, std::span<u8> out) override {
-        if (first + count > count_ || out.size() < usize{count} * fs::kUserSectorBytes) {
-            return fail(ErrorCode::invalid_argument, "The read is outside the image");
-        }
-        const auto& layout = image_.layout();
-        for (u32 done = 0; done < count;) {
-            const auto lba = static_cast<s32>(first + done);
-            const u32 n = std::min(kRun, count - done);
-            u8* dst = out.data() + usize{done} * fs::kUserSectorBytes;
-            const auto track = layout.track_at(lba);
-            const bool data = track && layout.tracks[*track].mode != fs::TrackMode::audio &&
-                              lba + static_cast<s32>(n) <= layout.tracks[*track].end;
-            if (!data) {
-                // One sector at a time where the run crosses a track or leaves the data tracks.
-                if (auto r = read_one(lba, dst); !r.ok()) {
-                    return r;
-                }
-                ++done;
-                continue;
-            }
-            if (auto r = image_.read_raw(lba, n, raw_); !r.ok()) {
-                return r;
-            }
-            const usize offset = layout.tracks[*track].mode == fs::TrackMode::mode1 ? 16 : 24;
-            for (u32 i = 0; i < n; ++i) {
-                std::copy_n(raw_.data() + usize{i} * fs::kRawSectorBytes + offset, fs::kUserSectorBytes,
-                            dst + usize{i} * fs::kUserSectorBytes);
-            }
-            done += n;
-        }
-        return {};
-    }
-
-private:
-    /// Reads the user data of one sector, or zeros for a sector that is not in a data track.
-    Result<void> read_one(s32 lba, u8* dst) {
-        const auto& layout = image_.layout();
-        const auto track = layout.track_at(lba);
-        if (!track || layout.tracks[*track].mode == fs::TrackMode::audio) {
-            std::fill_n(dst, fs::kUserSectorBytes, u8{0});
-            return {};
-        }
-        if (auto r = image_.read_raw(lba, 1, std::span<u8>(raw_.data(), fs::kRawSectorBytes)); !r.ok()) {
-            return r;
-        }
-        const usize offset = layout.tracks[*track].mode == fs::TrackMode::mode1 ? 16 : 24;
-        std::copy_n(raw_.data() + offset, fs::kUserSectorBytes, dst);
-        return {};
-    }
-
-    fs::DiscImage& image_;
-    u64 count_;
-    std::vector<u8> raw_;
-};
 
 /// Splits a path such as "/PHOTOS/2026" into its parts. Empty parts and "." are left out.
 std::vector<std::string> split_path(std::string_view path) {

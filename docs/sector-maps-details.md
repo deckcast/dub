@@ -13,6 +13,8 @@ DeckCast core decodes each track of the flux image one time for the image and th
 
 Amiga MFM tracks use the same rules, with the Amiga sector header.
 
+A Greaseweazle read (`read_floppy()` of core) makes the same map from the flux of the last try of each track side. A sector that an earlier try read well is good.
+
 ## Disc images
 
 Dub reads the image in blocks of 64 sectors on a worker thread. For each raw sector:
@@ -24,6 +26,21 @@ Dub reads the image in blocks of 64 sectors on a worker thread. For each raw sec
 
 Sectors in an audio track are audio. The sectors before the start of a track are pregap. The EDC uses a slicing-by-8 CRC table. A cell takes the worst class of its sectors in this order: errors, lost, data, empty.
 
+### Disc surface
+
+- The data area of a 120 mm disc goes from a radius of 25 mm to 58 mm. The view keeps these parts of the radius of the disc.
+- The disc turns at a constant linear speed, so each sector takes the same area. The sector at a part f of the disc goes at the radius sqrt(r0² + f × (r1² − r0²)), where r0 and r1 are the inner and the outer radius.
+- The view draws rings of 4 pixels. A cell of the outer ring is about 2 degrees.
+- The capacity of the disc is the smallest standard disc that holds the image: CD 74, 80 or 99 minutes, DVD with one or two layers, BD with one, two or three layers. An image with an audio track or raw sectors is a CD.
+
+### File layer
+
+1. Each data sector starts as "not in a file". Audio, pregap and gap sectors keep their class.
+2. For the first data track of each session, Dub opens UDF when the track starts at sector 0 and has UDF, else ISO 9660 at the start of the session (Joliet and Rock Ridge names when they are there).
+3. The extents of the root folder, of each folder and of each file get their class. The extents give absolute sector numbers, so the volume reads through `DiscUserSource`, where block N is sector N.
+4. The first 16 sectors of the session are the system area. The sectors from there to the first extent that are not in a file are the volume records (volume descriptors, path tables, UDF descriptors).
+5. Dub keeps at most 500 000 extents for the names under the pointer.
+
 ## Benchmarks
 
 | Benchmark | Library | What it measures |
@@ -32,3 +49,4 @@ Sectors in an audio track are audio. The sectors before the start of a track are
 | `BM_CdEdc` | core `dc_fs` | EDC of raw CD sectors |
 | `BM_ClassifyRawSectors` | Dub engine | Classification of raw sectors, with and without the EDC check |
 | `BM_LinearMapCells` | Dub engine | Cells of a full DVD map for one view width |
+| `BM_MapFileAt` | Dub engine | The file of each cell of a DVD map with 20 000 files |

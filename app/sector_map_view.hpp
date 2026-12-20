@@ -13,8 +13,10 @@
 /// - SurfaceMapView draws a floppy disk as flux tools do: one disk for each head, one ring for each cylinder
 ///   (cylinder 0 at the outer edge), one arc for each sector at its angle from the index mark (at the top, turning
 ///   clockwise). An item is a track side; the pointer also names the sector under it.
-/// - LinearMapView draws the sectors of a disc as a grid of cells in the order of their addresses. One cell holds
-///   one or more sectors and shows the class of the highest rank among them. The first cell of each track has a mark.
+/// - CellMapView puts the sectors of a LinearMap into cells: one cell holds one or more sectors and shows the class of
+///   the highest rank among them. Its subclasses place the cells:
+///   - LinearMapView draws a grid of cells in the order of their addresses. The first cell of each track has a mark.
+///   - DiscMapView draws an optical disc: the cells on the spiral from the center to the edge.
 ///
 /// FluxHistogramView draws the flux histogram of a track side.
 
@@ -57,6 +59,16 @@ public:
     [[nodiscard]] virtual std::string describe_point(ui::Point p) const = 0;
     /// Gives the text of an item, or an empty text for npos.
     [[nodiscard]] virtual std::string describe_item(usize item) const = 0;
+    /// Gives the line that tells how to use the view, for the time before the pointer is on it.
+    [[nodiscard]] virtual std::string hint() const = 0;
+
+    /// Gives the names of the layers that the view can color the map by, for example "Sector state" and "Tracks".
+    /// The default has no layers.
+    [[nodiscard]] virtual std::vector<std::string> layers() const { return {}; }
+    /// Gives the index of the layer that colors the map.
+    [[nodiscard]] virtual usize layer() const noexcept { return 0; }
+    /// Colors the map by a layer (an index into layers()). The default does nothing.
+    virtual void set_layer(usize /*index*/) {}
 
     /// The view takes the keyboard focus.
     [[nodiscard]] bool focusable() const noexcept override { return true; }
@@ -76,6 +88,17 @@ protected:
     /// Gives the item after a step of an arrow key: dx is -1 or 1 for left and right, dy for up and down.
     [[nodiscard]] virtual usize step_item(usize item, int dx, int dy) const noexcept = 0;
 
+    /// Makes the legend entries of the map. The default gives the classes of the map that have sectors, with their
+    /// counts, in the order of the classes. A subclass calls add_legend() for each entry.
+    virtual void build_legend();
+    /// Adds a legend entry: a color swatch and a text.
+    void add_legend(ui::Color color, std::string text) { legend_.push_back({color, std::move(text)}); }
+    /// Makes the legend and the layout again at the next measure, for example after a change of layer.
+    void reset_layout() noexcept {
+        legend_.clear();
+        measured_width_ = -1.0f;
+    }
+
     /// Gives the rectangle of the map in window coordinates (the bounds without the legend).
     [[nodiscard]] ui::Rect map_rect() const noexcept { return {bounds().x, bounds().y, bounds().width, map_height_}; }
 
@@ -92,14 +115,12 @@ protected:
     bool on_key(ui::Context& ctx, const ui::KeyEvent& event) final;
 
 private:
-    /// One entry of the legend: a class that the map has, and its text.
+    /// One entry of the legend: a color and its text.
     struct LegendEntry {
-        SectorClass kind{SectorClass::good};  ///< The class.
-        std::string text;                     ///< The name and the count, for example "Bad data CRC: 3".
+        ui::Color color;   ///< The color of the swatch.
+        std::string text;  ///< The name and the count, for example "Bad data CRC: 3".
     };
 
-    /// Makes the legend entries of the classes with sectors, in the order of the classes.
-    void build_legend();
     /// Gives the height of the legend for a width, and keeps the place of each entry.
     f32 lay_out_legend(ui::Context& ctx, f32 width);
     /// Paints the legend under the map.
@@ -146,6 +167,10 @@ public:
     [[nodiscard]] std::string describe_point(ui::Point p) const override;
     /// Names a track side, its speed and the states of its sectors.
     [[nodiscard]] std::string describe_item(usize item) const override;
+    /// Tells to point at a sector and to select a track.
+    [[nodiscard]] std::string hint() const override {
+        return "Point at a sector to see it. Click a track, or use the arrow keys, to select it.";
+    }
 
 protected:
     /// Fits the disks side by side in the width, up to max_diameter, with the head labels under them.
@@ -167,8 +192,73 @@ private:
     f32 diameter_{0};  ///< The diameter of one disk after the last layout.
 };
 
-/// The grid view of a LinearMap. An item is a cell of the grid.
-class LinearMapView final : public SectorMapView {
+/// The base class of the views of a LinearMap that put the sectors into cells. One cell holds one or more sectors and
+/// shows the class of the highest rank among them. An item is a cell. The subclasses place the cells.
+class CellMapView : public SectorMapView {
+public:
+    /// Gives the sectors of one cell after the last layout.
+    [[nodiscard]] u64 sectors_per_cell() const noexcept { return per_cell_; }
+    /// Gives the class of each cell after the last layout: of the sector state, or of the file layer when it is shown.
+    [[nodiscard]] const std::vector<SectorClass>& cells() const noexcept { return cells_; }
+    /// Gives the linear map.
+    [[nodiscard]] const LinearMap& linear() const noexcept { return *linear_; }
+
+    /// Gives the count of cells.
+    [[nodiscard]] usize item_count() const noexcept override { return cells_.size(); }
+    /// Describes the cell at a point.
+    [[nodiscard]] std::string describe_point(ui::Point p) const override;
+    /// Names the addresses of a cell, its track and its class, and on the file layer the file or folder there.
+    [[nodiscard]] std::string describe_item(usize item) const override;
+
+    /// The layers that color the cells.
+    enum class Layer : u8 {
+        state,   ///< The class of each sector (audio, data, errors).
+        tracks,  ///< One color for each track.
+        files,   ///< The use of each sector by the file system (only for a map with a file layer).
+    };
+    /// Gives "Sector state", "Tracks" and, for a map with a file layer, "Files".
+    [[nodiscard]] std::vector<std::string> layers() const override;
+    /// Gives the index of the shown layer.
+    [[nodiscard]] usize layer() const noexcept override { return static_cast<usize>(layer_); }
+    /// Colors the cells by a layer and makes the cells and the legend again.
+    void set_layer(usize index) override;
+    /// Gives the shown layer.
+    [[nodiscard]] Layer cell_layer() const noexcept { return layer_; }
+    /// Gives the color of a cell on the shown layer.
+    [[nodiscard]] ui::Color cell_color(usize cell) const noexcept;
+    /// Gives a key that is the same for two cells of the same color on the shown layer.
+    [[nodiscard]] u32 cell_key(usize cell) const noexcept;
+    /// Tells if a cell shows an error, which the views draw on top.
+    [[nodiscard]] bool cell_error(usize cell) const noexcept;
+    /// Gives the color of a track (an index into the bands): a palette of distinct colors, used in turn.
+    [[nodiscard]] static ui::Color track_color(usize band) noexcept;
+
+protected:
+    /// Keeps the map. The map must live longer than the view.
+    explicit CellMapView(const LinearMap& map) : SectorMapView(map), linear_(&map) {}
+
+    /// Gives the legend of the shown layer: the classes and their counts, or one entry for each track.
+    void build_legend() override;
+
+    /// Puts a count of sectors in each cell and computes the class of each cell and the cell of each band. It does
+    /// nothing when the count did not change since the last call.
+    void build_cells(u64 per_cell);
+    /// Gives the cell of the first sector of each band after the last build_cells().
+    [[nodiscard]] const std::vector<usize>& band_cells() const noexcept { return band_cells_; }
+
+private:
+    const LinearMap* linear_;
+    Layer layer_{Layer::state};
+    u64 per_cell_{0};
+    std::vector<SectorClass> cells_;
+    std::vector<u32> cell_bands_;  ///< The band of the first sector of each cell, or kNoBand.
+    std::vector<u8> cell_shade_;   ///< On the file layer: the shade (0 or 1) of the file of each cell.
+    std::vector<usize> band_cells_;
+};
+
+/// The grid view of a LinearMap: the cells in rows, in the order of their addresses. The first cell of each track
+/// has a mark.
+class LinearMapView final : public CellMapView {
 public:
     /// The width and the height of one cell, with its gap, in pixels.
     static constexpr f32 cell_pitch = 8.0f;
@@ -176,27 +266,19 @@ public:
     static constexpr u32 max_rows = 44;
 
     /// Makes a view of a map. The map must live longer than the view.
-    explicit LinearMapView(const LinearMap& map) : SectorMapView(map), linear_(&map) {}
+    explicit LinearMapView(const LinearMap& map) : CellMapView(map) {}
 
-    /// Gives the sectors of one cell after the last layout.
-    [[nodiscard]] u64 sectors_per_cell() const noexcept { return per_cell_; }
     /// Gives the columns of the grid after the last layout.
     [[nodiscard]] u32 columns() const noexcept { return columns_; }
-    /// Gives the class of each cell after the last layout.
-    [[nodiscard]] const std::vector<SectorClass>& cells() const noexcept { return cells_; }
-
-    /// Gives the count of cells.
-    [[nodiscard]] usize item_count() const noexcept override { return cells_.size(); }
     /// Finds the cell at a point.
     [[nodiscard]] usize item_at(ui::Point p) const noexcept override;
-    /// Describes the cell at a point.
-    [[nodiscard]] std::string describe_point(ui::Point p) const override;
-    /// Names the addresses of a cell, its track and its class.
-    [[nodiscard]] std::string describe_item(usize item) const override;
+    /// Tells to point at a cell, and what the marks are.
+    [[nodiscard]] std::string hint() const override {
+        return "Point at a cell to see its sectors. The marks show where each track starts.";
+    }
 
 protected:
-    /// Fits the columns to the width, puts more sectors in a cell when the rows pass max_rows, and computes the class
-    /// of each cell once for the width.
+    /// Fits the columns to the width, and puts more sectors in a cell when the rows pass max_rows.
     f32 map_height(ui::Context& ctx, f32 width, f32 available_height) override;
     /// Paints each cell, the marks of the first cell of each track, and the selected cell.
     void paint_map(ui::Painter& painter, ui::Context& ctx, const ui::Rect& area) const override;
@@ -207,12 +289,66 @@ private:
     /// Gives the rectangle of a cell in window coordinates.
     [[nodiscard]] ui::Rect cell_rect(usize cell) const noexcept;
 
-    const LinearMap* linear_;
     u32 columns_{0};
-    u64 per_cell_{1};
-    f32 layout_width_{-1.0f};
-    std::vector<SectorClass> cells_;
-    std::vector<usize> band_cells_;  ///< The cell of the first sector of each band.
+};
+
+/// The disc view of a LinearMap of an optical disc: the sectors on the spiral of the disc, from the inner edge of the
+/// data area to the outer edge, as a drive reads them. The disc turns at a constant linear speed, so each sector takes
+/// the same area: the sector at a part f of the disc capacity is at the radius sqrt(r0² + f × (r1² − r0²)). The view
+/// draws the spiral as rings; in a ring, the sectors start at the top and go clockwise. The part of the disc after the
+/// last sector stays empty.
+class DiscMapView final : public CellMapView {
+public:
+    /// The largest diameter of the disc, in pixels.
+    static constexpr f32 max_diameter = 440.0f;
+    /// The radius of the inner edge of the data area as a part of the radius of the disc (25 mm of 60 mm).
+    static constexpr f32 inner_part = 25.0f / 60.0f;
+    /// The radius of the outer edge of the data area as a part of the radius of the disc (58 mm of 60 mm).
+    static constexpr f32 outer_part = 58.0f / 60.0f;
+    /// The radius of the center hole as a part of the radius of the disc (7.5 mm of 60 mm).
+    static constexpr f32 hole_part = 7.5f / 60.0f;
+    /// The width of one ring of the spiral, in pixels.
+    static constexpr f32 ring_pitch = 4.0f;
+    /// The cells of the ring at the outer edge: the cells of the inner rings are fewer, in proportion to the radius.
+    static constexpr u32 outer_cells = 180;
+
+    /// Makes a view of a map. The map must live longer than the view.
+    explicit DiscMapView(const LinearMap& map) : CellMapView(map) {}
+
+    /// Gives the count of rings after the last layout.
+    [[nodiscard]] u32 rings() const noexcept { return rings_; }
+    /// Gives the center of the disc and its radius, in window coordinates.
+    [[nodiscard]] std::pair<ui::Point, f32> disc() const noexcept;
+    /// Gives the point at the middle of a cell, in window coordinates.
+    [[nodiscard]] ui::Point cell_point(usize cell) const noexcept;
+    /// Finds the cell at a point.
+    [[nodiscard]] usize item_at(ui::Point p) const noexcept override;
+    /// Tells the direction of the spiral, and what the marks are.
+    [[nodiscard]] std::string hint() const override {
+        return "The sectors go from the center to the edge, clockwise from the top. Point at the disc to see its "
+               "sectors. The marks show where each track starts.";
+    }
+
+protected:
+    /// Fits the disc in the width, makes the rings and puts the sectors in cells so that a cell of the outer ring
+    /// is about 2 degrees.
+    f32 map_height(ui::Context& ctx, f32 width, f32 available_height) override;
+    /// Paints the disc, the runs of cells of one class in each ring (errors last and wider), the marks of the first
+    /// sector of each track, the selected cell and the name of the disc.
+    void paint_map(ui::Painter& painter, ui::Context& ctx, const ui::Rect& area) const override;
+    /// Left and right go to the cell before and after; up and down go one ring out and in.
+    [[nodiscard]] usize step_item(usize item, int dx, int dy) const noexcept override;
+
+private:
+    /// Gives the sector position (from block 0) of the inner edge of a ring, from 0 to rings_.
+    [[nodiscard]] f64 ring_start(u32 ring) const noexcept;
+    /// Gives the ring of a sector position.
+    [[nodiscard]] u32 ring_of(f64 position) const noexcept;
+
+    f32 diameter_{0};
+    u32 rings_{0};
+    u64 capacity_{1};
+    std::vector<f64> ring_starts_;  ///< The sector position of the inner edge of each ring, and the end.
 };
 
 /// A bar chart of the flux histogram of a track side, with marks at 2, 3 and 4 bit cells.

@@ -4,8 +4,10 @@
 #include <deckcast/dub/sector_map.hpp>
 
 #include <deckcast/dub/floppy_image.hpp>
+#include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/iso_builder.hpp>
 
 #include "test_dir.hpp"
 
@@ -256,6 +258,88 @@ TEST(SectorMap, MapsAnIsoImage) {
     EXPECT_EQ(map.value().count(SectorClass::mode1), 4U);
     EXPECT_EQ(map.value().count(SectorClass::empty), 28U);
     EXPECT_NE(map.value().summary().find("no EDC check"), std::string::npos);
+}
+
+/// Builds a small volume with two files in a folder: ISO 9660 with Joliet, and UDF too when udf names a revision.
+std::vector<u8> build_volume(fs::UdfRevision udf, std::vector<fs::IsoFileBlock>& blocks) {
+    fs::IsoBuilder builder;
+    const fs::DateTime when{2026, 12, 20, 12, 0, 0, 0};
+    EXPECT_TRUE(
+        builder.add_file("/MUSIC/SONG.WAV", 2048 * 40, when, fs::bytes_reader(std::vector<u8>(2048 * 40, 7))).ok());
+    EXPECT_TRUE(builder.add_file("/README.TXT", 100, when, fs::bytes_reader(std::vector<u8>(100, 'a'))).ok());
+    fs::IsoBuildOptions options;
+    options.udf = udf;
+    fs::MemorySink sink(2048);
+    auto built = builder.build(sink, options);
+    EXPECT_TRUE(built.ok()) << built.error().message;
+    blocks = built.value().file_blocks;
+    std::vector<u8> bytes = sink.bytes();
+    bytes.resize(bytes.size() + usize{2048} * 20, 0);  // Free space after the volume.
+    return bytes;
+}
+
+/// Adds the file layer of an ISO 9660 volume: the system area, the volume records, the folders, the files and the
+/// sectors that no file holds, and finds the file of a sector.
+TEST(SectorMap, MapsTheFilesOfAnIsoVolume) {
+    test::TestDir dir;
+    std::vector<fs::IsoFileBlock> blocks;
+    write_file(dir.path() / "disc.iso", build_volume(fs::UdfRevision::none, blocks));
+    auto image = fs::open_disc_image(dir.path() / "disc.iso");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    const auto map = map_disc_image(*image.value());
+    ASSERT_TRUE(map.ok()) << map.error().message;
+    const LinearMap& m = map.value();
+    ASSERT_TRUE(m.has_files());
+    EXPECT_EQ(m.file_system(), "ISO 9660 (Joliet)");
+    EXPECT_EQ(m.usage().size(), m.size());
+    EXPECT_EQ(m.usage_counts()[static_cast<usize>(SectorClass::system_area)], 16U);
+    EXPECT_GT(m.usage_counts()[static_cast<usize>(SectorClass::volume_records)], 0U);
+    EXPECT_GE(m.usage_counts()[static_cast<usize>(SectorClass::file)], 41U);
+    EXPECT_GE(m.usage_counts()[static_cast<usize>(SectorClass::unused)], 20U);
+    ASSERT_EQ(blocks.size(), 2U);
+    const MapFile* song = m.file_at(blocks[0].block + 39);
+    ASSERT_NE(song, nullptr);
+    EXPECT_FALSE(song->folder);
+    EXPECT_NE(song->path.find("SONG.WAV"), std::string::npos) << song->path;
+    EXPECT_EQ(m.usage()[blocks[0].block], SectorClass::file);
+    EXPECT_EQ(m.file_at(m.size() - 1), nullptr);
+    EXPECT_EQ(m.worst_use(0, 16), SectorClass::system_area);
+    EXPECT_EQ(m.disc_media(), "CD, 74 min");
+}
+
+/// Prefers UDF at sector 0, as a DVD player does.
+TEST(SectorMap, MapsTheFilesOfAUdfVolume) {
+    test::TestDir dir;
+    std::vector<fs::IsoFileBlock> blocks;
+    write_file(dir.path() / "disc.iso", build_volume(fs::UdfRevision::r1_02, blocks));
+    auto image = fs::open_disc_image(dir.path() / "disc.iso");
+    ASSERT_TRUE(image.ok()) << image.error().message;
+    const auto map = map_disc_image(*image.value());
+    ASSERT_TRUE(map.ok()) << map.error().message;
+    ASSERT_TRUE(map.value().has_files());
+    EXPECT_EQ(map.value().file_system(), "UDF");
+    const MapFile* readme = map.value().file_at(blocks[1].block);
+    ASSERT_NE(readme, nullptr);
+    EXPECT_NE(readme->path.find("README.TXT"), std::string::npos) << readme->path;
+}
+
+/// Gives the smallest standard disc for a count of sectors.
+TEST(SectorMap, FindsTheDiscSize) {
+    EXPECT_STREQ(disc_size_for(1000, true).media, "CD, 74 min");
+    EXPECT_STREQ(disc_size_for(350000, false).media, "CD, 80 min");
+    EXPECT_STREQ(disc_size_for(2000000, false).media, "DVD, single layer");
+    EXPECT_STREQ(disc_size_for(4000000, false).media, "DVD, dual layer");
+    EXPECT_STREQ(disc_size_for(2000000, true).media, "CD");
+    EXPECT_EQ(disc_size_for(2000000, true).capacity, 2000000U);
+}
+
+/// A map without a file system has no file layer.
+TEST(SectorMap, MapsNoFilesWithoutAFileSystem) {
+    LinearMap map("Sectors", 0, 2048);
+    map.append(SectorClass::mode1, 10);
+    EXPECT_FALSE(map.has_files());
+    EXPECT_EQ(map.file_at(0), nullptr);
+    EXPECT_EQ(map.worst_use(0, 5), SectorClass::gap);
 }
 
 }  // namespace

@@ -3,11 +3,15 @@
 
 #include <deckcast/dub/sector_map.hpp>
 
+#include <deckcast/dub/disc_user_source.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>
+#include <deckcast/fs/iso9660.hpp>
+#include <deckcast/fs/udf_reader.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <set>
 #include <string>
@@ -38,6 +42,9 @@ constexpr std::array<u8, kSectorClassCount> kRanks{
     15,  // empty
     96,  // unreadable
     98,  // edc_error
+    40,  // system_area
+    38,  // volume_records
+    12,  // unused
 };
 
 /// The 12 bytes of the sync pattern of a data sector.
@@ -192,6 +199,9 @@ const char* to_string(SectorClass c) noexcept {
         case SectorClass::empty: return "Empty (zeros)";
         case SectorClass::unreadable: return "Unreadable (no sync)";
         case SectorClass::edc_error: return "EDC error";
+        case SectorClass::system_area: return "System area";
+        case SectorClass::volume_records: return "Volume records";
+        case SectorClass::unused: return "Not in a file";
     }
     return "Unknown";
 }
@@ -288,6 +298,61 @@ SectorClass LinearMap::worst(u64 first, u64 count) const noexcept {
         if (r > rank) {
             rank = r;
             best = c;
+        }
+    }
+    return best;
+}
+
+/// Keeps the layer, counts its classes, and sorts the extents by their first block.
+void LinearMap::set_files(std::vector<SectorClass> usage, std::vector<MapFile> files, std::string file_system) {
+    usage_ = std::move(usage);
+    usage_counts_ = {};
+    for (const SectorClass c : usage_) {
+        ++usage_counts_[static_cast<usize>(c)];
+    }
+    std::sort(files.begin(), files.end(), [](const MapFile& a, const MapFile& b) { return a.first < b.first; });
+    files_ = std::move(files);
+    longest_file_ = 0;
+    for (const auto& f : files_) {
+        longest_file_ = std::max(longest_file_, f.count);
+    }
+    file_system_ = std::move(file_system);
+}
+
+/// Finds the last extent that starts at or before the block, then looks back over the extents that could still hold it.
+const MapFile* LinearMap::file_at(u64 block) const noexcept {
+    auto it =
+        std::upper_bound(files_.begin(), files_.end(), block, [](u64 b, const MapFile& f) { return b < f.first; });
+    const MapFile* folder = nullptr;
+    while (it != files_.begin()) {
+        --it;
+        if (it->first + longest_file_ <= block) {
+            break;
+        }
+        if (block < it->first + it->count) {
+            // A file wins over a folder at the same place.
+            if (!it->folder) {
+                return &*it;
+            }
+            folder = folder != nullptr ? folder : &*it;
+        }
+    }
+    return folder;
+}
+
+/// Gives the class of the highest rank of the file layer in the range.
+SectorClass LinearMap::worst_use(u64 first, u64 count) const noexcept {
+    if (first >= usage_.size() || count == 0) {
+        return SectorClass::gap;
+    }
+    const u64 end = std::min<u64>(first + count, usage_.size());
+    SectorClass best = usage_[first];
+    u8 rank = kRanks[static_cast<usize>(best)];
+    for (u64 i = first + 1; i < end; ++i) {
+        const u8 r = kRanks[static_cast<usize>(usage_[i])];
+        if (r > rank) {
+            rank = r;
+            best = usage_[i];
         }
     }
     return best;
@@ -450,6 +515,148 @@ SectorClass classify_raw_sector(std::span<const u8, fs::kRawSectorBytes> s, fs::
 }
 
 /// Walks the addresses from the first pregap to the lead-out of the last session. Pregaps that the files hold are
+namespace {
+
+/// The most extents that the file layer keeps, against a damaged or hostile file system.
+constexpr usize kMaxMapFiles = 500'000;
+
+/// Marks the extents of a volume in the file layer, from a walk of its folders. ISO 9660 and UDF give absolute sector
+/// numbers (the volume reads through a DiscUserSource), so a block is the sector minus the first address of the map.
+Result<void> mark_volume(fs::Volume& volume, const LinearMap& map, std::vector<SectorClass>& usage,
+                         std::vector<MapFile>& files, const std::atomic<bool>* cancel) {
+    const s64 base = map.first_address();
+    // Marks the blocks of the extents of one entry, and keeps them for file_at().
+    const auto mark = [&](const std::string& path, const fs::Entry& e, SectorClass kind) {
+        for (const auto& x : e.extents) {
+            if (x.block == fs::kUnrecordedBlock || x.length == 0) {
+                continue;
+            }
+            const s64 first = static_cast<s64>(x.block) - base;
+            const u64 count = (x.length + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+            if (first < 0 || static_cast<u64>(first) >= usage.size()) {
+                continue;
+            }
+            const u64 end = std::min<u64>(static_cast<u64>(first) + count, usage.size());
+            std::fill(usage.begin() + first, usage.begin() + static_cast<std::ptrdiff_t>(end), kind);
+            if (files.size() < kMaxMapFiles) {
+                files.push_back(
+                    {path.empty() ? "/" : path, static_cast<u64>(first), end - static_cast<u64>(first), e.folder});
+            }
+        }
+    };
+    mark("/", volume.root(), SectorClass::root_folder);
+    bool stopped = false;
+    auto walked = volume.walk([&](const std::string& path, const fs::Entry& e) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            stopped = true;
+            return false;
+        }
+        mark(path, e, e.folder ? SectorClass::folder : SectorClass::file);
+        return true;
+    });
+    if (stopped) {
+        return fail(ErrorCode::conflict, "Cancelled");
+    }
+    return walked;
+}
+
+}  // namespace
+
+/// Starts each data sector as unused and each other sector as its class, then opens the file system of each session.
+Result<void> map_disc_files(fs::DiscImage& image, LinearMap& map, const std::atomic<bool>* cancel) {
+    const fs::DiscLayout& layout = image.layout();
+    const s64 base = map.first_address();
+    std::vector<SectorClass> usage(map.blocks());
+    for (auto& c : usage) {
+        if (c == SectorClass::mode1 || c == SectorClass::mode2_form1 || c == SectorClass::mode2_form2 ||
+            c == SectorClass::empty || c == SectorClass::unreadable || c == SectorClass::edc_error) {
+            c = SectorClass::unused;
+        }
+    }
+    const auto end = static_cast<u64>(std::max<s64>(base + static_cast<s64>(map.size()), 0));
+    DiscUserSource source(image, end);
+    std::vector<MapFile> files;
+    std::string names;
+    std::set<int> sessions;
+    for (const auto& track : layout.tracks) {
+        if (track.mode == fs::TrackMode::audio || !sessions.insert(track.session).second || track.start < 0) {
+            continue;
+        }
+        const auto start = static_cast<u64>(track.start);
+        const usize before = files.size();
+        std::string name;
+        Result<void> marked;
+        if (start == 0 && fs::has_udf(source)) {
+            auto udf = fs::open_udf(source);
+            if (udf.ok()) {
+                name = "UDF";
+                marked = mark_volume(udf.value(), map, usage, files, cancel);
+            }
+        }
+        if (name.empty()) {
+            fs::IsoOptions options;
+            options.session_start = start;
+            auto iso = fs::open_iso9660(source, options);
+            if (!iso.ok()) {
+                continue;
+            }
+            const auto& info = iso.value().info();
+            name = info.rock_ridge ? "ISO 9660 (Rock Ridge)" : info.joliet ? "ISO 9660 (Joliet)" : "ISO 9660";
+            marked = mark_volume(iso.value(), map, usage, files, cancel);
+        }
+        if (!marked.ok() && marked.error().code == ErrorCode::conflict) {
+            return marked;
+        }
+        // The system area, then the volume records up to the first extent of this session.
+        const s64 first = static_cast<s64>(start) - base;
+        u64 lowest = usage.size();
+        for (usize i = before; i < files.size(); ++i) {
+            lowest = std::min(lowest, files[i].first);
+        }
+        for (s64 b = std::max<s64>(first, 0); b < static_cast<s64>(usage.size()) && static_cast<u64>(b) < lowest; ++b) {
+            if (usage[static_cast<usize>(b)] != SectorClass::unused) {
+                continue;
+            }
+            usage[static_cast<usize>(b)] = b < first + 16 ? SectorClass::system_area : SectorClass::volume_records;
+        }
+        names += (names.empty() ? "" : ", ") + name;
+    }
+    if (names.empty()) {
+        return fail(ErrorCode::not_found, "The image has no file system that the map reads");
+    }
+    map.set_files(std::move(usage), std::move(files), std::move(names));
+    return {};
+}
+
+/// Walks the standard sizes from the smallest. A CD stops at 99 minutes, the most that a CD drive can address.
+DiscSize disc_size_for(u64 sectors, bool cd) noexcept {
+    static constexpr std::array<DiscSize, 3> kCds{{
+        {"CD, 74 min", 333000},
+        {"CD, 80 min", 360000},
+        {"CD, 99 min", 445500},
+    }};
+    static constexpr std::array<DiscSize, 5> kOthers{{
+        {"DVD, single layer", 2295104},
+        {"DVD, dual layer", 4171712},
+        {"BD, single layer", 12219392},
+        {"BD, dual layer", 24438784},
+        {"BD XL, triple layer", 48878592},
+    }};
+    for (const auto& d : kCds) {
+        if (sectors <= d.capacity) {
+            return d;
+        }
+    }
+    if (!cd) {
+        for (const auto& d : kOthers) {
+            if (sectors <= d.capacity) {
+                return d;
+            }
+        }
+    }
+    return {cd ? "CD" : "Disc", sectors};
+}
+
 /// read like the rest of their track; addresses of no track are gaps.
 Result<LinearMap> map_disc_image(fs::DiscImage& image, const MapProgress& progress, const std::atomic<bool>* cancel) {
     const fs::DiscLayout& layout = image.layout();
@@ -532,6 +739,15 @@ Result<LinearMap> map_disc_image(fs::DiscImage& image, const MapProgress& progre
     if (at < end) {
         map.append(SectorClass::gap, static_cast<u64>(end - at));
     }
+    bool cd = all_raw;
+    for (const auto& t : layout.tracks) {
+        cd = cd || t.mode != fs::TrackMode::mode1;
+    }
+    if (auto files = map_disc_files(image, map, cancel); !files.ok() && files.error().code == ErrorCode::conflict) {
+        return files.error();
+    }
+    const DiscSize disc = disc_size_for(map.size(), cd);
+    map.set_disc(disc.media, std::max<u64>(disc.capacity, map.size()));
     map.set_summary(std::to_string(layout.tracks.size()) + (layout.tracks.size() == 1 ? " track, " : " tracks, ") +
                     std::to_string(layout.sessions.size()) +
                     (layout.sessions.size() == 1 ? " session, " : " sessions, ") + std::to_string(end - first) +

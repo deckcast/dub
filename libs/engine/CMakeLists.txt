@@ -18,6 +18,7 @@ dub_add_library(engine
     src/data_burn.cpp
     src/mp3_disc.cpp
     src/file_preview.cpp
+    src/disc_user_source.cpp
     src/image_browse.cpp
     src/image_formats.cpp
     src/image_burn.cpp

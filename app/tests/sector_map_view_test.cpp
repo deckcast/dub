@@ -184,7 +184,7 @@ TEST(SectorMapView, ShowsMapsInADialog) {
     ASSERT_NE(panel, nullptr);
     ASSERT_EQ(root.popup_count(), 1U);
     root.layout({1000, 900});
-    EXPECT_EQ(panel->map_count(), 2U);
+    EXPECT_EQ(panel->view_count(), 2U);
     EXPECT_TRUE(panel->view(0).visible());
     EXPECT_FALSE(panel->view(1).visible());
     EXPECT_TRUE(panel->histogram().visible());
@@ -206,11 +206,109 @@ TEST(SectorMapView, ShowsMapsInADialog) {
     root.paint(painter);
     EXPECT_GT(painter.arcs, 0U);
 
-    panel->show_map(1);
+    panel->show_view(1);
     EXPECT_FALSE(panel->view(0).visible());
     EXPECT_TRUE(panel->view(1).visible());
     EXPECT_FALSE(panel->histogram().visible());
     EXPECT_NE(panel->detail().find("Point at a cell"), std::string::npos);
+}
+
+/// Makes the map of a disc with a data track, an audio track, one bad sector and a file layer.
+std::shared_ptr<LinearMap> disc_map() {
+    auto map = std::make_shared<LinearMap>("Sectors", 0, 2352);
+    map->append(SectorClass::mode1, 20000);
+    map->append(SectorClass::edc_error);
+    map->append(SectorClass::mode1, 9999);
+    map->append(SectorClass::audio, 70000);
+    map->add_band({0, 30000, "Track 1, Mode 1"});
+    map->add_band({30000, 70000, "Track 2, Audio"});
+    map->set_disc("CD, 74 min", 333000);
+    std::vector<SectorClass> usage(map->blocks());
+    std::fill(usage.begin(), usage.begin() + 16, SectorClass::system_area);
+    std::fill(usage.begin() + 16, usage.begin() + 30000, SectorClass::unused);
+    std::fill(usage.begin() + 100, usage.begin() + 5100, SectorClass::file);
+    map->set_files(std::move(usage), {{"/BIG.DAT", 100, 5000, false}}, "ISO 9660");
+    return map;
+}
+
+/// Lays the sectors on rings from the center, finds the cell under a point, moves along the spiral and between the
+/// rings, and colors the cells by the tracks and the files.
+TEST(SectorMapView, ShowsARoundDisc) {
+    ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
+    const auto map = disc_map();
+    auto& view = root.set_content(std::make_unique<DiscMapView>(*map));
+    root.layout({800, 900});
+    ASSERT_GT(view.rings(), 10U);
+    ASSERT_GT(view.item_count(), 100U);
+    // The cells of 100 000 sectors take less than a third of the area of a 74-minute CD.
+    const auto [center, radius] = view.disc();
+    const ui::Point last = view.cell_point(view.item_count() - 1);
+    const f32 r_last = std::hypot(last.x - center.x, last.y - center.y);
+    EXPECT_LT(r_last, radius * 0.75f);
+    EXPECT_GT(r_last, radius * DiscMapView::inner_part);
+    for (const usize cell : {usize{0}, view.item_count() / 3, view.item_count() - 1}) {
+        EXPECT_EQ(view.item_at(view.cell_point(cell)), cell);
+    }
+    EXPECT_EQ(view.item_at(center), SectorMapView::npos);
+    EXPECT_EQ(view.item_at({center.x, center.y - radius * 0.95f}), SectorMapView::npos);  // Past the last sector.
+    // The bad sector is an error cell.
+    const usize bad = 20000 / view.sectors_per_cell();
+    EXPECT_EQ(view.cells()[bad], SectorClass::edc_error);
+    EXPECT_TRUE(view.cell_error(bad));
+    EXPECT_NE(view.describe_item(bad).find("EDC error"), std::string::npos);
+
+    root.set_focus(&view, true);
+    view.select(view.item_count() / 2);
+    const usize middle = view.selected();
+    root.dispatch(key(ui::Key::right));
+    EXPECT_EQ(view.selected(), middle + 1);
+    root.dispatch(key(ui::Key::up));  // One ring out: more sectors along the spiral.
+    EXPECT_GT(view.selected(), middle + 1);
+    root.dispatch(key(ui::Key::down));
+    EXPECT_NEAR(static_cast<f64>(view.selected()), static_cast<f64>(middle + 1), 2.0);
+
+    ASSERT_EQ(view.layers().size(), 3U);
+    EXPECT_EQ(view.layers()[2], "Files (ISO 9660)");
+    view.set_layer(1);
+    root.layout({800, 900});
+    EXPECT_EQ(view.cell_layer(), CellMapView::Layer::tracks);
+    EXPECT_EQ(view.cell_color(0), CellMapView::track_color(0));
+    EXPECT_EQ(view.cell_color(view.item_count() - 1), CellMapView::track_color(1));
+    EXPECT_FALSE(view.cell_error(bad));
+    view.set_layer(2);
+    root.layout({800, 900});
+    const usize file_cell = 2000 / view.sectors_per_cell();
+    EXPECT_EQ(view.cells()[file_cell], SectorClass::file);
+    EXPECT_NE(view.describe_item(file_cell).find("file /BIG.DAT"), std::string::npos) << view.describe_item(file_cell);
+    EXPECT_EQ(view.cells()[view.item_count() - 1], SectorClass::audio);
+
+    CountingPainter painter;
+    root.paint(painter);
+    EXPECT_GT(painter.arcs, 10U);  // At least one arc for each ring that holds sectors.
+}
+
+/// Gives a disc map two views, the disc and the grid, with a "Color by" list that colors both.
+TEST(SectorMapView, ShowsADiscAndAGridInADialog) {
+    ui::Root root{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
+    auto* panel = show_sector_map_dialog(root.context(), "Sector map: disc", {disc_map()});
+    ASSERT_NE(panel, nullptr);
+    root.layout({1000, 900});
+    ASSERT_EQ(panel->view_count(), 2U);
+    EXPECT_NE(dynamic_cast<DiscMapView*>(&panel->view(0)), nullptr);
+    EXPECT_NE(dynamic_cast<LinearMapView*>(&panel->view(1)), nullptr);
+    EXPECT_TRUE(panel->layers_shown());
+    EXPECT_NE(panel->detail().find("center to the edge"), std::string::npos);
+    panel->show_layer(1);
+    EXPECT_EQ(panel->view(0).layer(), 1U);
+    EXPECT_EQ(panel->view(1).layer(), 1U);
+    panel->show_view(1);
+    EXPECT_NE(panel->detail().find("Point at a cell"), std::string::npos);
+
+    // A flux map has no layers.
+    auto* flux = show_sector_map_dialog(root.context(), "Sector map: flux",
+                                        {std::make_shared<const SurfaceMap>(small_surface())});
+    root.layout({1000, 900});
+    EXPECT_FALSE(flux->layers_shown());
 }
 
 /// The window parts that the pages need.

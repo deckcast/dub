@@ -1241,4 +1241,32 @@ void BM_LinearMapCells(benchmark::State& state) {
 }
 BENCHMARK(BM_LinearMapCells)->Unit(benchmark::kMillisecond);
 
+/// Finds the file of the first sector of each of 4096 cells of a single-layer DVD with 20 000 files: the work of the
+/// file layer of the sector map view at each layout.
+void BM_MapFileAt(benchmark::State& state) {
+    dc::dub::LinearMap map("Sectors", 0, 2048);
+    constexpr std::size_t kBlocks = 2295104;
+    constexpr std::size_t kFiles = 20000;
+    map.append(dc::dub::SectorClass::mode1, kBlocks);
+    std::vector<dc::dub::SectorClass> usage(kBlocks, dc::dub::SectorClass::file);
+    std::vector<dc::dub::MapFile> files;
+    files.reserve(kFiles);
+    const std::size_t each = kBlocks / kFiles;
+    for (std::size_t i = 0; i < kFiles; ++i) {
+        files.push_back({"/FILE" + std::to_string(i), i * each, each - (i % 3), false});
+    }
+    map.set_files(std::move(usage), std::move(files), "UDF");
+    constexpr std::size_t kCells = 4096;
+    const std::size_t per_cell = (kBlocks + kCells - 1) / kCells;
+    for (auto _ : state) {
+        std::size_t found = 0;
+        for (std::size_t c = 0; c < kCells; ++c) {
+            found += map.file_at(c * per_cell) != nullptr ? 1 : 0;
+        }
+        benchmark::DoNotOptimize(found);
+    }
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kCells));
+}
+BENCHMARK(BM_MapFileAt)->Unit(benchmark::kMicrosecond);
+
 }  // namespace
