@@ -62,6 +62,9 @@ private:
     u64 bytes_{0};
 };
 
+/// Makes the 44-byte header of a PCM WAV file with data_bytes of audio.
+[[nodiscard]] std::array<u8, 44> pcm_wav_header(u32 data_bytes, u32 rate, u16 channels, u16 bits) noexcept;
+
 /// Makes the 44-byte header of a WAV file of CD audio with data_bytes of audio.
 [[nodiscard]] std::array<u8, 44> cd_wav_header(u32 data_bytes) noexcept;
 

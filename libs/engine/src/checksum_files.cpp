@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/checksum_files.hpp>
 
 #include <deckcast/base/path.hpp>
@@ -70,13 +71,7 @@ constexpr std::array<Tag, 18> kTags{{
     {"ED2K", ChecksumKind::ed2k},
 }};
 
-/// Gives a text in lower case.
-std::string lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
+using text::ascii_lower;
 
 /// Gives the number of hexadecimal digits of each kind, from the digests of no bytes.
 const std::array<usize, kChecksumKinds.size()>& digest_lengths() {
@@ -149,7 +144,7 @@ std::optional<ChecksumEntry> parse_tag_line(std::string_view line) {
     ChecksumEntry e;
     e.kind = it->kind;
     e.name = std::string(line.substr(open + 2, close - open - 2));
-    e.expected = lower(line.substr(close + 4));
+    e.expected = ascii_lower(line.substr(close + 4));
     return e;
 }
 
@@ -170,7 +165,7 @@ std::optional<ChecksumEntry> parse_sfv_line(std::string_view line) {
     ChecksumEntry e;
     e.kind = ChecksumKind::crc32;
     e.name = std::string(name);
-    e.expected = lower(crc);
+    e.expected = ascii_lower(crc);
     return e;
 }
 
@@ -200,7 +195,7 @@ std::optional<ChecksumEntry> parse_sum_line(std::string_view line, std::optional
     ChecksumEntry e;
     e.kind = *kind;
     e.name = std::string(line.substr(space + 2));
-    e.expected = lower(digest);
+    e.expected = ascii_lower(digest);
     return e;
 }
 
@@ -283,8 +278,8 @@ u64 ChecksumPlan::total_bytes() const noexcept {
 
 /// Compares the extension, then the whole name, in lower case.
 std::optional<ChecksumKind> checksum_kind_of_file(const std::filesystem::path& file) {
-    const auto name = lower(path_to_utf8(file.filename()));
-    const auto ext = lower(path_to_utf8(file.extension()));
+    const auto name = ascii_lower(path_to_utf8(file.filename()));
+    const auto ext = ascii_lower(path_to_utf8(file.extension()));
     for (const auto kind : kChecksumKinds) {
         if (ext == checksum_extension(kind)) {
             return kind;

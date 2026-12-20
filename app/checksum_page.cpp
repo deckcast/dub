@@ -18,17 +18,8 @@ enum Col : usize { kNumber, kName, kSize, kStatus, kDigest, kColumnCount };
 
 /// Gives the table columns.
 std::vector<ui::Column> file_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true), col("File", 260, 2, false), col("Size", 96, 0, true), col("Status", 110, 0, false),
-            col("Digest", 300, 2, false)};
+    return {table_column("#", 44, 0, true), table_column("File", 260, 2, false), table_column("Size", 96, 0, true),
+            table_column("Status", 110, 0, false), table_column("Digest", 300, 2, false)};
 }
 
 /// Gives a size in bytes as a short text, for example "1.5 MB".

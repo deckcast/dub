@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "deckcast/dub/folder_scan.hpp"
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/disc_preset.hpp>
 
 #include <deckcast/base/path.hpp>
@@ -22,26 +23,13 @@ namespace {
 /// The bytes of a DVD sector.
 constexpr u64 kSector = 2048;
 
-/// Gives a text in ASCII upper case.
-std::string upper(std::string text) {
-    for (auto& c : text) {
-        if (c >= 'a' && c <= 'z') {
-            c = static_cast<char>(c - 'a' + 'A');
-        }
-    }
-    return text;
-}
+using text::ascii_upper;
 
 /// Gives the extension of a file in lower case, without the dot.
 std::string extension(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
+    std::string ext = lower_extension(file);
     if (!ext.empty()) {
         ext.erase(0, 1);
-    }
-    for (auto& c : ext) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
     }
     return ext;
 }
@@ -70,7 +58,7 @@ bool is_side_file(const std::filesystem::path& file, const std::string& ext) {
     if (!name.empty() && name.front() == '.') {
         return true;
     }
-    if (upper(name) == "THUMBS.DB" || upper(name) == "DESKTOP.INI") {
+    if (ascii_upper(name) == "THUMBS.DB" || ascii_upper(name) == "DESKTOP.INI") {
         return true;
     }
     return is_one_of(ext, {"jpg",  "jpeg", "png", "gif", "bmp", "webp",    "txt", "nfo", "log", "m3u",
@@ -82,7 +70,7 @@ std::map<std::string, std::filesystem::path> entries_of(const std::filesystem::p
     std::map<std::string, std::filesystem::path> out;
     std::error_code error;
     for (const auto& e : std::filesystem::directory_iterator(folder, error)) {
-        out.emplace(upper(path_to_utf8(e.path().filename())), e.path());
+        out.emplace(ascii_upper(path_to_utf8(e.path().filename())), e.path());
     }
     return out;
 }
@@ -188,7 +176,7 @@ bool has_aob(const std::filesystem::path& audio_ts) {
 
 /// Gives a disc label of d-characters: upper case letters, digits and '_'.
 std::string disc_label(const std::string& name) {
-    std::string label = upper(name);
+    std::string label = ascii_upper(name);
     for (auto& c : label) {
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
             c = '_';
@@ -256,7 +244,7 @@ Result<FolderScan> scan_folder(const std::filesystem::path& folder) {
     }
     FolderScan scan;
     scan.folder = folder;
-    const std::string own = upper(path_to_utf8(folder.filename()));
+    const std::string own = ascii_upper(path_to_utf8(folder.filename()));
     if (own == "VIDEO_TS" || own == "AUDIO_TS" || own == "BDMV") {
         scan.folder = folder.parent_path();
         scan.notes.push_back("Dub uses the folder above " + own + ", because a disc has " + own + " in its root");

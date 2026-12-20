@@ -3,6 +3,8 @@
 
 #include "deckcast/dub/karaoke.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -47,30 +49,7 @@ std::span<u8> pack_at(std::vector<u8>& packs, usize p) {
     return std::span<u8>(packs).subspan(p * cd::cdg_pack_bytes, cd::cdg_pack_bytes);
 }
 
-/// Writes bytes to a file through a part file.
-Result<void> write_file(const std::filesystem::path& file, std::span<const u8> bytes) {
-    std::error_code ec;
-    if (file.has_parent_path()) {
-        std::filesystem::create_directories(file.parent_path(), ec);
-    }
-    auto part = file;
-    part += ".part";
-    {
-        std::ofstream out(part, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        out.close();
-        if (!out) {
-            std::filesystem::remove(part, ec);
-            return fail(ErrorCode::io, "Cannot write the file " + file.string());
-        }
-    }
-    std::filesystem::rename(part, file, ec);
-    if (ec) {
-        std::filesystem::remove(part, ec);
-        return fail(ErrorCode::io, "Cannot write the file " + file.string());
-    }
-    return {};
-}
+using dc::write_file_atomic;
 
 }  // namespace
 
@@ -197,7 +176,7 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
     const s32 disc_end = toc.leadout;
     CdgReport report;
     for (usize f = 0; f < files.size(); ++f) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The rip was cancelled");
         }
         const auto& file = files[f];
@@ -209,7 +188,7 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
         std::vector<u8> sub(usize{sectors} * kSubchannelBytes);
         // Read in parts, so that the progress moves and cancel works.
         for (u32 done = 0; done < sectors;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The rip was cancelled");
             }
             const u32 n = std::min<u32>(kReadSectors * 8, sectors - done);
@@ -286,7 +265,7 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
         track.packs = static_cast<s64>(pack_count);
         if (format.graphics()) {
             track.file = outputs[f];
-            if (auto written = write_file(track.file, packs); !written.ok()) {
+            if (auto written = write_file_atomic(track.file, packs); !written.ok()) {
                 return written.error();
             }
         }
@@ -294,7 +273,7 @@ Result<CdgReport> rip_cdg(RawSectorReader& reader, const cd::Toc& toc, const Cdg
             const auto midi = cd::extract_midi(packs);
             track.midi_bytes = static_cast<s64>(midi.size());
             track.midi_file = midi_file_for(outputs[f]);
-            if (auto written = write_file(track.midi_file, cd::midi_to_smf(midi, pack_count)); !written.ok()) {
+            if (auto written = write_file_atomic(track.midi_file, cd::midi_to_smf(midi, pack_count)); !written.ok()) {
                 return written.error();
             }
         }

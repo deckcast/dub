@@ -29,16 +29,7 @@ enum Col : usize { kFact, kValue, kColumnCount };
 
 /// Gives the table columns.
 std::vector<ui::Column> fact_columns() {
-    ui::Column fact;
-    fact.title = "Fact";
-    fact.width = 160;
-    fact.sortable = false;
-    ui::Column value;
-    value.title = "Value";
-    value.width = 300;
-    value.flex = 1;
-    value.sortable = false;
-    return {fact, value};
+    return {table_column("Fact", 160, 0), table_column("Value", 300, 1)};
 }
 
 /// Gives the list text of a format.

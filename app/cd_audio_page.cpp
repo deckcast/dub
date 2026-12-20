@@ -88,18 +88,10 @@ std::vector<std::string> effect_names() {
 /// Gives the track list columns. They cannot sort, so that the rows keep the order of the disc.
 std::vector<ui::Column> track_columns() {
     /// Makes one column.
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 40, 0, true),      col("Start", 110, 0, true),  col("Length", 110, 0, true),
-            col("Pause", 90, 0, true),  col("Title", 200, 1, false), col("Performer", 160, 1, false),
-            col("ISRC", 130, 0, false), col("Indexes", 70, 0, true)};
+    return {table_column("#", 40, 0, true),       table_column("Start", 110, 0, true),
+            table_column("Length", 110, 0, true), table_column("Pause", 90, 0, true),
+            table_column("Title", 200, 1, false), table_column("Performer", 160, 1, false),
+            table_column("ISRC", 130, 0, false),  table_column("Indexes", 70, 0, true)};
 }
 
 /// Makes a file name from a disc title: letters, digits, spaces, '-' and '_' stay. Empty gives "disc".
@@ -622,9 +614,7 @@ void CdAudioPage::ask_import_cue() {
 
 /// Compares the extension, without case, and calls the action for it.
 void CdAudioPage::open_path(const std::filesystem::path& path) {
-    std::string ext = path_to_utf8(path.extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); });
+    std::string ext = lower_extension(path);
     if (ext == kCdProjectExtension) {
         open_project(path);
     } else if (ext == ".cue") {

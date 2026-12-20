@@ -18,43 +18,14 @@
 #include <vector>
 
 #include "forensic_page.hpp"
+#include "post_queue.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub::app {
 namespace {
 
-/// A queue of posted functions that the test runs on its own thread, as the event loop does.
-class PostQueue {
-public:
-    /// Gives the post function of the queue.
-    Poster poster() {
-        return [this](std::function<void()> fn) {
-            const std::lock_guard lock(mutex_);
-            queue_.push_back(std::move(fn));
-        };
-    }
-
-    /// Runs the posted functions until the queue is empty.
-    void drain() {
-        for (;;) {
-            std::function<void()> fn;
-            {
-                const std::lock_guard lock(mutex_);
-                if (queue_.empty()) {
-                    return;
-                }
-                fn = std::move(queue_.front());
-                queue_.pop_front();
-            }
-            fn();
-        }
-    }
-
-private:
-    std::mutex mutex_;
-    std::deque<std::function<void()>> queue_;
-};
+using test::PostQueue;
 
 /// Writes an ISO file with one file of 100 kB.
 void make_iso(const std::filesystem::path& file) {
@@ -75,12 +46,7 @@ void make_iso(const std::filesystem::path& file) {
     ASSERT_TRUE(builder.build(*sink.value(), options).ok());
 }
 
-/// Writes text to a file and makes its folder.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out << text;
-}
+using test::write_text;
 
 /// The window parts that the page needs.
 struct Fixture {

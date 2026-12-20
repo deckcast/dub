@@ -99,6 +99,7 @@
 #endif
 
 using dc::f64;
+using dc::lower_extension;
 using dc::s32;
 using dc::s64;
 using dc::u16;
@@ -789,10 +790,7 @@ int run_photo_cd_make(const dub::cli::Options& o) {
 
 /// Copies the pictures of a Photo CD image, or converts one Image Pac file, and writes each output file.
 int run_photo_cd(const dub::cli::Options& o) {
-    std::string extension = o.photo_cd_input.extension().string();
-    for (char& c : extension) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
+    std::string extension = lower_extension(o.photo_cd_input);
     std::vector<dub::PhotoCdPictureResult> pictures;
     if (extension == ".pcd") {
         dub::PhotoCdPicture one;
@@ -838,15 +836,6 @@ int run_photo_cd(const dub::cli::Options& o) {
         }
     }
     return damaged ? 2 : 0;
-}
-
-/// Gives the name extension of a path in lower case, for example ".cue".
-std::string lower_extension(const std::filesystem::path& p) {
-    auto e = p.extension().string();
-    for (auto& ch : e) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    }
-    return e;
 }
 
 /// Opens a CD mastering project (a project file, a CUE sheet or audio files), shows its track list and

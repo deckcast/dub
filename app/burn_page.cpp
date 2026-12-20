@@ -25,18 +25,10 @@ constexpr int kMaxCopies = 20;
 
 /// Gives the table columns.
 std::vector<ui::Column> track_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true),      col("Title", 180, 1, false), col("Performer", 150, 1, false),
-            col("Length", 90, 0, true), col("Pregap", 80, 0, true),  col("ISRC", 130, 0, false),
-            col("Flags", 110, 0, false)};
+    return {table_column("#", 44, 0, true),           table_column("Title", 180, 1, false),
+            table_column("Performer", 150, 1, false), table_column("Length", 90, 0, true),
+            table_column("Pregap", 80, 0, true),      table_column("ISRC", 130, 0, false),
+            table_column("Flags", 110, 0, false)};
 }
 
 /// Gives the texts of the speed list.

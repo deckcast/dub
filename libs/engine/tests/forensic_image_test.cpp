@@ -34,12 +34,7 @@ std::vector<u8> pattern(usize size, u8 seed) {
     return out;
 }
 
-/// Writes bytes to a file and makes its folder.
-void write_file(const std::filesystem::path& file, const std::vector<u8>& data) {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-}
+using test::write_file;
 
 /// Writes an ISO file with two files: /DATA/BIG.BIN (200 kB) and /README.TXT.
 std::vector<u8> write_iso(const std::filesystem::path& file) {

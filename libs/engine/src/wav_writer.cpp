@@ -3,6 +3,7 @@
 
 #include "deckcast/dub/wav_writer.hpp"
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cstring>
@@ -24,19 +25,6 @@ std::filesystem::path part_path(const std::filesystem::path& file) {
     return part;
 }
 
-/// Puts a 16-bit value in little-endian order.
-void put16(u8* out, u16 value) noexcept {
-    out[0] = static_cast<u8>(value & 0xFFU);
-    out[1] = static_cast<u8>(value >> 8U);
-}
-
-/// Puts a 32-bit value in little-endian order.
-void put32(u8* out, u32 value) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        out[i] = static_cast<u8>((value >> (8U * static_cast<unsigned>(i))) & 0xFFU);
-    }
-}
-
 /// Opens a file for binary writing, with a UTF-8 path on all systems.
 std::FILE* open_for_write(const std::filesystem::path& file) {
 #ifdef _WIN32
@@ -49,22 +37,30 @@ std::FILE* open_for_write(const std::filesystem::path& file) {
 
 }  // namespace
 
-/// Fills the RIFF, fmt and data chunk headers for 44100 Hz, 2 channels, 16 bits.
-std::array<u8, 44> cd_wav_header(u32 data_bytes) noexcept {
+/// Fills the RIFF chunk, the fmt chunk of PCM and the header of the data chunk.
+std::array<u8, 44> pcm_wav_header(u32 data_bytes, u32 rate, u16 channels, u16 bits) noexcept {
+    using endian::put_le16;
+    using endian::put_le32;
+    const u32 block = u32{channels} * (u32{bits} / 8U);
     std::array<u8, 44> h{};
     std::memcpy(h.data(), "RIFF", 4);
-    put32(h.data() + 4, 36U + data_bytes);
+    put_le32(h.data() + 4, 36U + data_bytes);
     std::memcpy(h.data() + 8, "WAVEfmt ", 8);
-    put32(h.data() + 16, 16);           // The size of the fmt chunk.
-    put16(h.data() + 20, 1);            // PCM.
-    put16(h.data() + 22, 2);            // Channels.
-    put32(h.data() + 24, 44100);        // Sample rate.
-    put32(h.data() + 28, 44100 * 4);    // Bytes per second.
-    put16(h.data() + 32, kFrameBytes);  // Block align.
-    put16(h.data() + 34, 16);           // Bits per sample.
+    put_le32(h.data() + 16, 16);  // The size of the fmt chunk.
+    put_le16(h.data() + 20, 1);   // PCM.
+    put_le16(h.data() + 22, channels);
+    put_le32(h.data() + 24, rate);
+    put_le32(h.data() + 28, rate * block);  // Bytes per second.
+    put_le16(h.data() + 32, block);         // Block align.
+    put_le16(h.data() + 34, bits);
     std::memcpy(h.data() + 36, "data", 4);
-    put32(h.data() + 40, data_bytes);
+    put_le32(h.data() + 40, data_bytes);
     return h;
+}
+
+/// Uses 44100 Hz, 2 channels and 16 bits.
+std::array<u8, 44> cd_wav_header(u32 data_bytes) noexcept {
+    return pcm_wav_header(data_bytes, 44100, 2, 16);
 }
 
 /// Makes the folders, opens the part file and writes a header with a data size of 0.

@@ -3,6 +3,8 @@
 
 #include "partition_map_view.hpp"
 
+#include <deckcast/base/text.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -110,7 +112,7 @@ ui::Color PartitionMapView::file_system_color(std::string_view file_system) noex
     std::array<char, 32> lower{};
     const usize n = std::min(file_system.size(), lower.size());
     for (usize i = 0; i < n; ++i) {
-        lower[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(file_system[i])));
+        lower[i] = text::ascii_lower(file_system[i]);
     }
     const std::string_view name(lower.data(), n);
     for (const auto& f : kFamilyColors) {

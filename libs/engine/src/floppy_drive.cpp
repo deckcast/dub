@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 
 #include <deckcast/dub/drive_image.hpp>
@@ -176,7 +177,7 @@ Result<FloppyDriveRead> read_floppy_block(fs::RawDrive& drive, const FloppyDrive
     out.report.image.assign(f.bytes(), 0);
     for (u32 c = 0; c < f.cylinders; ++c) {
         for (u32 h = 0; h < f.heads; ++h) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return stopped_error();
             }
             if (progress) {
@@ -224,7 +225,7 @@ Result<fs::FloppyReport> write_floppy_block(fs::RawDrive& drive, const FloppyDri
     const usize track_bytes = usize{f->sectors_per_track} * kSectorBytes;
     for (u32 c = 0; c < f->cylinders; ++c) {
         for (u32 h = 0; h < f->heads; ++h) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return stopped_error();
             }
             if (progress) {

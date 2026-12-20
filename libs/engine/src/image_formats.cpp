@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/fs/archive.hpp>
 
@@ -31,9 +32,7 @@ std::span<const char* const> disc_image_extensions() noexcept {
 
 /// Compares the lower-case extension with the list.
 bool is_disc_image_file(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string ext = lower_extension(file);
     return std::any_of(kExtensions.begin(), kExtensions.end(), [&](const char* e) { return ext == e; });
 }
 
@@ -49,9 +48,7 @@ std::vector<std::string> disc_image_patterns() {
 
 /// Compares the end of the lower-case name with each archive extension, so ".tar.gz" matches too.
 bool is_archive_file(const std::filesystem::path& file) {
-    std::string name = path_to_utf8(file.filename());
-    std::transform(name.begin(), name.end(), name.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string name = text::ascii_lower(path_to_utf8(file.filename()));
     const auto& extensions = fs::archive_extensions();
     return std::any_of(extensions.begin(), extensions.end(),
                        [&](const std::string& e) { return name.size() > e.size() && name.ends_with(e); });

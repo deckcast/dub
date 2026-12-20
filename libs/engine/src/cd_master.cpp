@@ -3,17 +3,16 @@
 
 #include "deckcast/dub/cd_master.hpp"
 
-#include "deckcast/dub/dsd_input.hpp"
+#include "deckcast/dub/cd_project.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/cue.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/mastering/disc.hpp>
-#include <deckcast/media/decoder.hpp>
 #include <deckcast/media/encode_queue.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <span>
@@ -24,74 +23,8 @@ namespace dc::dub {
 
 namespace {
 
-/// The frames that one decoder read gives.
-constexpr usize kReadFrames = 16384;
-
 /// The share of the progress that the decode takes; the mastering and the files take the rest.
 constexpr f64 kDecodeShare = 0.2;
-
-/// Compares two texts without case.
-bool same_key(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
-}
-
-/// Gives the value of a tag, or an empty text.
-std::string tag_value(const std::vector<std::pair<std::string, std::string>>& tags, std::string_view key) {
-    for (const auto& [k, v] : tags) {
-        if (same_key(k, key)) {
-            return v;
-        }
-    }
-    return {};
-}
-
-/// One decoded input: the audio and its tags.
-struct Decoded {
-    formats::PcmAudio audio;                                ///< 44.1 kHz stereo float.
-    std::vector<std::pair<std::string, std::string>> tags;  ///< The tags of the file.
-};
-
-/// Decodes a file to 44.1 kHz stereo and keeps its tags. A DSD file goes through the DSD to PCM
-/// converter of core, which keeps the exact start and end of the track.
-Result<Decoded> decode(const std::filesystem::path& file, const std::atomic<bool>* cancel) {
-    if (is_dsd_file(file)) {
-        auto dsd = read_dsd_as_pcm(file, mastering::cd_sample_rate, cancel);
-        if (!dsd.ok()) {
-            return dsd.error();
-        }
-        return Decoded{std::move(dsd.value().audio), std::move(dsd.value().tags)};
-    }
-    media::DecoderOptions options;
-    options.sample_rate = mastering::cd_sample_rate;
-    options.channels = 2;
-    auto decoder = media::Decoder::open(file, options);
-    if (!decoder.ok()) {
-        return decoder.error();
-    }
-    auto& d = *decoder.value();
-    Decoded out;
-    out.tags = d.info().tags;
-    out.audio.sample_rate = d.sample_rate();
-    out.audio.channels = d.channels();
-    std::vector<f32> buffer(kReadFrames * out.audio.channels);
-    for (;;) {
-        if (cancel != nullptr && *cancel) {
-            return fail(ErrorCode::conflict, "The CD master was cancelled");
-        }
-        auto n = d.read(buffer);
-        if (!n.ok()) {
-            return n.error();
-        }
-        if (n.value() == 0) {
-            break;
-        }
-        const auto count = static_cast<std::ptrdiff_t>(n.value() * out.audio.channels);
-        out.audio.samples.insert(out.audio.samples.end(), buffer.begin(), buffer.begin() + count);
-    }
-    return out;
-}
 
 /// Gives a number with one decimal.
 std::string one_decimal(f64 v) {
@@ -153,7 +86,7 @@ Result<CdMasterReport> master_cd(const CdMasterSettings& settings, const std::fu
             progress(std::clamp(value, 0.0, 1.0));
         }
     };
-    auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+    auto cancelled = [cancel] { return is_cancelled(cancel); };
 
     // Decode all files, and name the tracks from their tags.
     std::vector<formats::PcmAudio> audio;
@@ -161,24 +94,24 @@ Result<CdMasterReport> master_cd(const CdMasterSettings& settings, const std::fu
     std::string album = settings.album_title;
     std::string album_artist = settings.album_artist;
     for (usize i = 0; i < settings.inputs.size(); ++i) {
-        auto decoded = decode(settings.inputs[i], cancel);
+        auto decoded = decode_cd_audio(settings.inputs[i], cancel);
         if (!decoded.ok()) {
             return decoded.error();
         }
         auto& d = decoded.value();
         CdMasterTrack track;
         track.input = settings.inputs[i];
-        track.title = tag_value(d.tags, "title");
+        track.title = tag_value(d, "title");
         if (track.title.empty()) {
             track.title = path_to_utf8(settings.inputs[i].stem());
         }
-        track.artist = tag_value(d.tags, "artist");
+        track.artist = tag_value(d, "artist");
         track.seconds = static_cast<f64>(d.audio.frames()) / mastering::cd_sample_rate;
         if (i == 0 && album.empty()) {
-            album = tag_value(d.tags, "album");
+            album = tag_value(d, "album");
         }
         if (i == 0 && album_artist.empty()) {
-            album_artist = tag_value(d.tags, "album_artist");
+            album_artist = tag_value(d, "album_artist");
             if (album_artist.empty()) {
                 album_artist = track.artist;
             }

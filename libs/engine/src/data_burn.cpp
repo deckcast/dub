@@ -6,6 +6,8 @@
 
 #include "deckcast/dub/time_format.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/path.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>
@@ -19,15 +21,10 @@ namespace dc::dub {
 
 namespace {
 
-/// Tells if cancel is set.
-bool cancelled(const std::atomic<bool>* cancel) {
-    return cancel != nullptr && cancel->load();
-}
-
 /// Gives the bytes of an open image file, in order, as the data source of the writer.
 cd::DataSource file_stream(std::ifstream& in, const std::atomic<bool>* cancel) {
     return [&in, cancel](std::span<u8> out) -> Result<void> {
-        if (cancelled(cancel)) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The burn was cancelled");
         }
         in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
@@ -78,9 +75,7 @@ void apply_mp3_disc_preset(DataBurnSettings& settings) {
 
 /// Compares the extension with .iso and .udf.
 bool is_data_image_name(const std::filesystem::path& file) {
-    std::string extension = file.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string extension = lower_extension(file);
     return extension == ".iso" || extension == ".udf";
 }
 
@@ -103,61 +98,48 @@ Result<DataBurnResult> burn_data_image(cd::Drive& drive, const std::filesystem::
     options.mode = settings.mode;
     options.keep_appendable = settings.keep_appendable;
     options.layer_break = settings.layer_break;
-    const f64 share = 1.0 / static_cast<f64>(settings.copies);
-    const bool verify = settings.verify && !settings.test_write;
-    const f64 write_share = verify ? 0.5 * share : share;
-    for (int copy = 1; copy <= settings.copies; ++copy) {
-        if (copy > 1) {
-            (void)drive.eject(true);
-            if (!next_disc || !next_disc(copy)) {
-                result.stopped = true;
-                return result;
+    CopyPlan copies;
+    copies.copies = settings.copies;
+    copies.verify = settings.verify && !settings.test_write;
+    auto run = burn_copies(
+        drive, copies, progress, next_disc, cancel,
+        [&](int, const cd::BurnProgress& on_write) -> Result<void> {
+            if (settings.layer_break == kBalancedLayerBreak) {
+                // Half on each layer, only for a disc that takes a layer break.
+                auto current = drive.current_profile();
+                options.layer_break =
+                    current.ok() && cd::takes_layer_break(current.value())
+                        ? (result.image.dvd_layer_break > 0 ? result.image.dvd_layer_break
+                                                            : cd::balanced_layer_break(result.image.sectors))
+                        : 0;
             }
-        }
-        if (cancelled(cancel)) {
-            return fail(ErrorCode::conflict, "The burn was cancelled");
-        }
-        if (settings.layer_break == kBalancedLayerBreak) {
-            // Half on each layer, only for a disc that takes a layer break.
-            auto current = drive.current_profile();
-            options.layer_break =
-                current.ok() && cd::takes_layer_break(current.value())
-                    ? (result.image.dvd_layer_break > 0 ? result.image.dvd_layer_break
-                                                        : cd::balanced_layer_break(result.image.sectors))
-                    : 0;
-        }
-        std::ifstream in(result.image.file, std::ios::binary);
-        if (!in) {
-            return fail(ErrorCode::io, "Cannot read the image file " + result.image.file.string());
-        }
-        const f64 base = share * static_cast<f64>(copy - 1);
-        auto written = cd::write_data_disc(drive, result.image.sectors, file_stream(in, cancel), options, [&](f64 p) {
-            if (progress) {
-                progress(base + write_share * p);
+            std::ifstream in(result.image.file, std::ios::binary);
+            if (!in) {
+                return fail(ErrorCode::io, "Cannot read the image file " + result.image.file.string());
             }
-            return !cancelled(cancel);
-        });
-        if (!written.ok()) {
-            return written.error().code == ErrorCode::conflict && cancelled(cancel)
-                       ? fail(ErrorCode::conflict, "The burn was cancelled")
-                       : Result<DataBurnResult>(written.error());
-        }
-        result.discs.push_back(written.value());
-        ++result.copies;
-        if (verify) {
-            auto checked = verify_data_disc(
-                drive, result.image.file, written.value().start, result.image.sectors,
-                [&](f64 p) {
-                    if (progress) {
-                        progress(base + write_share + write_share * p);
-                    }
-                },
-                cancel);
+            auto written = cd::write_data_disc(drive, result.image.sectors, file_stream(in, cancel), options, on_write);
+            if (!written.ok()) {
+                return written.error();
+            }
+            result.discs.push_back(written.value());
+            return {};
+        },
+        [&](int, const std::function<void(f64)>& on_verify) -> Result<void> {
+            auto checked = verify_data_disc(drive, result.image.file, result.discs.back().start, result.image.sectors,
+                                            on_verify, cancel);
             if (!checked.ok()) {
                 return checked.error();
             }
             result.verified.push_back(std::move(checked.value()));
-        }
+            return {};
+        });
+    if (!run.ok()) {
+        return run.error();
+    }
+    result.copies = run.value().copies;
+    if (run.value().stopped) {
+        result.stopped = true;
+        return result;
     }
     if (settings.eject_when_done) {
         (void)drive.eject(true);
@@ -184,7 +166,7 @@ Result<DataVerify> verify_data_disc(cd::Drive& drive, const std::filesystem::pat
     std::vector<u8> image(static_cast<usize>(kBlock) * cd::data_sector_bytes);
     std::vector<u8> disc(image.size());
     for (s64 done = 0; done < sectors;) {
-        if (cancelled(cancel)) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The verification was cancelled");
         }
         if (progress) {

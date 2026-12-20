@@ -5,6 +5,9 @@
 
 #include "deckcast/dub/photo_cd_cdi.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -44,36 +47,10 @@ namespace {
 /// The largest picture that read_picture_file() decodes, in pixels.
 constexpr u64 kMaxPicturePixels = 200'000'000;
 
-/// Gives a copy of a text in lower case (ASCII only).
-std::string lower(std::string text) {
-    for (char& c : text) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return text;
-}
+using text::ascii_lower;
 
-/// Reads a whole file. It fails with not_found when the file does not open.
-Result<std::vector<u8>> read_bytes(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::not_found, "Cannot open " + file.string());
-    }
-    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + file.string());
-    }
-    return bytes;
-}
-
-/// Writes bytes to a file.
-Result<void> write_bytes(const std::filesystem::path& file, std::span<const u8> bytes) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!out) {
-        return fail(ErrorCode::io, "Cannot write " + file.string());
-    }
-    return {};
-}
+using dc::read_whole_file;
+using dc::write_file_atomic;
 
 /// Frees the pixels of stb_image when it goes out of scope.
 struct StbPixels {
@@ -104,7 +81,7 @@ s64 now_seconds() {
 bool is_photo_cd_source(const std::filesystem::path& file) {
     static constexpr std::array<const char*, 8> kExtensions{".jpg", ".jpeg", ".png", ".bmp",
                                                             ".gif", ".tga",  ".pcd", ".jpe"};
-    const std::string ext = lower(file.extension().string());
+    const std::string ext = ascii_lower(file.extension().string());
     return std::any_of(kExtensions.begin(), kExtensions.end(), [&](const char* e) { return ext == e; });
 }
 
@@ -128,7 +105,7 @@ Result<std::vector<std::filesystem::path>> list_photo_cd_sources(const std::file
 
 /// Decodes with stb_image to RGBA, then puts each pixel on black with its alpha.
 Result<fs::PcdRgb> read_picture_file(const std::filesystem::path& file) {
-    auto bytes = read_bytes(file);
+    auto bytes = read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }
@@ -195,7 +172,7 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
             return fail(ErrorCode::conflict, "The file exists: " + file.string());
         }
     }
-    const auto cancelled = [&] { return cancel != nullptr && cancel->load(); };
+    const auto cancelled = [&] { return is_cancelled(cancel); };
     const s64 created = settings.created.value_or(now_seconds());
     report.serial = settings.serial;
     if (report.serial.empty()) {
@@ -223,8 +200,8 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
         std::filesystem::path pac_file;
         u64 size = 0;
         fs::PcdRgb upright;
-        if (lower(source.extension().string()) == ".pcd") {
-            auto bytes = read_bytes(source);
+        if (ascii_lower(source.extension().string()) == ".pcd") {
+            auto bytes = read_whole_file(source);
             if (!bytes.ok()) {
                 return bytes.error();
             }
@@ -259,7 +236,7 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
             std::array<char, 32> name{};
             std::snprintf(name.data(), name.size(), "IMG%04u.PCD", static_cast<unsigned>(i + 1));
             pac_file = temp.folder / name.data();
-            if (auto ok = write_bytes(pac_file, pac.value().bytes); !ok.ok()) {
+            if (auto ok = write_file_atomic(pac_file, pac.value().bytes); !ok.ok()) {
                 return ok.error();
             }
             size = pac.value().bytes.size();
@@ -273,7 +250,7 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
                 return fail(dyuv.error().code, source.string() + ": " + dyuv.error().message);
             }
             const std::string name = photo_cd_cdi_picture_name(i + 1);
-            if (auto ok = write_bytes(temp.folder / name, dyuv.value()); !ok.ok()) {
+            if (auto ok = write_file_atomic(temp.folder / name, dyuv.value()); !ok.ok()) {
                 return ok.error();
             }
             cdi_files.push_back({name, dyuv.value().size(), fs::file_reader(temp.folder / name)});
@@ -331,7 +308,8 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
         return disc.error();
     }
     const std::string cue = photo_cd_cue_text(report.bin.filename().string());
-    if (auto ok = write_bytes(report.cue, std::span<const u8>(reinterpret_cast<const u8*>(cue.data()), cue.size()));
+    if (auto ok =
+            write_file_atomic(report.cue, std::span<const u8>(reinterpret_cast<const u8*>(cue.data()), cue.size()));
         !ok.ok()) {
         return ok.error();
     }

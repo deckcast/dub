@@ -19,15 +19,7 @@ constexpr std::array<FolderOffer, 5> kOffers{FolderOffer::burn, FolderOffer::ima
 
 /// Gives the table columns: the fact and its value.
 std::vector<ui::Column> fact_columns() {
-    auto col = [](std::string title, f32 width, f32 flex) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.sortable = false;
-        return c;
-    };
-    return {col("Fact", 180, 0), col("Value", 400, 1)};
+    return {table_column("Fact", 180, 0), table_column("Value", 400, 1)};
 }
 
 }  // namespace

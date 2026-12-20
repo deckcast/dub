@@ -18,17 +18,9 @@ enum Col : usize { kDevice, kModel, kBus, kSize, kMounted, kStatus, kColumnCount
 
 /// Gives the table columns.
 std::vector<ui::Column> drive_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("Device", 150, 0, false), col("Model", 180, 2, false),      col("Bus", 70, 0, false),
-            col("Size", 90, 0, true),     col("Mounted at", 140, 1, false), col("Status", 240, 1, false)};
+    return {table_column("Device", 150, 0, false),     table_column("Model", 180, 2, false),
+            table_column("Bus", 70, 0, false),         table_column("Size", 90, 0, true),
+            table_column("Mounted at", 140, 1, false), table_column("Status", 240, 1, false)};
 }
 
 /// Joins texts with a comma and a space.

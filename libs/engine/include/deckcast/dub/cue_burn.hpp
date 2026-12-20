@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::dub {
@@ -128,6 +129,38 @@ struct BurnReport {
 /// Asks for the next blank disc before copy number copy (2 and up). Dub opens the tray before it calls
 /// this. Return false to stop the copies.
 using NextDisc = std::function<bool(int copy)>;
+
+/// The copies of a burn job and their share of the progress.
+struct CopyPlan {
+    int copies{1};                                         ///< The number of discs to write.
+    bool verify{false};                                    ///< Verify each disc after its write.
+    bool ask_first{false};                                 ///< Ask for the first disc too.
+    f64 start{0.0};                                        ///< The progress before the first copy.
+    std::string_view cancelled{"The burn was cancelled"};  ///< The error text of a cancelled job.
+};
+
+/// What burn_copies() did.
+struct CopyRun {
+    int copies{0};        ///< The discs that were written.
+    bool stopped{false};  ///< True when next_disc() stopped the copies.
+};
+
+/// Writes one copy and gives the progress of the write (0 to 1) to on_write. on_write gives false
+/// when the job is cancelled.
+using WriteCopy = std::function<Result<void>(int copy, const cd::BurnProgress& on_write)>;
+
+/// Verifies the disc of one copy and gives the progress of the check (0 to 1) to on_verify.
+using VerifyCopy = std::function<Result<void>(int copy, const std::function<void(f64)>& on_verify)>;
+
+/// Runs the copies of a burn job: for each copy after the first (and the first with ask_first), it
+/// opens the tray and calls next_disc(), then it calls write and, with plan.verify, verify. The
+/// progress goes from plan.start to 1 with an equal share for each copy; the verify takes half of
+/// the share. A write error stops the job; when the cancel flag is set, the error is conflict with
+/// the plan.cancelled text. It does not eject the last disc and does not send the progress 1.
+[[nodiscard]] Result<CopyRun> burn_copies(cd::Drive& drive, const CopyPlan& plan,
+                                          const std::function<void(f64)>& progress, const NextDisc& next_disc,
+                                          const std::atomic<bool>* cancel, const WriteCopy& write,
+                                          const VerifyCopy& verify);
 
 /// Makes the plan of a CUE sheet file (see read_cue_burn()), then writes it at once (DAO) one time for
 /// each copy. With BurnSettings::verify, it verifies each disc after its write (not after a test

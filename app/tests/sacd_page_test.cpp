@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "app_settings.hpp"
+#include "post_queue.hpp"
 #include "sacd_image.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
@@ -22,43 +23,9 @@
 namespace dc::dub::app {
 namespace {
 
-/// A queue of posted functions that the test runs on its own thread, as the event loop does.
-class PostQueue {
-public:
-    /// Gives the post function of the queue.
-    Poster poster() {
-        return [this](std::function<void()> fn) {
-            const std::lock_guard lock(mutex_);
-            queue_.push_back(std::move(fn));
-        };
-    }
+using test::PostQueue;
 
-    /// Runs the posted functions until the queue is empty.
-    void drain() {
-        for (;;) {
-            std::function<void()> fn;
-            {
-                const std::lock_guard lock(mutex_);
-                if (queue_.empty()) {
-                    return;
-                }
-                fn = std::move(queue_.front());
-                queue_.pop_front();
-            }
-            fn();
-        }
-    }
-
-private:
-    std::mutex mutex_;
-    std::deque<std::function<void()>> queue_;
-};
-
-/// Writes bytes to a file.
-void write_file(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
 /// Gives a stereo test image of two short tracks.
 fs::test::SacdTestDisc two_tracks() {

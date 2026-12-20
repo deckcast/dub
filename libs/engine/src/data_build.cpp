@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/dub/data_build.hpp>
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/iso_session.hpp>
@@ -40,12 +41,6 @@ constexpr std::array<std::pair<fs::UdfRevision, std::string_view>, 6> kRevisions
     {fs::UdfRevision::r2_50, "2.50"},
     {fs::UdfRevision::r2_60, "2.60"},
 }};
-
-/// Gives the seconds of a calendar time, as if it were UTC, to find the offset of the local time zone.
-s64 seconds_of(const std::tm& t) noexcept {
-    const s64 days = static_cast<s64>(t.tm_year) * 365 + t.tm_yday + (t.tm_year + 1899) / 4;
-    return ((days * 24 + t.tm_hour) * 60 + t.tm_min) * 60 + t.tm_sec;
-}
 
 /// One file of the image and its source.
 struct SourceFile {
@@ -187,43 +182,6 @@ Result<fs::BootEmulation> parse_boot_emulation(std::string_view text) {
     return Error{ErrorCode::invalid_argument, "The boot emulation must be none, 1.2, 1.44, 2.88 or hd"};
 }
 
-/// Converts the file time to the system clock, then to the local calendar time and its offset from UTC.
-fs::DateTime file_date(const std::filesystem::path& path) {
-    std::error_code ec;
-    const auto time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        return {};
-    }
-#if defined(_MSC_VER)
-    const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
-#else
-    // libc++ on macOS has no clock_cast; the file clock gives the conversion.
-    const auto system = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-        std::filesystem::file_time_type::clock::to_sys(time));
-#endif
-    const std::time_t t = std::chrono::system_clock::to_time_t(system);
-    std::tm local{};
-    std::tm utc{};
-#ifdef _WIN32
-    if (localtime_s(&local, &t) != 0 || gmtime_s(&utc, &t) != 0) {
-        return {};
-    }
-#else
-    if (localtime_r(&t, &local) == nullptr || gmtime_r(&t, &utc) == nullptr) {
-        return {};
-    }
-#endif
-    fs::DateTime d;
-    d.year = local.tm_year + 1900;
-    d.month = local.tm_mon + 1;
-    d.day = local.tm_mday;
-    d.hour = local.tm_hour;
-    d.minute = local.tm_min;
-    d.second = local.tm_sec;
-    d.utc_offset_min = static_cast<int>((seconds_of(local) - seconds_of(utc)) / 60);
-    return d;
-}
-
 /// Reads the numbers at their places, checks each range, and takes the offset of the local time zone now.
 Result<fs::DateTime> parse_header_date(std::string_view text) {
     if (text.empty()) {
@@ -341,7 +299,7 @@ Result<Prepared> prepare(const DataBuildSettings& settings, const std::function<
     for (const SourceFile& f : tree.files) {
         fs::FileReader read = fs::file_reader(f.disk);
         fs::FileReader counted = [read, done, total, progress, cancel](u64 offset, std::span<u8> out) -> Result<void> {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return Error{ErrorCode::conflict, "The build was cancelled."};
             }
             if (auto ok = read(offset, out); !ok.ok()) {

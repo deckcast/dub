@@ -3,6 +3,10 @@
 
 #include "deckcast/dub/photo_cd_copy.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/text.hpp>
+
 #include <zlib.h>
 
 #include <algorithm>
@@ -56,37 +60,10 @@ Result<void> write_file(const std::filesystem::path& file, std::span<const u8> b
     if (!overwrite && std::filesystem::exists(file, ec)) {
         return fail(ErrorCode::conflict, "The file exists: " + file.string());
     }
-    if (file.has_parent_path()) {
-        std::filesystem::create_directories(file.parent_path(), ec);
-    }
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        return fail(ErrorCode::io, "Cannot write " + file.string());
-    }
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!out) {
-        return fail(ErrorCode::io, "Cannot write " + file.string());
-    }
-    return {};
+    return write_file_atomic(file, bytes, true);
 }
 
-/// Reads a whole file into memory.
-Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::not_found, "Cannot open " + file.string());
-    }
-    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return bytes;
-}
-
-/// Gives a copy of a text in upper case (ASCII only).
-std::string upper(std::string text) {
-    for (char& c : text) {
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
-    return text;
-}
+using text::ascii_upper;
 
 /// The data file and the sector size of a CUE sheet.
 struct CueData {
@@ -108,7 +85,7 @@ Result<CueData> read_cue(const std::filesystem::path& cue) {
         if (first == std::string::npos) {
             continue;
         }
-        const std::string word = upper(line.substr(first, line.find_first_of(" \t", first) - first));
+        const std::string word = ascii_upper(line.substr(first, line.find_first_of(" \t", first) - first));
         if (word == "FILE" && data.file.empty()) {
             const auto open = line.find('"');
             const auto close = open == std::string::npos ? open : line.find('"', open + 1);
@@ -121,7 +98,7 @@ Result<CueData> read_cue(const std::filesystem::path& cue) {
             }
             data.file = cue.parent_path() / std::filesystem::path(name);
         } else if (word == "TRACK" && data.block == 0) {
-            const std::string mode = upper(line);
+            const std::string mode = ascii_upper(line);
             if (mode.find("MODE1/2048") != std::string::npos) {
                 data.block = 2048;
             } else if (mode.find("/2352") != std::string::npos && mode.find("AUDIO") == std::string::npos) {
@@ -263,7 +240,7 @@ std::vector<u8> encode_tiff(const fs::PcdRgb& picture, u32 dpi) {
 Result<std::unique_ptr<PhotoCdImage>> PhotoCdImage::open(const std::filesystem::path& image) {
     std::filesystem::path data = image;
     u32 block = 2048;
-    if (upper(image.extension().string()) == ".CUE") {
+    if (ascii_upper(image.extension().string()) == ".CUE") {
         auto cue = read_cue(image);
         if (!cue.ok()) {
             return cue.error();
@@ -459,7 +436,7 @@ Result<PhotoCdCopyReport> copy_photo_cd(PhotoCdImage& image, const PhotoCdCopySe
     PhotoCdCopyReport report;
     report.disc = image.disc();
     for (usize i = 0; i < numbers.size(); ++i) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The copy was cancelled");
         }
         const int n = numbers[i];
@@ -503,7 +480,7 @@ Result<PhotoCdPictureResult> convert_image_pac(const std::filesystem::path& pac_
     if (!settings.overwrite && std::filesystem::exists(output, ec)) {
         return fail(ErrorCode::conflict, "The file exists: " + output.string());
     }
-    auto pac = read_file(pac_file);
+    auto pac = read_whole_file(pac_file);
     if (!pac.ok()) {
         return pac.error();
     }

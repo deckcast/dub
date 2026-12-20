@@ -7,6 +7,7 @@
 
 #include <deckcast/audio/file_reader.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -36,27 +37,8 @@ enum Col : usize { kName, kSize, kModified, kKind, kColumnCount };
 
 /// Gives the table columns.
 std::vector<ui::Column> file_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("Name", 320, 1, false), col("Size", 100, 0, true), col("Modified", 140, 0, false),
-            col("Type", 200, 0, false)};
-}
-
-/// Gives the text of a file system date, for example "2026-12-14 09:30", or an empty text.
-std::string date_text(const fs::DateTime& d) {
-    if (!d.valid()) {
-        return {};
-    }
-    char text[32];
-    std::snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, d.hour, d.minute);
-    return text;
+    return {table_column("Name", 320, 1, false), table_column("Size", 100, 0, true),
+            table_column("Modified", 140, 0, false), table_column("Type", 200, 0, false)};
 }
 
 /// Gives the path of a child of a folder of the image.
@@ -64,18 +46,7 @@ std::string child_path(const std::string& folder, const std::string& name) {
     return (folder == "/" ? std::string() : folder) + "/" + name;
 }
 
-/// Tells if two names are the same when the case of the ASCII letters is not counted.
-bool same_name(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
+using text::same_name_ascii;
 
 /// Copies a file of the image to the work folder and gives the path of the copy. It fails when the copy fails.
 Result<std::filesystem::path> copy_out(ImageBrowser& browser, const std::string& path,
@@ -121,7 +92,7 @@ Result<EmuSampleReport> copy_and_save_samples(ImageBrowser& browser, const std::
         const auto wanted = path_to_utf8(emulator_x_sample_file(name, item.number).filename());
         const auto target = emulator_x_sample_file(file.value(), item.number);
         for (const auto& entry : *pool_entries) {
-            if (entry.folder || !same_name(entry.name, wanted)) {
+            if (entry.folder || !same_name_ascii(entry.name, wanted)) {
                 continue;
             }
             auto copied = copy_out(browser, pool + "/" + entry.name, target.parent_path(), cancel);
