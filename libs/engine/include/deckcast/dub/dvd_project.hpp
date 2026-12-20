@@ -8,14 +8,16 @@
 /// menu in the layout of the default theme (more pages when a page is full), makes scene selection menus with 6
 /// picture buttons on each page, and reads and writes times. The layout follows the mechanics sheet of the
 /// dub-re-dvda reference design: the title box is 0.10, 0.17 to 0.90, 0.30 of the frame, and text is in the title
-/// safe area.
+/// safe area. Step 8 adds the scripts: the names of links and commands for the editor, and scripts from their text.
 
+#include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dvd/project.hpp>
 
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dc::dub {
 
@@ -51,5 +53,30 @@ u64 add_scene_menu(dvd::Project& project, u64 title);
 
 /// Writes a time in ticks as "H:MM:SS.mmm", for example "0:01:05.500".
 [[nodiscard]] std::string format_dvd_time(s64 ticks);
+
+/// A link that the editor offers, with its name.
+struct DvdLinkChoice {
+    std::string name;  ///< The name, for example "Menu: Main Menu" or "Parent menu".
+    dvd::Link link;    ///< The link.
+};
+
+/// Gives the links that a button, an end action or a script can choose: None, each menu (first page), each title,
+/// each playlist, each script, then parent menu, previous page, next page, calling menu and stop. For a script
+/// (in_script), previous page and next page are left out, because a script has no page.
+[[nodiscard]] std::vector<DvdLinkChoice> dvd_link_choices(const dvd::Project& project, bool in_script = false);
+
+/// Gives the name of a link with the names of its parts, for example "Menu: Scenes, page 2" or "Chapter 3 of Film".
+[[nodiscard]] std::string dvd_link_name(const dvd::Project& project, const dvd::Link& link);
+
+/// Gives a sentence for a script command with the names of the parts, for example "Set r0 to 3" or
+/// "If r0 == 2, go to Title: Film".
+[[nodiscard]] std::string describe_dvd_command(const dvd::Project& project, const dvd::ScriptCommand& command);
+
+/// Finds a script by its id or its name. Gives 0 when no script has it.
+[[nodiscard]] u64 find_dvd_script(const dvd::Project& project, std::string_view key);
+
+/// Sets the commands of the script with a name from the text view, and adds the script when it is not there. Fails
+/// with the line of the error when the text is not valid, and the project does not change. Gives the id.
+[[nodiscard]] Result<u64> set_dvd_script(dvd::Project& project, const std::string& name, std::string_view text);
 
 }  // namespace dc::dub

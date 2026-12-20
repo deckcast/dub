@@ -19,18 +19,6 @@ std::vector<ui::Column> part_columns() {
     return {table_column("Part", 160, 1), table_column("Kind", 80, 0)};
 }
 
-/// The fixed links at the end of the link drop-down, with their texts.
-const std::vector<std::pair<dvd::LinkKind, const char*>>& fixed_links() {
-    static const std::vector<std::pair<dvd::LinkKind, const char*>> links{
-        {dvd::LinkKind::parent_menu, "Parent menu"},
-        {dvd::LinkKind::previous_page, "Previous page"},
-        {dvd::LinkKind::next_page, "Next page"},
-        {dvd::LinkKind::calling_menu, "Calling menu"},
-        {dvd::LinkKind::stop, "Stop"},
-    };
-    return links;
-}
-
 /// The size of a new item: a box of the title safe area width under the title box.
 constexpr dvd::Rect kNewItemRect{0.30, 0.45, 0.70, 0.53};
 
@@ -171,6 +159,9 @@ void DvdPage::build() {
     auto& add_page_button = page_row.emplace<ui::Button>("Add page");
     add_page_button.on_click([this] { add_page(); });
     page_row.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
+    page_row.emplace<ui::Label>("Start script", ui::TextRole::body);
+    start_script_ = &page_row.emplace<ui::Dropdown>(std::vector<std::string>{"None"});
+    start_script_->on_change([this](usize option) { set_start_script(option); });
 
     view_ = &middle.emplace<DvdMenuView>();
     view_->set_flex(1);
@@ -192,8 +183,9 @@ void DvdPage::build() {
     item_text_->on_change([this](const std::string& text) { set_item_text(text); });
     item_link_ = &item_row.emplace<ui::Dropdown>(std::vector<std::string>{"None"});
     item_link_->on_change([this](usize option) { set_item_link(option); });
-    edit_controls_.insert(edit_controls_.end(), {&previous_button, &next_button, &add_page_button, &add_text_button,
-                                                 &add_button_button, &delete_item_button, item_text_, item_link_});
+    edit_controls_.insert(edit_controls_.end(),
+                          {&previous_button, &next_button, &add_page_button, &add_text_button, &add_button_button,
+                           &delete_item_button, item_text_, item_link_, start_script_});
 
     issues_label_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
     issues_label_->set_wrap(true);
@@ -205,6 +197,47 @@ void DvdPage::build() {
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::caption);
     cancel_button_ = &progress_row.emplace<ui::Button>("Cancel");
     cancel_button_->on_click([this] { cancel_encode(); });
+    build_program();
+}
+
+/// Lays out Create › DVD programming: the title, the script row (list, name, Add script, Delete script) and the
+/// script editor.
+void DvdPage::build_program() {
+    auto& page = shell_.page(Page::create_dvd_program);
+    page.set_gap(10.0f);
+    page.emplace<ui::Label>("DVD programming", ui::TextRole::heading);
+    auto& note = page.emplace<ui::Label>(
+        "The scripts of the project on DVD-Video menus. A button, the end of a title or a playlist, the first play "
+        "or the start of a menu page can run a script. The registers r0 to r13 keep their values while the disc "
+        "plays.",
+        ui::TextRole::caption);
+    note.set_wrap(true);
+    auto& row = page.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    row.set_align(ui::Align::center);
+    script_list_ = &row.emplace<ui::Dropdown>(std::vector<std::string>{"No script"});
+    script_list_->set_fixed_size({220.0f, 0.0f});
+    script_list_->on_change([this](usize index) {
+        if (index < project_.scripts.size()) {
+            select_script(project_.scripts[index].id);
+        }
+    });
+    script_name_ = &row.emplace<ui::TextField>("", "Script name");
+    script_name_->set_flex(1);
+    script_name_->on_change([this](const std::string& name) { rename_script(name); });
+    auto& add = row.emplace<ui::Button>("Add script");
+    add.on_click([this] { add_script(); });
+    auto& remove = row.emplace<ui::Button>("Delete script");
+    remove.on_click([this] { delete_script(); });
+
+    script_editor_ = &page.emplace<DvdScriptEditor>(root_);
+    script_editor_->set_flex(1);
+    script_editor_->on_change([this](u64 id, const std::vector<dvd::ScriptCommand>& commands) {
+        if (auto* script = project_.find_script(id); script != nullptr && !previewing()) {
+            script->commands = commands;
+            changed();
+        }
+    });
+    edit_controls_.insert(edit_controls_.end(), {script_list_, script_name_, &add, &remove, script_editor_});
 }
 
 /// Makes the project with core and shows its main menu.
@@ -334,6 +367,89 @@ void DvdPage::delete_part() {
     changed();
 }
 
+/// Adds the script with core and shows it.
+void DvdPage::add_script() {
+    if (previewing()) {
+        return;
+    }
+    script_ = dvd::add_script(project_, "Script " + std::to_string(project_.scripts.size() + 1));
+    changed();
+}
+
+/// Keeps the id and shows the script.
+void DvdPage::select_script(u64 id) {
+    script_ = project_.find_script(id) != nullptr ? id : 0;
+    update_scripts();
+}
+
+/// Removes the script with core; the next script shows.
+void DvdPage::delete_script() {
+    if (previewing() || script_ == 0) {
+        return;
+    }
+    dvd::remove_part(project_, script_);
+    script_ = 0;
+    changed();
+}
+
+/// Sets the name of the shown script.
+void DvdPage::rename_script(const std::string& name) {
+    auto* script = project_.find_script(script_);
+    if (previewing() || script == nullptr || name.empty() || script->name == name) {
+        return;
+    }
+    script->name = name;
+    changed();
+}
+
+/// Sets the start script of the shown menu.
+void DvdPage::set_start_script(usize option) {
+    auto* menu = project_.find_menu(view_->menu());
+    if (previewing() || menu == nullptr || option > project_.scripts.size()) {
+        return;
+    }
+    const u64 id = option == 0 ? 0 : project_.scripts[option - 1].id;
+    if (menu->start_script != id) {
+        menu->start_script = id;
+        changed();
+    }
+}
+
+/// Lists None and the scripts.
+std::vector<std::string> DvdPage::start_script_options() const {
+    std::vector<std::string> out{"None"};
+    for (const auto& s : project_.scripts) {
+        out.push_back(s.name);
+    }
+    return out;
+}
+
+/// Keeps the shown script when it is still there, or shows the first script.
+void DvdPage::update_scripts() {
+    if (project_.find_script(script_) == nullptr) {
+        script_ = project_.scripts.empty() ? 0 : project_.scripts.front().id;
+    }
+    std::vector<std::string> names;
+    usize index = 0;
+    for (usize i = 0; i < project_.scripts.size(); ++i) {
+        names.push_back(project_.scripts[i].name);
+        if (project_.scripts[i].id == script_) {
+            index = i;
+        }
+    }
+    if (names.empty()) {
+        names.emplace_back("No script");
+    }
+    script_list_->set_options(std::move(names));
+    script_list_->set_selected(index);
+    const auto* script = project_.find_script(script_);
+    const std::string name = script != nullptr ? script->name : std::string();
+    if (script_name_->text() != name) {
+        script_name_->set_text(name);
+    }
+    script_editor_->show_script(project_, script_);
+}
+
 /// Appends a page with the title texts of the first page.
 void DvdPage::add_page() {
     if (previewing()) {
@@ -454,14 +570,14 @@ void DvdPage::set_item_link(usize option) {
     if (previewing()) {
         return;
     }
-    const auto targets = link_targets();
+    const auto targets = dub::dvd_link_choices(project_);
     auto* menu = project_.find_menu(view_->menu());
     if (option >= targets.size() || menu == nullptr || view_->page() >= menu->pages.size()) {
         return;
     }
     for (auto& item : menu->pages[view_->page()].items) {
         if (item.id == view_->selected() && item.button() != nullptr) {
-            item.button()->link = targets[option];
+            item.button()->link = targets[option].link;
             changed();
             return;
         }
@@ -512,38 +628,11 @@ void DvdPage::select_part(usize row) {
     update_controls();
 }
 
-/// Lists None, the menus, titles and playlists, then the fixed links.
+/// Gives the names of the link choices of a button.
 std::vector<std::string> DvdPage::link_options() const {
-    std::vector<std::string> out{"None"};
-    for (const auto& m : project_.menus) {
-        out.push_back("Menu: " + m.name);
-    }
-    for (const auto& t : project_.titles) {
-        out.push_back("Title: " + t.name);
-    }
-    for (const auto& l : project_.playlists) {
-        out.push_back("Playlist: " + l.name);
-    }
-    for (const auto& [kind, text] : fixed_links()) {
-        out.emplace_back(text);
-    }
-    return out;
-}
-
-/// Gives the links in the order of link_options().
-std::vector<dvd::Link> DvdPage::link_targets() const {
-    std::vector<dvd::Link> out{dvd::Link{}};
-    for (const auto& m : project_.menus) {
-        out.push_back({dvd::LinkKind::menu, m.id});
-    }
-    for (const auto& t : project_.titles) {
-        out.push_back({dvd::LinkKind::title, t.id});
-    }
-    for (const auto& l : project_.playlists) {
-        out.push_back({dvd::LinkKind::playlist, l.id});
-    }
-    for (const auto& [kind, text] : fixed_links()) {
-        out.push_back({kind});
+    std::vector<std::string> out;
+    for (const auto& c : dub::dvd_link_choices(project_)) {
+        out.push_back(c.name);
     }
     return out;
 }
@@ -593,6 +682,8 @@ void DvdPage::update_parts() {
         }
     }
     item_link_->set_options(link_options());
+    start_script_->set_options(start_script_options());
+    update_scripts();
     root_.context().invalidate();
 }
 
@@ -614,8 +705,10 @@ void DvdPage::update_item_fields() {
             text = t->text;
         } else if (const auto* b = item->button()) {
             text = b->label;
-            const auto targets = link_targets();
-            const auto it = std::find(targets.begin(), targets.end(), b->link);
+            const auto targets = dub::dvd_link_choices(project_);
+            const auto it = std::find_if(targets.begin(), targets.end(),
+                                         /// Compares the link of one choice.
+                                         [b](const dub::DvdLinkChoice& c) { return c.link == b->link; });
             link = it == targets.end() ? 0 : static_cast<usize>(it - targets.begin());
         }
     }
@@ -633,6 +726,15 @@ void DvdPage::update_controls() {
     page_label_->set_text(menu == nullptr ? "No menu"
                                           : menu->name + ", page " + std::to_string(view_->page() + 1) + " of " +
                                                 std::to_string(menu->pages.size()));
+    usize start = 0;
+    if (menu != nullptr) {
+        for (usize i = 0; i < project_.scripts.size(); ++i) {
+            if (project_.scripts[i].id == menu->start_script) {
+                start = i + 1;
+            }
+        }
+    }
+    start_script_->set_selected(start);
     for (auto* w : edit_controls_) {
         w->set_enabled(!previewing() && !encoding_);
     }

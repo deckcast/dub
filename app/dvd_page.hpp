@@ -13,7 +13,9 @@
 /// Make VIDEO_TS (step 6) draws the menu pages with dub_render on the UI thread, then encodes the titles and the
 /// menus and writes the VIDEO_TS folder on the same worker, with the same progress bar and Cancel. Make disc image
 /// (step 7) writes the ISO 9660 and UDF image of the VIDEO_TS folder (the last one made, or a folder that the user
-/// chooses) on the same worker; a DVD-9 image gets its layer break, which the burn uses.
+/// chooses) on the same worker; a DVD-9 image gets its layer break, which the burn uses. The page also builds
+/// Create › DVD programming (step 8) for the same project: the script list and DvdScriptEditor. A menu can have a
+/// start script, and a button can run a script.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -28,6 +30,7 @@
 
 #include "app_settings.hpp"
 #include "dvd_menu_view.hpp"
+#include "dvd_script_editor.hpp"
 #include "page.hpp"
 #include "shell.hpp"
 
@@ -77,6 +80,18 @@ public:
     void add_scene_menu();
     /// Deletes the selected part (and the links to it). The first menu stays.
     void delete_part();
+    /// Adds an empty script ("Script N") and shows it in the script editor.
+    void add_script();
+    /// Shows a script in the script editor (0: none).
+    void select_script(u64 id);
+    /// Deletes the shown script and the links to it.
+    void delete_script();
+    /// Renames the shown script. An empty name does nothing.
+    void rename_script(const std::string& name);
+    /// Sets the start script of the shown menu to an entry of start_script_options() (0: none).
+    void set_start_script(usize option);
+    /// Gives the texts of the start script drop-down: None, then the scripts.
+    [[nodiscard]] std::vector<std::string> start_script_options() const;
 
     /// Adds a page to the shown menu and shows it.
     void add_page();
@@ -133,6 +148,10 @@ public:
     [[nodiscard]] bool dirty() const noexcept { return dirty_; }
     /// Gives the canvas.
     [[nodiscard]] DvdMenuView& view() noexcept { return *view_; }
+    /// Gives the script editor.
+    [[nodiscard]] DvdScriptEditor& script_editor() noexcept { return *script_editor_; }
+    /// Gives the script that the script editor shows, or 0.
+    [[nodiscard]] u64 selected_script() const noexcept { return script_; }
     /// Gives the texts of the link drop-down.
     [[nodiscard]] std::vector<std::string> link_options() const;
     /// Gives the issues of the last rules check.
@@ -153,8 +172,10 @@ private:
     void update_controls();
     /// Gives the selected title, or 0.
     [[nodiscard]] u64 selected_title() const;
-    /// Gives the links of the link drop-down, in its order.
-    [[nodiscard]] std::vector<dvd::Link> link_targets() const;
+    /// Makes the widgets of Create › DVD programming.
+    void build_program();
+    /// Fills the script list and the name field, and shows the selected script in the editor.
+    void update_scripts();
     /// Shows the result of an encode on the UI thread.
     void finish_encode(Result<std::vector<DvdTitleOutput>> result);
     /// Shows the result of an authoring on the UI thread.
@@ -182,6 +203,11 @@ private:
 
     ui::Table* part_table_{nullptr};
     DvdMenuView* view_{nullptr};
+    DvdScriptEditor* script_editor_{nullptr};
+    ui::Dropdown* start_script_{nullptr};
+    ui::Dropdown* script_list_{nullptr};
+    ui::TextField* script_name_{nullptr};
+    u64 script_{0};
     ui::Label* page_label_{nullptr};
     ui::Label* issues_label_{nullptr};
     ui::TextField* item_text_{nullptr};
