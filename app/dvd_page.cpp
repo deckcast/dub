@@ -91,6 +91,17 @@ void DvdPage::build() {
         choose_folder("Make the VIDEO_TS folder of the disc in a folder", "Make here",
                       [this](const std::filesystem::path& folder) { author(folder); });
     });
+    image_button_ = &header.emplace<ui::Button>("Make disc image...");
+    /// Makes the image of the last VIDEO_TS folder, or asks for the folder first.
+    image_button_->on_click([this] {
+        if (authored_.has_value() && !authored_->files.empty()) {
+            choose_image(authored_->files.front().parent_path().parent_path());
+            return;
+        }
+        choose_folder("Choose the folder that holds VIDEO_TS", "Choose",
+                      /// Asks for the image file of the chosen folder.
+                      [this](const std::filesystem::path& folder) { choose_image(folder); });
+    });
     edit_controls_.insert(edit_controls_.end(), {&new_button, &open_button});
 
     for (const auto kind :
@@ -628,6 +639,7 @@ void DvdPage::update_controls() {
     preview_button_->set_enabled(!encoding_);
     encode_button_->set_enabled(!encoding_ && !previewing());
     author_button_->set_enabled(!encoding_ && !previewing());
+    image_button_->set_enabled(!encoding_ && !previewing());
     cancel_button_->set_enabled(encoding_);
     update_item_fields();
     relayout();
@@ -747,6 +759,60 @@ void DvdPage::finish_author(Result<DvdAuthorReport> result) {
     update_controls();
 }
 
+/// Writes the image on the worker thread. The label and the disc size come from the project.
+void DvdPage::make_image(const std::filesystem::path& folder, const std::filesystem::path& image) {
+    if (encoding_ || previewing()) {
+        return;
+    }
+    encoding_ = true;
+    imaged_.reset();
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Image");
+    show_notice(ui::NoticeKind::info, "Making the disc image", path_to_utf8(image));
+    update_controls();
+    DvdImageOptions options;
+    options.label = dvd_volume_label(project_.name);
+    options.disc = project_.disc;
+    run_worker([this, folder, image, options] {
+        /// Sends the part done to the UI thread.
+        auto progress = [this](f64 part) { post_([this, part] { progress_->set_progress(static_cast<f32>(part)); }); };
+        auto result = make_dvd_image(folder, image, options, progress, &cancel_);
+        post_([this, result = std::move(result)]() mutable { finish_image(std::move(result)); });
+    });
+}
+
+/// Keeps the report and shows the result: success with the size and the layer break, cancelled or the error.
+void DvdPage::finish_image(Result<DvdImageReport> result) {
+    encoding_ = false;
+    if (result.ok()) {
+        imaged_ = std::move(result).value();
+        progress_->set_progress(1.0f);
+        progress_text_->set_text("Done");
+        std::string text = std::to_string(imaged_->sectors * 2048 / 1000000) + " MB in " + path_to_utf8(imaged_->image);
+        if (imaged_->layer_break > 0) {
+            text += ", layer break at sector " + std::to_string(imaged_->layer_break);
+        }
+        show_notice(ui::NoticeKind::success, "The disc image is ready", text);
+    } else {
+        const bool cancelled = result.error().code == ErrorCode::conflict && cancel_.load();
+        progress_->set_progress(0.0f);
+        progress_text_->set_text("");
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "Making the disc image was cancelled" : "The disc image was not made",
+                    result.error().message);
+    }
+    update_controls();
+}
+
+/// Shows the save dialog for the image, with the project name as the proposed file name.
+void DvdPage::choose_image(const std::filesystem::path& folder) {
+    choose_files(
+        true, false, "Save the disc image", {{"Disc images", {"*.iso"}}},
+        /// Makes the image in the chosen file.
+        [this, folder](std::vector<std::filesystem::path> files) { make_image(folder, files.front()); },
+        (file_.empty() ? project_.name : path_to_utf8(file_.stem())) + ".iso");
+}
+
 /// Shows the folder dialog, starting in the folder of the project, and calls the function with the chosen folder.
 void DvdPage::choose_folder(const std::string& title, const std::string& accept,
                             std::function<void(const std::filesystem::path&)> then) {
@@ -777,7 +843,7 @@ u64 DvdPage::selected_title() const {
 
 /// Shows the file dialog in open or save mode and gives the chosen files to the function.
 void DvdPage::choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
-                           std::function<void(std::vector<std::filesystem::path>)> then) {
+                           std::function<void(std::vector<std::filesystem::path>)> then, std::string file_name) {
     ui::FileDialogOptions options;
     options.mode = save ? ui::FileDialogMode::save : ui::FileDialogMode::open;
     options.title = title;
@@ -785,7 +851,8 @@ void DvdPage::choose_files(bool save, bool many, const std::string& title, std::
     options.filters = std::move(filters);
     options.folder = file_.empty() ? settings_.output_dir : file_.parent_path();
     if (save) {
-        options.file_name = (file_.empty() ? project_.name : path_to_utf8(file_.stem())) + ".dubdvd";
+        options.file_name =
+            file_name.empty() ? (file_.empty() ? project_.name : path_to_utf8(file_.stem())) + ".dubdvd" : file_name;
     }
     ui::show_file_dialog(root_.context(), std::move(options),
                          [this, then = std::move(then)](ui::FileDialogResult result) {

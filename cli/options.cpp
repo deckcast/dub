@@ -199,7 +199,10 @@ std::string usage() {
            "                 encode FOLDER (an MPEG-2 file for each title; --video-kbps N, default: fits the\n"
            "                 disc, --audio-kbps N, default 192) and author FOLDER (VIDEO_TS and AUDIO_TS:\n"
            "                 encodes the titles and the menus, then writes the disc files; the same rate\n"
-           "                 options, --keep-streams keeps the encoded streams in DUB_STREAMS)\n"
+           "                 options, --keep-streams keeps the encoded streams in DUB_STREAMS) and image\n"
+           "                 FOLDER ISO (the ISO 9660 and UDF image of the authored FOLDER, files in DVD\n"
+           "                 order; a DVD-9 image gets its layer break, and \"burn ISO --layer-break half\"\n"
+           "                 uses it)\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -603,12 +606,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.forensic_output = args[1];
         } else if (c == "dvd") {
             o.command = Command::dvd;
-            static constexpr std::array<std::string_view, 9> kActions{
-                "new", "info", "check", "add-title", "add-slideshow", "add-chapter", "scenes", "encode", "author"};
+            static constexpr std::array<std::string_view, 10> kActions{
+                "new",         "info",   "check",  "add-title", "add-slideshow",
+                "add-chapter", "scenes", "encode", "author",    "image"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
-                return fail(
-                    ErrorCode::invalid_argument,
-                    "dvd takes new, info, check, add-title, add-slideshow, add-chapter, scenes, encode or author");
+                return fail(ErrorCode::invalid_argument,
+                            "dvd takes new, info, check, add-title, add-slideshow, add-chapter, scenes, encode, author "
+                            "or image");
             }
             o.dvd_action = args[1];
             if (args.size() < 3 || args[2].starts_with("-")) {
@@ -734,7 +738,7 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             const auto& act = o.dvd_action;
             const usize n = o.dvd_args.size();
             const bool good = act == "add-title" || act == "scenes" || act == "encode" || act == "author" ? n == 1
-                              : act == "add-chapter"                                                      ? n == 2
+                              : act == "add-chapter" || act == "image"                                    ? n == 2
                               : act == "add-slideshow"                                                    ? n >= 1
                                                                                                           : n == 0;
             if (!good) {

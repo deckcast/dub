@@ -877,6 +877,10 @@ TEST(Options, ParsesTheDvdCommand) {
     EXPECT_EQ(author.value().dvd_video_kbps, 4000U);
     EXPECT_FALSE(parse_options({"dvd", "author", "trip.dubdvd", "disc"}).value().dvd_keep_streams);
     EXPECT_FALSE(parse_options({"dvd", "author", "trip.dubdvd"}).ok());
+    auto image = parse_options({"dvd", "image", "trip.dubdvd", "disc", "trip.iso"});
+    ASSERT_TRUE(image.ok());
+    EXPECT_EQ(image.value().dvd_args, (std::vector<std::string>{"disc", "trip.iso"}));
+    EXPECT_FALSE(parse_options({"dvd", "image", "trip.dubdvd", "disc"}).ok());
 
     EXPECT_FALSE(parse_options({"dvd"}).ok());
     EXPECT_FALSE(parse_options({"dvd", "burn", "trip.dubdvd"}).ok());

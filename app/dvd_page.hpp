@@ -11,12 +11,15 @@
 /// action runs on the UI thread. Encode (step 5) writes an MPEG-2 file for each title into a folder on the worker
 /// thread of BackgroundWorker, with a progress bar and Cancel; the edit actions and Preview are off while it runs.
 /// Make VIDEO_TS (step 6) draws the menu pages with dub_render on the UI thread, then encodes the titles and the
-/// menus and writes the VIDEO_TS folder on the same worker, with the same progress bar and Cancel.
+/// menus and writes the VIDEO_TS folder on the same worker, with the same progress bar and Cancel. Make disc image
+/// (step 7) writes the ISO 9660 and UDF image of the VIDEO_TS folder (the last one made, or a folder that the user
+/// chooses) on the same worker; a DVD-9 image gets its layer break, which the burn uses.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_encode.hpp>
+#include <deckcast/dub/dvd_image.hpp>
 #include <deckcast/dub/menu_render.hpp>
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/navigation.hpp>
@@ -111,6 +114,12 @@ public:
     void author(const std::filesystem::path& folder);
     /// Gives the report of the last authoring that finished, or nothing.
     [[nodiscard]] const std::optional<DvdAuthorReport>& authored() const noexcept { return authored_; }
+    /// Writes the disc image of the folder that holds VIDEO_TS into the image file on the worker thread, with the
+    /// project name as the volume label and the disc size of the project. Cancel stops it. The result shows as a
+    /// notice.
+    void make_image(const std::filesystem::path& folder, const std::filesystem::path& image);
+    /// Gives the report of the last disc image that finished, or nothing.
+    [[nodiscard]] const std::optional<DvdImageReport>& imaged() const noexcept { return imaged_; }
 
     /// Selects a row of the part list (as a click does): a menu shows its first page on the canvas.
     void select_part(usize row);
@@ -150,12 +159,17 @@ private:
     void finish_encode(Result<std::vector<DvdTitleOutput>> result);
     /// Shows the result of an authoring on the UI thread.
     void finish_author(Result<DvdAuthorReport> result);
+    /// Shows the result of a disc image on the UI thread.
+    void finish_image(Result<DvdImageReport> result);
+    /// Asks for the image file, then makes the image of the folder.
+    void choose_image(const std::filesystem::path& folder);
     /// Asks for a folder with the file dialog and calls the function with it.
     void choose_folder(const std::string& title, const std::string& accept,
                        std::function<void(const std::filesystem::path&)> then);
     /// Asks for a file with the file dialog and calls the function with it.
+    /// In save mode, file_name is the proposed name, or empty for the name of the project file.
     void choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
-                      std::function<void(std::vector<std::filesystem::path>)> then);
+                      std::function<void(std::vector<std::filesystem::path>)> then, std::string file_name = {});
 
     AppSettings& settings_;
     dvd::Project project_;
@@ -176,12 +190,14 @@ private:
     ui::Button* preview_button_{nullptr};
     ui::Button* encode_button_{nullptr};
     ui::Button* author_button_{nullptr};
+    ui::Button* image_button_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::ProgressBar* progress_{nullptr};
     ui::Label* progress_text_{nullptr};
     bool encoding_{false};
     std::vector<DvdTitleOutput> encoded_;
     std::optional<DvdAuthorReport> authored_;
+    std::optional<DvdImageReport> imaged_;
     std::vector<ui::Widget*> edit_controls_;  ///< The controls that are off during the preview.
 };
 
