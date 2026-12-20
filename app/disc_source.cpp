@@ -3,6 +3,8 @@
 
 #include "disc_source.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/data_burn.hpp>
@@ -457,12 +459,7 @@ private:
 
 /// Tells if a text has the words of a search, with no regard to case. An empty search fits each text.
 bool contains_words(const std::string& text, const std::string& words) {
-    const auto lower = [](std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return s;
-    };
-    return lower(text).find(lower(words)) != std::string::npos;
+    return text::ascii_lower(text).find(text::ascii_lower(words)) != std::string::npos;
 }
 
 /// Makes the two demo releases of the demo album: the album, and a deluxe edition with other track titles. With
@@ -681,7 +678,7 @@ public:
         s64 done = 0;
         for (const auto& t : layout.tracks) {
             for (s32 lba = t.pregap; lba < t.end; lba += 75) {
-                if (cancel != nullptr && cancel->load()) {
+                if (is_cancelled(cancel)) {
                     return fail(ErrorCode::conflict, "The burn was cancelled");
                 }
                 const auto count = static_cast<u32>(std::min<s32>(75, t.end - lba));
@@ -737,7 +734,7 @@ public:
         cd::Md5 md5;
         const s64 sectors = result.image.sectors;
         for (s64 done = 0; done < sectors; done += 16) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The burn was cancelled");
             }
             const auto bytes = static_cast<usize>(std::min<s64>(16, sectors - done)) * cd::data_sector_bytes;

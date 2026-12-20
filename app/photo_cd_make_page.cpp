@@ -26,17 +26,8 @@ enum Col : usize { kNumber, kFile, kSize, kFolder, kStatus, kColumnCount };
 
 /// Gives the table columns.
 std::vector<ui::Column> picture_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true), col("File", 160, 1, false), col("Size", 120, 0, false), col("Folder", 160, 1, false),
-            col("Status", 160, 1, false)};
+    return {table_column("#", 44, 0, true), table_column("File", 160, 1, false), table_column("Size", 120, 0, false),
+            table_column("Folder", 160, 1, false), table_column("Status", 160, 1, false)};
 }
 
 /// The levels of the size list, from the smallest.
@@ -69,8 +60,7 @@ void apply_cdi_choice(int choice, PhotoCdMakeSettings& settings) {
 MakeSource read_make_source(const std::filesystem::path& file) {
     MakeSource out;
     out.file = file;
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](char c) { return static_cast<char>(std::tolower(c)); });
+    std::string ext = lower_extension(file);
     Result<fs::PcdRgb> picture = fail(ErrorCode::parse, "");
     if (ext == ".pcd") {
         std::ifstream in(file, std::ios::binary);

@@ -3,6 +3,8 @@
 
 #include "main_window.hpp"
 
+#include "page.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
@@ -26,18 +28,11 @@ enum Col : usize { kNumber, kTitle, kArtist, kStart, kLength, kGap, kIsrc, kCrc,
 
 /// Gives the table columns.
 std::vector<ui::Column> track_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true),      col("Title", 150, 2, false),  col("Artist", 110, 1, false),
-            col("Start", 76, 0, true),  col("Length", 76, 0, true),   col("Gap", 76, 0, true),
-            col("ISRC", 136, 0, false), col("Copy CRC", 92, 0, true), col("Status", 220, 0, false)};
+    return {table_column("#", 44, 0, true),        table_column("Title", 150, 2, false),
+            table_column("Artist", 110, 1, false), table_column("Start", 76, 0, true),
+            table_column("Length", 76, 0, true),   table_column("Gap", 76, 0, true),
+            table_column("ISRC", 136, 0, false),   table_column("Copy CRC", 92, 0, true),
+            table_column("Status", 220, 0, false)};
 }
 
 /// Gives the first line of a release in the release list: the artist and the title.

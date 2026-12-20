@@ -3,6 +3,8 @@
 
 #include "deckcast/dub/cd_copy.hpp"
 
+#include <deckcast/base/cancel.hpp>
+
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/time_format.hpp"
 
@@ -26,11 +28,6 @@ constexpr const char* kCdgName = "copy.cdg";
 
 /// The space that the image keeps free in the folder, for the CUE sheet and the file system.
 constexpr u64 kSpareBytes = 16U * 1024U * 1024U;
-
-/// Tells if cancel is set.
-bool cancelled(const std::atomic<bool>* cancel) {
-    return cancel != nullptr && cancel->load();
-}
 
 /// Gives the text of a CD-TEXT entry of the first block, or an empty text.
 const cd::CdTextEntry* text_entry(const cd::DiscLayout& layout, std::optional<usize> track) {
@@ -151,7 +148,7 @@ Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& 
             if (progress) {
                 progress(from + p * (to - from));
             }
-            return !cancelled(cancel);
+            return !is_cancelled(cancel);
         };
     };
     CopyImage image;
@@ -201,7 +198,7 @@ Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& 
         if (!rip.ok()) {
             out.close();
             remove_image(image);
-            return rip.error().code == ErrorCode::conflict && cancelled(cancel)
+            return rip.error().code == ErrorCode::conflict && is_cancelled(cancel)
                        ? fail(ErrorCode::conflict, "The copy was cancelled")
                        : Result<CopyImage>(rip.error());
         }
@@ -229,7 +226,7 @@ Result<CopyImage> read_copy_image(const CopySource& source, const CopySettings& 
             cancel);
         if (!ripped.ok()) {
             remove_image(image);
-            return ripped.error().code == ErrorCode::conflict && cancelled(cancel)
+            return ripped.error().code == ErrorCode::conflict && is_cancelled(cancel)
                        ? fail(ErrorCode::conflict, "The copy was cancelled")
                        : Result<CopyImage>(ripped.error());
         }
@@ -258,65 +255,46 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
     options.write_kbps = settings.write_kbps;
     options.test_write = settings.test_write;
     options.write_offset = settings.write_offset;
-    const f64 share = 1.0 / static_cast<f64>(settings.copies);
-    const bool verify = settings.verify && !settings.test_write;
-    const f64 write_share = verify ? 0.5 * share : share;
-    for (int copy = 1; copy <= settings.copies; ++copy) {
-        if (copy > 1 || ask_first) {
-            (void)target.eject(true);
-            if (!next_disc || !next_disc(copy)) {
-                report.stopped = true;
-                break;
+    CopyPlan copies;
+    copies.copies = settings.copies;
+    copies.verify = settings.verify && !settings.test_write;
+    copies.ask_first = ask_first;
+    copies.cancelled = "The copy was cancelled";
+    auto run = burn_copies(
+        target, copies, progress, next_disc, cancel,
+        [&](int, const cd::BurnProgress& on_write) -> Result<void> {
+            std::ifstream in(image.bin, std::ios::binary);
+            if (!in) {
+                return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
             }
-        }
-        if (cancelled(cancel)) {
-            return fail(ErrorCode::conflict, "The copy was cancelled");
-        }
-        std::ifstream in(image.bin, std::ios::binary);
-        if (!in) {
-            return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
-        }
-        const f64 base = share * static_cast<f64>(copy - 1);
-        const cd::BurnProgress on_write = [&](f64 p) {
-            if (progress) {
-                progress(base + write_share * p);
+            if (image.cdg.empty()) {
+                return cd::write_disc(target, image.layout, image_stream(in), options, on_write);
             }
-            return !cancelled(cancel);
-        };
-        Result<void> written;
-        if (!image.cdg.empty()) {
             std::ifstream rw(image.cdg, std::ios::binary);
             if (!rw) {
                 return fail(ErrorCode::io, "Cannot read the image file " + image.cdg.string());
             }
-            written = cd::write_disc(target, image.layout, image_stream(in), image_subcode(rw), options, on_write);
-        } else {
-            written = cd::write_disc(target, image.layout, image_stream(in), options, on_write);
-        }
-        if (!written.ok()) {
-            return written.error();
-        }
-        ++report.copies;
-        if (verify) {
+            return cd::write_disc(target, image.layout, image_stream(in), image_subcode(rw), options, on_write);
+        },
+        [&](int, const std::function<void(f64)>& on_verify) -> Result<void> {
             std::ifstream again(image.bin, std::ios::binary);
             if (!again) {
                 return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
             }
             cd::DriveSectorReader reader(target, false);
-            auto checked = verify_against(
-                reader, image.layout, image_stream(again), settings.verify_with,
-                [&](f64 p) {
-                    if (progress) {
-                        progress(base + write_share + write_share * p);
-                    }
-                },
-                cancel);
+            auto checked =
+                verify_against(reader, image.layout, image_stream(again), settings.verify_with, on_verify, cancel);
             if (!checked.ok()) {
                 return checked.error();
             }
             report.verified.push_back(std::move(checked.value()));
-        }
+            return {};
+        });
+    if (!run.ok()) {
+        return run.error();
     }
+    report.copies = run.value().copies;
+    report.stopped = run.value().stopped;
     if (progress) {
         progress(1.0);
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 
 #include <deckcast/base/crypto.hpp>
@@ -17,13 +18,7 @@ namespace dc::dub {
 
 namespace {
 
-/// Gives a text in lower case (ASCII only).
-std::string lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return out;
-}
+using text::ascii_lower;
 
 /// Gives the modification time of a file as POSIX seconds, or 0 when the system does not give it.
 s64 posix_time_of(const std::filesystem::path& file) {
@@ -71,7 +66,7 @@ const char* to_string(ForensicFormat format) noexcept {
 std::optional<ForensicFormat> forensic_format_from_name(std::string_view name) noexcept {
     std::string low;
     try {
-        low = lower(name);
+        low = ascii_lower(name);
     } catch (...) {
         return std::nullopt;
     }

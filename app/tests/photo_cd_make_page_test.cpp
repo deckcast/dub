@@ -16,43 +16,14 @@
 
 #include "app_settings.hpp"
 #include "photo_cd_make_page.hpp"
+#include "post_queue.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub::app {
 namespace {
 
-/// A queue of posted functions that the test runs on its own thread, as the event loop does.
-class PostQueue {
-public:
-    /// Gives the post function of the queue.
-    Poster poster() {
-        return [this](std::function<void()> fn) {
-            const std::lock_guard lock(mutex_);
-            queue_.push_back(std::move(fn));
-        };
-    }
-
-    /// Runs the posted functions until the queue is empty.
-    void drain() {
-        for (;;) {
-            std::function<void()> fn;
-            {
-                const std::lock_guard lock(mutex_);
-                if (queue_.empty()) {
-                    return;
-                }
-                fn = std::move(queue_.front());
-                queue_.pop_front();
-            }
-            fn();
-        }
-    }
-
-private:
-    std::mutex mutex_;
-    std::deque<std::function<void()>> queue_;
-};
+using test::PostQueue;
 
 /// Writes a PNG test picture of a size into a file.
 void write_picture(const std::filesystem::path& file, u32 width, u32 height) {

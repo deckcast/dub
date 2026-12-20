@@ -24,11 +24,7 @@ namespace {
 using cd::test::BurnerState;
 using cd::test::make_drive;
 
-/// Writes a text file, with its folders.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary) << text;
-}
+using test::write_text;
 
 /// Gives the path and the text of each file of the volume of the last session on the disc.
 std::map<std::string, std::string> disc_files(cd::Drive& drive, s32 session, s32 end) {

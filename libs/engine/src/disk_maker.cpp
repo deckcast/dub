@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/disk_maker.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/host_tree.hpp>
 #include <deckcast/fs/adfs.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/apple2.hpp>
@@ -21,23 +24,9 @@
 namespace dc::dub {
 namespace {
 
-/// Compares two texts without case.
-bool same_text(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               /// Compares one pair of characters as capitals.
-               return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y));
-           });
-}
+using text::same_name_ascii;
 
-/// Gives a text in capitals.
-std::string upper(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(), [](char c) {
-        /// Makes one character a capital.
-        return static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    });
-    return out;
-}
+using text::ascii_upper;
 
 /// Splits the last name of a path into the name and its extension (with the dot, in lower case). A name that starts
 /// with the dot has no extension.
@@ -55,18 +44,7 @@ std::pair<std::string, std::string> split_extension(std::string_view path) {
     return {std::string(path.substr(0, dot)), ext};
 }
 
-/// Reads all bytes of a file, or fails with io.
-Result<std::vector<u8>> read_bytes(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::io, "Cannot open " + path_to_utf8(file));
-    }
-    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
-    }
-    return bytes;
-}
+using dc::read_whole_file;
 
 /// Adds a file or folder of the computer to the list, with the path in the image under a folder of the image.
 Result<void> gather_one(const std::filesystem::path& source, const std::string& folder, bool folders, bool top,
@@ -84,15 +62,11 @@ Result<void> gather_one(const std::filesystem::path& source, const std::string& 
             out.push_back({path, true, {}});
             inner = path;
         }
-        std::vector<std::filesystem::path> children;
-        for (const auto& item : std::filesystem::directory_iterator(source, ec)) {
-            children.push_back(item.path());
+        auto children = sorted_entries(source);
+        if (!children.ok()) {
+            return children.error();
         }
-        if (ec) {
-            return fail(ErrorCode::io, "Cannot read the folder " + path_to_utf8(source));
-        }
-        std::sort(children.begin(), children.end());
-        for (const auto& child : children) {
+        for (const auto& child : children.value()) {
             if (auto r = gather_one(child, inner, folders, false, out); !r.ok()) {
                 return r;
             }
@@ -102,7 +76,7 @@ Result<void> gather_one(const std::filesystem::path& source, const std::string& 
     if (!std::filesystem::is_regular_file(source, ec)) {
         return fail(ErrorCode::not_found, path_to_utf8(source) + " is not a file or a folder");
     }
-    auto data = read_bytes(source);
+    auto data = read_whole_file(source);
     if (!data.ok()) {
         return data.error();
     }
@@ -254,7 +228,7 @@ protected:
             id = label.substr(comma + 1);
             label.resize(comma);
         }
-        return fs::make_d64_image(upper(label), upper(id), files);
+        return fs::make_d64_image(ascii_upper(label), ascii_upper(id), files);
     }
 
 private:
@@ -289,7 +263,7 @@ protected:
         const bool dos = format.name == "dos33";
         for (const auto& f : request.files) {
             fs::Apple2NewFile n;
-            n.path = upper(f.path);
+            n.path = ascii_upper(f.path);
             n.folder = f.folder;
             n.data = f.data;
             const auto ext = split_extension(f.path).second;
@@ -322,7 +296,7 @@ protected:
         if (dos) {
             return fs::make_dos33_image(254, files);
         }
-        const std::string label = upper(request.label.empty() ? std::string_view("DUB") : request.label);
+        const std::string label = ascii_upper(request.label.empty() ? std::string_view("DUB") : request.label);
         return fs::make_prodos_image(label, format.name == "prodos-800k" ? 1600 : 280, files, request.date);
     }
 
@@ -392,7 +366,7 @@ const std::array<const DiskMaker*, 5> kMakers{&kAmiga, &kAcorn, &kC64, &kApple2,
 /// Looks for the name in formats().
 const DiskMakerFormat* DiskMaker::find_format(std::string_view name) const noexcept {
     for (const auto& f : formats()) {
-        if (same_text(f.name, name)) {
+        if (same_name_ascii(f.name, name)) {
             return &f;
         }
     }
@@ -428,7 +402,7 @@ std::span<const DiskMaker* const> disk_makers() noexcept {
 /// Looks for the name in the table.
 const DiskMaker* find_disk_maker(std::string_view system) noexcept {
     for (const auto* m : kMakers) {
-        if (same_text(m->system(), system)) {
+        if (same_name_ascii(m->system(), system)) {
             return m;
         }
     }

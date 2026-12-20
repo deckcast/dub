@@ -287,18 +287,14 @@ std::vector<fs::test::HfsTestEntry> hfs_entries() {
             {17, 18, "Notes/2026", false, pattern(700, 5)}};
 }
 
-/// Writes bytes to a file.
-void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
 /// An image with only an HFS volume opens as HFS. A "/" in a Mac name shows as ":", which extract() writes as "_".
 TEST(ImageBrowser, OpensAnHfsVolume) {
     TestDir dir;
     auto image = fs::test::build_hfs("Mac Disc", hfs_entries());
     image.resize((image.size() + 2047) / 2048 * 2048, 0);
-    write_bytes(dir.path() / "mac.iso", image);
+    write_file(dir.path() / "mac.iso", image);
 
     auto browser = open_image_browser(dir.path() / "mac.iso");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
@@ -341,7 +337,7 @@ TEST(ImageBrowser, OpensTheHfsSideOfAHybridDisc) {
     fs::test::hfs_put32(image, 512 + 12, static_cast<u32>(hfs.size() / 512));
     const std::string type = "Apple_HFS";
     std::copy(type.begin(), type.end(), image.begin() + 512 + 48);
-    write_bytes(dir.path() / "hybrid.iso", image);
+    write_file(dir.path() / "hybrid.iso", image);
 
     auto iso = open_image_browser(dir.path() / "hybrid.iso");
     ASSERT_TRUE(iso.ok()) << iso.error().message;
@@ -450,11 +446,7 @@ TEST(ImageBrowser, RefusesImagesWithoutAFileSystem) {
     EXPECT_EQ(open_image_browser(dir.path() / "blank.iso").error().code, ErrorCode::unsupported);
 }
 
-/// Writes a text file, with its folders.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary) << text;
-}
+using test::write_text;
 
 /// Opens the disc in the emulated drive: a blank disc, one session, then two sessions. The emulated drive gives only
 /// READ TOC format 1, so the browser opens the last session and refuses an earlier one.
@@ -653,7 +645,7 @@ TEST(ImageBrowser, OpensAnHfsPlusVolume) {
     auto volume = hfsplus_volume();
     auto image = volume;
     image.resize((image.size() + 2047) / 2048 * 2048, 0);
-    write_bytes(dir.path() / "mac.iso", image);
+    write_file(dir.path() / "mac.iso", image);
 
     auto browser = open_image_browser(dir.path() / "mac.iso");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
@@ -1105,7 +1097,7 @@ TEST(ImageBrowser, OpensASquashFsImage) {
     items.push_back({"etc", 1, {}});
     items.push_back({"etc/config.txt", 0, pattern(300000, 8)});
     items.push_back({"link", 2, {'e', 't', 'c'}});
-    write_bytes(dir.path() / "root.sqfs", fs::test::make_squashfs(items));
+    write_file(dir.path() / "root.sqfs", fs::test::make_squashfs(items));
     auto browser = open_image_browser(dir.path() / "root.sqfs");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1128,7 +1120,7 @@ TEST(ImageBrowser, OpensAChmHelpFile) {
     items.push_back({"index.html", pattern(5000, 9)});
     items.push_back({"pages", {}, true, true});
     items.push_back({"pages/topic.html", pattern(100000, 10)});
-    write_bytes(dir.path() / "help.chm", fs::test::make_chm(items));
+    write_file(dir.path() / "help.chm", fs::test::make_chm(items));
     auto browser = open_image_browser(dir.path() / "help.chm");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1149,7 +1141,7 @@ TEST(ImageBrowser, OpensAnArjArchive) {
     std::vector<fs::test::ArjItem> items;
     items.push_back({"GAME.EXE", pattern(60000, 11), 1});
     items.push_back({"DATA\\LEVEL1.DAT", pattern(20000, 12), 4, 0, 0});
-    write_bytes(dir.path() / "game.arj", fs::test::make_arj(items));
+    write_file(dir.path() / "game.arj", fs::test::make_arj(items));
     auto browser = open_image_browser(dir.path() / "game.arj");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1250,7 +1242,7 @@ TEST(ImageBrowser, OpensAnEnsoniqFloppy) {
     TestDir dir;
     const auto piano = pattern(1024, 3);
     const auto tune = pattern(512, 5);
-    write_bytes(dir.path() / "eps.img", make_ensoniq_disk(piano, tune));
+    write_file(dir.path() / "eps.img", make_ensoniq_disk(piano, tune));
     auto browser = open_image_browser(dir.path() / "eps.img");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1282,7 +1274,7 @@ std::vector<u8> test_instrument() {
 TEST(ImageBrowser, ShowsEnsoniqInstrumentsAsWavFolders) {
     TestDir dir;
     const auto piano = test_instrument();
-    write_bytes(dir.path() / "eps.img", make_ensoniq_disk(piano, pattern(512, 5)));
+    write_file(dir.path() / "eps.img", make_ensoniq_disk(piano, pattern(512, 5)));
     auto browser = open_image_browser(dir.path() / "eps.img");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1319,8 +1311,8 @@ TEST(ImageBrowser, ShowsAkaiSamplesAsWavFiles) {
     }
     const auto kick = formats::test::make_s900_sample("KICK 1", values, 40000, 'O', 100, 0);
     const auto program = pattern(300, 7);
-    write_bytes(dir.path() / "s900.img",
-                fs::test::make_akai_disk(false, {{"KICK 1", 'S', kick}, {"DRUMS", 'P', program}}));
+    write_file(dir.path() / "s900.img",
+               fs::test::make_akai_disk(false, {{"KICK 1", 'S', kick}, {"DRUMS", 'P', program}}));
     auto browser = open_image_browser(dir.path() / "s900.img");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1353,8 +1345,8 @@ TEST(ImageBrowser, ShowsAkaiS3000SamplesAsWavFiles) {
         values[i] = static_cast<s16>(static_cast<s32>(i * 900) - 28000);
     }
     const auto bass = formats::test::make_s1000_sample("BASS G1", values, 29400, 31, 0, 0, true);
-    write_bytes(dir.path() / "s3000.img", fs::test::make_akai_disk(fs::test::AkaiTestLayout::s3000,
-                                                                   {{"BASS G1", static_cast<char>(0xF3), bass}}, true));
+    write_file(dir.path() / "s3000.img", fs::test::make_akai_disk(fs::test::AkaiTestLayout::s3000,
+                                                                  {{"BASS G1", static_cast<char>(0xF3), bass}}, true));
     auto browser = open_image_browser(dir.path() / "s3000.img");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1391,9 +1383,9 @@ TEST(ImageBrowser, JoinsAnEnsoniqInstrumentOnTwoDisks) {
     const std::vector<u8> first(piano.begin(), piano.begin() + 10 * 512);
     const std::vector<u8> second(piano.begin() + 10 * 512, piano.end());
     TestDir dir;
-    write_bytes(dir.path() / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
-    write_bytes(dir.path() / "disk2.img", make_ensoniq_disk(second, pattern(512, 5), 2));
-    write_bytes(dir.path() / "notes.img", pattern(4096, 7));
+    write_file(dir.path() / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
+    write_file(dir.path() / "disk2.img", make_ensoniq_disk(second, pattern(512, 5), 2));
+    write_file(dir.path() / "notes.img", pattern(4096, 7));
     auto browser = open_image_browser(dir.path() / "disk1.img");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto wavs = browser.value()->list("/PIANO (WAV)");
@@ -1421,7 +1413,7 @@ TEST(ImageBrowser, JoinsAnEnsoniqInstrumentOnTwoDisks) {
     // The first part alone (in a folder of its own) gives the wavesample that it holds.
     const auto alone = dir.path() / "alone";
     std::filesystem::create_directories(alone);
-    write_bytes(alone / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
+    write_file(alone / "disk1.img", make_ensoniq_disk(first, pattern(512, 5), 1));
     auto only = open_image_browser(alone / "disk1.img");
     ASSERT_TRUE(only.ok()) << only.error().message;
     auto some = only.value()->list("/PIANO (WAV)");
@@ -1433,7 +1425,7 @@ TEST(ImageBrowser, JoinsAnEnsoniqInstrumentOnTwoDisks) {
 /// An EFE file of an instrument opens as a folder of WAV files; a GKH image opens as an Ensoniq disk.
 TEST(ImageBrowser, OpensEfeFilesAndGkhImages) {
     TestDir dir;
-    write_bytes(dir.path() / "piano.efe", formats::make_efe(3, "PIANO", test_instrument()));
+    write_file(dir.path() / "piano.efe", formats::make_efe(3, "PIANO", test_instrument()));
     auto efe = open_image_browser(dir.path() / "piano.efe");
     ASSERT_TRUE(efe.ok()) << efe.error().message;
     EXPECT_EQ(efe.value()->info().file_system, BrowseFileSystem::ensoniq);
@@ -1443,7 +1435,7 @@ TEST(ImageBrowser, OpensEfeFilesAndGkhImages) {
     ASSERT_EQ(files.value().size(), 1U);
     EXPECT_EQ(files.value()[0].name, "001 C4.wav");
 
-    write_bytes(dir.path() / "bank.efe", formats::make_efe(4, "BANK", pattern(512, 1)));
+    write_file(dir.path() / "bank.efe", formats::make_efe(4, "BANK", pattern(512, 1)));
     auto bank = open_image_browser(dir.path() / "bank.efe");
     ASSERT_FALSE(bank.ok());
     EXPECT_EQ(bank.error().code, ErrorCode::unsupported);
@@ -1456,7 +1448,7 @@ TEST(ImageBrowser, OpensEfeFilesAndGkhImages) {
     gkh[34] = 58;
     const auto disk = make_ensoniq_disk(test_instrument(), pattern(512, 5));
     gkh.insert(gkh.end(), disk.begin(), disk.end());
-    write_bytes(dir.path() / "eps.gkh", gkh);
+    write_file(dir.path() / "eps.gkh", gkh);
     auto image = open_image_browser(dir.path() / "eps.gkh");
     ASSERT_TRUE(image.ok()) << image.error().message;
     EXPECT_EQ(image.value()->info().file_system, BrowseFileSystem::ensoniq);
@@ -1473,7 +1465,7 @@ TEST(ImageBrowser, OpensAnHfeFloppy) {
     fs::test::HfeLayout layout;
     layout.sectors = 10;
     layout.first_sector = 0;
-    write_bytes(dir.path() / "eps.hfe", fs::test::build_hfe(layout, make_ensoniq_disk(piano, tune)));
+    write_file(dir.path() / "eps.hfe", fs::test::build_hfe(layout, make_ensoniq_disk(piano, tune)));
     auto browser = open_image_browser(dir.path() / "eps.hfe");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1533,7 +1525,7 @@ std::vector<u8> make_d64(const std::vector<u8>& data) {
 TEST(ImageBrowser, OpensAD64Disk) {
     TestDir dir;
     const auto bank = pattern(300, 9);
-    write_bytes(dir.path() / "sp12.D64", make_d64(bank));
+    write_file(dir.path() / "sp12.D64", make_d64(bank));
     auto browser = open_image_browser(dir.path() / "sp12.D64");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1555,7 +1547,7 @@ TEST(ImageBrowser, OpensAnEmuE4Volume) {
     const auto bank = pattern(5000, 3);
     auto img = fs::test::build_emu_e4({{"Strings", {{"Violins", "E4B0", bank, {}}}}});
     img.resize((img.size() + 2047) / 2048 * 2048, 0);
-    write_bytes(dir.path() / "library.iso", img);
+    write_file(dir.path() / "library.iso", img);
     auto browser = open_image_browser(dir.path() / "library.iso");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1589,7 +1581,7 @@ TEST(ImageBrowser, OpensACpmDisk) {
     entry(1, 4, "GAME    BAS", 1, 3);
     std::copy(text.begin(), text.end(), img.begin() + 2 * 1024);
     std::copy(game.begin(), game.end(), img.begin() + 3 * 1024);
-    write_bytes(dir.path() / "cpc.img", img);
+    write_file(dir.path() / "cpc.img", img);
     auto browser = open_image_browser(dir.path() / "cpc.img");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();
@@ -1614,8 +1606,8 @@ TEST(ImageBrowser, OpensAnAmigaDisk) {
     fs::AdfOptions o;
     o.label = "Drums";
     const auto adf = fs::make_adf_image(o, files).value();
-    write_bytes(dir.path() / "drums.adf", adf);
-    write_bytes(dir.path() / "drums.img", adf);
+    write_file(dir.path() / "drums.adf", adf);
+    write_file(dir.path() / "drums.img", adf);
     std::vector<fs::FluxTrack> tracks;
     for (u32 t = 0; t < 160; ++t) {
         std::vector<std::vector<u8>> sectors;
@@ -1629,7 +1621,7 @@ TEST(ImageBrowser, OpensAnAmigaDisk) {
         f.index = {0};
         tracks.push_back(std::move(f));
     }
-    write_bytes(dir.path() / "drums.scp", fs::encode_scp(tracks, 2, 0x04).value());
+    write_file(dir.path() / "drums.scp", fs::encode_scp(tracks, 2, 0x04).value());
     for (const char* name : {"drums.adf", "drums.img", "drums.scp"}) {
         auto browser = open_image_browser(dir.path() / name);
         ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
@@ -1672,9 +1664,9 @@ TEST(ImageBrowser, OpensAnAppleIIDisk) {
     img[8 * 512 + 1] = 10;
     std::copy_n(hello.begin(), 512, img.begin() + 9 * 512);
     std::copy(hello.begin() + 512, hello.end(), img.begin() + 10 * 512);
-    write_bytes(dir.path() / "games.po", img);
-    write_bytes(dir.path() / "games.dsk", img);
-    write_bytes(dir.path() / "blank.do", std::vector<u8>(fs::kApple2DiskBytes, 0));
+    write_file(dir.path() / "games.po", img);
+    write_file(dir.path() / "games.dsk", img);
+    write_file(dir.path() / "blank.do", std::vector<u8>(fs::kApple2DiskBytes, 0));
     for (const char* name : {"games.po", "games.dsk"}) {
         auto browser = open_image_browser(dir.path() / name);
         ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
@@ -1699,9 +1691,9 @@ TEST(ImageBrowser, OpensAnAcornAdfsDisk) {
         {"Games", true, {}, 0xFFD, 0},
         {"Games/Read.Me", false, text, 0xFFF, 0},
     };
-    write_bytes(dir.path() / "arcade.adl", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
-    write_bytes(dir.path() / "arcade.img", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
-    write_bytes(dir.path() / "riscos.adf", fs::make_adfs_image(fs::AdfsFormat::e, "Arcade", files).value());
+    write_file(dir.path() / "arcade.adl", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
+    write_file(dir.path() / "arcade.img", fs::make_adfs_image(fs::AdfsFormat::l, "Arcade", files).value());
+    write_file(dir.path() / "riscos.adf", fs::make_adfs_image(fs::AdfsFormat::e, "Arcade", files).value());
     for (const char* name : {"arcade.adl", "arcade.img", "riscos.adf"}) {
         auto browser = open_image_browser(dir.path() / name);
         ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
@@ -1738,7 +1730,7 @@ TEST(ImageBrowser, OpensAnSp12DiskAsWavFiles) {
     // Sample 6 of the data (the first sample of bank 1): 0xABC. It is the first of a pair: bytes 1289 and 1291.
     stream[1280 + 9] = 0xAB;
     stream[1280 + 11] = 0x0C;
-    write_bytes(dir.path() / "drums.d64", formats::make_sp12_image(stream));
+    write_file(dir.path() / "drums.d64", formats::make_sp12_image(stream));
     auto browser = open_image_browser(dir.path() / "drums.d64");
     ASSERT_TRUE(browser.ok()) << browser.error().message;
     auto& b = *browser.value();

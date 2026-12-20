@@ -3,6 +3,7 @@
 
 #include <deckcast/dub/image_browse.hpp>
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/data_session.hpp>
@@ -705,7 +706,7 @@ Result<ExtractReport> ImageBrowser::extract(std::string_view path, const std::fi
     u64 done = 0;
     std::error_code ec;
     for (const auto& item : items) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The extract was cancelled");
         }
         if (item.entry.folder) {
@@ -731,7 +732,7 @@ Result<ExtractReport> ImageBrowser::extract(std::string_view path, const std::fi
         }
         bool failed = false;
         for (u64 at = 0; at < item.entry.size;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 file.close();
                 std::filesystem::remove(item.out, ec);
                 return fail(ErrorCode::conflict, "The extract was cancelled");
@@ -817,7 +818,7 @@ Result<RecoverReport> ImageBrowser::find_recoverable(const RecoverScan& scan, co
     recovered_source_ = nullptr;
     RecoverReport report;
     std::vector<fs::RecoveredFile> items;  // Kept in the browser only when all scans end.
-    const auto stopped = [&] { return cancel != nullptr && cancel->load(); };
+    const auto stopped = [&] { return is_cancelled(cancel); };
     fs::BlockSource* source = part_ ? part_.get() : source_.get();
     const std::string name = to_string(info_.file_system);
     if (scan.deleted) {
@@ -1028,7 +1029,7 @@ Result<ExtractReport> ImageBrowser::extract_recovered(const std::vector<usize>& 
         if (f.entry.folder) {
             continue;
         }
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The extract was cancelled");
         }
         std::filesystem::path out = to / path_from_utf8(recovered_folder(f));
@@ -1050,7 +1051,7 @@ Result<ExtractReport> ImageBrowser::extract_recovered(const std::vector<usize>& 
         }
         bool failed = false;
         for (u64 at = 0; at < f.entry.size;) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 file.close();
                 std::filesystem::remove(out, ec);
                 return fail(ErrorCode::conflict, "The extract was cancelled");
@@ -1732,16 +1733,7 @@ namespace {
 /// The most disk images next to an image that the browser opens to find a part of a split Ensoniq file.
 constexpr usize kMaxPartImages = 256;
 
-/// Gives the extension of a file name in lower case.
-std::string lower_extension(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
-    for (char& c : ext) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    return ext;
-}
+using dc::lower_extension;
 
 /// Gives the files in the folder of an image that have the extension of the image (any case) and are not larger than
 /// max_bytes, without the image, sorted by name.

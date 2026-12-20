@@ -17,11 +17,7 @@
 namespace dc::dub {
 namespace {
 
-/// Writes bytes to a file.
-void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
 /// Gives the names of a folder of the image, in the order of list().
 std::vector<std::string> names(const FloppyImage& image, std::string_view folder) {
@@ -40,9 +36,9 @@ std::vector<std::string> names(const FloppyImage& image, std::string_view folder
 std::filesystem::path make_tree(const std::filesystem::path& root) {
     const auto top = root / "Drum kit";
     std::filesystem::create_directories(top / "Snares");
-    write_bytes(top / "Kick with a long name.raw", std::vector<u8>(3000, 0x11));
-    write_bytes(top / "Snares" / "SNARE1.RAW", std::vector<u8>(700, 0x22));
-    write_bytes(top / "empty.txt", {});
+    write_file(top / "Kick with a long name.raw", std::vector<u8>(3000, 0x11));
+    write_file(top / "Snares" / "SNARE1.RAW", std::vector<u8>(700, 0x22));
+    write_file(top / "empty.txt", {});
     return top;
 }
 
@@ -139,7 +135,7 @@ TEST(FloppyImage, ChangesFilesLabelAndBootSector) {
     std::vector<u8> boot(512, 0x90);
     boot[510] = 0x55;
     boot[511] = 0xAA;
-    write_bytes(dir.path() / "boot.bin", boot);
+    write_file(dir.path() / "boot.bin", boot);
     const std::vector<u8> bpb(image.bytes().begin() + 3, image.bytes().begin() + 62);
     ASSERT_TRUE(image.load_boot_sector(dir.path() / "boot.bin").ok());
     EXPECT_EQ(std::vector<u8>(image.bytes().begin() + 3, image.bytes().begin() + 62), bpb);
@@ -147,7 +143,7 @@ TEST(FloppyImage, ChangesFilesLabelAndBootSector) {
     ASSERT_TRUE(image.save_boot_sector(dir.path() / "saved.bin").ok());
     EXPECT_EQ(test::read_file(dir.path() / "saved.bin"),
               std::vector<u8>(image.bytes().begin(), image.bytes().begin() + 512));
-    write_bytes(dir.path() / "short.bin", std::vector<u8>(100, 0));
+    write_file(dir.path() / "short.bin", std::vector<u8>(100, 0));
     EXPECT_EQ(image.load_boot_sector(dir.path() / "short.bin").error().code, ErrorCode::invalid_argument);
 }
 
@@ -155,7 +151,7 @@ TEST(FloppyImage, ChangesFilesLabelAndBootSector) {
 TEST(FloppyImage, RefusesBadInput) {
     test::TestDir dir;
     EXPECT_EQ(FloppyImage::create("3 MB").error().code, ErrorCode::not_found);
-    write_bytes(dir.path() / "zero.img", std::vector<u8>(1474560, 0));
+    write_file(dir.path() / "zero.img", std::vector<u8>(1474560, 0));
     EXPECT_FALSE(FloppyImage::open(dir.path() / "zero.img").ok());
     EXPECT_FALSE(FloppyImage::open(dir.path() / "missing.img").ok());
 }

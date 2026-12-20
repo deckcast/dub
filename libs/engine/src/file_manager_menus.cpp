@@ -3,6 +3,8 @@
 
 #include <deckcast/dub/file_manager_menus.hpp>
 
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 
@@ -12,7 +14,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <sstream>
 #include <system_error>
 #include <thread>
@@ -144,24 +145,17 @@ std::optional<std::pair<usize, usize>> find_thunar_action(std::string_view xml) 
 
 /// Reads a whole file, or gives an empty text.
 std::string read_text(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
+    auto text = read_text_file(file);
+    return text ? std::move(text).value() : std::string{};
 }
 
 /// Writes a file and its folders, and sets the execute bits when asked.
 Result<void> write_text(const std::filesystem::path& file, const std::string& text, bool executable) {
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        out << text;
-        if (!out) {
-            return Error{ErrorCode::io, "Cannot write " + path_to_utf8(file)};
-        }
+    if (!write_file_atomic(file, text, true)) {
+        return Error{ErrorCode::io, "Cannot write " + path_to_utf8(file)};
     }
     if (executable) {
+        std::error_code ec;
         using std::filesystem::perms;
         std::filesystem::permissions(file, perms::owner_exec | perms::group_exec | perms::others_exec,
                                      std::filesystem::perm_options::add, ec);
@@ -171,14 +165,6 @@ Result<void> write_text(const std::filesystem::path& file, const std::string& te
     }
     return {};
 }
-
-#ifndef _WIN32
-/// Gives an environment variable as a path, or an empty path.
-std::filesystem::path env_path(const char* name) {
-    const char* value = std::getenv(name);
-    return value != nullptr && value[0] != '\0' ? path_from_utf8(value) : std::filesystem::path{};
-}
-#endif
 
 #if !defined(_WIN32) && !defined(__APPLE__)
 /// Tells if a program is in a folder of the PATH.
@@ -480,10 +466,10 @@ const MenuAction* find_menu_action(std::string_view id) noexcept {
 /// Reads the home folder, and XDG_DATA_HOME and XDG_CONFIG_HOME on POSIX systems.
 MenuPlace default_menu_place() {
     MenuPlace place;
-    place.home = home_dir();
+    place.home = home_folder();
 #ifndef _WIN32
-    place.data_home = env_path("XDG_DATA_HOME");
-    place.config_home = env_path("XDG_CONFIG_HOME");
+    place.data_home = environment_path("XDG_DATA_HOME");
+    place.config_home = environment_path("XDG_CONFIG_HOME");
 #endif
     if (place.data_home.empty()) {
         place.data_home = place.home / ".local" / "share";

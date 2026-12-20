@@ -5,8 +5,11 @@
 
 /// @file
 /// The shared parts of the pages of the window: PageBase (the root, the shell, the post function and the notices) and
-/// BackgroundWorker (the one worker thread of a page and its cancel flag). A page derives from both.
+/// BackgroundWorker (the one worker thread of a page and its cancel flag). A page derives from both. The free
+/// functions make the table columns and the date texts that many pages show.
 
+#include <deckcast/base/types.hpp>
+#include <deckcast/fs/volume.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include <atomic>
@@ -23,6 +26,12 @@ class Shell;
 
 /// Runs a function on the UI thread. A worker thread sends its results back with it.
 using Poster = std::function<void(std::function<void()>)>;
+
+/// Gives a table column that a click on the header does not sort.
+[[nodiscard]] ui::Column table_column(std::string title, f32 width, f32 flex, bool numeric = false);
+
+/// Gives a date as "YYYY-MM-DD HH:MM", or an empty text for a date that is not set.
+[[nodiscard]] std::string date_text(const fs::DateTime& date);
 
 /// The base class of each page of the window. It keeps the root, the shell and the post function, and shows one notice
 /// at a time from notices_ (one notice for each kind). The page owns its widgets; the root and the shell must live

@@ -5,6 +5,7 @@
 
 #include "deckcast/dub/dsd_input.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/dsp/dither.hpp>
 #include <deckcast/dsp/dsd.hpp>
@@ -48,11 +49,6 @@ std::optional<media::Codec> codec_of(AudioOutput output) noexcept {
         case AudioOutput::dsdiff: break;
     }
     return std::nullopt;
-}
-
-/// Tells if the cancel flag is set.
-bool cancelled(const std::atomic<bool>* cancel) noexcept {
-    return cancel != nullptr && cancel->load();
 }
 
 /// Gives the error of a cancelled file.
@@ -509,7 +505,7 @@ Result<AudioFileResult> convert_audio_file(const std::filesystem::path& input, c
         }
         source = std::move(opened).value();
     }
-    if (cancelled(cancel)) {
+    if (is_cancelled(cancel)) {
         return cancel_error();
     }
     const u32 pcm_rate = source->rate();
@@ -568,7 +564,7 @@ Result<AudioFileResult> convert_audio_file(const std::filesystem::path& input, c
     std::vector<f32> block(kBlockFrames * channels);
     u64 done = 0;
     for (;;) {
-        if (cancelled(cancel)) {
+        if (is_cancelled(cancel)) {
             return cancel_error();
         }
         auto n = source->read(block);
@@ -630,7 +626,7 @@ Result<AudioConvertReport> convert_audio(const AudioConvertSettings& settings, c
     AudioConvertReport report;
     const auto count = static_cast<f64>(settings.inputs.size());
     for (usize i = 0; i < settings.inputs.size(); ++i) {
-        if (cancelled(cancel)) {
+        if (is_cancelled(cancel)) {
             return cancel_error();
         }
         const auto& input = settings.inputs[i];
@@ -646,7 +642,7 @@ Result<AudioConvertReport> convert_audio(const AudioConvertSettings& settings, c
                 }
             },
             cancel);
-        if (!one.ok() && cancelled(cancel)) {
+        if (!one.ok() && is_cancelled(cancel)) {
             return cancel_error();
         }
         if (one.ok()) {

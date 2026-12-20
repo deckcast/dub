@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 
 #include <deckcast/base/path.hpp>
@@ -20,18 +21,7 @@ namespace dc::dub {
 
 namespace {
 
-/// Reads all bytes of a file, or fails with io.
-Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::io, "Cannot open " + path_to_utf8(file));
-    }
-    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
-    }
-    return bytes;
-}
+using dc::read_whole_file;
 
 /// Decodes a sample item and writes it as a WAV file with its loop.
 Result<std::filesystem::path> write_sample(std::span<const u8> bytes, const formats::EmuBankItem& item,
@@ -75,7 +65,7 @@ std::filesystem::path emulator_x_sample_file(const std::filesystem::path& bank, 
 /// Writes the samples of the file, and for an Emulator X bank the samples of its sample files.
 Result<EmuSampleReport> save_emu_samples(const std::filesystem::path& file, const std::filesystem::path& folder,
                                          bool overwrite) {
-    auto bytes = read_file(file);
+    auto bytes = read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }
@@ -100,7 +90,7 @@ Result<EmuSampleReport> save_emu_samples(const std::filesystem::path& file, cons
                 report.missing.push_back(path_to_utf8(sample_file));
                 continue;
             }
-            auto sample_bytes = read_file(sample_file);
+            auto sample_bytes = read_whole_file(sample_file);
             if (!sample_bytes.ok()) {
                 return sample_bytes.error();
             }

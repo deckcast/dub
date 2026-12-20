@@ -3,6 +3,8 @@
 
 #include "deckcast/dub/rip_session.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/mmc.hpp>
@@ -48,23 +50,7 @@ std::string utc_now() {
 
 /// Writes text to a file, through a temporary file, so that a failure leaves no part-written file.
 Result<void> write_text(const std::filesystem::path& file, const std::string& text) {
-    std::error_code ec;
-    if (file.has_parent_path()) {
-        std::filesystem::create_directories(file.parent_path(), ec);
-    }
-    auto tmp = file;
-    tmp += ".part";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        if (!out) {
-            std::filesystem::remove(tmp, ec);
-            return fail(ErrorCode::io, "Cannot write the file " + file.string());
-        }
-    }
-    std::filesystem::rename(tmp, file, ec);
-    if (ec) {
-        std::filesystem::remove(tmp, ec);
+    if (!write_file_atomic(file, text, true)) {
         return fail(ErrorCode::io, "Cannot write the file " + file.string());
     }
     return {};
@@ -754,7 +740,7 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
         const int number = plan[k].number;
         router.seek(toc.tracks[toc_index].lba);
         auto progress = [&](f64 p) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 return false;
             }
             if (events.on_rip_progress) {

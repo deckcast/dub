@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/time_format.hpp>
 #include <deckcast/fs/volume_resize.hpp>
@@ -176,9 +178,7 @@ const char* to_string(EraseMode mode) noexcept {
 
 /// Looks for the name in lower case, with the other names of quick and 3pass.
 Result<EraseMode> parse_erase_mode(std::string_view name) {
-    std::string lower(name);
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    std::string lower = text::ascii_lower(name);
     if (lower == "signatures") {
         return EraseMode::signatures;
     }
@@ -378,7 +378,7 @@ Result<void> PartitionPlan::apply(PartitionEditor& editor, const std::function<v
     auto layout = disk_;
     const auto count = static_cast<f64>(ops_.size() + 1);
     for (usize i = 0; i < ops_.size(); ++i) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "Cancelled. The partition table was not written.");
         }
         /// Gives the progress of the operation as a part of the progress of the plan.
@@ -605,7 +605,7 @@ Result<void> erase_pass(fs::RawDrive& drive, u64 first, u64 sectors, ErasePass p
         std::fill(buffer.begin(), buffer.end(), u8{0});
     }
     for (u64 done = 0; done < sectors;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The erase was cancelled");
         }
         const u64 count = std::min(chunk, sectors - done);

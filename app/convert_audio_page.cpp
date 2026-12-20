@@ -24,17 +24,8 @@ constexpr std::array<std::string_view, 18> kAudioExtensions{".flac", ".wav", ".a
 
 /// Gives the table columns.
 std::vector<ui::Column> file_columns() {
-    auto col = [](std::string title, f32 width, f32 flex, bool numeric) {
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.numeric = numeric;
-        c.sortable = false;
-        return c;
-    };
-    return {col("#", 44, 0, true), col("File", 220, 2, false), col("Folder", 200, 1, false),
-            col("Status", 240, 0, false)};
+    return {table_column("#", 44, 0, true), table_column("File", 220, 2, false), table_column("Folder", 200, 1, false),
+            table_column("Status", 240, 0, false)};
 }
 
 /// Gives the text of a rate in kHz, for example "44.1 kHz".
@@ -74,9 +65,7 @@ usize dsd_index(u32 rate) noexcept {
 
 /// Compares the extension, in lower case, with the list.
 bool is_audio_file_name(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string ext = lower_extension(file);
     return std::find(kAudioExtensions.begin(), kAudioExtensions.end(), ext) != kAudioExtensions.end();
 }
 

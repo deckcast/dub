@@ -3,6 +3,7 @@
 
 #include "app_settings.hpp"
 
+#include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
@@ -22,7 +23,7 @@ std::filesystem::path settings_file() {
 
 /// Uses the Music folder in the home folder, or the home folder when there is none.
 std::filesystem::path default_music_dir() {
-    const auto home = home_dir();
+    const auto home = home_folder();
     std::error_code ec;
     if (std::filesystem::is_directory(home / "Music", ec)) {
         return home / "Music";
