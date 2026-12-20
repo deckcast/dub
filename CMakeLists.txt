@@ -60,6 +60,9 @@ target_include_directories(dub_test_support INTERFACE
 
 add_subdirectory(libs/engine)
 add_subdirectory(libs/catalog)
+if(DUB_BUILD_APP)
+  add_subdirectory(libs/render)
+endif()
 add_subdirectory(cli)
 if(DUB_BUILD_APP)
   add_subdirectory(app)

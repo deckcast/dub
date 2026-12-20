@@ -24,6 +24,8 @@
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
+#include <deckcast/dub/dvd_author.hpp>
+#include <deckcast/dub/dvd_encode.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_erase.hpp>
@@ -2938,6 +2940,45 @@ void print_dvd_project(const dc::dvd::Project& p) {
     }
 }
 
+/// Paints the menu pages with the plain painter of the engine (the program needs no window system, so it draws no
+/// text: the window draws the labels), then encodes the titles and the menus and writes VIDEO_TS. Prints the plan, the
+/// progress on the error stream and the written files.
+int run_dvd_author(const dub::cli::Options& o, const dc::dvd::Project& project) {
+    const auto base = o.dvd_project.parent_path();
+    dub::PlainPagePainter painter(base);
+    auto pages = dub::paint_dvd_pages(project, painter);
+    if (!pages.ok()) {
+        note("deckcast-dub-cli: " + pages.error().message);
+        return 1;
+    }
+    dub::DvdAuthorOptions options;
+    options.encode = {o.dvd_video_kbps, o.dvd_audio_kbps};
+    options.keep_streams = o.dvd_keep_streams;
+    /// Prints the stage and the part done on one line of the error stream.
+    auto progress = [](const dub::DvdAuthorProgress& p) {
+        static constexpr const char* kStages[] = {"Titles", "Menus", "VIDEO_TS"};
+        const double part = p.total > 0 ? static_cast<double>(p.done) / static_cast<double>(p.total) : 0.0;
+        std::fprintf(stderr, "\r%-8s %3.0f%%", kStages[static_cast<int>(p.stage)], part * 100.0);
+    };
+    auto report = dub::author_dvd_project(project, base, o.dvd_args[0], pages.value(), options, progress);
+    std::fprintf(stderr, "\n");
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    std::printf("%zu title(s), %zu menu page(s), video %u kbit/s, %llu sectors (%.1f MB)\n", r.titles, r.menu_pages,
+                r.video_kbps, static_cast<unsigned long long>(r.sectors),
+                static_cast<double>(r.sectors) * 2048.0 / 1e6);
+    for (const auto& file : r.files) {
+        std::printf("%s\n", file.string().c_str());
+    }
+    if (o.dvd_keep_streams) {
+        std::printf("Streams kept in %s\n", r.streams.string().c_str());
+    }
+    return 0;
+}
+
 /// Runs one action of the dvd command on a project file, and saves the project when the action changed it.
 int run_dvd(const dub::cli::Options& o) {
     namespace dvd = dc::dvd;
@@ -2979,6 +3020,36 @@ int run_dvd(const dub::cli::Options& o) {
             std::printf("No problems\n");
         }
         return dvd::has_errors(issues) ? 2 : 0;
+    }
+    if (act == "encode") {
+        const dub::DvdEncodeOptions options{o.dvd_video_kbps, o.dvd_audio_kbps};
+        auto plan = dub::plan_dvd_encode(project, o.dvd_project.parent_path(), args[0], options);
+        if (!plan.ok()) {
+            return fail_with(plan.error());
+        }
+        std::printf("%zu title(s), %s, video %u kbit/s, audio %u kbit/s\n", plan.value().titles.size(),
+                    dub::format_dvd_time(plan.value().duration).c_str(), plan.value().format.video_kbps,
+                    plan.value().format.audio_kbps);
+        std::fflush(stdout);
+        /// Prints the title and the part done on one line of the error stream.
+        auto progress = [](const dub::DvdProjectProgress& p) {
+            const double part = p.total > 0 ? static_cast<double>(p.done) / static_cast<double>(p.total) : 0.0;
+            std::fprintf(stderr, "\rTitle %zu of %zu: %3.0f%%", std::min(p.title + 1, p.titles), p.titles,
+                         part * 100.0);
+        };
+        auto outputs = dub::encode_dvd_plan(plan.value(), progress);
+        std::fprintf(stderr, "\n");
+        if (!outputs.ok()) {
+            return fail_with(outputs.error());
+        }
+        for (const auto& out : outputs.value()) {
+            std::printf("%s  %s  %lld frames\n", out.file.string().c_str(),
+                        dub::format_dvd_time(out.report.duration).c_str(), static_cast<long long>(out.report.frames));
+        }
+        return 0;
+    }
+    if (act == "author") {
+        return run_dvd_author(o, project);
     }
     const dc::u64 main_menu = project.menus.empty() ? 0 : project.menus.front().id;
     if (act == "add-title") {
