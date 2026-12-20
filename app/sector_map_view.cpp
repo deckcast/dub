@@ -798,7 +798,7 @@ usize DiscMapView::item_at(ui::Point p) const noexcept {
     if (pos < 0 || pos >= static_cast<f64>(linear().size())) {
         return npos;
     }
-    return std::min(static_cast<usize>(pos) / sectors_per_cell(), cells().size() - 1);
+    return std::min<usize>(static_cast<usize>(pos / static_cast<f64>(sectors_per_cell())), cells().size() - 1);
 }
 
 /// Fits the disc, makes the rings of equal width and gives each ring the sectors of its area of the disc.
