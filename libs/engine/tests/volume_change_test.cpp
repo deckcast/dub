@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "test_dir.hpp"
+
 namespace dc::dub {
 namespace {
 
@@ -73,11 +75,7 @@ std::vector<u8> read_back(ImageBrowser& browser, const std::string& path, usize 
     return out;
 }
 
-/// Writes bytes to a file of the computer.
-void write_bytes(const std::filesystem::path& file, const std::vector<u8>& data) {
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-}
+using test::write_file;
 
 /// A folder of the computer with a file and a folder tree for the copies.
 class VolumeChangeTest : public ::testing::Test {
@@ -87,10 +85,10 @@ protected:
         base_ = std::filesystem::temp_directory_path() / "dub_test_volume_change";
         std::filesystem::remove_all(base_);
         std::filesystem::create_directories(base_ / "Album" / "Disc 2");
-        write_bytes(base_ / "song.flac", pattern(5U << 20U, 1));
-        write_bytes(base_ / "Album" / "01.flac", pattern(70000, 2));
-        write_bytes(base_ / "Album" / "Disc 2" / "01.flac", pattern(1234, 3));
-        write_bytes(base_ / "Album" / "empty.txt", {});
+        write_file(base_ / "song.flac", pattern(5U << 20U, 1));
+        write_file(base_ / "Album" / "01.flac", pattern(70000, 2));
+        write_file(base_ / "Album" / "Disc 2" / "01.flac", pattern(1234, 3));
+        write_file(base_ / "Album" / "empty.txt", {});
     }
     /// Deletes the source files.
     void TearDown() override { std::filesystem::remove_all(base_); }

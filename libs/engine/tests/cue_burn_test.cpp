@@ -62,17 +62,9 @@ std::filesystem::path write_wav(const std::filesystem::path& file, int seed, s64
     return file;
 }
 
-/// Writes bytes to a file.
-void write_file(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
-/// Writes text to a file.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::ofstream out(file, std::ios::binary);
-    out << text;
-}
+using test::write_text;
 
 /// Gives the program area that the emulated writer has, from LBA 0, as one byte string.
 std::vector<u8> program_area(const BurnerState& state) {

@@ -41,6 +41,10 @@ struct CdAudio {
 [[nodiscard]] Result<CdAudio> decode_cd_audio(const std::filesystem::path& file,
                                               const std::atomic<bool>* cancel = nullptr);
 
+/// Gives the value of a tag of decoded audio, for example "title" or "album_artist", or an empty text. The case of
+/// the letters of the key is not significant.
+[[nodiscard]] std::string tag_value(const CdAudio& audio, std::string_view key);
+
 /// One row of the track list of a project.
 struct CdTrackRow {
     int number{0};          ///< The track number, from 1.

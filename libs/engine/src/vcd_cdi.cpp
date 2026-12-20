@@ -3,6 +3,7 @@
 
 #include "deckcast/dub/vcd_cdi.hpp"
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/formats/os9_module.hpp>
 
 #include <iterator>
@@ -19,23 +20,13 @@ constexpr u8 kPlayerModule[] = {
 #include "vcd_player_module.inc"
 };
 
+using endian::append_be;
+
 /// The sizes of the parts of the index.
 constexpr usize kHeaderBytes = 16;
 constexpr usize kItemBytes = 40;
 constexpr usize kListBytes = 24;
 constexpr usize kNameBytes = 24;
-
-/// Adds a big-endian 16-bit number.
-void put16(std::vector<u8>& out, u16 v) {
-    out.push_back(static_cast<u8>(v >> 8));
-    out.push_back(static_cast<u8>(v & 0xFF));
-}
-
-/// Adds a big-endian 32-bit number.
-void put32(std::vector<u8>& out, u32 v) {
-    put16(out, static_cast<u16>(v >> 16));
-    put16(out, static_cast<u16>(v & 0xFFFF));
-}
 
 /// Gives true when a path is 1 to 24 characters of A-Z, 0-9, '_', '.' and '/', with no '/'
 /// at the start or the end.
@@ -138,44 +129,44 @@ Result<std::vector<u8>> vcd_cdi_index(const VcdCdiPlan& plan) {
 
     std::vector<u8> out{'D', 'C', 'V', 'C'};
     out.reserve(size);
-    put16(out, 1);
-    put16(out, static_cast<u16>(plan.items.size()));
-    put16(out, static_cast<u16>(plan.lists.size()));
-    put16(out, plan.first_list);
-    put16(out, static_cast<u16>(refs));
-    put16(out, static_cast<u16>(plan.standard));
+    append_be(out, 1, 2);
+    append_be(out, static_cast<u16>(plan.items.size()), 2);
+    append_be(out, static_cast<u16>(plan.lists.size()), 2);
+    append_be(out, plan.first_list, 2);
+    append_be(out, static_cast<u16>(refs), 2);
+    append_be(out, static_cast<u16>(plan.standard), 2);
     for (const VcdCdiItem& item : plan.items) {
         const usize at = out.size();
         out.insert(out.end(), item.file.begin(), item.file.end());
         out.resize(at + kNameBytes, 0);
-        put32(out, item.first_sector);
-        put32(out, item.sectors);
+        append_be(out, item.first_sector, 4);
+        append_be(out, item.sectors, 4);
         out.push_back(item.video_channel);
         out.push_back(item.audio_channel);
         out.push_back(item.still ? 1 : 0);
         out.push_back(0);
-        put16(out, item.track);
-        put16(out, 0);
+        append_be(out, item.track, 2);
+        append_be(out, 0, 2);
     }
     usize first_ref = 0;
     for (const VcdCdiList& list : plan.lists) {
         out.push_back(static_cast<u8>(list.kind));
         out.push_back(static_cast<u8>(list.refs.size()));
-        put16(out, list.previous);
-        put16(out, list.next);
-        put16(out, list.return_list);
-        put16(out, list.default_list);
-        put16(out, list.timeout_list);
-        put16(out, list.wait_seconds);
-        put16(out, list.base_number);
-        put16(out, list.background);
-        put16(out, static_cast<u16>(first_ref));
-        put32(out, 0);
+        append_be(out, list.previous, 2);
+        append_be(out, list.next, 2);
+        append_be(out, list.return_list, 2);
+        append_be(out, list.default_list, 2);
+        append_be(out, list.timeout_list, 2);
+        append_be(out, list.wait_seconds, 2);
+        append_be(out, list.base_number, 2);
+        append_be(out, list.background, 2);
+        append_be(out, static_cast<u16>(first_ref), 2);
+        append_be(out, 0, 4);
         first_ref += list.refs.size();
     }
     for (const VcdCdiList& list : plan.lists) {
         for (const u16 ref : list.refs) {
-            put16(out, ref);
+            append_be(out, ref, 2);
         }
     }
     return out;

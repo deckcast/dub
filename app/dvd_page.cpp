@@ -16,16 +16,7 @@ namespace {
 
 /// Gives the columns of the part list: the name and the kind.
 std::vector<ui::Column> part_columns() {
-    auto col = [](std::string title, f32 width, f32 flex) {
-        /// Makes one column that does not sort.
-        ui::Column c;
-        c.title = std::move(title);
-        c.width = width;
-        c.flex = flex;
-        c.sortable = false;
-        return c;
-    };
-    return {col("Part", 160, 1), col("Kind", 80, 0)};
+    return {table_column("Part", 160, 1), table_column("Kind", 80, 0)};
 }
 
 /// The fixed links at the end of the link drop-down, with their texts.

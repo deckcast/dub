@@ -3,6 +3,9 @@
 
 #include "deckcast/dub/dsd_input.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/path.hpp>
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/dsp/dst.hpp>
 #include <deckcast/formats/dsd.hpp>
@@ -10,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <span>
@@ -23,16 +27,12 @@ constexpr usize kStepBytes = 64 * 1024;
 
 /// Reads a whole file. It fails with not_found when the file does not open.
 Result<std::vector<std::byte>> read_bytes(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::not_found, "Cannot open " + file.string());
+    auto raw = read_whole_file(file);
+    if (!raw) {
+        return fail(raw.error().code, "Cannot open " + file.string());
     }
-    std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + file.string());
-    }
-    std::vector<std::byte> bytes(raw.size());
-    std::transform(raw.begin(), raw.end(), bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+    std::vector<std::byte> bytes(raw.value().size());
+    std::memcpy(bytes.data(), raw.value().data(), bytes.size());
     return bytes;
 }
 
@@ -55,7 +55,7 @@ Result<formats::DsdAudio> decode_dst_file(std::span<const std::byte> bytes, cons
     std::vector<u8> frame;
     std::vector<u8> out(decoder.output_bytes());
     for (const auto& coded : frames.value()) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The DSD conversion was cancelled");
         }
         frame.resize(coded.size());
@@ -86,9 +86,7 @@ std::vector<std::pair<std::string, std::string>> media_tags(const std::filesyste
 
 /// Compares the extension in lower case.
 bool is_dsd_file(const std::filesystem::path& file) {
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string ext = lower_extension(file);
     return ext == ".dsf" || ext == ".dff" || ext == ".dsdiff";
 }
 
@@ -143,7 +141,7 @@ Result<DsdPcm> read_dsd_as_pcm(const std::filesystem::path& file, u32 pcm_rate, 
     pcm.reserve(total * 8 / converter.value().ratio() * channels + 64);
     std::vector<std::span<const u8>> step(channels);
     for (usize at = 0; at < total; at += kStepBytes) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The DSD conversion was cancelled");
         }
         const usize n = std::min(kStepBytes, total - at);

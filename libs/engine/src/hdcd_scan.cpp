@@ -3,6 +3,8 @@
 
 #include "deckcast/dub/hdcd_scan.hpp"
 
+#include "deckcast/dub/wav_writer.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -13,41 +15,10 @@ namespace dc::dub {
 namespace {
 
 constexpr u32 kRate = 44100;
-constexpr u32 kChannels = 2;
+constexpr u16 kChannels = 2;
 constexpr usize kFrameBytes = 4;
 constexpr usize kBlockFrames = 4096;
 constexpr usize kWavHeader = 44;
-
-/// Puts a 16-bit little-endian value at a position.
-void put16(u8* at, u32 v) noexcept {
-    at[0] = static_cast<u8>(v & 0xFFU);
-    at[1] = static_cast<u8>((v >> 8U) & 0xFFU);
-}
-
-/// Puts a 32-bit little-endian value at a position.
-void put32(u8* at, u32 v) noexcept {
-    put16(at, v & 0xFFFFU);
-    put16(at + 2, v >> 16U);
-}
-
-/// Makes the 44-byte header of a 24-bit stereo WAV file at 44.1 kHz with data_bytes of audio.
-std::array<u8, kWavHeader> wav24_header(u32 data_bytes) noexcept {
-    std::array<u8, kWavHeader> h{};
-    constexpr u32 block = kChannels * 3;
-    std::copy_n("RIFF", 4, h.begin());
-    put32(&h[4], 36 + data_bytes);
-    std::copy_n("WAVEfmt ", 8, h.begin() + 8);
-    put32(&h[16], 16);
-    put16(&h[20], 1);  // PCM
-    put16(&h[22], kChannels);
-    put32(&h[24], kRate);
-    put32(&h[28], kRate * block);
-    put16(&h[32], block);
-    put16(&h[34], 24);
-    std::copy_n("data", 4, h.begin() + 36);
-    put32(&h[40], data_bytes);
-    return h;
-}
 
 /// Gives the 16-bit samples of little-endian audio bytes. The byte count is a multiple of 2.
 void to_samples(std::span<const u8> audio, std::vector<s16>& out) {
@@ -149,7 +120,7 @@ Result<dsp::HdcdReport> write_hdcd_wav(const std::filesystem::path& cd_wav, cons
         std::filesystem::remove(part, ignored);
         return fail(ErrorCode::io, "Cannot write the file " + file.string());
     };
-    auto header = wav24_header(0);
+    auto header = pcm_wav_header(0, kRate, kChannels, 24);
     out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
 
     dsp::HdcdDecoder decoder(kRate, kChannels);
@@ -183,7 +154,7 @@ Result<dsp::HdcdReport> write_hdcd_wav(const std::filesystem::path& cd_wav, cons
     if (data_bytes > 0xFFFFFFFFULL - 36) {
         return failed(output);
     }
-    header = wav24_header(static_cast<u32>(data_bytes));
+    header = pcm_wav_header(static_cast<u32>(data_bytes), kRate, kChannels, 24);
     out.seekp(0);
     out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
     out.close();

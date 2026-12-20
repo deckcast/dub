@@ -19,12 +19,7 @@
 namespace dc::dub {
 namespace {
 
-/// Writes bytes to a file.
-void write_bytes(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
+using test::write_file;
 
 /// Makes a channel of n samples.
 std::vector<s16> ramp(usize n, int step) {
@@ -51,11 +46,11 @@ TEST(EmuSamples, NamesTheSampleFileOfALink) {
 TEST(EmuSamples, SavesTheSamplesOfAnEmulatorXBank) {
     test::TestDir dir;
     const auto bank = dir.path() / "Kit" / "Kit.exb";
-    write_bytes(bank, formats::test::build_emux_bank({"Kit 1"}, {{1, "Kick"}, {2, "Pad"}, {3, "Gone"}}));
+    write_file(bank, formats::test::build_emux_bank({"Kit 1"}, {{1, "Kick"}, {2, "Pad"}, {3, "Gone"}}));
     const formats::test::TestSample kick{"Kick", ramp(300, 7), {}, 22050, false, 0, 0};
     const formats::test::TestSample pad{"Pad", ramp(500, 3), ramp(500, 5), 44100, true, 100, 399};
-    write_bytes(emulator_x_sample_file(bank, 1), formats::test::build_emux_sample(1, kick));
-    write_bytes(emulator_x_sample_file(bank, 2), formats::test::build_emux_sample(2, pad));
+    write_file(emulator_x_sample_file(bank, 1), formats::test::build_emux_sample(1, kick));
+    write_file(emulator_x_sample_file(bank, 2), formats::test::build_emux_sample(2, pad));
 
     const auto out = dir.path() / "wav";
     auto report = save_emu_samples(bank, out);
@@ -86,19 +81,19 @@ TEST(EmuSamples, SavesTheSamplesOfAnEmulatorXBank) {
 TEST(EmuSamples, SavesE4BanksAndSampleFiles) {
     test::TestDir dir;
     const formats::test::TestSample flute{"Flute C4", ramp(200, 9), ramp(200, 11), 32000, true, 10, 199};
-    write_bytes(dir.path() / "bank.e4b", formats::test::build_emu_bank({"Flute"}, {flute}));
+    write_file(dir.path() / "bank.e4b", formats::test::build_emu_bank({"Flute"}, {flute}));
     auto e4 = save_emu_samples(dir.path() / "bank.e4b", dir.path() / "e4");
     ASSERT_TRUE(e4.ok()) << e4.error().message;
     ASSERT_EQ(e4.value().written.size(), 1U);
     EXPECT_EQ(e4.value().written[0].filename(), "001 Flute C4.wav");
 
-    write_bytes(dir.path() / "one.ebl", formats::test::build_emux_sample(5, flute));
+    write_file(dir.path() / "one.ebl", formats::test::build_emux_sample(5, flute));
     auto one = save_emu_samples(dir.path() / "one.ebl", dir.path() / "one");
     ASSERT_TRUE(one.ok()) << one.error().message;
     ASSERT_EQ(one.value().written.size(), 1U);
     EXPECT_EQ(one.value().written[0].filename(), "005 Flute C4.wav");
 
-    write_bytes(dir.path() / "text.txt", std::vector<u8>(100, 'a'));
+    write_file(dir.path() / "text.txt", std::vector<u8>(100, 'a'));
     EXPECT_EQ(save_emu_samples(dir.path() / "text.txt", dir.path() / "x").error().code, ErrorCode::parse);
 }
 

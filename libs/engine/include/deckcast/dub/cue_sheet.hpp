@@ -6,11 +6,13 @@
 /// @file
 /// The CUE sheet of a rip with one file for each track, in each gap mode.
 
+#include <deckcast/base/types.hpp>
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/gap_plan.hpp>
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::dub {
@@ -33,5 +35,15 @@ struct CueTrackFile {
 /// arguments. A double quote in a text becomes a single quote, because CUE sheets cannot escape it.
 [[nodiscard]] std::string make_cue_sheet(const AlbumMetadata& album, const std::vector<CueTrackFile>& files,
                                          GapMode mode, const std::string& catalog, const std::string& comment);
+
+/// Gives text in double quotes, with each double quote in the text changed to a single quote,
+/// because CUE sheets cannot escape it.
+[[nodiscard]] std::string cue_quoted(std::string text);
+
+/// Adds one line of a CUE sheet, with a CRLF line end.
+void append_cue_line(std::string& out, std::string_view text);
+
+/// Gives "mm:ss:ff" for a count of sectors. A negative count gives "00:00:00".
+[[nodiscard]] std::string cue_msf(s32 sectors);
 
 }  // namespace dc::dub

@@ -3,6 +3,7 @@
 
 #include "deckcast/dub/drive_offset.hpp"
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
@@ -19,11 +20,11 @@ namespace {
 
 /// Reads a whole file. Gives nothing when it cannot be read.
 std::optional<std::vector<u8>> read_file(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    auto bytes = read_whole_file(file);
+    if (!bytes) {
         return std::nullopt;
     }
-    return std::vector<u8>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return std::move(bytes).value();
 }
 
 /// Writes a file through a temporary file. A failure is ignored: the cache is only a cache.

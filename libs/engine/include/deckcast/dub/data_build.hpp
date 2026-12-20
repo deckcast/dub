@@ -12,6 +12,7 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 
+#include "deckcast/dub/host_tree.hpp"
 #include "deckcast/dub/mp3_disc.hpp"
 
 #include <atomic>
@@ -142,10 +143,6 @@ struct DataBuildReport {
     u64 session_start{0};             ///< The first block of the session on the disc: 0, or session_start.
     std::optional<Mp3DiscCheck> mp3;  ///< With check_mp3: the check of the new files and folders.
 };
-
-/// Gives the date of a file or a folder on the disk in the local time zone, with the offset from
-/// UTC. A date that does not read gives a date that is not set.
-[[nodiscard]] fs::DateTime file_date(const std::filesystem::path& path);
 
 /// Plans the image without writing it: the report gives the image file, the label and the exact size in sectors.
 /// It fails as build_data_image does, but not for an image file that exists.

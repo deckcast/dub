@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/host_tree.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/greaseweazle.hpp>
@@ -29,111 +31,10 @@ namespace dc::dub {
 
 namespace {
 
-/// Gives the extension in lower case, with its dot.
-std::string lower_extension(const std::filesystem::path& file) {
-    std::string ext = path_to_utf8(file.extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return ext;
-}
+using dc::lower_extension;
 
-/// Joins a folder of the image and a name with one '/'.
-std::string join(std::string_view folder, std::string_view name) {
-    std::string out(folder);
-    while (!out.empty() && out.back() == '/') {
-        out.pop_back();
-    }
-    out += '/';
-    out += name;
-    return out;
-}
-
-/// Converts the time of a file to local calendar time, or gives an empty date.
-fs::DateTime file_date(const std::filesystem::path& path) {
-    std::error_code ec;
-    const auto time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        return {};
-    }
-#if defined(_MSC_VER)
-    const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
-#else
-    // libc++ on macOS has no clock_cast; the file clock gives the conversion.
-    const auto system = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-        std::filesystem::file_time_type::clock::to_sys(time));
-#endif
-    const std::time_t t = std::chrono::system_clock::to_time_t(system);
-    std::tm local{};
-#ifdef _WIN32
-    if (localtime_s(&local, &t) != 0) {
-        return {};
-    }
-#else
-    if (localtime_r(&t, &local) == nullptr) {
-        return {};
-    }
-#endif
-    fs::DateTime d;
-    d.year = local.tm_year + 1900;
-    d.month = local.tm_mon + 1;
-    d.day = local.tm_mday;
-    d.hour = local.tm_hour;
-    d.minute = local.tm_min;
-    d.second = local.tm_sec;
-    return d;
-}
-
-/// Sets the time of a file from a local calendar date. A date that is not set changes nothing.
-void set_file_date(const std::filesystem::path& path, const fs::DateTime& d) {
-    if (!d.valid()) {
-        return;
-    }
-    std::tm local{};
-    local.tm_year = d.year - 1900;
-    local.tm_mon = d.month - 1;
-    local.tm_mday = d.day;
-    local.tm_hour = d.hour;
-    local.tm_min = d.minute;
-    local.tm_sec = d.second;
-    local.tm_isdst = -1;
-    const std::time_t t = std::mktime(&local);
-    if (t == static_cast<std::time_t>(-1)) {
-        return;
-    }
-    const auto system = std::chrono::system_clock::from_time_t(t);
-#if defined(_MSC_VER)
-    const auto time = std::chrono::clock_cast<std::filesystem::file_time_type::clock>(system);
-#else
-    const auto time = std::chrono::time_point_cast<std::filesystem::file_time_type::duration>(
-        std::filesystem::file_time_type::clock::from_sys(system));
-#endif
-    std::error_code ec;
-    std::filesystem::last_write_time(path, time, ec);
-}
-
-/// Reads all bytes of a file, or fails with io.
-Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::io, "Cannot open " + path_to_utf8(file));
-    }
-    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return fail(ErrorCode::io, "Cannot read " + path_to_utf8(file));
-    }
-    return bytes;
-}
-
-/// Writes bytes to a file, or fails with io.
-Result<void> write_file(const std::filesystem::path& file, std::span<const u8> bytes) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    out.close();
-    if (!out) {
-        return fail(ErrorCode::io, "Cannot write " + path_to_utf8(file));
-    }
-    return {};
-}
+using dc::read_whole_file;
+using dc::write_file_atomic;
 
 /// Reads the image of an IMZ file: the bytes of its largest entry.
 Result<std::vector<u8>> read_imz(const std::filesystem::path& file) {
@@ -227,7 +128,7 @@ Result<FloppyImage> FloppyImage::open(const std::filesystem::path& file) {
         }
         return FloppyImage(std::move(image).value(), file, false);
     }
-    auto bytes = kind == FloppyFileKind::imz ? read_imz(file) : read_file(file);
+    auto bytes = kind == FloppyFileKind::imz ? read_imz(file) : read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }
@@ -308,7 +209,7 @@ Result<void> FloppyImage::save(const std::filesystem::path& file) {
         if (!scp.ok()) {
             return scp.error();
         }
-        written = write_file(temp, scp.value());
+        written = write_file_atomic(temp, scp.value());
     } else if (floppy_file_kind(file) == FloppyFileKind::d88 || floppy_file_kind(file) == FloppyFileKind::fdi) {
         auto geometry = fs::pc98_geometry(image_.bytes());
         if (!geometry.ok()) {
@@ -320,7 +221,7 @@ Result<void> FloppyImage::save(const std::filesystem::path& file) {
         if (!encoded.ok()) {
             return encoded.error();
         }
-        written = write_file(temp, encoded.value());
+        written = write_file_atomic(temp, encoded.value());
     } else if (floppy_file_kind(file) == FloppyFileKind::msa) {
         auto geometry = fs::floppy_geometry(image_.bytes());
         if (!geometry.ok()) {
@@ -330,9 +231,9 @@ Result<void> FloppyImage::save(const std::filesystem::path& file) {
         if (!msa.ok()) {
             return msa.error();
         }
-        written = write_file(temp, msa.value());
+        written = write_file_atomic(temp, msa.value());
     } else {
-        written = write_file(temp, image_.bytes());
+        written = write_file_atomic(temp, image_.bytes());
     }
     std::error_code ec;
     if (!written.ok()) {
@@ -384,22 +285,18 @@ Result<void> FloppyImage::inject(const std::filesystem::path& source, std::strin
 Result<void> FloppyImage::inject_one(const std::filesystem::path& source, const std::string& folder, bool replace) {
     std::error_code ec;
     const std::string name = path_to_utf8(source.filename());
-    const std::string target = join(folder, name);
+    const std::string target = join_image_path(folder, name);
     if (std::filesystem::is_directory(source, ec)) {
         auto made = image_.make_folder(target, file_date(source), false);
         if (!made.ok()) {
             return made;
         }
         changed_ = true;
-        std::vector<std::filesystem::path> children;
-        for (const auto& item : std::filesystem::directory_iterator(source, ec)) {
-            children.push_back(item.path());
+        auto children = sorted_entries(source);
+        if (!children.ok()) {
+            return children.error();
         }
-        if (ec) {
-            return fail(ErrorCode::io, "Cannot read the folder " + path_to_utf8(source));
-        }
-        std::sort(children.begin(), children.end());
-        for (const auto& child : children) {
+        for (const auto& child : children.value()) {
             if (auto r = inject_one(child, target, replace); !r.ok()) {
                 return r;
             }
@@ -409,7 +306,7 @@ Result<void> FloppyImage::inject_one(const std::filesystem::path& source, const 
     if (!std::filesystem::is_regular_file(source, ec)) {
         return fail(ErrorCode::not_found, path_to_utf8(source) + " is not a file or a folder");
     }
-    auto data = read_file(source);
+    auto data = read_whole_file(source);
     if (!data.ok()) {
         return data.error();
     }
@@ -463,7 +360,7 @@ Result<void> FloppyImage::extract(std::string_view path, const std::filesystem::
         if (!n.ok()) {
             return n.error();
         }
-        if (auto r = write_file(out, data); !r.ok()) {
+        if (auto r = write_file_atomic(out, data); !r.ok()) {
             return r;
         }
         set_file_date(out, e.modified);
@@ -502,7 +399,7 @@ Result<void> FloppyImage::set_label(std::string_view label) {
 
 /// Reads 512 bytes and gives them to the FAT editor of core.
 Result<void> FloppyImage::load_boot_sector(const std::filesystem::path& file) {
-    auto bytes = read_file(file);
+    auto bytes = read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }
@@ -516,7 +413,7 @@ Result<void> FloppyImage::load_boot_sector(const std::filesystem::path& file) {
 
 /// Writes the first sector of the image.
 Result<void> FloppyImage::save_boot_sector(const std::filesystem::path& file) const {
-    return write_file(file, std::span<const u8>(image_.bytes()).first(512));
+    return write_file_atomic(file, std::span<const u8>(image_.bytes()).first(512));
 }
 
 /// Reads the label as the FAT reader of core gives it.

@@ -4,6 +4,7 @@
 
 #include "deckcast/dub/time_format.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat32.hpp>
@@ -26,11 +27,6 @@ namespace {
 
 /// The bytes of one part of the write and of the verification: 4 MiB.
 constexpr u64 part_bytes = 4ULL << 20U;
-
-/// Tells if the flag asks to stop.
-bool stopped(const std::atomic<bool>* cancel) {
-    return cancel != nullptr && cancel->load();
-}
 
 /// Rounds a number of bytes up to whole sectors.
 u64 round_up(u64 bytes, u32 sector) {
@@ -509,7 +505,7 @@ Result<void> verify_uefi_drive(fs::RawDrive& drive, const UefiDrive& placed, Usb
     u64 done = 0;
     for (const auto& place : placed.files) {
         for (u64 at = 0; at < place.size; at += want.size()) {
-            if (stopped(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
             const u64 data = std::min<u64>(want.size(), place.size - at);
@@ -791,7 +787,7 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
 
     // The write: each part to each drive that has no error.
     for (u64 offset = 0; offset < size; offset += buffer.size()) {
-        if (stopped(cancel)) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The write was cancelled");
         }
         if (auto read = in.read(offset, buffer); !read.ok()) {
@@ -839,7 +835,7 @@ Result<UsbWriteResult> write_usb_image(const std::filesystem::path& image, const
         cd::Md5 drive_md5;
         bool read_error = false;
         for (u64 offset = 0; offset < size && !read_error; offset += buffer.size()) {
-            if (stopped(cancel)) {
+            if (is_cancelled(cancel)) {
                 return fail(ErrorCode::conflict, "The verification was cancelled");
             }
             if (auto read = in.read(offset, buffer); !read.ok()) {

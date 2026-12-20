@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/dub/file_erase.hpp>
 
 #include <algorithm>
@@ -65,7 +66,7 @@ Result<FileEraseReport> write_erase_plan(fs::RawDrive& drive, const fs::ErasePla
     if (auto erased = erase_sector_ranges(drive, runs, mode, data_progress, cancel); !erased.ok()) {
         return erased.error();
     }
-    if (cancel != nullptr && cancel->load()) {
+    if (is_cancelled(cancel)) {
         return fail(ErrorCode::conflict, "The erase was cancelled");
     }
     std::map<u64, std::vector<u8>> sectors;  // The changed sectors, by number.

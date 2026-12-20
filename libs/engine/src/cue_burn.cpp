@@ -3,6 +3,9 @@
 
 #include "deckcast/dub/cue_burn.hpp"
 
+#include <deckcast/base/cancel.hpp>
+#include <deckcast/base/file_bytes.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/media/decoder.hpp>
 
 #include <algorithm>
@@ -44,16 +47,9 @@ constexpr usize kStepFrames = 16384;
 constexpr std::array<const char*, 8> kAudioExtensions = {".flac", ".wav", ".wv",  ".ape",
                                                          ".aiff", ".aif", ".m4a", ".tak"};
 
-/// Tells if cancel is set.
-bool cancelled(const std::atomic<bool>* cancel) {
-    return cancel != nullptr && cancel->load();
-}
-
 /// Gives the kind of a FILE type. BINARY and MOTOROLA are raw samples; other types are decoded.
 BurnFileKind file_kind(const std::string& type) {
-    std::string upper = type;
-    std::transform(upper.begin(), upper.end(), upper.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::string upper = text::ascii_upper(type);
     if (upper == "BINARY") {
         return BurnFileKind::raw_little_endian;
     }
@@ -138,7 +134,7 @@ Result<s64> measure(const std::filesystem::path& file, BurnFileKind kind, std::v
     std::vector<f32> buffer(kStepFrames * 2);
     s64 frames = 0;
     for (;;) {
-        if (cancelled(cancel)) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The burn was cancelled");
         }
         auto read = decoder.value()->read(buffer);
@@ -168,11 +164,8 @@ bool valid_mcn(const std::string& mcn) {
 
 /// Tells if a track has a flag.
 bool has_flag(const formats::CueTrack& track, const char* flag) {
-    return std::any_of(track.flags.begin(), track.flags.end(), [flag](const std::string& f) {
-        return f.size() == std::strlen(flag) && std::equal(f.begin(), f.end(), flag, [](char a, char b) {
-                   return std::toupper(static_cast<unsigned char>(a)) == b;
-               });
-    });
+    return std::any_of(track.flags.begin(), track.flags.end(),
+                       [flag](const std::string& f) { return text::same_name_ascii(f, flag); });
 }
 
 /// One audio file of the sheet.
@@ -248,7 +241,7 @@ public:
         if (out.size() % static_cast<usize>(kFrameBytes) != 0) {
             return fail(ErrorCode::invalid_argument, "The writer asked for part of a sample");
         }
-        if (cancelled(cancel_)) {
+        if (is_cancelled(cancel_)) {
             return fail(ErrorCode::conflict, "The burn was cancelled");
         }
         while (!out.empty()) {
@@ -394,7 +387,7 @@ public:
         if (out.size() % kSubcodeBytes != 0) {
             return fail(ErrorCode::invalid_argument, "The writer asked for part of the sub-channel of a sector");
         }
-        if (cancelled(cancel_)) {
+        if (is_cancelled(cancel_)) {
             return fail(ErrorCode::conflict, "The burn was cancelled");
         }
         for (usize at = 0; at < out.size(); at += kSubcodeBytes) {
@@ -471,9 +464,7 @@ private:
 
 /// Gives the upper-case text of a TRACK type.
 std::string upper_type(const std::string& type) {
-    std::string upper = type;
-    std::transform(upper.begin(), upper.end(), upper.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::string upper = text::ascii_upper(type);
     return upper;
 }
 
@@ -506,11 +497,11 @@ std::optional<cd::CdText> make_cd_text(const formats::CueSheet& sheet, const std
 /// Reads the CD-TEXT of a CDTEXTFILE: CD-TEXT packs of 18 bytes, after a header of 4 bytes or before one more byte
 /// when the file has them. It fails when the file cannot be read or has no good packs.
 Result<cd::CdText> read_cd_text_file(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
+    const auto read = read_whole_file(path);
+    if (!read) {
         return fail(ErrorCode::not_found, "Cannot open the file " + path.string());
     }
-    std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::vector<u8>& bytes = read.value();
     constexpr usize kPack = cd::cd_text_pack_size;
     usize first = 0;
     if (bytes.size() % kPack == 4) {
@@ -750,6 +741,50 @@ cd::BurnSource burn_stream(const CueBurnPlan& plan, const std::atomic<bool>* can
     return [state](std::span<u8> out) { return state->fill(out); };
 }
 
+/// Splits the progress from plan.start to 1 into one equal share for each copy, and the share of a
+/// copy into the write and the verify.
+Result<CopyRun> burn_copies(cd::Drive& drive, const CopyPlan& plan, const std::function<void(f64)>& progress,
+                            const NextDisc& next_disc, const std::atomic<bool>* cancel, const WriteCopy& write,
+                            const VerifyCopy& verify) {
+    const auto cancelled = [&] { return fail(ErrorCode::conflict, std::string(plan.cancelled)); };
+    const auto report = [&](f64 value) {
+        if (progress) {
+            progress(value);
+        }
+    };
+    CopyRun run;
+    const f64 share = (1.0 - plan.start) / static_cast<f64>(plan.copies);
+    const f64 write_share = plan.verify ? 0.5 * share : share;
+    for (int copy = 1; copy <= plan.copies; ++copy) {
+        if (copy > 1 || plan.ask_first) {
+            (void)drive.eject(true);
+            if (!next_disc || !next_disc(copy)) {
+                run.stopped = true;
+                return run;
+            }
+        }
+        if (is_cancelled(cancel)) {
+            return cancelled();
+        }
+        const f64 base = plan.start + share * static_cast<f64>(copy - 1);
+        auto written = write(copy, [&](f64 p) {
+            report(base + write_share * p);
+            return !is_cancelled(cancel);
+        });
+        if (!written.ok()) {
+            return written.error().code == ErrorCode::conflict && is_cancelled(cancel) ? cancelled() : written.error();
+        }
+        ++run.copies;
+        if (plan.verify) {
+            if (auto checked = verify(copy, [&](f64 p) { report(base + write_share + write_share * p); });
+                !checked.ok()) {
+                return checked.error();
+            }
+        }
+    }
+    return run;
+}
+
 /// Gives the R-W sub-channel of a plan as a source for the writer.
 cd::BurnSource burn_subcode(const CueBurnPlan& plan, const std::atomic<bool>* cancel) {
     auto state = std::make_shared<SubcodeState>(plan.segments, cancel);
@@ -787,44 +822,36 @@ Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, 
     options.write_kbps = settings.write_kbps;
     options.test_write = settings.test_write;
     options.write_offset = settings.write_offset;
-    const f64 copy_share = (1.0 - kPlanShare) / static_cast<f64>(settings.copies);
-    const bool verify = settings.verify && !settings.test_write;
-    const f64 write_share = verify ? 0.5 * copy_share : copy_share;
-    for (int copy = 1; copy <= settings.copies; ++copy) {
-        if (copy > 1) {
-            (void)drive.eject(true);
-            if (!next_disc || !next_disc(copy)) {
-                report.stopped = true;
-                return report;
-            }
-        }
-        if (cancelled(cancel)) {
-            return fail(ErrorCode::conflict, "The burn was cancelled");
-        }
-        const f64 base = kPlanShare + copy_share * static_cast<f64>(copy - 1);
-        const cd::BurnProgress write_progress = [&](f64 p) {
-            report_progress(base + write_share * p);
-            return !cancelled(cancel);
-        };
-        const auto& layout = plan.value().layout;
-        auto written = layout.rw_subcode
-                           ? cd::write_disc(drive, layout, burn_stream(plan.value(), cancel),
-                                            burn_subcode(plan.value(), cancel), options, write_progress)
-                           : cd::write_disc(drive, layout, burn_stream(plan.value(), cancel), options, write_progress);
-        if (!written.ok()) {
-            return written.error();
-        }
-        ++report.copies;
-        if (verify) {
+    CopyPlan copies;
+    copies.copies = settings.copies;
+    copies.verify = settings.verify && !settings.test_write;
+    copies.start = kPlanShare;
+    const auto& layout = plan.value().layout;
+    auto run = burn_copies(
+        drive, copies, report_progress, next_disc, cancel,
+        [&](int, const cd::BurnProgress& on_write) -> Result<void> {
+            return layout.rw_subcode
+                       ? cd::write_disc(drive, layout, burn_stream(plan.value(), cancel),
+                                        burn_subcode(plan.value(), cancel), options, on_write)
+                       : cd::write_disc(drive, layout, burn_stream(plan.value(), cancel), options, on_write);
+        },
+        [&](int, const std::function<void(f64)>& on_verify) -> Result<void> {
             cd::DriveSectorReader reader(drive, false);
-            auto checked = verify_against(
-                reader, plan.value().layout, burn_stream(plan.value(), cancel), settings.verify_with,
-                [&](f64 p) { report_progress(base + write_share + write_share * p); }, cancel);
+            auto checked = verify_against(reader, layout, burn_stream(plan.value(), cancel), settings.verify_with,
+                                          on_verify, cancel);
             if (!checked.ok()) {
                 return checked.error();
             }
             report.verified.push_back(std::move(checked.value()));
-        }
+            return {};
+        });
+    if (!run.ok()) {
+        return run.error();
+    }
+    report.copies = run.value().copies;
+    if (run.value().stopped) {
+        report.stopped = true;
+        return report;
     }
     if (settings.eject_when_done) {
         (void)drive.eject(true);

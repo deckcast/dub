@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/mp3_disc.hpp>
 
 #include <deckcast/formats/mpeg_audio.hpp>
@@ -14,10 +15,7 @@ namespace {
 /// The most paths that an issue keeps.
 constexpr usize kMaxPaths = 10;
 
-/// Gives the lower case of an ASCII letter. Other bytes stay the same.
-char lower(char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
+using text::ascii_lower;
 
 /// Tells if a byte is an ASCII digit.
 bool digit(char c) noexcept {
@@ -87,7 +85,7 @@ bool is_mp3_name(std::string_view name) noexcept {
         return false;
     }
     const std::string_view ext = name.substr(name.size() - 4);
-    return ext[0] == '.' && lower(ext[1]) == 'm' && lower(ext[2]) == 'p' && ext[3] == '3';
+    return ext[0] == '.' && ascii_lower(ext[1]) == 'm' && ascii_lower(ext[2]) == 'p' && ext[3] == '3';
 }
 
 /// Walks the two names together. Two runs of digits compare by their value: first by the number of digits
@@ -122,8 +120,8 @@ bool natural_less(std::string_view a, std::string_view b) noexcept {
             j = ej;
             continue;
         }
-        const char x = lower(a[i]);
-        const char y = lower(b[j]);
+        const char x = ascii_lower(a[i]);
+        const char y = ascii_lower(b[j]);
         if (x != y) {
             return static_cast<u8>(x) < static_cast<u8>(y);
         }

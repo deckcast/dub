@@ -3,6 +3,9 @@
 
 #include "deckcast/dub/disc_image.hpp"
 
+#include "deckcast/dub/cue_sheet.hpp"
+
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/cdg.hpp>
 #include <deckcast/cd/cdtext.hpp>
@@ -20,23 +23,6 @@ namespace {
 
 /// The sync pattern at the start of each data sector.
 constexpr u8 kSync[12] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
-
-/// Gives text in double quotes, with double quotes in the text changed to single quotes.
-std::string quoted(std::string text) {
-    std::replace(text.begin(), text.end(), '"', '\'');
-    return "\"" + text + "\"";
-}
-
-/// Adds one line with a CRLF line end.
-void line(std::string& out, const std::string& text) {
-    out += text;
-    out += "\r\n";
-}
-
-/// Gives "mm:ss:ff" for sectors.
-std::string msf(s32 sectors) {
-    return formats::format_msf(static_cast<u32>(std::max(sectors, 0)));
-}
 
 /// The sectors of the lead-in of a later session.
 constexpr s32 kLeadIn = 4500;
@@ -181,13 +167,13 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
                                  const std::string& cdt_name) {
     std::string out;
     if (disc.toc.disc_type == cd::DiscType::cd_i || disc.toc.disc_type == cd::DiscType::cd_rom_xa) {
-        line(out, std::string("REM DISCTYPE ") + quoted(cd::to_string(disc.toc.disc_type)));
+        append_cue_line(out, std::string("REM DISCTYPE ") + cue_quoted(cd::to_string(disc.toc.disc_type)));
     }
     if (!album.disc_id.empty()) {
-        line(out, "REM MUSICBRAINZ_DISCID " + album.disc_id);
+        append_cue_line(out, "REM MUSICBRAINZ_DISCID " + album.disc_id);
     }
     if (!disc.mcn.empty()) {
-        line(out, "CATALOG " + disc.mcn);
+        append_cue_line(out, "CATALOG " + disc.mcn);
     }
     // The CD-TEXT of the disc: a text that the user changed keeps its value from the disc in a REM ORIGINAL line.
     const cd::CdTextBlock* block =
@@ -195,18 +181,18 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
     const auto text_line = [&out](const char* indent, const char* key, const std::string& value,
                                   const std::string* original) {
         if (original != nullptr && !original->empty() && *original != value) {
-            line(out, std::string(indent) + "REM ORIGINAL " + key + " " + quoted(*original));
+            append_cue_line(out, std::string(indent) + "REM ORIGINAL " + key + " " + cue_quoted(*original));
         }
         if (!value.empty()) {
-            line(out, std::string(indent) + key + " " + quoted(value));
+            append_cue_line(out, std::string(indent) + key + " " + cue_quoted(value));
         }
     };
     text_line("", "PERFORMER", album.artist, block != nullptr ? &block->album.performer : nullptr);
     text_line("", "TITLE", album.title, block != nullptr ? &block->album.title : nullptr);
     if (!cdt_name.empty()) {
-        line(out, "CDTEXTFILE " + quoted(cdt_name));
+        append_cue_line(out, "CDTEXTFILE " + cue_quoted(cdt_name));
     }
-    line(out, "FILE " + quoted(bin_name) + " BINARY");
+    append_cue_line(out, "FILE " + cue_quoted(bin_name) + " BINARY");
     const auto sessions = sessions_of(disc.toc);
     const bool multi = sessions.size() > 1;
     usize audio_index = 0;
@@ -216,10 +202,10 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
         if (multi) {
             char number[24];
             std::snprintf(number, sizeof number, "%02zu", n + 1);
-            line(out, std::string("REM SESSION ") + number);
+            append_cue_line(out, std::string("REM SESSION ") + number);
             if (n > 0) {
                 // The lead-in (60 s) and the pregap of 2 s of the first track; the rest of the gap is the lead-out.
-                line(out, "REM LEAD-IN " + msf(kLeadIn));
+                append_cue_line(out, "REM LEAD-IN " + cue_msf(kLeadIn));
             }
         }
         for (usize j = 0; j < session.tracks.size(); ++j, ++k) {
@@ -227,7 +213,7 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
             const auto mode = k < modes.size() ? modes[k] : (t.audio ? ImageTrackMode::audio : ImageTrackMode::mode1);
             char number[8];
             std::snprintf(number, sizeof number, "%02d", t.number);
-            line(out, std::string("  TRACK ") + number + " " + cue_track_type(mode));
+            append_cue_line(out, std::string("  TRACK ") + number + " " + cue_track_type(mode));
             s32 pregap = 0;
             if (t.audio) {
                 const cd::CdTextEntry* entry = nullptr;
@@ -255,11 +241,11 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
                 }
                 text_line("    ", "SONGWRITER", songwriter, entry != nullptr ? &entry->songwriter : nullptr);
                 if (audio_index < disc.isrcs.size() && !disc.isrcs[audio_index].empty()) {
-                    line(out, "    ISRC " + disc.isrcs[audio_index]);
+                    append_cue_line(out, "    ISRC " + disc.isrcs[audio_index]);
                 }
                 if (t.copy_permitted || t.pre_emphasis) {
-                    line(out,
-                         std::string("    FLAGS") + (t.copy_permitted ? " DCP" : "") + (t.pre_emphasis ? " PRE" : ""));
+                    append_cue_line(out, std::string("    FLAGS") + (t.copy_permitted ? " DCP" : "") +
+                                             (t.pre_emphasis ? " PRE" : ""));
                 }
                 if (j > 0 && audio_index < disc.pregaps.size()) {
                     pregap = std::clamp(disc.pregaps[audio_index], 0, t.lba - session.first);
@@ -267,17 +253,17 @@ std::string make_image_cue_sheet(const DiscInfo& disc, const AlbumMetadata& albu
                 ++audio_index;
             }
             if (n > 0 && j == 0) {
-                line(out, "    PREGAP " + msf(kSessionPregap));
+                append_cue_line(out, "    PREGAP " + cue_msf(kSessionPregap));
             }
             const s32 at = session.file_first + (t.lba - session.first);
             if (pregap > 0) {
-                line(out, "    INDEX 00 " + msf(at - pregap));
+                append_cue_line(out, "    INDEX 00 " + cue_msf(at - pregap));
             }
-            line(out, "    INDEX 01 " + msf(at));
+            append_cue_line(out, "    INDEX 01 " + cue_msf(at));
         }
         if (multi && n + 1 < sessions.size()) {
             const s32 gap = sessions[n + 1].first - session.end;
-            line(out, "REM LEAD-OUT " + msf(gap - kLeadIn - kSessionPregap));
+            append_cue_line(out, "REM LEAD-OUT " + cue_msf(gap - kLeadIn - kSessionPregap));
         }
     }
     return out;
@@ -383,7 +369,7 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
     for (const SessionRange& session : sessions) {
         const s32 end = session.end;
         for (s32 lba = session.first; lba < end; lba += static_cast<s32>(block)) {
-            if (cancel != nullptr && cancel->load()) {
+            if (is_cancelled(cancel)) {
                 bin.close();
                 sub.close();
                 remove_parts(parts);

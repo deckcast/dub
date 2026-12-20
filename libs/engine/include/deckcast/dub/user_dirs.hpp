@@ -13,9 +13,6 @@
 
 namespace dc::dub {
 
-/// Gives the home folder of the user, or an empty path.
-[[nodiscard]] std::filesystem::path home_dir();
-
 /// Gives the settings folder of a program, without a check that it is there: %APPDATA%\<title_name> on
 /// Windows, ~/Library/Application Support/<title_name> on macOS, and $XDG_CONFIG_HOME/<lower_name>
 /// (or ~/.config/<lower_name>) on other systems.

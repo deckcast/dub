@@ -3,11 +3,11 @@
 
 #include "deckcast/dub/cover_art.hpp"
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/tags/tags.hpp>
 
-#include <fstream>
-#include <system_error>
+#include <span>
 
 namespace dc::dub {
 
@@ -75,29 +75,15 @@ Result<void> embed_cover(const std::filesystem::path& file, const CoverArt& cove
     return tags::write_tags(file, t);
 }
 
-/// Writes through a part file, so that a failure leaves no part-written cover.
+/// Writes through a temporary file, so that a failure leaves no part-written cover.
 Result<std::filesystem::path> write_cover_file(const std::filesystem::path& folder, const CoverArt& cover,
                                                bool overwrite) {
     const auto file = folder / (std::string("cover") + cover.extension());
     if (!overwrite && std::filesystem::exists(file)) {
         return file;
     }
-    std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
-    auto part = file;
-    part += ".part";
-    {
-        std::ofstream out(part, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(cover.data.data()), static_cast<std::streamsize>(cover.data.size()));
-        out.close();
-        if (!out) {
-            std::filesystem::remove(part, ec);
-            return fail(ErrorCode::io, "Cannot write the file " + file.string());
-        }
-    }
-    std::filesystem::rename(part, file, ec);
-    if (ec) {
-        std::filesystem::remove(part, ec);
+    const std::span<const u8> bytes(reinterpret_cast<const u8*>(cover.data.data()), cover.data.size());
+    if (!write_file_atomic(file, bytes, true)) {
         return fail(ErrorCode::io, "Cannot write the file " + file.string());
     }
     return file;

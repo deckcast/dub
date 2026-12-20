@@ -19,55 +19,18 @@
 
 #include "app_settings.hpp"
 #include "convert_image_page.hpp"
+#include "post_queue.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub::app {
 namespace {
 
-/// A queue of posted functions that the test runs on its own thread, as the event loop does.
-class PostQueue {
-public:
-    /// Gives the post function of the queue.
-    Poster poster() {
-        return [this](std::function<void()> fn) {
-            const std::lock_guard lock(mutex_);
-            queue_.push_back(std::move(fn));
-        };
-    }
+using test::PostQueue;
 
-    /// Runs the posted functions until the queue is empty.
-    void drain() {
-        for (;;) {
-            std::function<void()> fn;
-            {
-                const std::lock_guard lock(mutex_);
-                if (queue_.empty()) {
-                    return;
-                }
-                fn = std::move(queue_.front());
-                queue_.pop_front();
-            }
-            fn();
-        }
-    }
+using test::write_file;
 
-private:
-    std::mutex mutex_;
-    std::deque<std::function<void()>> queue_;
-};
-
-/// Writes bytes to a file.
-void write_file(const std::filesystem::path& file, const std::vector<u8>& bytes) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
-
-/// Writes text to a file.
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out << text;
-}
+using test::write_text;
 
 /// Writes a BIN and CUE disc and gives the CUE path. With data, track 1 is a Mode 1 track of 300 sectors; then an
 /// audio track of 400 sectors with a pregap of 150 sectors follows.

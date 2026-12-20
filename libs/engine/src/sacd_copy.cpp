@@ -3,6 +3,7 @@
 
 #include "deckcast/dub/sacd_copy.hpp"
 
+#include <deckcast/base/cancel.hpp>
 #include <deckcast/dsp/dsd.hpp>
 #include <deckcast/dsp/dst.hpp>
 #include <deckcast/formats/dsd.hpp>
@@ -154,7 +155,7 @@ Result<void> copy_track(fs::BlockSource& source, const fs::SacdDisc& disc, const
     const usize frame_bytes = area.frame_bytes();
     std::vector<u8> chunk;
     for (u32 done = 0; done < track.frames;) {
-        if (cancel != nullptr && cancel->load()) {
+        if (is_cancelled(cancel)) {
             return fail(ErrorCode::conflict, "The copy was cancelled");
         }
         const u32 n = std::min(kChunkFrames, track.frames - done);
