@@ -894,6 +894,14 @@ TEST(Options, ParsesTheDvdCommand) {
     EXPECT_EQ(button.value().dvd_args, (std::vector<std::string>{"1", "script", "9"}));
     EXPECT_EQ(button.value().dvd_name, "Random");
     EXPECT_FALSE(parse_options({"dvd", "add-button", "trip.dubdvd", "1"}).ok());
+    auto menu = parse_options(
+        {"dvd", "menu", "trip.dubdvd", "1", "--background", "sea.mp4", "--music", "none", "--length", "auto"});
+    ASSERT_TRUE(menu.ok());
+    EXPECT_EQ(menu.value().dvd_background, "sea.mp4");
+    EXPECT_EQ(menu.value().dvd_music, "none");
+    EXPECT_EQ(menu.value().dvd_length, "auto");
+    EXPECT_FALSE(parse_options({"dvd", "menu", "trip.dubdvd"}).ok());
+    EXPECT_FALSE(parse_options({"dvd", "info", "trip.dubdvd", "--music", "a.mp3"}).ok());
 
     EXPECT_FALSE(parse_options({"dvd"}).ok());
     EXPECT_FALSE(parse_options({"dvd", "burn", "trip.dubdvd"}).ok());

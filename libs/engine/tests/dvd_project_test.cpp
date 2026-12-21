@@ -176,5 +176,19 @@ TEST(DvdProjectEngine, SetsAndDescribesScripts) {
     EXPECT_EQ(p.scripts.size(), 1U);
 }
 
+/// Reads and writes the length of a menu: auto or a time.
+TEST(DvdProjectEngine, SetsMenuLengths) {
+    dvd::Menu menu;
+    EXPECT_EQ(dvd_menu_length_text(menu), "auto");
+    ASSERT_TRUE(set_dvd_menu_length(menu, "0:30").ok());
+    EXPECT_EQ(menu.length, 30 * dvd::kTicksPerSecond);
+    EXPECT_EQ(dvd_menu_length_text(menu), format_dvd_time(30 * dvd::kTicksPerSecond));
+    EXPECT_FALSE(set_dvd_menu_length(menu, "soon").ok());
+    EXPECT_FALSE(set_dvd_menu_length(menu, "0").ok());
+    EXPECT_EQ(menu.length, 30 * dvd::kTicksPerSecond);
+    ASSERT_TRUE(set_dvd_menu_length(menu, "auto").ok());
+    EXPECT_EQ(menu.length, 0);
+}
+
 }  // namespace
 }  // namespace dc::dub

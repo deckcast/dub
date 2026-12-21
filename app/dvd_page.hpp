@@ -15,7 +15,9 @@
 /// (step 7) writes the ISO 9660 and UDF image of the VIDEO_TS folder (the last one made, or a folder that the user
 /// chooses) on the same worker; a DVD-9 image gets its layer break, which the burn uses. The page also builds
 /// Create › DVD programming (step 8) for the same project: the script list and DvdScriptEditor. A menu can have a
-/// start script, and a button can run a script.
+/// start script, and a button can run a script. The menu row (step 9) sets the background of the shown menu (a picture
+/// or a video that loops), its music and its length. The canvas shows the pictures and plays the videos
+/// (DvdVideoFrames).
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -88,6 +90,16 @@ public:
     void delete_script();
     /// Renames the shown script. An empty name does nothing.
     void rename_script(const std::string& name);
+    /// Sets the background of the shown menu: a picture, or a video that loops under the page (empty: black).
+    void set_menu_background(const std::string& path);
+    /// Sets the music of the shown menu (empty: silence).
+    void set_menu_music(const std::string& path);
+    /// Sets the length of the shown menu from a text: "auto" (or empty) or a time. Gives false when the text is not
+    /// valid; the menu does not change.
+    bool set_menu_length(const std::string& text);
+    /// Gives the text that names the background and the music of the shown menu.
+    [[nodiscard]] std::string menu_media_text() const;
+
     /// Sets the start script of the shown menu to an entry of start_script_options() (0: none).
     void set_start_script(usize option);
     /// Gives the texts of the start script drop-down: None, then the scripts.
@@ -148,6 +160,8 @@ public:
     [[nodiscard]] bool dirty() const noexcept { return dirty_; }
     /// Gives the canvas.
     [[nodiscard]] DvdMenuView& view() noexcept { return *view_; }
+    /// Gives the reader of the video frames of the canvas. The tests use it.
+    [[nodiscard]] DvdVideoFrames& video_frames() noexcept { return *frames_; }
     /// Gives the script editor.
     [[nodiscard]] DvdScriptEditor& script_editor() noexcept { return *script_editor_; }
     /// Gives the script that the script editor shows, or 0.
@@ -172,6 +186,9 @@ private:
     void update_controls();
     /// Gives the selected title, or 0.
     [[nodiscard]] u64 selected_title() const;
+    /// Makes a new picture cache and a new video frame reader for the folder of the project file and gives them to the
+    /// canvas.
+    void reset_pictures();
     /// Makes the widgets of Create › DVD programming.
     void build_program();
     /// Fills the script list and the name field, and shows the selected script in the editor.
@@ -200,11 +217,15 @@ private:
     std::vector<dvd::Issue> issues_;
     std::unique_ptr<dvd::Player> player_;
     std::shared_ptr<ui::StringTableModel> model_;
+    std::unique_ptr<PictureCache> pictures_;  ///< The pictures of the canvas, read from the folder of the project.
+    std::unique_ptr<DvdVideoFrames> frames_;  ///< The frames of the videos of the canvas.
 
     ui::Table* part_table_{nullptr};
     DvdMenuView* view_{nullptr};
     DvdScriptEditor* script_editor_{nullptr};
     ui::Dropdown* start_script_{nullptr};
+    ui::Label* menu_media_{nullptr};
+    ui::TextField* menu_length_{nullptr};
     ui::Dropdown* script_list_{nullptr};
     ui::TextField* script_name_{nullptr};
     u64 script_{0};

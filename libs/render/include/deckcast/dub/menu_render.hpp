@@ -46,10 +46,14 @@ struct PagePaintStyle {
     u64 highlight{0};                 ///< The selected button, for highlights.
     bool activated{false};            ///< The selected button is pressed, for highlights.
     PictureCache* pictures{nullptr};  ///< Draw the pictures and the background, or nullptr for boxes with names.
+    bool videos{true};                ///< Draw the video pictures. The painters of the disc leave them out.
+    std::shared_ptr<const ui::Image> background_frame;  ///< The frame of the background video now, or nullptr.
+    std::map<u64, std::shared_ptr<const ui::Image>> item_frames;  ///< The frame now of each item video, by item id.
 };
 
-/// Draws the background and the items of a page in a frame rectangle. Without a picture cache, a picture is a framed
-/// box with its file name.
+/// Draws the background and the items of a page in a frame rectangle: the pictures, the button pictures under their
+/// labels, and the text. A video shows its frame of item_frames (or background_frame), else its first frame from the
+/// picture cache. Without a picture cache, a picture is a framed box with its file name.
 void paint_dvd_page(ui::Painter& painter, ui::Font& font, const ui::Rect& frame, const dvd::Project& project,
                     const dvd::Menu& menu, const dvd::MenuPage& page, const PagePaintStyle& style);
 

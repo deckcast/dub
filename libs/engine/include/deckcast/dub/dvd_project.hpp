@@ -75,6 +75,14 @@ struct DvdLinkChoice {
 /// Finds a script by its id or its name. Gives 0 when no script has it.
 [[nodiscard]] u64 find_dvd_script(const dvd::Project& project, std::string_view key);
 
+/// Sets the length of a menu from a text: "auto" (or empty) for the longer of the background video and the music,
+/// else a time in the forms of parse_dvd_time(). Fails when the text is not valid or the time is 0, and the menu does
+/// not change.
+[[nodiscard]] Result<void> set_dvd_menu_length(dvd::Menu& menu, std::string_view text);
+
+/// Gives the length text of a menu: "auto" or the time (format_dvd_time()).
+[[nodiscard]] std::string dvd_menu_length_text(const dvd::Menu& menu);
+
 /// Sets the commands of the script with a name from the text view, and adds the script when it is not there. Fails
 /// with the line of the error when the text is not valid, and the project does not change. Gives the id.
 [[nodiscard]] Result<u64> set_dvd_script(dvd::Project& project, const std::string& name, std::string_view text);

@@ -382,4 +382,24 @@ Result<u64> set_dvd_script(dvd::Project& project, const std::string& name, std::
     return id;
 }
 
+/// Takes "auto" as 0, else reads the time.
+Result<void> set_dvd_menu_length(dvd::Menu& menu, std::string_view text) {
+    if (text.empty() || text == "auto") {
+        menu.length = 0;
+        return {};
+    }
+    const auto time = parse_dvd_time(text);
+    if (!time || *time <= 0) {
+        return fail(ErrorCode::invalid_argument,
+                    "The menu length must be auto or a time such as 0:30, not " + std::string(text));
+    }
+    menu.length = *time;
+    return {};
+}
+
+/// Writes "auto" for 0, else the time.
+std::string dvd_menu_length_text(const dvd::Menu& menu) {
+    return menu.length > 0 ? format_dvd_time(menu.length) : std::string("auto");
+}
+
 }  // namespace dc::dub
