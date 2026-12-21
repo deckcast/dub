@@ -2341,7 +2341,7 @@ int check_partition(const dub::cli::Options& o, dub::PartitionEditor& editor) {
         return report.value().clean() ? 0 : 4;
     }
     if (!editor.can_repair(number)) {
-        note("deckcast-dub-cli: Dub repairs only FAT and exFAT file systems; partition " + o.partition_args[0] +
+        note("deckcast-dub-cli: Dub repairs only FAT, exFAT and ext file systems; partition " + o.partition_args[0] +
              " has none");
         return 1;
     }

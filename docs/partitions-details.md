@@ -49,7 +49,7 @@ The report reads the drive only. The volumes of the drive stay mounted. The repo
 | Change type | Sets the type of the partition |
 | Boot flag | Sets or clears the MBR active flag or the GPT legacy BIOS bootable attribute |
 | Check file system | Reads the file system of the partition and shows the report of the consistency check of core (`check_volume()`): NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS, HFS+ and HFSX. It writes nothing, also in forensic mode. It does not go to the queue |
-| Repair file system | Repairs a FAT12, FAT16, FAT32 or exFAT file system, as fsck.fat and fsck.exfat do (`repair_volume()` of core). A dialog first tells that the repair may cause data loss: it can cut damaged files, delete entries that are not valid and free lost clusters. After the repair, a dialog shows each change and the check after the repair. It does not go to the queue, and it is not available in forensic mode or while operations wait for Apply |
+| Repair file system | Repairs a FAT12, FAT16, FAT32, exFAT, ext2, ext3 or ext4 file system, as fsck.fat, fsck.exfat and e2fsck do (`repair_volume()` of core). A dialog first tells that the repair may cause data loss: it can cut damaged files, delete entries that are not valid, move files that no folder names to lost+found and free lost clusters. It does not repair an ext volume with a journal to replay. After the repair, a dialog shows each change and the check after the repair. It does not go to the queue, and it is not available in forensic mode or while operations wait for Apply |
 
 The changes of a repair are in `external/core/docs/modules/fs-repair-fat.md`.
 
@@ -120,7 +120,7 @@ TARGET is a disk image file, or a drive from `deckcast-dub-cli usb` (for example
 | `boot N on` or `off` | Sets or clears the boot flag of partition N |
 | `format N fat32`, `exfat` or `ntfs` | Writes a new file system on partition N. `--label TEXT` sets the label |
 | `check N` | Checks the file system of partition N, read-only, and writes the report. `--json` writes JSON. The exit status is 4 when the file system has problems |
-| `repair N` | Repairs the FAT or exFAT file system of partition N. It shows the data-loss warning and asks you to type `yes` (`--yes` does not ask). `--json` writes JSON. The exit status is 4 when the file system still has problems |
+| `repair N` | Repairs the FAT, exFAT or ext file system of partition N. It shows the data-loss warning and asks you to type `yes` (`--yes` does not ask). `--json` writes JSON. The exit status is 4 when the file system still has problems |
 
 SIZE is a number with a unit: `s` (sectors), `K`, `M`, `G` or `T` (units of 1024 bytes; `KiB`, `MiB`, `GiB` and `TiB` are the same), or `B` (bytes). A number with no unit is MiB.
 
