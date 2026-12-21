@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -184,6 +185,53 @@ Result<fs::LayoutEntry> PartitionEditor::format(u32 number, const fs::FormatOpti
 Result<fs::ResizeLimits> PartitionEditor::volume_limits(const fs::LayoutEntry& entry) {
     const u64 sector = drive_->sector_size();
     return fs::volume_resize_limits(*drive_, entry.first * sector, entry.sectors * sector);
+}
+
+/// Finds the entry in the table of the drive and gives its place in bytes.
+Result<std::pair<u64, u64>> PartitionEditor::partition_bytes(u32 number) {
+    auto table = layout();
+    if (!table.ok()) {
+        return table.error();
+    }
+    const fs::LayoutEntry* entry = table.value().find(number);
+    if (entry == nullptr) {
+        return fail(ErrorCode::not_found, "There is no partition " + std::to_string(number));
+    }
+    const u64 sector = drive_->sector_size();
+    return std::pair<u64, u64>{entry->first * sector, entry->sectors * sector};
+}
+
+/// Reads the partition through a source of the drive that keeps the last chunks that it read.
+Result<fs::ConsistencyReport> PartitionEditor::check(u32 number, const fs::CheckOptions& options) {
+    auto place = partition_bytes(number);
+    if (!place.ok()) {
+        return place.error();
+    }
+    const u64 sector = drive_->sector_size();
+    fs::RawDriveSource source(std::make_unique<fs::BorrowedDrive>(*drive_));
+    fs::RangeSource range(source, place.value().first / sector, place.value().second / sector);
+    return fs::check_volume(range, options);
+}
+
+/// Asks the core if a repair knows the file system at the start of the partition.
+bool PartitionEditor::can_repair(u32 number) {
+    auto place = partition_bytes(number);
+    if (!place.ok()) {
+        return false;
+    }
+    const u64 sector = drive_->sector_size();
+    fs::RawDriveSource source(std::make_unique<fs::BorrowedDrive>(*drive_));
+    fs::RangeSource range(source, place.value().first / sector, place.value().second / sector);
+    return fs::can_repair_volume(range);
+}
+
+/// Repairs the volume at the place of the entry.
+Result<fs::RepairReport> PartitionEditor::repair(u32 number, const fs::RepairOptions& options) {
+    auto place = partition_bytes(number);
+    if (!place.ok()) {
+        return place.error();
+    }
+    return fs::repair_volume(*drive_, place.value().first, place.value().second, options);
 }
 
 /// Finds the first partition of the same kind that starts at or after the end.

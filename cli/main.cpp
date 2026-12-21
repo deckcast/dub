@@ -2315,6 +2315,51 @@ dc::u32 partition_number(const std::string& text) {
     return ec == std::errc{} && end == text.data() + text.size() ? n : 0;
 }
 
+/// Runs partition check N (read-only) or partition repair N (after the data-loss question, unless --yes), and writes
+/// the report as text or JSON. The exit code is 0 for a clean file system, 4 for one with problems, 1 for an error.
+int check_partition(const dub::cli::Options& o, dub::PartitionEditor& editor) {
+    const dc::u32 number = partition_number(o.partition_args[0]);
+    auto fail_with = [](const dc::Error& e) {
+        note("deckcast-dub-cli: " + e.message);
+        return 1;
+    };
+    if (o.partition_action == "check") {
+        dc::fs::CheckOptions options;
+        if (!o.quiet) {
+            options.progress = [](f64 p) { std::fprintf(stderr, "\rChecking: %3.0f%%", p * 100.0); };
+        }
+        auto report = editor.check(number, options);
+        if (!o.quiet) {
+            std::fprintf(stderr, "\n");
+        }
+        if (!report.ok()) {
+            return fail_with(report.error());
+        }
+        const std::string text = o.partition_json ? dc::fs::consistency_report_json(report.value()) + "\n"
+                                                  : dc::fs::consistency_report_text(report.value());
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        return report.value().clean() ? 0 : 4;
+    }
+    if (!editor.can_repair(number)) {
+        note("deckcast-dub-cli: Dub repairs only FAT and exFAT file systems; partition " + o.partition_args[0] +
+             " has none");
+        return 1;
+    }
+    const std::string question = std::string(dc::fs::repair_warning_text()) + "\nDub repairs the file system of " +
+                                 "partition " + o.partition_args[0] + " on " + o.partition_target + ".";
+    if (!confirm_partition_change(o, question)) {
+        return 1;
+    }
+    auto report = editor.repair(number);
+    if (!report.ok()) {
+        return fail_with(report.error());
+    }
+    const std::string text = o.partition_json ? dc::fs::repair_report_json(report.value()) + "\n"
+                                              : dc::fs::repair_report_text(report.value());
+    std::fwrite(text.data(), 1, text.size(), stdout);
+    return report.value().repaired() ? 0 : 4;
+}
+
 /// Gives the new size of a partition for resize, grow and shrink, and the limits of its file system when Dub can
 /// resize it. grow without a size takes the free space after the partition, and shrink without a size the smallest
 /// size of the file system (rounded up to the alignment of the table).
@@ -2384,7 +2429,7 @@ int run_partition(const dub::cli::Options& o) {
         }
         return 0;
     }
-    const bool reads = act == "report" || act == "mbr" || act == "show";
+    const bool reads = act == "report" || act == "mbr" || act == "show" || act == "check";
     if (act == "new" && !o.partition_create.empty()) {
         auto bytes = dub::parse_partition_size(o.partition_create, 512);
         if (!bytes.ok() || bytes.value() == 0) {
@@ -2434,6 +2479,9 @@ int run_partition(const dub::cli::Options& o) {
             o.partition_json ? dc::fs::mbr_view_json(view.value()) + "\n" : dc::fs::mbr_view_text(view.value());
         std::fwrite(text.data(), 1, text.size(), stdout);
         return 0;
+    }
+    if (act == "check" || act == "repair") {
+        return check_partition(o, ed);
     }
     std::optional<dc::fs::PartitionLayout> disk;
     if (auto read = ed.layout(); read.ok()) {

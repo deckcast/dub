@@ -1078,6 +1078,12 @@ TEST(Options, ParsesPartition) {
     EXPECT_EQ(mbr.value().partition_action, "mbr");
     EXPECT_TRUE(mbr.value().partition_json);
     EXPECT_FALSE(parse_options({"partition", "mbr", "disk.img", "1"}).ok());
+    auto check = parse_options({"partition", "check", "disk.img", "2", "--json"});
+    ASSERT_TRUE(check.ok()) << check.error().message;
+    EXPECT_EQ(check.value().partition_args, (std::vector<std::string>{"2"}));
+    EXPECT_TRUE(check.value().partition_json);
+    EXPECT_TRUE(parse_options({"partition", "repair", "disk.img", "1", "--yes"}).ok());
+    EXPECT_FALSE(parse_options({"partition", "repair", "disk.img"}).ok());
 }
 
 }  // namespace dc::dub::cli

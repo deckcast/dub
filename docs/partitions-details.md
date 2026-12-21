@@ -48,6 +48,10 @@ The report reads the drive only. The volumes of the drive stay mounted. The repo
 | Name partition | Sets the name (GPT, Apple, Amiga and the other labels with names) |
 | Change type | Sets the type of the partition |
 | Boot flag | Sets or clears the MBR active flag or the GPT legacy BIOS bootable attribute |
+| Check file system | Reads the file system of the partition and shows the report of the consistency check of core (`check_volume()`): NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS, HFS+ and HFSX. It writes nothing, also in forensic mode. It does not go to the queue |
+| Repair file system | Repairs a FAT12, FAT16, FAT32 or exFAT file system, as fsck.fat and fsck.exfat do (`repair_volume()` of core). A dialog first tells that the repair may cause data loss: it can cut damaged files, delete entries that are not valid and free lost clusters. After the repair, a dialog shows each change and the check after the repair. It does not go to the queue, and it is not available in forensic mode or while operations wait for Apply |
+
+The changes of a repair are in `external/core/docs/modules/fs-repair-fat.md`.
 
 After a move or a copy, Dub tells a FAT, NTFS or exFAT volume its new start (the hidden sectors, or the exFAT PartitionOffset with its checksum), so that it starts and mounts at the new place.
 
@@ -84,7 +88,7 @@ Apply does the operations in their order: a move copies the data, a format write
 3. Click **Read**. Select **Deep scan** first to read each sector of the free space. The bar and the Jobs rail show the progress. **Cancel** stops the scan.
 4. The disk map shows the partitions and the free space in proportion. The color tells the file system. A logical partition shows inside the band of its extended partition. Click a block, or a row of the list, to select it. Double-click it for **Information**. Right-click it for the **Partition** menu.
 5. The **Device** menu reads the drive, makes a new partition table (**Create partition table**), erases the whole drive (**Erase drive**), shows the MBR viewer (**View MBR...**) and exports the report as text or JSON.
-6. The **Partition** menu and the toolbar (**New**, **Delete**, **Resize/Move**, **Copy**, **Paste**, **Format as**, **Info**) add operations to **Pending operations**. The **Partition** menu also has **Grow to the free space after it** and **Shrink to the smallest size**. The findings of the report are next to it.
+6. The **Partition** menu and the toolbar (**New**, **Delete**, **Resize/Move**, **Copy**, **Paste**, **Format as**, **Info**) add operations to **Pending operations**. The **Partition** menu also has **Grow to the free space after it** and **Shrink to the smallest size**. The findings of the report are next to it. **Check file system** and **Repair file system...** in the **Partition** menu run at once (see the table above).
 7. **Undo** removes the last operation. **Clear** removes all of them. **Apply...** shows the operations and the new table, and asks before it does them.
 
 After Apply, the page reads the drive again and shows its new state. On Linux and macOS, a write needs write access to the device (for example the `disk` group). On Windows, run Dub as an administrator. Dub unmounts the volumes of the drive before a write.
@@ -115,6 +119,8 @@ TARGET is a disk image file, or a drive from `deckcast-dub-cli usb` (for example
 | `name N TEXT` | Sets the name of partition N |
 | `boot N on` or `off` | Sets or clears the boot flag of partition N |
 | `format N fat32`, `exfat` or `ntfs` | Writes a new file system on partition N. `--label TEXT` sets the label |
+| `check N` | Checks the file system of partition N, read-only, and writes the report. `--json` writes JSON. The exit status is 4 when the file system has problems |
+| `repair N` | Repairs the FAT or exFAT file system of partition N. It shows the data-loss warning and asks you to type `yes` (`--yes` does not ask). `--json` writes JSON. The exit status is 4 when the file system still has problems |
 
 SIZE is a number with a unit: `s` (sectors), `K`, `M`, `G` or `T` (units of 1024 bytes; `KiB`, `MiB`, `GiB` and `TiB` are the same), or `B` (bytes). A number with no unit is MiB.
 
@@ -133,6 +139,8 @@ deckcast-dub-cli partition new amiga.img amiga --create 64M
 deckcast-dub-cli partition add amiga.img linux 32M --yes
 deckcast-dub-cli partition shrink disk.img 2 --yes
 deckcast-dub-cli partition grow disk.img 2 --yes
+deckcast-dub-cli partition check disk.img 2
+deckcast-dub-cli partition repair disk.img 2
 ```
 
 ## Benchmarks

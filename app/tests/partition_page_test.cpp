@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -321,6 +322,55 @@ TEST(PartitionPage, CopiesAndErasesPartitions) {
     f.settle(page);
     ASSERT_TRUE(page.report().has_value());
     EXPECT_FALSE(page.report()->partitions[1].volume.has_value());
+}
+
+/// Checks the file system of the demo stick (read-only), repairs it, and refuses the repair in forensic mode and while
+/// operations wait for Apply. The menu offers the repair only for FAT and exFAT.
+TEST(PartitionPage, ChecksAndRepairsAFileSystem) {
+    Fixture f;
+    PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
+    page.choose_drive("demo-usb-1");
+    page.start_report();
+    f.settle(page);
+    ASSERT_TRUE(page.report().has_value()) << page.notice_text();
+    page.select_partition(1);
+    EXPECT_TRUE(page.repairable(1));
+    const auto items = page.partition_menu_items();
+    const auto find = [&](const char* text) {
+        return std::find_if(items.begin(), items.end(), [&](const auto& i) { return i.text == text; });
+    };
+    ASSERT_NE(find("Check file system"), items.end());
+    ASSERT_NE(find("Repair file system..."), items.end());
+    EXPECT_TRUE(find("Check file system")->enabled);
+    EXPECT_TRUE(find("Repair file system...")->enabled);
+
+    ASSERT_TRUE(page.start_check(1).ok());
+    f.settle(page);
+    EXPECT_NE(page.check_text().find("FAT32"), std::string::npos) << page.check_text();
+    EXPECT_NE(page.notice_text().find("The file system has no problems"), std::string::npos) << page.notice_text();
+
+    ASSERT_TRUE(page.start_repair(1).ok());
+    f.settle(page);
+    EXPECT_NE(page.check_text().find("Changes"), std::string::npos) << page.check_text();
+    EXPECT_NE(page.notice_text().find("needed no repair"), std::string::npos) << page.notice_text();
+
+    ASSERT_TRUE(page.remove_partition(1).ok());
+    EXPECT_EQ(page.start_check(1).error().code, ErrorCode::conflict);
+    EXPECT_EQ(page.start_repair(1).error().code, ErrorCode::conflict);
+    page.clear_operations();
+
+    ASSERT_TRUE(f.source->set_forensic_mode(true).ok());
+    EXPECT_EQ(page.start_repair(1).error().code, ErrorCode::unsupported);
+    page.select_partition(1);
+    const auto locked = page.partition_menu_items();
+    const auto repair =
+        std::find_if(locked.begin(), locked.end(), [](const auto& i) { return i.text == "Repair file system..."; });
+    ASSERT_NE(repair, locked.end());
+    EXPECT_FALSE(repair->enabled);
+    ASSERT_TRUE(page.start_check(1).ok());  // The check only reads.
+    f.settle(page);
+    EXPECT_NE(page.check_text().find("FAT32"), std::string::npos);
+    ASSERT_TRUE(f.source->set_forensic_mode(false).ok());
 }
 
 }  // namespace
