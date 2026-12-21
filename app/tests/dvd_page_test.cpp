@@ -5,6 +5,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dvd/navigation.hpp>
+#include <deckcast/media/dvd_video.hpp>
 
 #include <gtest/gtest.h>
 
@@ -19,6 +20,7 @@
 #include "counting_painter.hpp"
 #include "dvd_menu_view.hpp"
 #include "dvd_page.hpp"
+#include "dvd_video_frames.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
 
@@ -467,6 +469,85 @@ TEST(DvdPage, MakesTheDiscImage) {
     EXPECT_FALSE(page.imaged().has_value());
     EXPECT_FALSE(std::filesystem::exists(f.dir.path() / "again.iso"));
     EXPECT_NE(page.notice_text().find("not made"), std::string::npos) << page.notice_text();
+}
+
+/// Writes a DVD stream of a number of frames of one grey level, as a menu video.
+void write_grey_video(const std::filesystem::path& file, u32 frames, u8 grey) {
+    auto writer = media::DvdStreamWriter::create(file, {});
+    ASSERT_TRUE(writer.ok()) << writer.error().message;
+    const media::RgbFrame picture{160, 120, std::vector<u8>(160 * 120 * 3, grey)};
+    for (u32 i = 0; i < frames; ++i) {
+        ASSERT_TRUE(writer.value()->write_frame(picture).ok());
+    }
+    ASSERT_TRUE(writer.value()->finish().ok());
+}
+
+/// Reads the frames of a video on its thread, loops them, and calls the function after the read on the UI thread.
+TEST(DvdVideoFrames, ReadsAndLoopsFrames) {
+    test::TestDir dir;
+    write_grey_video(dir.path() / "sea.mpg", 60, 150);  // About 2 s.
+    PostQueue posts;
+    int loaded = 0;
+    DvdVideoFrames frames(dir.path(), posts.poster(), [&loaded] {
+        /// Counts the reads.
+        ++loaded;
+    });
+    EXPECT_EQ(frames.frame("sea.mpg", 0, 0), nullptr);  // The read starts.
+    EXPECT_EQ(frames.length("sea.mpg", 0), 0);
+    frames.wait();
+    EXPECT_FALSE(frames.loading());
+    posts.drain();
+    EXPECT_EQ(loaded, 1);
+    const auto first = frames.frame("sea.mpg", 0, 0);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->width, 320);
+    EXPECT_NEAR(first->pixels[0].r, 150, 6);
+    const s64 length = frames.length("sea.mpg", 0);
+    EXPECT_NEAR(static_cast<f64>(length), 2.0 * dvd::kTicksPerSecond, 0.3 * dvd::kTicksPerSecond);
+    EXPECT_EQ(frames.frame("sea.mpg", 0, length), first);  // It loops.
+    EXPECT_NE(frames.frame("sea.mpg", 0, dvd::kTicksPerSecond), first);
+
+    EXPECT_EQ(frames.frame("missing.mpg", 0, 0), nullptr);
+    frames.wait();
+    EXPECT_EQ(frames.frame("missing.mpg", 0, 0), nullptr);
+    EXPECT_EQ(frames.length("missing.mpg", 0), 0);
+
+    dvd::Menu menu;
+    menu.id = 7;
+    menu.background = "sea.mpg";
+    EXPECT_NEAR(static_cast<f64>(frames.play_length(menu)), 2.0 * dvd::kTicksPerSecond, 0.3 * dvd::kTicksPerSecond);
+    menu.length = 5 * dvd::kTicksPerSecond;
+    EXPECT_EQ(frames.play_length(menu), 5 * dvd::kTicksPerSecond);
+}
+
+/// The canvas asks for the frames of the background video and of a moving scene button, and draws them.
+TEST(DvdPage, PlaysMenuVideosOnTheCanvas) {
+    Fixture f;
+    PostQueue posts;
+    DvdPage page(f.root, f.shell, posts.poster(), f.settings);
+    f.show();
+    write_grey_video(f.dir.path() / "sea.mpg", 45, 90);
+    write_grey_video(f.dir.path() / "film.mpg", 30, 200);
+    const auto sea = path_to_utf8(f.dir.path() / "sea.mpg");
+    const auto film = path_to_utf8(f.dir.path() / "film.mpg");
+    page.set_menu_background(sea);
+    page.add_video(f.dir.path() / "film.mpg");
+    page.select_part(1);
+    page.add_scene_menu();  // The scene button shows the film, and the menu keeps the background.
+    const auto* scenes = page.project().find_menu(page.view().menu());
+    ASSERT_NE(scenes, nullptr);
+    ASSERT_EQ(scenes->background, sea);
+
+    CountingPainter painter;
+    f.root.paint(painter);
+    page.video_frames().wait();
+    posts.drain();
+    EXPECT_GT(page.video_frames().length(sea, 0), 0);
+    EXPECT_GT(page.video_frames().length(film, 0), 0);
+    ASSERT_EQ(page.video_frames().page_videos(page.project(), scenes->pages[0]).size(), 1U);
+    CountingPainter again;
+    f.root.paint(again);
+    EXPECT_GE(again.images, 2U);  // The background frame and the button frame.
 }
 
 }  // namespace

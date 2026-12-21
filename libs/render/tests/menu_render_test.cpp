@@ -84,5 +84,54 @@ TEST(MenuRender, DrawsPictureBoxesWithoutACache) {
     EXPECT_EQ((inside >> 16) & 0xff, 60U);  // The box colour.
 }
 
+/// Draws the picture of a button under its label, and leaves the videos out of the page pictures of the disc. The
+/// editor draws the frames of the videos that it is given.
+TEST(MenuRender, DrawsButtonPicturesAndVideoFrames) {
+    test::TestDir dir;
+    test::write_bmp(dir.path() / "thumb.bmp", 8, 8, 250, 0, 0);
+    auto project = dvd::new_project("Moving", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    auto& menu = project.menus[0];
+    menu.background = "sea.mpg";
+    auto& page = menu.pages[0];
+    page.items.clear();
+    page.items.push_back({project.new_id(),
+                          {0.0, 0.0, 0.5, 0.5},
+                          dvd::ButtonItem{"", {}, "thumb.bmp", {dvd::LinkKind::stop, 0, 0, 0}, {}}});
+    const u64 video = project.new_id();
+    page.items.push_back({video, {0.5, 0.5, 1.0, 1.0}, dvd::PictureItem{"scene.mpg", 1.0}});
+
+    SurfacePagePainter painter(dir.path());
+    auto frame = painter.paint(project, menu, 0);
+    ASSERT_TRUE(frame.ok()) << frame.error().message;                // The videos are not read.
+    EXPECT_NEAR(frame.value().pixels[(10 * 640 + 10) * 3], 250, 2);  // The button picture.
+    EXPECT_EQ(brightness(frame.value(), 330, 250, 640, 480), 0U);    // No video picture.
+
+    /// Gives the pixel at a point of a surface.
+    auto pixel_at = [](const ui::SoftwareSurface& surface, int x, int y) {
+        return surface.pixels()[static_cast<usize>(y) * static_cast<usize>(surface.width()) + static_cast<usize>(x)];
+    };
+    auto blue = std::make_shared<ui::Image>();
+    blue->width = 2;
+    blue->height = 2;
+    blue->pixels.assign(4, ui::Color{0, 0, 255, 255});
+    auto green = std::make_shared<ui::Image>(*blue);
+    green->pixels.assign(4, ui::Color{0, 255, 0, 255});
+    PagePaintStyle style;
+    style.background_frame = green;
+    style.item_frames[video] = blue;
+    ui::SoftwareSurface surface({200.0f, 150.0f});
+    paint_dvd_page(surface.begin(), *ui::Font::builtin(), {0.0f, 0.0f, 200.0f, 150.0f}, project, menu, page, style);
+    surface.end();
+    EXPECT_EQ(pixel_at(surface, 150, 120) & 0xffffffU, 0x0000ffU);  // The frame of the video item.
+    EXPECT_EQ(pixel_at(surface, 150, 10) & 0xffffffU, 0x00ff00U);   // The frame of the background video.
+
+    style.videos = false;
+    ui::SoftwareSurface plain({200.0f, 150.0f});
+    paint_dvd_page(plain.begin(), *ui::Font::builtin(), {0.0f, 0.0f, 200.0f, 150.0f}, project, menu, page, style);
+    plain.end();
+    EXPECT_EQ(pixel_at(plain, 150, 120) & 0xffffffU, 0U);
+    EXPECT_EQ(pixel_at(plain, 150, 10) & 0xffffffU, 0U);
+}
+
 }  // namespace
 }  // namespace dc::dub

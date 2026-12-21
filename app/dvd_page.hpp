@@ -16,7 +16,8 @@
 /// chooses) on the same worker; a DVD-9 image gets its layer break, which the burn uses. The page also builds
 /// Create › DVD programming (step 8) for the same project: the script list and DvdScriptEditor. A menu can have a
 /// start script, and a button can run a script. The menu row (step 9) sets the background of the shown menu (a picture
-/// or a video that loops), its music and its length. The canvas shows the pictures and the first frame of a video.
+/// or a video that loops), its music and its length. The canvas shows the pictures and plays the videos
+/// (DvdVideoFrames).
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -159,6 +160,8 @@ public:
     [[nodiscard]] bool dirty() const noexcept { return dirty_; }
     /// Gives the canvas.
     [[nodiscard]] DvdMenuView& view() noexcept { return *view_; }
+    /// Gives the reader of the video frames of the canvas. The tests use it.
+    [[nodiscard]] DvdVideoFrames& video_frames() noexcept { return *frames_; }
     /// Gives the script editor.
     [[nodiscard]] DvdScriptEditor& script_editor() noexcept { return *script_editor_; }
     /// Gives the script that the script editor shows, or 0.
@@ -183,7 +186,8 @@ private:
     void update_controls();
     /// Gives the selected title, or 0.
     [[nodiscard]] u64 selected_title() const;
-    /// Makes a new picture cache for the folder of the project file and gives it to the canvas.
+    /// Makes a new picture cache and a new video frame reader for the folder of the project file and gives them to the
+    /// canvas.
     void reset_pictures();
     /// Makes the widgets of Create › DVD programming.
     void build_program();
@@ -214,6 +218,7 @@ private:
     std::unique_ptr<dvd::Player> player_;
     std::shared_ptr<ui::StringTableModel> model_;
     std::unique_ptr<PictureCache> pictures_;  ///< The pictures of the canvas, read from the folder of the project.
+    std::unique_ptr<DvdVideoFrames> frames_;  ///< The frames of the videos of the canvas.
 
     ui::Table* part_table_{nullptr};
     DvdMenuView* view_{nullptr};

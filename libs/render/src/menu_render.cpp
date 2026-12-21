@@ -91,7 +91,10 @@ std::shared_ptr<const ui::Image> PictureCache::get(const std::string& path) {
 /// the style.
 void paint_dvd_page(ui::Painter& p, ui::Font& font, const ui::Rect& frame, const dvd::Project& project,
                     const dvd::Menu& menu, const dvd::MenuPage& page, const PagePaintStyle& style) {
-    if (style.pictures != nullptr && !menu.background.empty()) {
+    const bool video_background = dvd_is_video_file(menu.background);
+    if (style.background_frame != nullptr && video_background && style.videos) {
+        p.draw_image(style.background_frame, frame);
+    } else if (style.pictures != nullptr && !menu.background.empty() && (style.videos || !video_background)) {
         if (auto background = style.pictures->get(menu.background)) {
             p.draw_image(background, frame);
         }
@@ -100,16 +103,28 @@ void paint_dvd_page(ui::Painter& p, ui::Font& font, const ui::Rect& frame, const
         const ui::Rect r = to_frame(frame, item.rect);
         const auto* text_style_of_item = item_style(item);
         std::string text = item_text(item);
-        if (const auto* picture = std::get_if<dvd::PictureItem>(&item.content)) {
-            if (style.pictures != nullptr) {
-                if (auto image = style.pictures->get(picture->path)) {
-                    p.draw_image(image, r);
-                    text.clear();
+        if (const auto* picture = dvd_item_picture(item)) {
+            const bool video = dvd_is_video_file(*picture);
+            const bool is_button = item.button() != nullptr;
+            std::shared_ptr<const ui::Image> image;
+            if (video && style.videos) {
+                if (auto it = style.item_frames.find(item.id); it != style.item_frames.end()) {
+                    image = it->second;
                 }
             }
-            if (!text.empty()) {
+            if (image == nullptr && style.pictures != nullptr && (style.videos || !video)) {
+                image = style.pictures->get(*picture);
+            }
+            if (image != nullptr) {
+                p.draw_image(image, r);
+                if (!is_button) {
+                    text.clear();
+                }
+            } else if (!is_button && (style.videos || !video)) {
                 p.fill_rect(r, ui::Color{60, 60, 70, 255});
                 p.stroke_rect(r, {ui::Color{120, 120, 140, 255}, 1.0f});
+            } else if (!is_button) {
+                text.clear();
             }
         }
         if (item.button() != nullptr && style.edit_marks) {
@@ -152,14 +167,14 @@ Result<media::RgbFrame> SurfacePagePainter::paint(const dvd::Project& project, c
     if (page >= menu.pages.size()) {
         return fail(ErrorCode::invalid_argument, "The menu " + menu.name + " has no page " + std::to_string(page + 1));
     }
-    if (!menu.background.empty() && pictures_.get(menu.background) == nullptr) {
+    if (!menu.background.empty() && !dvd_is_video_file(menu.background) && pictures_.get(menu.background) == nullptr) {
         return fail(ErrorCode::io,
                     "The background of the menu " + menu.name + " cannot be read: " + pictures_.last_error());
     }
     for (const auto& item : menu.pages[page].items) {
-        if (const auto* picture = std::get_if<dvd::PictureItem>(&item.content);
-            picture != nullptr && pictures_.get(picture->path) == nullptr) {
-            return fail(ErrorCode::io, "The picture " + picture->path + " cannot be read: " + pictures_.last_error());
+        if (const auto* picture = dvd_item_picture(item);
+            picture != nullptr && !dvd_is_video_file(*picture) && pictures_.get(*picture) == nullptr) {
+            return fail(ErrorCode::io, "The picture " + *picture + " cannot be read: " + pictures_.last_error());
         }
     }
     const auto size = dvd_page_size(project);
@@ -169,6 +184,7 @@ Result<media::RgbFrame> SurfacePagePainter::paint(const dvd::Project& project, c
     painter.fill_rect(frame, ui::Color{matte(), matte(), matte(), 255});
     PagePaintStyle style;
     style.pictures = &pictures_;
+    style.videos = false;  // The encode puts the videos between the background and the see-through page.
     paint_dvd_page(painter, *font_, frame, project, menu, menu.pages[page], style);
     surface.end();
     media::RgbFrame out{static_cast<u32>(surface.width()), static_cast<u32>(surface.height()), {}};

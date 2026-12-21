@@ -441,10 +441,17 @@ void DvdPage::rename_script(const std::string& name) {
     changed();
 }
 
-/// Gives the canvas a new cache for the folder of the project file.
+/// Gives the canvas a new picture cache and a new video frame reader for the folder of the project file.
 void DvdPage::reset_pictures() {
     pictures_ = std::make_unique<PictureCache>(file_.parent_path());
     view_->set_pictures(pictures_.get());
+    frames_ = std::make_unique<DvdVideoFrames>(file_.parent_path(), post_, [this] {
+        /// Draws the canvas again with the frames that were read.
+        if (view_->root() != nullptr) {
+            view_->root()->context().invalidate();
+        }
+    });
+    view_->set_video_frames(frames_.get());
 }
 
 /// Sets the background of the shown menu.

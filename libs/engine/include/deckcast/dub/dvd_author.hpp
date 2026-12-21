@@ -84,20 +84,46 @@ struct DvdPageFrame {
     u64 menu{0};               ///< The id of the menu.
     u32 page{0};               ///< The page, from 0.
     media::RgbFrame frame;     ///< The picture.
-    media::RgbaFrame overlay;  ///< The see-through page over the background video, or empty for a still background.
+    media::RgbaFrame overlay;  ///< The see-through page over the videos, or empty when the page has no video.
 };
+
+/// A video in a part of a menu page: a picture item or a button whose picture is a video (a moving button).
+struct DvdItemVideo {
+    u64 item{0};       ///< The id of the item.
+    std::string path;  ///< The video file, as the project gives it.
+    s64 start{0};      ///< The time in the file where the video starts, in ticks.
+    dvd::Rect rect;    ///< The place of the item in the frame.
+};
+
+/// Gives the picture of an item: the file of a picture item or the picture of a button, else nullptr.
+[[nodiscard]] const std::string* dvd_item_picture(const dvd::MenuItem& item) noexcept;
+
+/// Tells if an item of a page has a video as its picture (by the extension).
+[[nodiscard]] bool dvd_page_has_videos(const dvd::MenuPage& page);
+
+/// Gives the videos of the items of a page, in z-order. A button that links to a chapter or a title, and whose
+/// picture is a video clip of that title, plays the clip at the chapter from the chapter time. Other videos start at
+/// 0. Relative paths are read from the base folder to get the lengths of clips. Fails when a length cannot be read.
+[[nodiscard]] Result<std::vector<DvdItemVideo>> dvd_page_videos(const dvd::Project& project, const dvd::MenuPage& page,
+                                                                const std::filesystem::path& base);
 
 /// Tells if a background file is a video (by its extension), so that the menu moves.
 [[nodiscard]] bool dvd_is_video_file(const std::string& path);
 
-/// Paints each page of each menu, in project order. A menu with a background video also gets the see-through page.
+/// Paints each page of each menu, in project order. A painter never draws a video picture. A page that moves (a
+/// background video, or an item with a video) gets the background picture alone as its picture (black for a
+/// background video) and the see-through page with the other items, because the videos go between the two.
 [[nodiscard]] Result<std::vector<DvdPageFrame>> paint_dvd_pages(const dvd::Project& project, DvdPagePainter& painter);
 
 /// Gives the length of the video of a menu: its length, or 0.5 s when it has none.
 [[nodiscard]] s64 dvd_menu_length(const dvd::Menu& menu) noexcept;
 
+/// The automatic length of a menu with moving buttons and no background video or music: 10 s.
+inline constexpr s64 kDvdMovingButtonsLength = 10 * dvd::kTicksPerSecond;
+
 /// Gives the length that a menu plays: its length, else the longer of the background video and the music ("Auto
-/// calculate"), else 0.5 s. Relative paths are read from the base folder. Fails when a file cannot be read.
+/// calculate"), else kDvdMovingButtonsLength when a page has a video item, else 0.5 s. Relative paths are read from
+/// the base folder. Fails when a file cannot be read.
 [[nodiscard]] Result<s64> dvd_menu_play_length(const dvd::Menu& menu, const std::filesystem::path& base);
 
 /// Encodes a still picture with silence for a length of ticks (at least one frame) into a program stream.

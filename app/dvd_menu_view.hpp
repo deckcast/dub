@@ -17,6 +17,8 @@
 #include <deckcast/dvd/project.hpp>
 #include <deckcast/ui/ui.hpp>
 
+#include "dvd_video_frames.hpp"
+
 #include <functional>
 #include <utility>
 
@@ -59,6 +61,11 @@ public:
     /// Draws the pictures and the background from a cache (the first frame of a background video), or boxes with the
     /// file names with nullptr. The cache must live longer than the view or the next call.
     void set_pictures(PictureCache* pictures) noexcept { pictures_ = pictures; }
+
+    /// Plays the background video and the moving buttons with the frames of a reader, or shows their first frames
+    /// with nullptr. In edit mode the videos follow the clock of the window, in the preview the time of the menu. The
+    /// reader must live longer than the view or the next call.
+    void set_video_frames(DvdVideoFrames* frames) noexcept { frames_ = frames; }
 
     /// Starts the preview with a player, or stops it with nullptr. The player must live longer than the preview.
     void set_player(dvd::Player* player);
@@ -117,12 +124,15 @@ private:
                     bool activated) const;
     /// Draws the shown title of the preview.
     void paint_title(ui::Painter& p, ui::Context& ctx) const;
+    /// Tells if the shown page moves: its menu has a background video, or an item has a video.
+    [[nodiscard]] bool page_moves() const;
     /// Follows the state of the player: shows its menu and page, and calls the preview function after a change.
     void sync_preview();
 
     dvd::Project* project_{nullptr};
     dvd::Player* player_{nullptr};
     PictureCache* pictures_{nullptr};
+    DvdVideoFrames* frames_{nullptr};
     u64 menu_{0};
     u32 page_{0};
     u64 selected_{0};

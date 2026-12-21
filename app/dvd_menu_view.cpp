@@ -126,7 +126,11 @@ void DvdMenuView::advance_preview(s64 ticks) {
     const auto& state = player_->state();
     if (state.mode == dvd::PlayerMode::menu) {
         const auto* menu = project_->find_menu(state.menu);
-        length = menu != nullptr && menu->length > 0 ? menu->length : dvd::kTicksPerSecond / 2;
+        if (menu != nullptr && frames_ != nullptr) {
+            length = frames_->play_length(*menu);
+        } else {
+            length = menu != nullptr && menu->length > 0 ? menu->length : dvd::kTicksPerSecond / 2;
+        }
     }
     player_->advance(ticks, length);
     sync_preview();
@@ -146,6 +150,15 @@ std::string DvdMenuView::accessible_name() const {
         return "DVD menu (none)";
     }
     return (player_ != nullptr ? "Preview: " : "DVD menu: ") + menu->name + ", page " + std::to_string(page_ + 1);
+}
+
+/// Looks at the background of the shown menu and the pictures of the items of the shown page.
+bool DvdMenuView::page_moves() const {
+    const auto* menu = project_ != nullptr ? project_->find_menu(menu_) : nullptr;
+    if (menu == nullptr || page_ >= menu->pages.size()) {
+        return false;
+    }
+    return dvd_is_video_file(menu->background) || dvd_page_has_videos(menu->pages[page_]);
 }
 
 /// Takes the width and at least 270 pixels of height.
@@ -199,6 +212,21 @@ void DvdMenuView::paint_page(ui::Painter& p, ui::Context& ctx, const dvd::Menu& 
     style.highlight = highlight;
     style.activated = activated;
     style.pictures = pictures_;
+    if (frames_ != nullptr) {
+        // The editor plays the videos on the clock of the window, the preview on the time of the menu.
+        const s64 time = player_ != nullptr ? player_->state().time : seconds_to_ticks(ctx.now());
+        if (dvd_is_video_file(menu.background)) {
+            style.background_frame = frames_->frame(menu.background, 0, time);
+        }
+        for (const auto& video : frames_->page_videos(*project_, page)) {
+            if (auto image = frames_->frame(video.path, video.start, time)) {
+                style.item_frames.emplace(video.item, std::move(image));
+            }
+        }
+        if (page_moves()) {
+            ctx.request_tick_at(ctx.now() + 1.0 / DvdVideoFrames::fps);
+        }
+    }
     paint_dvd_page(p, ctx.font(), dvd_frame_rect(bounds(), project_->aspect), *project_, menu, page, style);
 }
 
@@ -361,11 +389,12 @@ bool DvdMenuView::on_key(ui::Context& ctx, const ui::KeyEvent& event) {
     return true;
 }
 
-/// Gives the time since the last tick to the player, and asks for the next tick in 1/30 s.
+/// Gives the time since the last tick to the player, and asks for the next tick in 1/30 s. In edit mode a tick only
+/// draws the next frame of a moving page (the paint asks for the ticks).
 bool DvdMenuView::on_tick(ui::Context& ctx) {
     if (player_ == nullptr) {
         last_tick_ = -1.0;
-        return false;
+        return frames_ != nullptr && page_moves();  // Draw the next frame of the videos.
     }
     const f64 now = ctx.now();
     if (last_tick_ >= 0.0 && now > last_tick_) {

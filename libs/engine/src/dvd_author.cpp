@@ -11,8 +11,11 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <variant>
 
 namespace dc::dub {
 namespace {
@@ -63,6 +66,61 @@ Result<void> check_rules(const dvd::Project& project) {
         }
     }
     return {};
+}
+
+/// Gives the video clip and the time in it where a chapter or title link starts, when the picture is a video clip of
+/// that title. The clips play one after the other. A clip before the last that has no end gets its length from the
+/// file. Gives nothing for another link, a picture that is not a clip of the title, or a chapter on a picture clip.
+Result<std::optional<std::pair<std::string, s64>>> chapter_place(const dvd::Project& project, const dvd::Link& link,
+                                                                 const std::string& picture,
+                                                                 const std::filesystem::path& base) {
+    using Place = std::optional<std::pair<std::string, s64>>;
+    if (link.kind != dvd::LinkKind::chapter && link.kind != dvd::LinkKind::title) {
+        return Place{};
+    }
+    const auto* title = project.find_title(link.target);
+    if (title == nullptr || std::none_of(title->clips.begin(), title->clips.end(), [&](const dvd::Clip& clip) {
+            /// Tells if the clip is the picture of the button.
+            return clip.kind == dvd::ClipKind::video && clip.path == picture;
+        })) {
+        return Place{};
+    }
+    s64 time = 0;
+    if (link.kind == dvd::LinkKind::chapter) {
+        const auto chapter = std::find_if(title->chapters.begin(), title->chapters.end(), [&](const dvd::Chapter& c) {
+            /// Finds the chapter of the link.
+            return c.id == link.chapter;
+        });
+        if (chapter == title->chapters.end()) {
+            return Place{};
+        }
+        time = chapter->time;
+    }
+    s64 at = 0;
+    for (usize i = 0; i < title->clips.size(); ++i) {
+        const auto& clip = title->clips[i];
+        const bool last = i + 1 == title->clips.size();
+        s64 length = 0;
+        if (clip.kind == dvd::ClipKind::picture) {
+            length = clip.duration > 0 ? clip.duration : title->slide_time;
+        } else if (clip.out > clip.in) {
+            length = clip.out - clip.in;
+        } else if (!last) {
+            auto info = media::probe_video(dvd_full_path(clip.path, base));
+            if (!info.ok()) {
+                return info.error();
+            }
+            length = std::max<s64>(0, info.value().duration - clip.in);
+        }
+        if (last || time < at + length) {
+            if (clip.kind != dvd::ClipKind::video) {
+                return Place{};
+            }
+            return Place{std::pair{clip.path, clip.in + std::max<s64>(0, time - at)}};
+        }
+        at += length;
+    }
+    return Place{};
 }
 
 /// Removes a folder and its files, and ignores an error (the work folder is only a cache).
@@ -125,13 +183,14 @@ Result<media::RgbFrame> PlainPagePainter::paint(const dvd::Project& project, con
         const s64 y = std::llround(item.rect.top * h);
         const s64 iw = std::llround((item.rect.right - item.rect.left) * w);
         const s64 ih = std::llround((item.rect.bottom - item.rect.top) * h);
-        if (const auto* picture = std::get_if<dvd::PictureItem>(&item.content)) {
-            auto pixels = media::read_picture(dvd_full_path(picture->path, base_));
+        if (const auto* picture = dvd_item_picture(item); picture != nullptr && !dvd_is_video_file(*picture)) {
+            auto pixels = media::read_picture(dvd_full_path(*picture, base_));
             if (!pixels.ok()) {
                 return pixels.error();
             }
             blit_scaled(frame, pixels.value(), x, y, iw, ih);
-        } else if (item.button() != nullptr) {
+        }
+        if (item.button() != nullptr) {
             fill_grey(frame, x, y, iw, 2, kFrameGrey);
             fill_grey(frame, x, y + ih - 2, iw, 2, kFrameGrey);
             fill_grey(frame, x, y, 2, ih, kFrameGrey);
@@ -148,21 +207,26 @@ DvdPageSize dvd_page_size(const dvd::Project& project) noexcept {
     return {width, height};
 }
 
-/// Calls the painter for each page of each menu.
+/// Calls the painter for each page of each menu. A moving page gets the background alone and the see-through page.
 Result<std::vector<DvdPageFrame>> paint_dvd_pages(const dvd::Project& project, DvdPagePainter& painter) {
     std::vector<DvdPageFrame> frames;
     for (const auto& menu : project.menus) {
-        dvd::Menu shown = menu;
-        if (dvd_is_video_file(menu.background)) {
-            shown.background.clear();  // The still picture of a moving menu is the page on black.
-        }
+        const bool video_background = dvd_is_video_file(menu.background);
         for (u32 p = 0; p < menu.pages.size(); ++p) {
+            const bool moving = video_background || dvd_page_has_videos(menu.pages[p]);
+            dvd::Menu shown = menu;
+            if (video_background) {
+                shown.background.clear();  // The still picture of a moving menu is the page on black.
+            }
+            if (moving) {
+                shown.pages[p].items.clear();  // The videos and the see-through page go over the background.
+            }
             auto frame = painter.paint(project, shown, p);
             if (!frame.ok()) {
                 return frame.error();
             }
             DvdPageFrame f{menu.id, p, std::move(frame).value(), {}};
-            if (dvd_is_video_file(menu.background)) {
+            if (moving) {
                 auto overlay = painter.paint_overlay(project, menu, p);
                 if (!overlay.ok()) {
                     return overlay.error();
@@ -175,12 +239,59 @@ Result<std::vector<DvdPageFrame>> paint_dvd_pages(const dvd::Project& project, D
     return frames;
 }
 
+/// Gives the path of a picture item or the picture of a button.
+const std::string* dvd_item_picture(const dvd::MenuItem& item) noexcept {
+    if (const auto* picture = std::get_if<dvd::PictureItem>(&item.content)) {
+        return &picture->path;
+    }
+    if (const auto* button = item.button(); button != nullptr && !button->picture.empty()) {
+        return &button->picture;
+    }
+    return nullptr;
+}
+
+/// Looks for an item with a video picture.
+bool dvd_page_has_videos(const dvd::MenuPage& page) {
+    return std::any_of(page.items.begin(), page.items.end(), [](const dvd::MenuItem& item) {
+        /// Tells if the picture of the item is a video.
+        const auto* picture = dvd_item_picture(item);
+        return picture != nullptr && dvd_is_video_file(*picture);
+    });
+}
+
+/// Takes each item with a video picture. A button with a chapter or title link starts at the chapter in the clip.
+Result<std::vector<DvdItemVideo>> dvd_page_videos(const dvd::Project& project, const dvd::MenuPage& page,
+                                                  const std::filesystem::path& base) {
+    std::vector<DvdItemVideo> videos;
+    for (const auto& item : page.items) {
+        const auto* picture = dvd_item_picture(item);
+        if (picture == nullptr || !dvd_is_video_file(*picture)) {
+            continue;
+        }
+        DvdItemVideo video{item.id, *picture, 0, item.rect};
+        const auto* button = item.button();
+        if (button != nullptr) {
+            auto place = chapter_place(project, button->link, *picture, base);
+            if (!place.ok()) {
+                return place.error();
+            }
+            if (place.value()) {
+                video.path = place.value()->first;
+                video.start = place.value()->second;
+            }
+        }
+        videos.push_back(std::move(video));
+    }
+    return videos;
+}
+
 /// Uses the length of the menu, or half a second.
 s64 dvd_menu_length(const dvd::Menu& menu) noexcept {
     return menu.length > 0 ? menu.length : dvd::kTicksPerSecond / 2;
 }
 
-/// Uses the length of the menu, else probes the background video and the music and keeps the longer.
+/// Uses the length of the menu, else probes the background video and the music and keeps the longer, else uses the
+/// length of moving buttons.
 Result<s64> dvd_menu_play_length(const dvd::Menu& menu, const std::filesystem::path& base) {
     if (menu.length > 0) {
         return menu.length;
@@ -201,6 +312,12 @@ Result<s64> dvd_menu_play_length(const dvd::Menu& menu, const std::filesystem::p
         if (const auto seconds = decoder.value()->info().duration_s) {
             length = std::max(length, static_cast<s64>(std::llround(*seconds * dvd::kTicksPerSecond)));
         }
+    }
+    if (length == 0 && std::any_of(menu.pages.begin(), menu.pages.end(), [](const dvd::MenuPage& page) {
+            /// Tells if the page has a moving item.
+            return dvd_page_has_videos(page);
+        })) {
+        length = kDvdMovingButtonsLength;
     }
     return length > 0 ? length : dvd_menu_length(menu);
 }
@@ -294,11 +411,19 @@ Result<DvdAuthorReport> author_dvd_project(const dvd::Project& project, const st
             if (!length.ok()) {
                 return length.error();
             }
+            auto videos = dvd_page_videos(project, menu.pages[p], base);
+            if (!videos.ok()) {
+                return videos.error();
+            }
             media::DvdMenuSource source;
             if (dvd_is_video_file(menu.background)) {
                 source.video = dvd_full_path(menu.background, base);
-                source.overlay = page->overlay;
             }
+            for (const auto& v : videos.value()) {
+                source.videos.push_back(
+                    {dvd_full_path(v.path, base), v.start, v.rect.left, v.rect.top, v.rect.right, v.rect.bottom});
+            }
+            source.overlay = page->overlay;
             source.still = page->frame;
             source.music = dvd_full_path(menu.music, base);
             source.length = length.value();
@@ -306,7 +431,8 @@ Result<DvdAuthorReport> author_dvd_project(const dvd::Project& project, const st
             if (!ok.ok()) {
                 return ok.error();
             }
-            input.pages.push_back({menu.id, p, file, !source.video.empty() || !source.music.empty()});
+            input.pages.push_back(
+                {menu.id, p, file, !source.video.empty() || !source.videos.empty() || !source.music.empty()});
             ++done_pages;
             if (progress) {
                 progress({DvdAuthorStage::menus, done_pages, page_count});

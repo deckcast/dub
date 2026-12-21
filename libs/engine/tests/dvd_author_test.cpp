@@ -132,6 +132,84 @@ TEST(DvdAuthor, PaintsOverlaysAndFindsLengths) {
     EXPECT_EQ(dvd_menu_play_length(menu, dir.path()).value(), dvd::kTicksPerSecond / 2);
 }
 
+/// Finds the video items of a page: a scene button plays its chapter in the clip of the chapter, and other videos
+/// start at 0. A page with videos paints the background alone and the see-through page, and plays for 10 s.
+TEST(DvdAuthor, FindsMovingButtons) {
+    test::TestDir dir;
+    write_video(dir.path() / "one.mpg", 30);  // About 1 s.
+    write_video(dir.path() / "two.mpg", 30);
+    auto project = dvd::new_project("Scenes", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    const u64 title = dvd::add_video_title(project, "Film", "one.mpg");
+    project.find_title(title)->clips.push_back({dvd::ClipKind::video, "two.mpg", 0, 0, 0});
+    ASSERT_NE(dvd::add_chapter(project, title, 3 * dvd::kTicksPerSecond / 2), 0U);
+    const u64 scenes = add_scene_menu(project, title);
+    auto* menu = project.find_menu(scenes);
+    ASSERT_NE(menu, nullptr);
+    menu->background.clear();
+    auto& page = menu->pages[0];
+    EXPECT_TRUE(dvd_page_has_videos(page));
+    EXPECT_FALSE(dvd_page_has_videos(project.menus[0].pages[0]));
+    page.items.push_back({project.new_id(), {0.0, 0.0, 0.1, 0.1}, dvd::PictureItem{"two.mpg", 1.0}});
+
+    auto videos = dvd_page_videos(project, page, dir.path());
+    ASSERT_TRUE(videos.ok()) << videos.error().message;
+    ASSERT_EQ(videos.value().size(), 3U);
+    EXPECT_EQ(videos.value()[0].path, "one.mpg");
+    EXPECT_EQ(videos.value()[0].start, 0);
+    EXPECT_EQ(videos.value()[1].path, "two.mpg");  // The chapter at 1.5 s is 0.5 s into the second clip.
+    EXPECT_NEAR(static_cast<f64>(videos.value()[1].start), 0.5 * dvd::kTicksPerSecond, 9000.0);
+    EXPECT_EQ(videos.value()[2].start, 0);
+    EXPECT_EQ(videos.value()[1].rect, page.items[2].rect);
+
+    PlainPagePainter painter(dir.path());
+    auto frames = paint_dvd_pages(project, painter);
+    ASSERT_TRUE(frames.ok()) << frames.error().message;
+    const DvdPageFrame* scene_page = nullptr;
+    for (const auto& f : frames.value()) {
+        if (f.menu == scenes) {
+            scene_page = &f;
+        }
+    }
+    ASSERT_NE(scene_page, nullptr);
+    ASSERT_TRUE(scene_page->overlay.valid());
+    const auto& first = page.items[1].rect;
+    const auto x = static_cast<u32>(first.left * 640.0) + 1;
+    const auto y = static_cast<u32>(first.top * 480.0) + 1;
+    EXPECT_EQ(red_at(scene_page->frame, x, y), 0);  // The still picture has no button frame.
+    EXPECT_EQ(scene_page->overlay.pixels[(static_cast<usize>(y) * 640 + x) * 4 + 3], 255);  // The overlay has it.
+
+    auto length = dvd_menu_play_length(*menu, dir.path());
+    ASSERT_TRUE(length.ok()) << length.error().message;
+    EXPECT_EQ(length.value(), kDvdMovingButtonsLength);
+    std::filesystem::remove(dir.path() / "one.mpg");
+    EXPECT_FALSE(dvd_page_videos(project, page, dir.path()).ok());  // The length of the first clip is not known.
+}
+
+/// Authors a menu with moving scene buttons: the page plays for its length.
+TEST(DvdAuthor, AuthorsMovingButtons) {
+    test::TestDir dir;
+    write_video(dir.path() / "one.mpg", 20);
+    auto project = dvd::new_project("Scenes", dvd::VideoStandard::ntsc, dvd::Aspect::standard);
+    const u64 title = dvd::add_video_title(project, "Film", "one.mpg");
+    const u64 scenes = add_scene_menu(project, title);
+    project.menus[0].pages[0].items.push_back(
+        {project.new_id(),
+         {0.2, 0.6, 0.5, 0.7},
+         dvd::ButtonItem{"Scenes", {}, {}, {dvd::LinkKind::menu, scenes, 0, 0}, {}}});
+    ASSERT_TRUE(set_dvd_menu_length(*project.find_menu(scenes), "0:01").ok());
+    PlainPagePainter painter(dir.path());
+    auto pages = paint_dvd_pages(project, painter);
+    ASSERT_TRUE(pages.ok()) << pages.error().message;
+    DvdAuthorOptions options;
+    options.encode.video_kbps = 3000;
+    options.keep_streams = true;
+    auto report = author_dvd_project(project, dir.path(), dir.path() / "disc", pages.value(), options);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    auto info = media::probe_video(report.value().streams / ("MENU_" + std::to_string(scenes) + "_1.mpg"));
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    EXPECT_NEAR(static_cast<f64>(info.value().duration), static_cast<f64>(dvd::kTicksPerSecond), 9000.0);
+}
+
 /// Encodes the titles and the menus and writes a VIDEO_TS folder; the work folder goes away.
 TEST(DvdAuthor, AuthorsAProject) {
     test::TestDir dir;

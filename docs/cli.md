@@ -327,7 +327,7 @@ A script is a list of commands that the DVD player runs. A button, the end of a 
 
 A script that ends without a jump shows the menu that was shown before. For example: `echo "r0 = random 2" | deckcast-dub-cli dvd script trip.dubdvd Pick -`, then `deckcast-dub-cli dvd add-button trip.dubdvd 1 script 7 --name Surprise`.
 
-A menu with a background video or music is a moving menu: `author` lays the page over each frame of the video and adds the music, and the disc plays the menu again from its start when it ends. For example: `deckcast-dub-cli dvd menu trip.dubdvd 1 --background sea.mp4 --music song.wav --length auto`.
+A menu with a background video, music or a moving button (a picture or a button picture that is a video; a scene button plays its chapter) is a moving menu: `author` lays the page over each frame of the video and adds the music, and the disc plays the menu again from its start when it ends. For example: `deckcast-dub-cli dvd menu trip.dubdvd 1 --background sea.mp4 --music song.wav --length auto`.
 
 To burn the disc, write the image with `burn`. `--layer-break half` uses the layer break of the DVD-Video in the image, not the half of the data. For example: `deckcast-dub-cli dvd image trip.dubdvd trip-disc trip.iso`, then `deckcast-dub-cli burn trip.iso --layer-break half`.
 
