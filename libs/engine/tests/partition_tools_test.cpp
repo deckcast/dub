@@ -82,6 +82,54 @@ TEST(PartitionTools, MakesFormatsAndReportsAPartition) {
     EXPECT_NE(text.find("EFI system"), std::string::npos) << text;
 }
 
+/// Checks the exFAT volume of a partition, damages its boot sector, then repairs it: the backup boot region goes back
+/// to the main one and the volume is clean again. A partition without a file system has no check and no repair.
+TEST(PartitionTools, ChecksAndRepairsAPartition) {
+    fs::MemoryDrive drive(64 * kMiB);
+    PartitionEditor editor(drive);
+    auto layout = editor.new_layout(fs::PartitionScheme::gpt);
+    ASSERT_TRUE(layout.ok()) << layout.error().message;
+    fs::LayoutEntry empty;
+    empty.sectors = 8 * kMiB / 512;
+    empty.type_guid = *fs::parse_guid(fs::find_partition_kind("linux")->gpt_type);
+    ASSERT_TRUE(layout.value().add(empty).ok());
+    fs::LayoutEntry data = empty;
+    data.sectors = 0;
+    ASSERT_TRUE(layout.value().add(data).ok());
+    ASSERT_TRUE(editor.write(layout.value()).ok());
+    fs::FormatOptions options;
+    options.kind = fs::VolumeKind::exfat;
+    ASSERT_TRUE(editor.format(2, options).ok());
+
+    auto clean = editor.check(2);
+    ASSERT_TRUE(clean.ok()) << clean.error().message;
+    EXPECT_EQ(clean.value().file_system, "exFAT");
+    EXPECT_TRUE(clean.value().clean()) << fs::consistency_report_text(clean.value());
+    EXPECT_TRUE(editor.can_repair(2));
+    EXPECT_FALSE(editor.can_repair(1));
+    EXPECT_EQ(editor.check(1).error().code, ErrorCode::unsupported);
+    EXPECT_EQ(editor.check(9).error().code, ErrorCode::not_found);
+
+    const u64 offset = editor.layout().value().find(2)->first * 512;
+    drive.bytes()[static_cast<usize>(offset) + 100] ^= 0xFFU;
+    auto damaged = editor.check(2);
+    ASSERT_TRUE(damaged.ok());
+    EXPECT_FALSE(damaged.value().clean());
+
+    fs::RepairOptions dry;
+    dry.dry_run = true;
+    const auto before = drive.bytes();
+    auto plan = editor.repair(2, dry);
+    ASSERT_TRUE(plan.ok()) << plan.error().message;
+    EXPECT_FALSE(plan.value().actions.empty());
+    EXPECT_EQ(drive.bytes(), before);
+
+    auto repaired = editor.repair(2);
+    ASSERT_TRUE(repaired.ok()) << repaired.error().message;
+    EXPECT_TRUE(repaired.value().repaired()) << fs::repair_report_text(repaired.value());
+    EXPECT_TRUE(editor.check(2).value().clean());
+}
+
 /// An MBR keeps the boot code that sector 0 had before the write.
 TEST(PartitionTools, KeepsTheBootCode) {
     fs::MemoryDrive drive(16 * kMiB);

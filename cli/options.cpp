@@ -216,7 +216,10 @@ std::string usage() {
            "                 move N FIRST (copies the data), copy N\n"
            "                 [FIRST] (a new partition with the data), name N TEXT, boot N on|off, format N\n"
            "                 fat32|exfat|ntfs (--label) and erase N|all [quick|zeros|random|3pass] (zeros,\n"
-           "                 random and 3pass are secure erases of all sectors). TYPE is gpt, mbr\n"
+           "                 random and 3pass are secure erases of all sectors), check N (a read-only\n"
+           "                 check of the file system: NTFS, FAT, exFAT, ext, HFS, HFS+; --json; exit\n"
+           "                 code 4 for problems) and repair N (repairs a FAT or exFAT file system as\n"
+           "                 fsck does; this may cause data loss, so it asks first). TYPE is gpt, mbr\n"
            "                 (msdos), apple (mac), bsd, sun, sgi (dvh), amiga, atari or pc98.\n"
            "                 SIZE is 512M, 4G, 2048s and so on; no SIZE uses the rest of the free space.\n"
            "                 resize, grow and shrink also resize a FAT, exFAT, NTFS, ext2/3/4, HFS+ or\n"
@@ -644,14 +647,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
         } else if (c == "partition") {
             o.command = Command::partition;
-            static constexpr std::array<std::string_view, 16> kActions{
-                "kinds", "report", "mbr",  "show", "new",  "add",  "delete", "resize",
-                "grow",  "shrink", "move", "copy", "name", "boot", "format", "erase"};
+            static constexpr std::array<std::string_view, 18> kActions{
+                "kinds",  "report", "mbr",  "show", "new",  "add",    "delete", "resize", "grow",
+                "shrink", "move",   "copy", "name", "boot", "format", "erase",  "check",  "repair"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(
                     ErrorCode::invalid_argument,
                     "partition takes kinds, report, mbr, show, new, add, delete, resize, grow, shrink, move, copy, "
-                    "name, boot, format or erase");
+                    "name, boot, format, erase, check or repair");
             }
             o.partition_action = args[1];
             if (o.partition_action != "kinds") {
