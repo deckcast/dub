@@ -207,7 +207,9 @@ std::string usage() {
            "                 SCRIPT|none (runs before each page of the menu), add-button MENU LINK...\n"
            "                 (--name; LINK is for example \"title 3\" or \"script 9\") and menu MENU\n"
            "                 (--background FILE|none: a picture, or a video that loops; --music FILE|none;\n"
-           "                 --length auto|TIME)\n"
+           "                 --length auto|TIME), and import FOLDER (a new project from an existing VIDEO_TS\n"
+           "                 folder: the titles, chapters, menus, buttons and links; the video is copied\n"
+           "                 next to the project)\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -614,14 +616,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.forensic_output = args[1];
         } else if (c == "dvd") {
             o.command = Command::dvd;
-            static constexpr std::array<std::string_view, 14> kActions{
-                "new",    "info",   "check", "add-title", "add-slideshow", "add-chapter", "scenes",
-                "encode", "author", "image", "script",    "start-script",  "add-button",  "menu"};
+            static constexpr std::array<std::string_view, 15> kActions{
+                "new",    "info",  "check",  "add-title",    "add-slideshow", "add-chapter", "scenes", "encode",
+                "author", "image", "script", "start-script", "add-button",    "menu",        "import"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(
                     ErrorCode::invalid_argument,
                     "dvd takes new, info, check, add-title, add-slideshow, add-chapter, scenes, encode, author, "
-                    "image, script, start-script, add-button or menu");
+                    "image, script, start-script, add-button, menu or import");
             }
             o.dvd_action = args[1];
             if (args.size() < 3 || args[2].starts_with("-")) {
@@ -746,13 +748,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             const auto& act = o.dvd_action;
             const usize n = o.dvd_args.size();
-            const bool good =
-                act == "add-title" || act == "scenes" || act == "encode" || act == "author" || act == "menu" ? n == 1
-                : act == "add-chapter" || act == "image" || act == "start-script"                            ? n == 2
-                : act == "script"        ? n == 1 || n == 2
-                : act == "add-button"    ? n >= 2
-                : act == "add-slideshow" ? n >= 1
-                                         : n == 0;
+            const bool good = act == "add-title" || act == "scenes" || act == "encode" || act == "author" ||
+                                      act == "menu" || act == "import"
+                                  ? n == 1
+                              : act == "add-chapter" || act == "image" || act == "start-script" ? n == 2
+                              : act == "script"                                                 ? n == 1 || n == 2
+                              : act == "add-button"                                             ? n >= 2
+                              : act == "add-slideshow"                                          ? n >= 1
+                                                                                                : n == 0;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for dvd " + act);
             }

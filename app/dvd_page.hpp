@@ -24,6 +24,7 @@
 #include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_encode.hpp>
 #include <deckcast/dub/dvd_image.hpp>
+#include <deckcast/dub/dvd_import.hpp>
 #include <deckcast/dub/menu_render.hpp>
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/navigation.hpp>
@@ -145,6 +146,10 @@ public:
     /// project name as the volume label and the disc size of the project. Cancel stops it. The result shows as a
     /// notice.
     void make_image(const std::filesystem::path& folder, const std::filesystem::path& image);
+    /// Imports a VIDEO_TS folder (or the folder that holds it) into a new project file on the worker thread: the
+    /// video goes next to the project file. Then the page opens the project and shows what was not kept. Cancel stops
+    /// it.
+    void import_folder(const std::filesystem::path& folder, const std::filesystem::path& file);
     /// Gives the report of the last disc image that finished, or nothing.
     [[nodiscard]] const std::optional<DvdImageReport>& imaged() const noexcept { return imaged_; }
 
@@ -197,6 +202,8 @@ private:
     void finish_encode(Result<std::vector<DvdTitleOutput>> result);
     /// Shows the result of an authoring on the UI thread.
     void finish_author(Result<DvdAuthorReport> result);
+    /// Opens the imported project and shows the result of an import on the UI thread.
+    void finish_import(Result<DvdImportReport> result, const std::filesystem::path& file);
     /// Shows the result of a disc image on the UI thread.
     void finish_image(Result<DvdImageReport> result);
     /// Asks for the image file, then makes the image of the folder.

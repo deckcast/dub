@@ -27,6 +27,7 @@
 #include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_encode.hpp>
 #include <deckcast/dub/dvd_image.hpp>
+#include <deckcast/dub/dvd_import.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dub/emu_samples.hpp>
 #include <deckcast/dub/file_erase.hpp>
@@ -3160,6 +3161,31 @@ int run_dvd_image(const dub::cli::Options& o, const dc::dvd::Project& project) {
     return 0;
 }
 
+/// Runs dvd import: makes a new project from a VIDEO_TS folder, prints what it made and the notes, and gives the exit
+/// code (2 when the import has notes, so a script can see that something was not kept).
+int run_dvd_import(const dub::cli::Options& o) {
+    /// Prints the part copied on one line of the error stream.
+    auto progress = [](dc::u64 done, dc::u64 total) {
+        if (total > 0 && (done % 512 == 0 || done == total)) {
+            std::fprintf(stderr, "\rCopying the video: %3.0f%%",
+                         100.0 * static_cast<double>(done) / static_cast<double>(total));
+        }
+    };
+    auto report = dub::import_dvd_folder(o.dvd_args[0], o.dvd_project, progress);
+    std::fprintf(stderr, "\n");
+    if (!report.ok()) {
+        note("deckcast-dub-cli: " + report.error().message);
+        return 1;
+    }
+    const auto& r = report.value();
+    std::printf("%s: %zu title(s), %zu menu(s), %.1f MB of video\n", o.dvd_project.string().c_str(), r.titles, r.menus,
+                static_cast<double>(r.bytes) / 1e6);
+    for (const auto& n : r.notes) {
+        std::printf("note: %s\n", n.c_str());
+    }
+    return r.notes.empty() ? 0 : 2;
+}
+
 /// Runs one action of the dvd command on a project file, and saves the project when the action changed it.
 int run_dvd(const dub::cli::Options& o) {
     namespace dvd = dc::dvd;
@@ -3171,6 +3197,9 @@ int run_dvd(const dub::cli::Options& o) {
         return 1;
     };
     dvd::Project project;
+    if (act == "import") {
+        return run_dvd_import(o);
+    }
     if (act == "new") {
         if (std::filesystem::exists(o.dvd_project)) {
             note("deckcast-dub-cli: " + o.dvd_project.string() + " exists");
