@@ -105,4 +105,4 @@ The benchmark job runs the benchmarks of each pull request and compares them wit
 
 A change that touches only documentation (`docs/`, Markdown files and `LICENSE`) does not start CI.
 
-The CI workflow and the nightly workflow prepare the build with the same action, `.github/actions/setup-build`. The nightly workflow publishes the packages of the last tested commit. See [nightly.md](nightly.md).
+The CI workflow calls the shared program CI of [deckcast/.github](https://github.com/deckcast/.github) and adds the check of the CD-i programs. The CI workflow and the nightly workflow prepare the build with the same shared action, `setup-build`. The nightly workflow publishes the packages of the last tested commit. See [nightly.md](nightly.md).

@@ -61,6 +61,13 @@ protected:
     /// default does nothing.
     virtual void notice_shown(ui::NoticeKind kind, const std::string& title, const std::string& detail);
 
+    /// Starts the progress of a job: sets the bar to zero and shows the job and its step in the shell. It gives the
+    /// progress callback for the worker thread. The callback posts each fraction to the UI thread. There, while
+    /// active() gives true, it sets the bar and the shell job, calls also() when it is set, and asks for a repaint.
+    [[nodiscard]] std::function<void(f64)> job_progress(ui::ProgressBar& bar, std::string job, std::string step,
+                                                        std::function<bool()> active,
+                                                        std::function<void(f64)> also = {});
+
     ui::Root& root_;                    ///< The root of the window.
     Shell& shell_;                      ///< The shell that holds the page.
     Poster post_;                       ///< Runs a function on the UI thread.

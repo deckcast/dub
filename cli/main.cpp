@@ -56,6 +56,7 @@
 #include <deckcast/dvd/check.hpp>
 #include <deckcast/dvd/navigation.hpp>
 #include <deckcast/dvd/project_file.hpp>
+#include <deckcast/dvd/script_text.hpp>
 #include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/file_drive.hpp>
 #include <deckcast/fs/mount_block.hpp>
@@ -2951,7 +2952,17 @@ dc::u64 find_dvd_title(const dc::dvd::Project& project, const std::string& key) 
     return 0;
 }
 
-/// Prints the menus, titles and playlists of a DVD project with their ids.
+/// Finds a menu of a DVD project by its id or its name, or gives 0.
+dc::u64 find_dvd_menu(const dc::dvd::Project& project, const std::string& key) {
+    for (const auto& m : project.menus) {
+        if (std::to_string(m.id) == key || m.name == key) {
+            return m.id;
+        }
+    }
+    return 0;
+}
+
+/// Prints the menus, titles, playlists and scripts of a DVD project with their ids.
 void print_dvd_project(const dc::dvd::Project& p) {
     std::printf("%s: %s, %s, %s\n", p.name.c_str(), p.standard == dc::dvd::VideoStandard::ntsc ? "NTSC" : "PAL",
                 p.aspect == dc::dvd::Aspect::standard ? "4:3" : "16:9",
@@ -2963,6 +2974,9 @@ void print_dvd_project(const dc::dvd::Project& p) {
         }
         std::printf("menu %llu  %s  %zu page(s), %zu button(s)\n", static_cast<unsigned long long>(m.id),
                     m.name.c_str(), m.pages.size(), buttons);
+        if (const auto* start = p.find_script(m.start_script)) {
+            std::printf("  start script %llu  %s\n", static_cast<unsigned long long>(start->id), start->name.c_str());
+        }
     }
     for (const auto& t : p.titles) {
         std::printf("title %llu  %s  %zu clip(s)\n", static_cast<unsigned long long>(t.id), t.name.c_str(),
@@ -2976,6 +2990,80 @@ void print_dvd_project(const dc::dvd::Project& p) {
         std::printf("playlist %llu  %s  %zu title(s)\n", static_cast<unsigned long long>(l.id), l.name.c_str(),
                     l.titles.size());
     }
+    for (const auto& s : p.scripts) {
+        std::printf("script %llu  %s  %zu command(s)\n", static_cast<unsigned long long>(s.id), s.name.c_str(),
+                    s.commands.size());
+    }
+}
+
+/// Runs the script actions of the dvd command: script (print or set), start-script and add-button. Gives -1 when
+/// the project changed and must be saved, else the exit code.
+int run_dvd_script_action(const dub::cli::Options& o, dc::dvd::Project& project) {
+    namespace dvd = dc::dvd;
+    const auto& act = o.dvd_action;
+    const auto& args = o.dvd_args;
+    if (act == "script") {
+        if (args.size() == 1) {
+            const auto* script = project.find_script(dub::find_dvd_script(project, args[0]));
+            if (script == nullptr) {
+                note("deckcast-dub-cli: no script " + args[0]);
+                return 1;
+            }
+            std::printf("%s", dvd::script_to_text(*script).c_str());
+            return 0;
+        }
+        std::string text;
+        if (args[1] == "-") {
+            text.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+        } else {
+            std::ifstream in(args[1], std::ios::binary);
+            if (!in) {
+                note("deckcast-dub-cli: cannot open " + args[1]);
+                return 1;
+            }
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        auto id = dub::set_dvd_script(project, args[0], text);
+        if (!id.ok()) {
+            note("deckcast-dub-cli: " + id.error().message);
+            return 1;
+        }
+        const auto* script = project.find_script(id.value());
+        std::printf("script %llu  %s  %zu command(s)\n", static_cast<unsigned long long>(id.value()),
+                    script->name.c_str(), script->commands.size());
+        return -1;
+    }
+    const dc::u64 menu = find_dvd_menu(project, args[0]);
+    if (menu == 0) {
+        note("deckcast-dub-cli: no menu " + args[0]);
+        return 1;
+    }
+    if (act == "start-script") {
+        const dc::u64 script = args[1] == "none" ? 0 : dub::find_dvd_script(project, args[1]);
+        if (script == 0 && args[1] != "none") {
+            note("deckcast-dub-cli: no script " + args[1]);
+            return 1;
+        }
+        project.find_menu(menu)->start_script = script;
+        return -1;
+    }
+    std::string link_text;
+    for (usize i = 1; i < args.size(); ++i) {
+        link_text += (i > 1 ? " " : "") + args[i];
+    }
+    auto link = dvd::link_from_text(link_text);
+    if (!link.ok()) {
+        note("deckcast-dub-cli: " + link.error().message);
+        return 1;
+    }
+    if (!project.link_valid(link.value())) {
+        note("deckcast-dub-cli: the link goes to a part that is not in the project: " + link_text);
+        return 1;
+    }
+    const std::string label = o.dvd_name.empty() ? dub::dvd_link_name(project, link.value()) : o.dvd_name;
+    const dc::u64 button = dub::add_menu_button(project, menu, label, link.value());
+    std::printf("button %llu  %s\n", static_cast<unsigned long long>(button), label.c_str());
+    return -1;
 }
 
 /// Paints the menu pages with the plain painter of the engine (the program needs no window system, so it draws no
@@ -3116,6 +3204,16 @@ int run_dvd(const dub::cli::Options& o) {
     }
     if (act == "image") {
         return run_dvd_image(o, project);
+    }
+    if (act == "script" || act == "start-script" || act == "add-button") {
+        const int code = run_dvd_script_action(o, project);
+        if (code >= 0) {
+            return code;
+        }
+        if (auto written = dvd::write_project(o.dvd_project, project); !written.ok()) {
+            return fail_with(written.error());
+        }
+        return 0;
     }
     const dc::u64 main_menu = project.menus.empty() ? 0 : project.menus.front().id;
     if (act == "add-title") {

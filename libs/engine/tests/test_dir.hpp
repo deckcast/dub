@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "scratch_dir.hpp"
+
 #include <deckcast/base/types.hpp>
 
 #include <gtest/gtest.h>
@@ -17,33 +19,18 @@
 
 namespace dc::dub::test {
 
-/// A new empty folder for one test. The folder and its files are removed at the end.
-class TestDir {
+/// A new empty folder for one test, named after the running test. The folder and its files are removed at the end.
+class TestDir : public ScratchDir {
 public:
     /// Makes the folder in the temporary folder, named after the running test.
-    TestDir() {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        path_ = std::filesystem::temp_directory_path() /
-                ("dub_test_" + std::string(info->test_suite_name()) + "_" + info->name());
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-        std::filesystem::create_directories(path_);
-    }
-
-    /// Removes the folder.
-    ~TestDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-
-    TestDir(const TestDir&) = delete;
-    TestDir& operator=(const TestDir&) = delete;
-
-    /// Gives the folder.
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+    TestDir() : ScratchDir(test_name()) {}
 
 private:
-    std::filesystem::path path_;
+    /// Gives the name of the folder: "dub_test_", the test suite and the test.
+    static std::string test_name() {
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        return "dub_test_" + std::string(info->test_suite_name()) + "_" + info->name();
+    }
 };
 
 /// Reads all bytes of a file.

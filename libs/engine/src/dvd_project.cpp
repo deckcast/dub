@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/dub/dvd_project.hpp>
+#include <deckcast/dvd/script_text.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -239,6 +240,146 @@ std::string format_dvd_time(s64 ticks) {
                   static_cast<long long>(seconds / 3600), static_cast<long long>(seconds / 60 % 60),
                   static_cast<long long>(seconds % 60), static_cast<long long>(millis % 1000));
     return text;
+}
+
+/// Adds the parts in project order, then the links that need no target.
+std::vector<DvdLinkChoice> dvd_link_choices(const dvd::Project& project, bool in_script) {
+    std::vector<DvdLinkChoice> out{{"None", {}}};
+    for (const auto& m : project.menus) {
+        out.push_back({"Menu: " + m.name, {dvd::LinkKind::menu, m.id, 0, 0}});
+    }
+    for (const auto& t : project.titles) {
+        out.push_back({"Title: " + t.name, {dvd::LinkKind::title, t.id, 0, 0}});
+    }
+    for (const auto& l : project.playlists) {
+        out.push_back({"Playlist: " + l.name, {dvd::LinkKind::playlist, l.id, 0, 0}});
+    }
+    for (const auto& sc : project.scripts) {
+        out.push_back({"Script: " + sc.name, {dvd::LinkKind::script, sc.id, 0, 0}});
+    }
+    out.push_back({"Parent menu", {dvd::LinkKind::parent_menu, 0, 0, 0}});
+    if (!in_script) {
+        out.push_back({"Previous page", {dvd::LinkKind::previous_page, 0, 0, 0}});
+        out.push_back({"Next page", {dvd::LinkKind::next_page, 0, 0, 0}});
+    }
+    out.push_back({"Calling menu", {dvd::LinkKind::calling_menu, 0, 0, 0}});
+    out.push_back({"Stop", {dvd::LinkKind::stop, 0, 0, 0}});
+    return out;
+}
+
+/// Uses the names of the menus, titles, chapters, playlists and scripts; a part that is not there shows its id.
+std::string dvd_link_name(const dvd::Project& project, const dvd::Link& link) {
+    const auto id = std::to_string(link.target);
+    switch (link.kind) {
+        case dvd::LinkKind::none: return "None";
+        case dvd::LinkKind::menu: {
+            const auto* m = project.find_menu(link.target);
+            return "Menu: " + (m != nullptr ? m->name : id) +
+                   (link.page > 0 ? ", page " + std::to_string(link.page + 1) : "");
+        }
+        case dvd::LinkKind::title: {
+            const auto* t = project.find_title(link.target);
+            return "Title: " + (t != nullptr ? t->name : id);
+        }
+        case dvd::LinkKind::chapter: {
+            const auto* t = project.find_title(link.target);
+            if (t == nullptr) {
+                return "Chapter of title " + id;
+            }
+            for (usize i = 0; i < t->chapters.size(); ++i) {
+                if (t->chapters[i].id == link.chapter) {
+                    return "Chapter " + std::to_string(i + 1) + " of " + t->name;
+                }
+            }
+            return "Chapter of " + t->name;
+        }
+        case dvd::LinkKind::playlist: {
+            const auto* l = project.find_playlist(link.target);
+            return "Playlist: " + (l != nullptr ? l->name : id);
+        }
+        case dvd::LinkKind::script: {
+            const auto* sc = project.find_script(link.target);
+            return "Script: " + (sc != nullptr ? sc->name : id);
+        }
+        case dvd::LinkKind::parent_menu: return "Parent menu";
+        case dvd::LinkKind::previous_page: return "Previous page";
+        case dvd::LinkKind::next_page: return "Next page";
+        case dvd::LinkKind::calling_menu: return "Calling menu";
+        case dvd::LinkKind::loop: return "Loop";
+        case dvd::LinkKind::stop: return "Stop";
+    }
+    return "None";
+}
+
+namespace {
+
+/// Writes a value: a number, "rN" or "sN".
+std::string operand_name(const dvd::Operand& o) {
+    switch (o.kind) {
+        case dvd::OperandKind::reg: return "r" + std::to_string(o.value);
+        case dvd::OperandKind::system: return "s" + std::to_string(o.value);
+        case dvd::OperandKind::value: break;
+    }
+    return std::to_string(o.value);
+}
+
+}  // namespace
+
+/// Writes the operation in words and the link with its name.
+std::string describe_dvd_command(const dvd::Project& project, const dvd::ScriptCommand& command) {
+    if (const auto* a = std::get_if<dvd::AssignCommand>(&command)) {
+        const auto reg = "r" + std::to_string(a->reg);
+        const auto v = operand_name(a->value);
+        switch (a->op) {
+            case dvd::AssignOp::set: return "Set " + reg + " to " + v;
+            case dvd::AssignOp::add: return "Add " + v + " to " + reg;
+            case dvd::AssignOp::subtract: return "Subtract " + v + " from " + reg;
+            case dvd::AssignOp::multiply: return "Multiply " + reg + " by " + v;
+            case dvd::AssignOp::divide: return "Divide " + reg + " by " + v;
+            case dvd::AssignOp::modulo: return "Set " + reg + " to the remainder of " + reg + " / " + v;
+            case dvd::AssignOp::bit_and: return "Set " + reg + " to " + reg + " AND " + v;
+            case dvd::AssignOp::bit_or: return "Set " + reg + " to " + reg + " OR " + v;
+            case dvd::AssignOp::bit_xor: return "Set " + reg + " to " + reg + " XOR " + v;
+            case dvd::AssignOp::random: return "Set " + reg + " to a random number from 1 to " + v;
+        }
+    }
+    const auto& j = std::get<dvd::JumpCommand>(command);
+    const auto target = "go to " + dvd_link_name(project, j.link);
+    if (!j.when) {
+        return "G" + target.substr(1);
+    }
+    static constexpr const char* kCompare[] = {"==", "!=", ">=", ">", "<=", "<", "&"};
+    return "If " + operand_name(j.when->left) + " " + kCompare[static_cast<usize>(j.when->compare)] + " " +
+           operand_name(j.when->right) + ", " + target;
+}
+
+/// Reads an id first, then compares the names.
+u64 find_dvd_script(const dvd::Project& project, std::string_view key) {
+    u64 id = 0;
+    const auto [ptr, ec] = std::from_chars(key.data(), key.data() + key.size(), id);
+    if (ec == std::errc{} && ptr == key.data() + key.size() && project.find_script(id) != nullptr) {
+        return id;
+    }
+    for (const auto& sc : project.scripts) {
+        if (sc.name == key) {
+            return sc.id;
+        }
+    }
+    return 0;
+}
+
+/// Parses first, so that a bad text leaves the project as it was.
+Result<u64> set_dvd_script(dvd::Project& project, const std::string& name, std::string_view text) {
+    auto commands = dvd::parse_script(text);
+    if (!commands.ok()) {
+        return commands.error();
+    }
+    u64 id = find_dvd_script(project, name);
+    if (id == 0) {
+        id = dvd::add_script(project, name);
+    }
+    project.find_script(id)->commands = std::move(commands.value());
+    return id;
 }
 
 }  // namespace dc::dub

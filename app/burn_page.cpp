@@ -448,19 +448,9 @@ void BurnPage::start_copy() {
     set_state(State::copying);
     show_notice(ui::NoticeKind::info, "Reading the original",
                 "Dub reads each sector until two reads agree, and writes the image to " + temp_field_->text() + ".");
-    progress_->set_progress(0.0f);
     progress_text_->set_text("Reading the original");
-    shell_.set_job("Copy CD", "Reading the original", 0.0f);
-    auto progress = [this](f64 p) {
-        post_([this, p] {
-            if (state_ != State::copying) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(p));
-            shell_.set_job("Copy CD", "Reading the original", static_cast<f32>(p));
-            root_.context().invalidate();
-        });
-    };
+    auto progress =
+        job_progress(*progress_, "Copy CD", "Reading the original", [this] { return state_ == State::copying; });
     run_worker([this, drive = source_drive(), settings, progress] {
         auto image = source_.read_copy(drive, settings, progress, &cancel_);
         post_([this, image = std::move(image)]() mutable { apply_image(std::move(image)); });
@@ -593,19 +583,8 @@ void BurnPage::burn_one() {
     show_notice(ui::NoticeKind::info, "", "");
     add_log(what + " in " + selected_drive() + " at " + speed_->options()[speed_->selected()] + ", write offset " +
             std::to_string(settings.value().write_offset));
-    progress_->set_progress(0.0f);
     progress_text_->set_text(what);
-    shell_.set_job("Audio CD", what, 0.0f);
-    auto progress = [this, what](f64 p) {
-        post_([this, what, p] {
-            if (state_ != State::writing) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(p));
-            shell_.set_job("Audio CD", what, static_cast<f32>(p));
-            root_.context().invalidate();
-        });
-    };
+    auto progress = job_progress(*progress_, "Audio CD", what, [this] { return state_ == State::writing; });
     run_worker([this, drive = selected_drive(), cue = cue_, settings = settings.value(), progress] {
         auto report = source_.burn(drive, cue, settings, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_burn(std::move(report)); });
@@ -687,19 +666,8 @@ void BurnPage::burn_data_one() {
     show_notice(ui::NoticeKind::info, "", "");
     add_log(what + " " + path_to_utf8(cue_.filename()) + " in " + selected_drive() +
             (settings.keep_appendable ? ", the disc stays open" : ""));
-    progress_->set_progress(0.0f);
     progress_text_->set_text(what);
-    shell_.set_job("Data disc", what, 0.0f);
-    auto progress = [this, what](f64 p) {
-        post_([this, what, p] {
-            if (state_ != State::writing) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(p));
-            shell_.set_job("Data disc", what, static_cast<f32>(p));
-            root_.context().invalidate();
-        });
-    };
+    auto progress = job_progress(*progress_, "Data disc", what, [this] { return state_ == State::writing; });
     run_worker([this, drive = selected_drive(), file = cue_, settings, progress] {
         auto result = source_.burn_data(drive, file, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { apply_data_burn(std::move(result)); });
@@ -720,19 +688,8 @@ void BurnPage::burn_image_one() {
     show_notice(ui::NoticeKind::info, "", "");
     add_log(what + " " + path_to_utf8(cue_.filename()) + " in " + selected_drive() +
             (settings.keep_open ? ", the disc stays open" : ""));
-    progress_->set_progress(0.0f);
     progress_text_->set_text(what);
-    shell_.set_job("Disc image", what, 0.0f);
-    auto progress = [this, what](f64 p) {
-        post_([this, what, p] {
-            if (state_ != State::writing) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(p));
-            shell_.set_job("Disc image", what, static_cast<f32>(p));
-            root_.context().invalidate();
-        });
-    };
+    auto progress = job_progress(*progress_, "Disc image", what, [this] { return state_ == State::writing; });
     run_worker([this, drive = selected_drive(), file = cue_, settings, progress] {
         auto result = source_.burn_disc_image(drive, file, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { apply_image_burn(std::move(result)); });
@@ -751,19 +708,8 @@ void BurnPage::burn_session() {
     set_state(State::writing);
     show_notice(ui::NoticeKind::info, "", "");
     add_log(what + " in " + selected_drive() + (settings.keep_appendable ? ", the disc stays open" : ""));
-    progress_->set_progress(0.0f);
     progress_text_->set_text(what);
-    shell_.set_job("Data disc", what, 0.0f);
-    auto progress = [this, what](f64 p) {
-        post_([this, what, p] {
-            if (state_ != State::writing) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(p));
-            shell_.set_job("Data disc", what, static_cast<f32>(p));
-            root_.context().invalidate();
-        });
-    };
+    auto progress = job_progress(*progress_, "Data disc", what, [this] { return state_ == State::writing; });
     run_worker([this, drive = selected_drive(), build = *session_, settings, progress] {
         auto result = source_.append_data(drive, build, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { apply_session(std::move(result)); });
@@ -941,21 +887,11 @@ void BurnPage::verify_disc() {
     }
     set_state(State::verifying);
     show_notice(ui::NoticeKind::info, "", "");
-    progress_->set_progress(0.0f);
     progress_text_->set_text("Verifying");
-    shell_.set_job("Verify", "Verifying the disc", 0.0f);
     VerifySettings settings;
     settings.read_offset = settings_.read_offset;
-    auto progress = [this](f64 p) {
-        post_([this, p] {
-            if (state_ != State::verifying) {
-                return;
-            }
-            progress_->set_progress(static_cast<f32>(p));
-            shell_.set_job("Verify", "Verifying the disc", static_cast<f32>(p));
-            root_.context().invalidate();
-        });
-    };
+    auto progress =
+        job_progress(*progress_, "Verify", "Verifying the disc", [this] { return state_ == State::verifying; });
     run_worker([this, drive = selected_drive(), cue = cue_, settings, progress] {
         auto result = source_.verify(drive, cue, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable {

@@ -12,9 +12,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(DUB_BUILD_TESTS "Build the GoogleTest executables of Dub" ON)
-option(DUB_BUILD_BENCHMARKS "Build the Google Benchmark executables of Dub" OFF)
-option(DUB_BUILD_APP "Build the Dub window program" ON)
+# The shared presets of core set the defaults of these options (cmake/presets/app-presets.json).
+include(external/core/cmake/AppOptions.cmake)
+dc_app_option(DUB_BUILD_TESTS TESTS "Build the GoogleTest executables of Dub" ON)
+dc_app_option(DUB_BUILD_BENCHMARKS BENCHMARKS "Build the Google Benchmark executables of Dub" OFF)
+dc_app_option(DUB_BUILD_APP APP "Build the Dub window program" ON)
 # Text that the build adds after the version, for example "-nightly.20261216". The nightly workflow sets it.
 set(DUB_VERSION_SUFFIX "" CACHE STRING "Text added after the version of Dub, for example -nightly.20261216")
 set(DUB_VERSION_FULL "${PROJECT_VERSION}${DUB_VERSION_SUFFIX}")

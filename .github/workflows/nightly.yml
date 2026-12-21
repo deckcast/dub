@@ -22,7 +22,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/nightly.yml"
-      - ".github/actions/setup-build/**"
       - "CMakePresets.json"
       - "cmake/DubPackaging.cmake"
 
@@ -108,10 +107,10 @@ jobs:
         with:
           submodules: recursive
       - name: Set up the build
-        uses: ./.github/actions/setup-build
+        uses: deckcast/.github/actions/setup-build@main
         with:
+          preset: ${{ matrix.preset }}
           triplet: ${{ matrix.triplet }}
-          ccache-key: ${{ matrix.preset }}
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -D "DUB_VERSION_SUFFIX=-nightly.${{ needs.plan.outputs.date }}"

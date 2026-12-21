@@ -3,7 +3,10 @@
 
 #include "page.hpp"
 
+#include "shell.hpp"
+
 #include <cstdio>
+#include <memory>
 #include <utility>
 
 namespace dc::dub::app {
@@ -64,6 +67,38 @@ void PageBase::relayout() {
 
 /// Does nothing: a page overrides it to act on a notice.
 void PageBase::notice_shown(ui::NoticeKind /*kind*/, const std::string& /*title*/, const std::string& /*detail*/) {}
+
+/// Resets the bar and the shell job, and gives a callback that posts each fraction to the UI thread.
+std::function<void(f64)> PageBase::job_progress(ui::ProgressBar& bar, std::string job, std::string step,
+                                                std::function<bool()> active, std::function<void(f64)> also) {
+    bar.set_progress(0.0f);
+    shell_.set_job(job, step, 0.0f);
+    /// The parts of the job that each posted fraction uses. The posts share them, so a post is cheap to copy.
+    struct Job {
+        ui::ProgressBar& bar;
+        std::string name;
+        std::string step;
+        std::function<bool()> active;
+        std::function<void(f64)> also;
+    };
+    auto shared =
+        std::make_shared<const Job>(Job{bar, std::move(job), std::move(step), std::move(active), std::move(also)});
+    /// Posts the fraction to the UI thread.
+    return [this, shared](f64 p) {
+        /// Shows the fraction while the job is active.
+        post_([this, shared, p] {
+            if (!shared->active()) {
+                return;
+            }
+            shared->bar.set_progress(static_cast<f32>(p));
+            shell_.set_job(shared->name, shared->step, static_cast<f32>(p));
+            if (shared->also) {
+                shared->also(p);
+            }
+            root_.context().invalidate();
+        });
+    };
+}
 
 /// Joins the worker thread if it still runs.
 BackgroundWorker::~BackgroundWorker() {
