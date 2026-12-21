@@ -8,8 +8,9 @@
 /// 1. paint_dvd_pages() paints each page of each menu into a picture with a DvdPagePainter. The window and the
 ///    command-line program use the painter of dub_render (text, pictures and buttons). PlainPagePainter is the
 ///    painter of the engine: backgrounds, pictures and button frames, with no text.
-/// 2. author_dvd_project() encodes each title (encode_dvd_plan()) and each menu page (a still picture with silence
-///    for the length of the menu) into MPEG-2 program streams in a work folder.
+/// 2. author_dvd_project() encodes each title (encode_dvd_plan()) and each menu page into MPEG-2 program streams in a
+///    work folder. A menu page is a still picture, or a background video that loops under the see-through page
+///    (step 9), with the music or silence, for the play length of the menu (dvd_menu_play_length()).
 /// 3. dc_dvd (author_video_ts()) writes VIDEO_TS and AUDIO_TS from the streams: the IFO, VOB and BUP files, the
 ///    button highlights and the chapters.
 ///
@@ -35,9 +36,12 @@ class DvdPagePainter {
 public:
     /// Frees the painter.
     virtual ~DvdPagePainter() = default;
-    /// Paints one page of a menu.
+    /// Paints one page of a menu. Where the menu has no background, the page is the grey level of matte().
     [[nodiscard]] virtual Result<media::RgbFrame> paint(const dvd::Project& project, const dvd::Menu& menu,
                                                         u32 page) = 0;
+    /// Paints the page without its background twice, on black and on white, and gives the see-through page that goes
+    /// over a background video (media::overlay_from_mattes()).
+    [[nodiscard]] Result<media::RgbaFrame> paint_overlay(const dvd::Project& project, const dvd::Menu& menu, u32 page);
 
 protected:
     /// Makes the painter.
@@ -46,6 +50,11 @@ protected:
     DvdPagePainter(const DvdPagePainter&) = default;
     /// Copies the painter.
     DvdPagePainter& operator=(const DvdPagePainter&) = default;
+    /// Gives the grey level of the page where the menu has no background: 0 (black) unless paint_overlay() runs.
+    [[nodiscard]] u8 matte() const noexcept { return matte_; }
+
+private:
+    u8 matte_{0};  ///< The grey level under the page.
 };
 
 /// The painter of the engine, with no text: the background picture of the menu (black when there is none), the
@@ -72,16 +81,24 @@ struct DvdPageSize {
 
 /// The picture of one menu page.
 struct DvdPageFrame {
-    u64 menu{0};            ///< The id of the menu.
-    u32 page{0};            ///< The page, from 0.
-    media::RgbFrame frame;  ///< The picture.
+    u64 menu{0};               ///< The id of the menu.
+    u32 page{0};               ///< The page, from 0.
+    media::RgbFrame frame;     ///< The picture.
+    media::RgbaFrame overlay;  ///< The see-through page over the background video, or empty for a still background.
 };
 
-/// Paints each page of each menu, in project order.
+/// Tells if a background file is a video (by its extension), so that the menu moves.
+[[nodiscard]] bool dvd_is_video_file(const std::string& path);
+
+/// Paints each page of each menu, in project order. A menu with a background video also gets the see-through page.
 [[nodiscard]] Result<std::vector<DvdPageFrame>> paint_dvd_pages(const dvd::Project& project, DvdPagePainter& painter);
 
 /// Gives the length of the video of a menu: its length, or 0.5 s when it has none.
 [[nodiscard]] s64 dvd_menu_length(const dvd::Menu& menu) noexcept;
+
+/// Gives the length that a menu plays: its length, else the longer of the background video and the music ("Auto
+/// calculate"), else 0.5 s. Relative paths are read from the base folder. Fails when a file cannot be read.
+[[nodiscard]] Result<s64> dvd_menu_play_length(const dvd::Menu& menu, const std::filesystem::path& base);
 
 /// Encodes a still picture with silence for a length of ticks (at least one frame) into a program stream.
 [[nodiscard]] Result<void> encode_dvd_still(const media::RgbFrame& frame, s64 length, const std::filesystem::path& file,

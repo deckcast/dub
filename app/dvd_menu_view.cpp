@@ -198,6 +198,7 @@ void DvdMenuView::paint_page(ui::Painter& p, ui::Context& ctx, const dvd::Menu& 
     style.highlights = player_ != nullptr;
     style.highlight = highlight;
     style.activated = activated;
+    style.pictures = pictures_;
     paint_dvd_page(p, ctx.font(), dvd_frame_rect(bounds(), project_->aspect), *project_, menu, page, style);
 }
 

@@ -4,6 +4,7 @@
 #include "dvd_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dvd/project_file.hpp>
 
@@ -170,6 +171,38 @@ void DvdPage::build() {
     view_->on_delete([this] { delete_item(); });
     view_->on_preview_change([this] { update_controls(); });
 
+    auto& menu_row = middle.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    menu_row.set_align(ui::Align::center);
+    auto& background_button = menu_row.emplace<ui::Button>("Background...");
+    background_button.on_click([this] {
+        choose_files(
+            false, false, "Choose the background of the menu",
+            {{"Pictures and videos",
+              {"*.jpg", "*.jpeg", "*.png", "*.bmp", "*.tif", "*.tiff", "*.mp4", "*.mkv", "*.mpg", "*.mpeg", "*.vob",
+               "*.avi", "*.mov", "*.m2v", "*.webm"}}},
+            [this](std::vector<std::filesystem::path> files) { set_menu_background(path_to_utf8(files.front())); });
+    });
+    auto& no_background_button = menu_row.emplace<ui::Button>("No background");
+    no_background_button.on_click([this] { set_menu_background(""); });
+    auto& music_button = menu_row.emplace<ui::Button>("Music...");
+    music_button.on_click([this] {
+        choose_files(
+            false, false, "Choose the music of the menu",
+            {{"Audio",
+              {"*.wav", "*.mp3", "*.flac", "*.ogg", "*.m4a", "*.aac", "*.wma", "*.opus", "*.aiff", "*.ac3", "*.mp2"}}},
+            [this](std::vector<std::filesystem::path> files) { set_menu_music(path_to_utf8(files.front())); });
+    });
+    auto& no_music_button = menu_row.emplace<ui::Button>("No music");
+    no_music_button.on_click([this] { set_menu_music(""); });
+    menu_row.emplace<ui::Label>("Length", ui::TextRole::body);
+    menu_length_ = &menu_row.emplace<ui::TextField>("", "auto");
+    menu_length_->set_fixed_size({90.0f, 0.0f});
+    menu_length_->on_change([this](const std::string& text) { (void)set_menu_length(text); });
+    menu_media_ = &menu_row.emplace<ui::Label>("", ui::TextRole::caption);
+    menu_media_->set_flex(1);
+    edit_controls_.insert(edit_controls_.end(),
+                          {&background_button, &no_background_button, &music_button, &no_music_button, menu_length_});
+
     auto& item_row = middle.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
     item_row.set_align(ui::Align::center);
     auto& add_text_button = item_row.emplace<ui::Button>("Add text");
@@ -245,6 +278,7 @@ void DvdPage::new_project(const std::string& name, dvd::VideoStandard standard, 
     stop_preview();
     project_ = dvd::new_project(name, standard, aspect);
     file_.clear();
+    reset_pictures();
     view_->set_project(&project_);
     changed();
     dirty_ = false;
@@ -261,6 +295,7 @@ Result<void> DvdPage::open(const std::filesystem::path& file) {
     stop_preview();
     project_ = std::move(read).value();
     file_ = file;
+    reset_pictures();
     view_->set_project(&project_);
     changed();
     dirty_ = false;
@@ -273,6 +308,10 @@ Result<void> DvdPage::save(const std::filesystem::path& file) {
     if (auto written = dvd::write_project(file, project_); !written.ok()) {
         show_notice(ui::NoticeKind::error, "The DVD project could not be saved", written.error().message);
         return written.error();
+    }
+    if (file_.parent_path() != file.parent_path()) {
+        file_ = file;
+        reset_pictures();  // Relative paths now start in the new folder.
     }
     file_ = file;
     dirty_ = false;
@@ -400,6 +439,62 @@ void DvdPage::rename_script(const std::string& name) {
     }
     script->name = name;
     changed();
+}
+
+/// Gives the canvas a new cache for the folder of the project file.
+void DvdPage::reset_pictures() {
+    pictures_ = std::make_unique<PictureCache>(file_.parent_path());
+    view_->set_pictures(pictures_.get());
+}
+
+/// Sets the background of the shown menu.
+void DvdPage::set_menu_background(const std::string& path) {
+    auto* menu = project_.find_menu(view_->menu());
+    if (previewing() || menu == nullptr || menu->background == path) {
+        return;
+    }
+    menu->background = path;
+    changed();
+}
+
+/// Sets the music of the shown menu.
+void DvdPage::set_menu_music(const std::string& path) {
+    auto* menu = project_.find_menu(view_->menu());
+    if (previewing() || menu == nullptr || menu->music == path) {
+        return;
+    }
+    menu->music = path;
+    changed();
+}
+
+/// Reads the length with the engine; a bad text leaves the menu as it is.
+bool DvdPage::set_menu_length(const std::string& text) {
+    auto* menu = project_.find_menu(view_->menu());
+    if (previewing() || menu == nullptr) {
+        return false;
+    }
+    const s64 before = menu->length;
+    if (!dub::set_dvd_menu_length(*menu, text).ok()) {
+        return false;
+    }
+    if (menu->length != before) {
+        changed();
+    }
+    return true;
+}
+
+/// Names the background (with "video, loops" for a video) and the music, by their file names.
+std::string DvdPage::menu_media_text() const {
+    const auto* menu = project_.find_menu(view_->menu());
+    if (menu == nullptr) {
+        return {};
+    }
+    /// Gives the file name of a path, or "none".
+    auto name = [](const std::string& path) {
+        return path.empty() ? std::string("none") : path_to_utf8(std::filesystem::path(path).filename());
+    };
+    return "Background: " + name(menu->background) +
+           (dub::dvd_is_video_file(menu->background) ? " (video, loops)" : "") + ", music: " + name(menu->music);
 }
 
 /// Sets the start script of the shown menu.
@@ -735,6 +830,13 @@ void DvdPage::update_controls() {
         }
     }
     start_script_->set_selected(start);
+    menu_media_->set_text(menu_media_text());
+    if (menu != nullptr && !menu_length_->focused()) {
+        const std::string length = menu->length > 0 ? dub::dvd_menu_length_text(*menu) : std::string();
+        if (menu_length_->text() != length) {
+            menu_length_->set_text(length);
+        }
+    }
     for (auto* w : edit_controls_) {
         w->set_enabled(!previewing() && !encoding_);
     }

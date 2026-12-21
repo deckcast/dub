@@ -2948,6 +2948,36 @@ void print_dvd_project(const dc::dvd::Project& p) {
     }
 }
 
+/// Runs dvd menu: sets the background, the music and the length of a menu from the options, then prints them. Gives
+/// -1 when the project changed and must be saved, else the exit code.
+int run_dvd_menu_action(const dub::cli::Options& o, dc::dvd::Project& project) {
+    const dc::u64 id = find_dvd_menu(project, o.dvd_args[0]);
+    auto* menu = project.find_menu(id);
+    if (menu == nullptr) {
+        note("deckcast-dub-cli: no menu " + o.dvd_args[0]);
+        return 1;
+    }
+    const bool change = o.dvd_background || o.dvd_music || o.dvd_length;
+    if (o.dvd_length) {
+        if (auto ok = dub::set_dvd_menu_length(*menu, *o.dvd_length); !ok.ok()) {
+            note("deckcast-dub-cli: " + ok.error().message);
+            return 1;
+        }
+    }
+    if (o.dvd_background) {
+        menu->background = *o.dvd_background == "none" ? std::string() : *o.dvd_background;
+    }
+    if (o.dvd_music) {
+        menu->music = *o.dvd_music == "none" ? std::string() : *o.dvd_music;
+    }
+    const bool moving = dub::dvd_is_video_file(menu->background);
+    std::printf("menu %llu  %s\n  background %s%s\n  music %s\n  length %s\n", static_cast<unsigned long long>(id),
+                menu->name.c_str(), menu->background.empty() ? "none" : menu->background.c_str(),
+                moving ? " (video, loops)" : "", menu->music.empty() ? "none" : menu->music.c_str(),
+                dub::dvd_menu_length_text(*menu).c_str());
+    return change ? -1 : 0;
+}
+
 /// Runs the script actions of the dvd command: script (print or set), start-script and add-button. Gives -1 when
 /// the project changed and must be saved, else the exit code.
 int run_dvd_script_action(const dub::cli::Options& o, dc::dvd::Project& project) {
@@ -3157,8 +3187,8 @@ int run_dvd(const dub::cli::Options& o) {
     if (act == "image") {
         return run_dvd_image(o, project);
     }
-    if (act == "script" || act == "start-script" || act == "add-button") {
-        const int code = run_dvd_script_action(o, project);
+    if (act == "script" || act == "start-script" || act == "add-button" || act == "menu") {
+        const int code = act == "menu" ? run_dvd_menu_action(o, project) : run_dvd_script_action(o, project);
         if (code >= 0) {
             return code;
         }

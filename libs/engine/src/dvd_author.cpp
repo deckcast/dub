@@ -5,8 +5,11 @@
 
 #include <deckcast/dvd/authoring.hpp>
 #include <deckcast/dvd/check.hpp>
+#include <deckcast/media/decoder.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <string>
 #include <system_error>
@@ -70,11 +73,41 @@ void remove_folder(const std::filesystem::path& folder) {
 
 }  // namespace
 
+/// Paints the page on black and on white with the background taken away, then takes the see-through page from the two.
+Result<media::RgbaFrame> DvdPagePainter::paint_overlay(const dvd::Project& project, const dvd::Menu& menu, u32 page) {
+    dvd::Menu bare = menu;
+    bare.background.clear();
+    matte_ = 0;
+    auto on_black = paint(project, bare, page);
+    matte_ = 255;
+    auto on_white = paint(project, bare, page);
+    matte_ = 0;
+    if (!on_black.ok()) {
+        return on_black.error();
+    }
+    if (!on_white.ok()) {
+        return on_white.error();
+    }
+    return media::overlay_from_mattes(on_black.value(), on_white.value());
+}
+
+/// Compares the extension, without case, with the video extensions that Dub offers.
+bool dvd_is_video_file(const std::string& path) {
+    static constexpr std::array<std::string_view, 13> kVideo{".mp4", ".m4v", ".mkv", ".webm", ".mpg", ".mpeg", ".vob",
+                                                             ".avi", ".mov", ".m2v", ".wmv",  ".ts",  ".m2ts"};
+    std::string ext = std::filesystem::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+        /// Lowers one letter.
+        return static_cast<char>(std::tolower(c));
+    });
+    return std::find(kVideo.begin(), kVideo.end(), ext) != kVideo.end();
+}
+
 /// Paints the background, then each picture item, then a 2-pixel frame for each button.
 Result<media::RgbFrame> PlainPagePainter::paint(const dvd::Project& project, const dvd::Menu& menu, u32 page) {
     const auto size = dvd_page_size(project);
     media::RgbFrame frame{size.width, size.height,
-                          std::vector<u8>(static_cast<usize>(size.width) * size.height * 3, 0)};
+                          std::vector<u8>(static_cast<usize>(size.width) * size.height * 3, matte())};
     if (!menu.background.empty()) {
         auto background = media::read_picture(dvd_full_path(menu.background, base_));
         if (!background.ok()) {
@@ -119,12 +152,24 @@ DvdPageSize dvd_page_size(const dvd::Project& project) noexcept {
 Result<std::vector<DvdPageFrame>> paint_dvd_pages(const dvd::Project& project, DvdPagePainter& painter) {
     std::vector<DvdPageFrame> frames;
     for (const auto& menu : project.menus) {
+        dvd::Menu shown = menu;
+        if (dvd_is_video_file(menu.background)) {
+            shown.background.clear();  // The still picture of a moving menu is the page on black.
+        }
         for (u32 p = 0; p < menu.pages.size(); ++p) {
-            auto frame = painter.paint(project, menu, p);
+            auto frame = painter.paint(project, shown, p);
             if (!frame.ok()) {
                 return frame.error();
             }
-            frames.push_back({menu.id, p, std::move(frame).value()});
+            DvdPageFrame f{menu.id, p, std::move(frame).value(), {}};
+            if (dvd_is_video_file(menu.background)) {
+                auto overlay = painter.paint_overlay(project, menu, p);
+                if (!overlay.ok()) {
+                    return overlay.error();
+                }
+                f.overlay = std::move(overlay).value();
+            }
+            frames.push_back(std::move(f));
         }
     }
     return frames;
@@ -133,6 +178,31 @@ Result<std::vector<DvdPageFrame>> paint_dvd_pages(const dvd::Project& project, D
 /// Uses the length of the menu, or half a second.
 s64 dvd_menu_length(const dvd::Menu& menu) noexcept {
     return menu.length > 0 ? menu.length : dvd::kTicksPerSecond / 2;
+}
+
+/// Uses the length of the menu, else probes the background video and the music and keeps the longer.
+Result<s64> dvd_menu_play_length(const dvd::Menu& menu, const std::filesystem::path& base) {
+    if (menu.length > 0) {
+        return menu.length;
+    }
+    s64 length = 0;
+    if (dvd_is_video_file(menu.background)) {
+        auto info = media::probe_video(dvd_full_path(menu.background, base));
+        if (!info.ok()) {
+            return info.error();
+        }
+        length = std::max(length, info.value().duration);
+    }
+    if (!menu.music.empty()) {
+        auto decoder = media::Decoder::open(dvd_full_path(menu.music, base));
+        if (!decoder.ok()) {
+            return decoder.error();
+        }
+        if (const auto seconds = decoder.value()->info().duration_s) {
+            length = std::max(length, static_cast<s64>(std::llround(*seconds * dvd::kTicksPerSecond)));
+        }
+    }
+    return length > 0 ? length : dvd_menu_length(menu);
 }
 
 /// Writes the picture once for each frame of the length, then the end of the stream (the writer adds the silence).
@@ -219,11 +289,24 @@ Result<DvdAuthorReport> author_dvd_project(const dvd::Project& project, const st
                 return fail(ErrorCode::conflict, "The authoring was stopped");
             }
             const auto file = streams / ("MENU_" + std::to_string(menu.id) + "_" + std::to_string(p + 1) + ".mpg");
-            auto ok = encode_dvd_still(find_page(menu.id, p)->frame, dvd_menu_length(menu), file, plan.value().format);
+            const auto* page = find_page(menu.id, p);
+            auto length = dvd_menu_play_length(menu, base);
+            if (!length.ok()) {
+                return length.error();
+            }
+            media::DvdMenuSource source;
+            if (dvd_is_video_file(menu.background)) {
+                source.video = dvd_full_path(menu.background, base);
+                source.overlay = page->overlay;
+            }
+            source.still = page->frame;
+            source.music = dvd_full_path(menu.music, base);
+            source.length = length.value();
+            auto ok = media::encode_dvd_menu(source, file, plan.value().format, {}, cancel);
             if (!ok.ok()) {
                 return ok.error();
             }
-            input.pages.push_back({menu.id, p, file});
+            input.pages.push_back({menu.id, p, file, !source.video.empty() || !source.music.empty()});
             ++done_pages;
             if (progress) {
                 progress({DvdAuthorStage::menus, done_pages, page_count});

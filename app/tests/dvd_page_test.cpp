@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dvd/navigation.hpp>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "app_settings.hpp"
+#include "counting_painter.hpp"
 #include "dvd_menu_view.hpp"
 #include "dvd_page.hpp"
 #include "shell.hpp"
@@ -247,6 +249,36 @@ TEST(DvdPage, EditsScripts) {
     EXPECT_NE(page.selected_script(), script);
     EXPECT_EQ(page.project().menus[0].start_script, 0U);
     EXPECT_EQ(page.project().menus[0].pages[0].items.back().button()->link.kind, dvd::LinkKind::none);
+}
+
+/// Sets the background, the music and the length of the shown menu, and the canvas draws the background picture.
+TEST(DvdPage, SetsMenuBackgroundsAndMusic) {
+    Fixture f;
+    DvdPage page(f.root, f.shell, Fixture::poster(), f.settings);
+    f.show();
+    test::write_bmp(f.dir.path() / "back.bmp", 8, 6, 0, 0, 200);
+    const auto back = path_to_utf8(f.dir.path() / "back.bmp");
+    page.set_menu_background(back);
+    EXPECT_EQ(page.project().menus[0].background, back);
+    EXPECT_EQ(page.menu_media_text(), "Background: back.bmp, music: none");
+    page.set_menu_background("sea.mp4");
+    EXPECT_EQ(page.menu_media_text(), "Background: sea.mp4 (video, loops), music: none");
+    page.set_menu_music("song.mp3");
+    EXPECT_EQ(page.project().menus[0].music, "song.mp3");
+    EXPECT_TRUE(page.set_menu_length("0:20"));
+    EXPECT_EQ(page.project().menus[0].length, 20 * dvd::kTicksPerSecond);
+    EXPECT_FALSE(page.set_menu_length("later"));
+    EXPECT_EQ(page.project().menus[0].length, 20 * dvd::kTicksPerSecond);
+    EXPECT_TRUE(page.set_menu_length("auto"));
+    EXPECT_EQ(page.project().menus[0].length, 0);
+    page.set_menu_music("");
+    page.set_menu_background(back);
+    EXPECT_TRUE(page.dirty());
+
+    // The canvas draws the background picture.
+    CountingPainter painter;
+    f.root.paint(painter);
+    EXPECT_GE(painter.images, 1U);
 }
 
 /// Saves the project, opens it again, and reports a file that is not a project.

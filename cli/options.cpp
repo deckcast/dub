@@ -204,8 +204,10 @@ std::string usage() {
            "                 order; a DVD-9 image gets its layer break, and \"burn ISO --layer-break half\"\n"
            "                 uses it), script NAME [FILE] (prints the script, or sets it from the text in\n"
            "                 FILE, - for standard input; see cli.md for the commands), start-script MENU\n"
-           "                 SCRIPT|none (runs before each page of the menu) and add-button MENU LINK...\n"
-           "                 (--name; LINK is for example \"title 3\" or \"script 9\")\n"
+           "                 SCRIPT|none (runs before each page of the menu), add-button MENU LINK...\n"
+           "                 (--name; LINK is for example \"title 3\" or \"script 9\") and menu MENU\n"
+           "                 (--background FILE|none: a picture, or a video that loops; --music FILE|none;\n"
+           "                 --length auto|TIME)\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -609,14 +611,14 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.forensic_output = args[1];
         } else if (c == "dvd") {
             o.command = Command::dvd;
-            static constexpr std::array<std::string_view, 13> kActions{
+            static constexpr std::array<std::string_view, 14> kActions{
                 "new",    "info",   "check", "add-title", "add-slideshow", "add-chapter", "scenes",
-                "encode", "author", "image", "script",    "start-script",  "add-button"};
+                "encode", "author", "image", "script",    "start-script",  "add-button",  "menu"};
             if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
                 return fail(
                     ErrorCode::invalid_argument,
                     "dvd takes new, info, check, add-title, add-slideshow, add-chapter, scenes, encode, author, "
-                    "image, script, start-script or add-button");
+                    "image, script, start-script, add-button or menu");
             }
             o.dvd_action = args[1];
             if (args.size() < 3 || args[2].starts_with("-")) {
@@ -741,12 +743,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             }
             const auto& act = o.dvd_action;
             const usize n = o.dvd_args.size();
-            const bool good = act == "add-title" || act == "scenes" || act == "encode" || act == "author" ? n == 1
-                              : act == "add-chapter" || act == "image" || act == "start-script"           ? n == 2
-                              : act == "script"        ? n == 1 || n == 2
-                              : act == "add-button"    ? n >= 2
-                              : act == "add-slideshow" ? n >= 1
-                                                       : n == 0;
+            const bool good =
+                act == "add-title" || act == "scenes" || act == "encode" || act == "author" || act == "menu" ? n == 1
+                : act == "add-chapter" || act == "image" || act == "start-script"                            ? n == 2
+                : act == "script"        ? n == 1 || n == 2
+                : act == "add-button"    ? n >= 2
+                : act == "add-slideshow" ? n >= 1
+                                         : n == 0;
             if (!good) {
                 return fail(ErrorCode::invalid_argument, "Wrong count of arguments for dvd " + act);
             }
@@ -925,6 +928,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
              : a == "--standard" ? o.dvd_standard
              : a == "--aspect"   ? o.dvd_aspect
                                  : o.dvd_disc) = t;
+        } else if (o.command == Command::dvd && o.dvd_action == "menu" &&
+                   (a == "--background" || a == "--music" || a == "--length")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            (a == "--background" ? o.dvd_background : a == "--music" ? o.dvd_music : o.dvd_length) = v.value();
         } else if (o.command == Command::dvd && a == "--keep-streams") {
             o.dvd_keep_streams = true;
         } else if (o.command == Command::dvd && (a == "--video-kbps" || a == "--audio-kbps")) {

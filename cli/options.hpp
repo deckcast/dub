@@ -226,44 +226,47 @@ struct Options {
     bool floppy_format_given{false};                  ///< floppy: --format was given (read finds the format else).
     std::string floppy_port;                          ///< floppy read/write --port: the port of the Greaseweazle.
     std::string floppy_device;  ///< floppy read/write --device: a floppy drive of the system instead of a Greaseweazle.
-    bool floppy_stop_on_error{false};         ///< floppy read/write --stop-on-error: stop at the first bad sector.
-    u32 floppy_unit{0};                       ///< floppy read/write --unit: the drive unit (0 is A).
-    bool floppy_shugart{false};               ///< floppy read/write --bus shugart: a Shugart bus.
-    bool floppy_double_step{false};           ///< floppy read/write --double-step: 40 tracks in 80.
-    s32 floppy_retries{-1};                   ///< floppy read/write --retries: the tries (-1: the default).
-    u32 floppy_revs{2};                       ///< floppy read --revs: the revolutions of each read.
-    bool floppy_verify{true};                 ///< floppy write --no-verify: false.
-    u32 floppy_first{1};                      ///< floppy batch --first: the number of the first disk.
-    u32 floppy_count{0};                      ///< floppy batch --count: the disks to read (0: until the user stops).
-    std::string dvd_action;                   ///< dvd: the action, for example "add-title".
-    std::filesystem::path dvd_project;        ///< dvd: the project file (.dubdvd).
-    std::vector<std::string> dvd_args;        ///< dvd: the other arguments of the action.
-    std::string dvd_name;                     ///< dvd --name: the name of the project, title or chapter.
-    std::string dvd_standard{"ntsc"};         ///< dvd new --standard: ntsc or pal.
-    std::string dvd_aspect{"4:3"};            ///< dvd new --aspect: 4:3 or 16:9.
-    std::string dvd_disc{"dvd5"};             ///< dvd new --disc: dvd5 or dvd9.
-    u32 dvd_video_kbps{0};                    ///< dvd encode --video-kbps: the video rate, or 0 to fit the disc.
-    u32 dvd_audio_kbps{192};                  ///< dvd encode --audio-kbps: the AC-3 rate.
-    bool dvd_keep_streams{false};             ///< dvd author --keep-streams: keep the encoded streams.
-    std::string partition_action;             ///< partition: the action, for example "add".
-    std::string partition_target;             ///< partition: the drive or the disk image file.
-    std::vector<std::string> partition_args;  ///< partition: the other arguments of the action.
-    bool partition_json{false};               ///< partition report --json: write the report as JSON.
-    bool partition_deep{false};               ///< partition report --deep: read each sector of the free space.
-    std::string partition_label;              ///< partition format --label: the volume label.
-    std::string partition_create;             ///< partition new --create SIZE: make the image file first.
-    bool partition_logical{false};            ///< partition add --logical: a logical partition of an MBR.
-    std::string wipe_target;                  ///< wipe: the drive or the disk image file.
-    std::vector<std::string> wipe_paths;      ///< wipe: the files and folders to erase.
-    bool wipe_deleted{false};                 ///< wipe --deleted: write over the deleted files of the volume.
-    bool wipe_free_space{false};              ///< wipe --free-space: write over the free space of the volume.
-    std::string wipe_mode{"zeros"};           ///< wipe --mode: zeros, random or 3pass.
-    std::string volume_action;                ///< volume: add, mkdir, rename or delete.
-    std::string volume_target;                ///< volume: the drive or the disk image file.
-    std::vector<std::string> volume_args;     ///< volume: the sources (add) or the paths and the new name.
-    std::string volume_to{"/"};               ///< volume add --to: the folder of the volume.
-    bool volume_replace{false};               ///< volume add --replace: replace files with the same name.
-    bool volume_chkdsk{false};                ///< volume --chkdsk: repair a volume that is not clean with chkdsk.
+    bool floppy_stop_on_error{false};           ///< floppy read/write --stop-on-error: stop at the first bad sector.
+    u32 floppy_unit{0};                         ///< floppy read/write --unit: the drive unit (0 is A).
+    bool floppy_shugart{false};                 ///< floppy read/write --bus shugart: a Shugart bus.
+    bool floppy_double_step{false};             ///< floppy read/write --double-step: 40 tracks in 80.
+    s32 floppy_retries{-1};                     ///< floppy read/write --retries: the tries (-1: the default).
+    u32 floppy_revs{2};                         ///< floppy read --revs: the revolutions of each read.
+    bool floppy_verify{true};                   ///< floppy write --no-verify: false.
+    u32 floppy_first{1};                        ///< floppy batch --first: the number of the first disk.
+    u32 floppy_count{0};                        ///< floppy batch --count: the disks to read (0: until the user stops).
+    std::string dvd_action;                     ///< dvd: the action, for example "add-title".
+    std::filesystem::path dvd_project;          ///< dvd: the project file (.dubdvd).
+    std::vector<std::string> dvd_args;          ///< dvd: the other arguments of the action.
+    std::string dvd_name;                       ///< dvd --name: the name of the project, title or chapter.
+    std::string dvd_standard{"ntsc"};           ///< dvd new --standard: ntsc or pal.
+    std::string dvd_aspect{"4:3"};              ///< dvd new --aspect: 4:3 or 16:9.
+    std::string dvd_disc{"dvd5"};               ///< dvd new --disc: dvd5 or dvd9.
+    u32 dvd_video_kbps{0};                      ///< dvd encode --video-kbps: the video rate, or 0 to fit the disc.
+    u32 dvd_audio_kbps{192};                    ///< dvd encode --audio-kbps: the AC-3 rate.
+    bool dvd_keep_streams{false};               ///< dvd author --keep-streams: keep the encoded streams.
+    std::optional<std::string> dvd_background;  ///< dvd menu --background: a picture or a video, or "none".
+    std::optional<std::string> dvd_music;       ///< dvd menu --music: an audio file, or "none".
+    std::optional<std::string> dvd_length;      ///< dvd menu --length: "auto" or a time.
+    std::string partition_action;               ///< partition: the action, for example "add".
+    std::string partition_target;               ///< partition: the drive or the disk image file.
+    std::vector<std::string> partition_args;    ///< partition: the other arguments of the action.
+    bool partition_json{false};                 ///< partition report --json: write the report as JSON.
+    bool partition_deep{false};                 ///< partition report --deep: read each sector of the free space.
+    std::string partition_label;                ///< partition format --label: the volume label.
+    std::string partition_create;               ///< partition new --create SIZE: make the image file first.
+    bool partition_logical{false};              ///< partition add --logical: a logical partition of an MBR.
+    std::string wipe_target;                    ///< wipe: the drive or the disk image file.
+    std::vector<std::string> wipe_paths;        ///< wipe: the files and folders to erase.
+    bool wipe_deleted{false};                   ///< wipe --deleted: write over the deleted files of the volume.
+    bool wipe_free_space{false};                ///< wipe --free-space: write over the free space of the volume.
+    std::string wipe_mode{"zeros"};             ///< wipe --mode: zeros, random or 3pass.
+    std::string volume_action;                  ///< volume: add, mkdir, rename or delete.
+    std::string volume_target;                  ///< volume: the drive or the disk image file.
+    std::vector<std::string> volume_args;       ///< volume: the sources (add) or the paths and the new name.
+    std::string volume_to{"/"};                 ///< volume add --to: the folder of the volume.
+    bool volume_replace{false};                 ///< volume add --replace: replace files with the same name.
+    bool volume_chkdsk{false};                  ///< volume --chkdsk: repair a volume that is not clean with chkdsk.
 };
 
 /// Gives the usage text.

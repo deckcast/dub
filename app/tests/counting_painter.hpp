@@ -16,9 +16,10 @@ namespace dc::dub::app {
 /// A painter that counts the calls, to paint the page without a window.
 class CountingPainter final : public ui::Painter {
 public:
-    usize calls{0};  ///< The drawing calls.
-    usize texts{0};  ///< The draw_text calls.
-    usize arcs{0};   ///< The stroke_arc calls.
+    usize calls{0};   ///< The drawing calls.
+    usize texts{0};   ///< The draw_text calls.
+    usize arcs{0};    ///< The stroke_arc calls.
+    usize images{0};  ///< The draw_image calls.
 
     /// Counts the call.
     void fill_rect(const ui::Rect& /*r*/, ui::Color /*color*/, f32 /*radius*/) override { ++calls; }
@@ -44,10 +45,11 @@ public:
         ++calls;
         ++texts;
     }
-    /// Counts the call.
+    /// Counts the call and the image.
     void draw_image(const std::shared_ptr<const ui::Image>& /*image*/, const ui::Rect& /*dest*/,
                     const ui::ImageStyle& /*style*/) override {
         ++calls;
+        ++images;
     }
     /// Does nothing.
     void push_clip(const ui::Rect& /*r*/) override {}

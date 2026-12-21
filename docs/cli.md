@@ -308,6 +308,7 @@ The file types of `make` come from the names. Acorn: a name that ends with `,xxx
 | `script NAME [FILE]` | Prints the script NAME (an id or a name) in the text view. With FILE, sets the commands of the script from the text in FILE (`-` reads the standard input) and adds the script when it is not there. A line that is not valid stops the action, and the project does not change |
 | `start-script MENU SCRIPT` | Runs the script SCRIPT (an id or a name) before each page of the menu MENU shows. `none` removes it |
 | `add-button MENU LINK...` | A button (`--name`, default: `Button`) on the menu MENU. LINK is a link of the text view, for example `script 7` or `title 3` |
+| `menu MENU` | Prints the background, the music and the length of the menu MENU (an id or a name). `--background FILE` sets the background: a picture, or a video (MP4, MKV, MPG, VOB, AVI, MOV, WebM and others) that loops under the page. `--music FILE` sets the music; it plays once from the start of the menu. `none` removes either. `--length auto` makes the menu as long as the longer of the video and the music (0.5 s when it has neither); `--length TIME` sets the length |
 
 The buttons of a menu go in two columns of four under the title box of the default theme. When a page is full, a new page starts with a Previous button, and the page before gets a Next button. For example: `deckcast-dub-cli dvd add-chapter trip.dubdvd Beach 1:30 --name Waves`.
 
@@ -325,6 +326,8 @@ A script is a list of commands that the DVD player runs. A button, the end of a 
 | `if r0 == 2 go LINK` | Goes to the link when the condition is true. The compare is `==`, `!=`, `>=`, `>`, `<=`, `<` or `&` (a bit is set). The left side is a register |
 
 A script that ends without a jump shows the menu that was shown before. For example: `echo "r0 = random 2" | deckcast-dub-cli dvd script trip.dubdvd Pick -`, then `deckcast-dub-cli dvd add-button trip.dubdvd 1 script 7 --name Surprise`.
+
+A menu with a background video or music is a moving menu: `author` lays the page over each frame of the video and adds the music, and the disc plays the menu again from its start when it ends. For example: `deckcast-dub-cli dvd menu trip.dubdvd 1 --background sea.mp4 --music song.wav --length auto`.
 
 To burn the disc, write the image with `burn`. `--layer-break half` uses the layer break of the DVD-Video in the image, not the half of the data. For example: `deckcast-dub-cli dvd image trip.dubdvd trip-disc trip.iso`, then `deckcast-dub-cli burn trip.iso --layer-break half`.
 

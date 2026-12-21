@@ -146,7 +146,8 @@ void paint_dvd_page(ui::Painter& p, ui::Font& font, const ui::Rect& frame, const
 SurfacePagePainter::SurfacePagePainter(std::filesystem::path base)
     : pictures_(std::move(base)), font_(ui::Font::builtin()) {}
 
-/// Draws the page on black into a surface of the page size, then copies the pixels to RGB.
+/// Draws the page on the matte (black unless paint_overlay() runs) into a surface of the page size, then copies the
+/// pixels to RGB.
 Result<media::RgbFrame> SurfacePagePainter::paint(const dvd::Project& project, const dvd::Menu& menu, u32 page) {
     if (page >= menu.pages.size()) {
         return fail(ErrorCode::invalid_argument, "The menu " + menu.name + " has no page " + std::to_string(page + 1));
@@ -165,7 +166,7 @@ Result<media::RgbFrame> SurfacePagePainter::paint(const dvd::Project& project, c
     const ui::Rect frame{0.0f, 0.0f, static_cast<f32>(size.width), static_cast<f32>(size.height)};
     ui::SoftwareSurface surface({frame.width, frame.height});
     auto& painter = surface.begin();
-    painter.fill_rect(frame, ui::Color{0, 0, 0, 255});
+    painter.fill_rect(frame, ui::Color{matte(), matte(), matte(), 255});
     PagePaintStyle style;
     style.pictures = &pictures_;
     paint_dvd_page(painter, *font_, frame, project, menu, menu.pages[page], style);
