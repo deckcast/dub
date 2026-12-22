@@ -400,10 +400,11 @@ std::vector<ui::MenuItem> PartitionPage::partition_menu_items() {
     return items;
 }
 
-/// The repair knows FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4, which the report names as the volume of the
-/// partition.
+/// The repair knows FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+ and HFSX, which the report names as the
+/// volume of the partition.
 bool PartitionPage::repairable(u32 number) const {
-    static constexpr std::array<std::string_view, 7> kNames{"FAT12", "FAT16", "FAT32", "exFAT", "ext2", "ext3", "ext4"};
+    static constexpr std::array<std::string_view, 9> kNames{"FAT12", "FAT16", "FAT32", "exFAT", "ext2",
+                                                            "ext3",  "ext4",  "HFS+",  "HFSX"};
     const auto fs_name = volume_of(number).first;
     return std::find(kNames.begin(), kNames.end(), fs_name) != kNames.end();
 }
