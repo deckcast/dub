@@ -81,6 +81,8 @@ enum class Command {
     /// Make or change an SACD album project (.dubsacd): DSD and PCM files, tracks, text, the rules check and the
     /// DSDIFF Edited Master.
     dsd,
+    /// Make a DVD-Audio disc: the AUDIO_TS folder of LPCM groups and a disc image.
+    dvda,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -242,6 +244,7 @@ struct Options {
     std::filesystem::path dvd_project;          ///< dvd: the project file (.dubdvd).
     std::vector<std::string> dvd_args;          ///< dvd: the other arguments of the action.
     std::vector<std::string> dsd_args;          ///< dsd: all arguments after "dsd" (dsd_command.cpp reads them).
+    std::vector<std::string> dvda_args;         ///< dvda: all arguments after "dvda" (dvda_command.cpp reads them).
     std::string dvd_name;                       ///< dvd --name: the name of the project, title or chapter.
     std::string dvd_standard{"ntsc"};           ///< dvd new --standard: ntsc or pal.
     std::string dvd_aspect{"4:3"};              ///< dvd new --aspect: 4:3 or 16:9.

@@ -18,6 +18,7 @@
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `cd-project INPUT...` | Opens a CD mastering project, a CUE sheet or audio files. Shows the track list and the disc check, then exports a DDP fileset or WAV and CUE, and saves the project. See [CD projects](#cd-projects) |
 | `dsd ACTION PROJECT` | Makes or changes an SACD album project (DSD mastering) and writes the DSDIFF Edited Master of an area, the SACD disc image, the CD layer and the SA-CD audio DVD. See [SACD projects](#sacd-projects) |
+| `dvda FOLDER FILE...` | Makes a DVD-Audio disc: the `AUDIO_TS` folder of LPCM groups and a disc image. See [DVD-Audio](#dvd-audio) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `build PATH...` | Makes a data image (`.iso` or `.udf`) from files and folders, with ISO 9660, Joliet and UDF. See [Data images](#data-images) |
 | `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
@@ -332,6 +333,26 @@ A script that ends without a jump shows the menu that was shown before. For exam
 A menu with a background video, music or a moving button (a picture or a button picture that is a video; a scene button plays its chapter) is a moving menu: `author` lays the page over each frame of the video and adds the music, and the disc plays the menu again from its start when it ends. For example: `deckcast-dub-cli dvd menu trip.dubdvd 1 --background sea.mp4 --music song.wav --length auto`.
 
 To burn the disc, write the image with `burn`. `--layer-break half` uses the layer break of the DVD-Video in the image, not the half of the data. For example: `deckcast-dub-cli dvd image trip.dubdvd trip-disc trip.iso`, then `deckcast-dub-cli burn trip.iso --layer-break half`.
+
+### DVD-Audio
+
+`dvda FOLDER FILE... [--group FILE...]` makes a DVD-Audio disc in `FOLDER`: an `AUDIO_TS` folder and an empty `VIDEO_TS` folder. Each group is one title whose tracks play without gaps: 1 to 9 groups, 1 to 99 tracks in a group, and 99 tracks in all. FFmpeg decodes the files, so any audio file that it reads is permitted.
+
+| Option | Result |
+| --- | --- |
+| `--group` | Starts the next group. The files after it are its tracks |
+| `--rate N` | The sample rate of the group before the option: 44100, 48000, 88200, 96000, 176400 or 192000. Default: the rate of the first file of the group, or 48000 (44100 for a rate of the 44.1 kHz family) when DVD-Audio does not have it |
+| `--bits 16\|24` | The sample size of the group. Default 24 |
+| `--channels 1\|2` | Mono or stereo. Default: 1 for a mono file, else 2 |
+| `--iso FILE` | Also a disc image (ISO 9660 and UDF 1.02) for a single-layer DVD |
+| `--label TEXT` | The volume label of the image (default `DVD_AUDIO`) |
+| `--overwrite` | Replace an `AUDIO_TS` folder or an image that exists |
+
+The audio is LPCM. The disc has no menu, no still pictures, no text, no MLP and no CPPM. `AUDIO_PP.IFO` holds absolute sectors, so burn the image that `--iso` makes and not the folder alone. Example:
+
+```
+deckcast-dub-cli dvda out album/*.flac --iso album.iso --label "My Album"
+```
 
 ### SACD projects
 

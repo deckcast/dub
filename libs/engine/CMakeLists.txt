@@ -32,6 +32,7 @@ dub_add_library(engine
     src/file_list.cpp
     src/floppy_batch.cpp
     src/disk_maker.cpp
+    src/dvd_audio.cpp
     src/dvd_author.cpp
     src/dvd_encode.cpp
     src/dvd_image.cpp
@@ -115,6 +116,7 @@ dub_add_library(engine
     tests/disk_maker_test.cpp
     tests/dvd_author_test.cpp
     tests/dvd_encode_test.cpp
+    tests/dvd_audio_test.cpp
     tests/dvd_image_test.cpp
     tests/dvd_import_test.cpp
     tests/dvd_project_test.cpp
