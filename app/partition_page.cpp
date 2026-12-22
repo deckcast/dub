@@ -15,6 +15,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace dc::dub::app {
@@ -399,10 +400,12 @@ std::vector<ui::MenuItem> PartitionPage::partition_menu_items() {
     return items;
 }
 
-/// The repair knows FAT12, FAT16, FAT32 and exFAT, which the report names as the volume of the partition.
+/// The repair knows FAT12, FAT16, FAT32, exFAT, ext2, ext3 and ext4, which the report names as the volume of the
+/// partition.
 bool PartitionPage::repairable(u32 number) const {
+    static constexpr std::array<std::string_view, 7> kNames{"FAT12", "FAT16", "FAT32", "exFAT", "ext2", "ext3", "ext4"};
     const auto fs_name = volume_of(number).first;
-    return fs_name == "FAT12" || fs_name == "FAT16" || fs_name == "FAT32" || fs_name == "exFAT";
+    return std::find(kNames.begin(), kNames.end(), fs_name) != kNames.end();
 }
 
 /// Runs a job that reads the drive, checks the partition and keeps the text of the report for the dialog.
