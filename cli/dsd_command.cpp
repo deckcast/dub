@@ -5,6 +5,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/dsd_project.hpp>
+#include <deckcast/dub/sacd_outputs.hpp>
 #include <deckcast/sacd/project_file.hpp>
 
 #include <algorithm>
@@ -20,9 +21,10 @@ namespace dc::dub::cli {
 namespace {
 
 /// The actions of the dsd command.
-constexpr std::array<std::string_view, 8> kActions{"new", "info", "check", "add", "track", "clip", "album", "master"};
+constexpr std::array<std::string_view, 11> kActions{"new",   "info",   "check", "add",      "track",    "clip",
+                                                    "album", "master", "image", "cd-layer", "audio-dvd"};
 /// The options that take no value.
-constexpr std::array<std::string_view, 1> kFlags{"--no-stereo"};
+constexpr std::array<std::string_view, 5> kFlags{"--no-stereo", "--dst-stereo", "--no-dst", "--overwrite", "--dst"};
 /// The names of the fade curves of --curve, in the order of dsp::FadeCurve.
 constexpr std::array<std::string_view, 4> kCurves{"linear", "equal-power", "logarithmic", "s-curve"};
 
@@ -85,6 +87,15 @@ public:
         if (action_ == "master") {
             return master();
         }
+        if (action_ == "image") {
+            return image();
+        }
+        if (action_ == "cd-layer") {
+            return cd_layer();
+        }
+        if (action_ == "audio-dvd") {
+            return audio_dvd();
+        }
         const int code = action_ == "add" ? add() : action_ == "track" ? track() : action_ == "clip" ? clip() : album();
         if (code != 0) {
             return code;
@@ -97,7 +108,7 @@ private:
     /// problem and gives false for bad arguments.
     bool parse() {
         if (args_.empty() || std::find(kActions.begin(), kActions.end(), args_[0]) == kActions.end()) {
-            say("dsd takes new, info, check, add, track, clip, album or master");
+            say("dsd takes new, info, check, add, track, clip, album, master, image, cd-layer or audio-dvd");
             return false;
         }
         action_ = args_[0];
@@ -126,8 +137,9 @@ private:
         const usize n = positional_.size();
         const bool good = action_ == "add"                          ? n >= 1
                           : action_ == "track" || action_ == "clip" ? n == 1
-                          : action_ == "master"                     ? n == 1
-                                                                    : n == 0;
+                          : action_ == "master" || action_ == "image" || action_ == "cd-layer" || action_ == "audio-dvd"
+                              ? n == 1
+                              : n == 0;
         if (!good) {
             say("Wrong count of arguments for dsd " + action_);
             return false;
@@ -169,23 +181,32 @@ private:
         return true;
     }
 
-    /// Gives the disc of --disc (default 1) and the area of --multichannel. It prints the problem and gives nullptr
-    /// when they do not exist.
-    std::pair<sacd::Disc*, sacd::Area*> target() {
+    /// Gives the disc of --disc (default 1). It prints the problem and gives nullptr when it does not exist.
+    sacd::Disc* find_disc() {
         u16 number = 1;
         if (const auto d = option("--disc")) {
             const auto n = to_number(*d);
             if (!n || *n == 0 || *n > 65535) {
                 say("--disc takes a disc number, not " + *d);
-                return {nullptr, nullptr};
+                return nullptr;
             }
             number = static_cast<u16>(*n);
         }
         auto* disc = dc::dub::find_dsd_disc(project_, number);
         if (disc == nullptr) {
             say("The project has no disc " + std::to_string(number));
+        }
+        return disc;
+    }
+
+    /// Gives the disc of --disc (default 1) and the area of --multichannel. It prints the problem and gives nullptr
+    /// when they do not exist.
+    std::pair<sacd::Disc*, sacd::Area*> target() {
+        auto* disc = find_disc();
+        if (disc == nullptr) {
             return {nullptr, nullptr};
         }
+        const u16 number = disc->number;
         auto* area = dc::dub::dsd_area(*disc, has("--multichannel"));
         if (area == nullptr) {
             say(std::string("Disc ") + std::to_string(number) + " has no " +
@@ -449,11 +470,8 @@ private:
             say(positional_[0] + " exists");
             return 1;
         }
-        auto report = dc::dub::write_dsd_master(project_, *disc, *area, file, [](u64 done, u64 total) {
-            /// Prints the part done on one line of the error stream.
-            std::fprintf(stderr, "\rRendering: %3.0f%%",
-                         total > 0 ? 100.0 * static_cast<double>(done) / static_cast<double>(total) : 100.0);
-        });
+        auto report = dc::dub::write_dsd_master(project_, *disc, *area, file, dc::dub::DsdMasterOptions{has("--dst")},
+                                                progress_printer("Rendering"));
         std::fprintf(stderr, "\n");
         if (!report.ok()) {
             say(report.error().message);
@@ -465,7 +483,122 @@ private:
                     static_cast<unsigned long long>(r.render.clips),
                     static_cast<unsigned long long>(r.render.kept_clips),
                     static_cast<unsigned long long>(r.render.edits), static_cast<double>(r.bytes) / 1e6);
+        if (r.coded_frames + r.plain_frames > 0) {
+            std::printf("DST: %llu frame(s) coded, %llu stored plain\n",
+                        static_cast<unsigned long long>(r.coded_frames),
+                        static_cast<unsigned long long>(r.plain_frames));
+        }
         return 0;
+    }
+
+    /// Writes the SACD disc image of a disc.
+    int image() {
+        auto* disc = find_disc();
+        if (disc == nullptr) {
+            return 1;
+        }
+        const auto file = dc::path_from_utf8(positional_[0]);
+        if (std::filesystem::exists(file) && !has("--overwrite")) {
+            say(positional_[0] + " exists");
+            return 1;
+        }
+        dc::dub::SacdImageSettings settings;
+        settings.dst_stereo = has("--dst-stereo");
+        settings.dst_multichannel = !has("--no-dst");
+        auto report = dc::dub::write_sacd_disc_image(project_, *disc, file, settings, progress_printer("Rendering"));
+        std::fprintf(stderr, "\n");
+        if (!report.ok()) {
+            say(report.error().message);
+            return 1;
+        }
+        const auto& r = report.value();
+        std::printf("%s: %llu sectors, %.1f MB", positional_[0].c_str(),
+                    static_cast<unsigned long long>(r.image.sectors), static_cast<double>(r.bytes) / 1e6);
+        for (const auto* a : {&r.image.stereo, &r.image.multichannel}) {
+            if (a->present) {
+                std::printf(", %s %s", a == &r.image.stereo ? "stereo" : "multi-channel", a->dst ? "DST" : "plain DSD");
+            }
+        }
+        std::printf("\n");
+        if (r.coded_frames + r.plain_frames > 0) {
+            std::printf("DST: %llu frame(s) coded, %llu stored plain\n",
+                        static_cast<unsigned long long>(r.coded_frames),
+                        static_cast<unsigned long long>(r.plain_frames));
+        }
+        const u64 dropped = r.image.stereo.dropped_indexes + r.image.multichannel.dropped_indexes;
+        if (dropped > 0) {
+            std::printf("Note: %llu index point(s) are not in the image\n", static_cast<unsigned long long>(dropped));
+        }
+        return 0;
+    }
+
+    /// Writes the CD layer of a disc: WAV files, a CUE sheet and, with --ddp, a DDP fileset.
+    int cd_layer() {
+        auto* disc = find_disc();
+        if (disc == nullptr) {
+            return 1;
+        }
+        dc::dub::CdLayerSettings settings;
+        settings.output_dir = dc::path_from_utf8(positional_[0]);
+        if (const auto d = option("--ddp")) {
+            settings.ddp_dir = dc::path_from_utf8(*d);
+        }
+        settings.overwrite = has("--overwrite");
+        auto report = dc::dub::write_sacd_cd_layer(project_, *disc, settings, progress_printer("Converting"));
+        std::fprintf(stderr, "\n");
+        if (!report.ok()) {
+            say(report.error().message);
+            return 1;
+        }
+        const auto& r = report.value();
+        std::printf("%s: %zu track(s), %s", dc::path_to_utf8(r.cue).c_str(), r.tracks.size(),
+                    sacd::format_timecode(r.sectors).c_str());
+        if (r.ddp) {
+            std::printf(", DDP in %s", dc::path_to_utf8(*r.ddp).c_str());
+        }
+        std::printf("\n");
+        if (r.clipped > 0) {
+            std::printf("Note: %llu sample(s) were clipped to 16 bits\n", static_cast<unsigned long long>(r.clipped));
+        }
+        return 0;
+    }
+
+    /// Writes the SA-CD audio DVD of a disc: a DSF file for each track and, with --iso, an image of the album folder.
+    int audio_dvd() {
+        auto* disc = find_disc();
+        if (disc == nullptr) {
+            return 1;
+        }
+        dc::dub::AudioDvdSettings settings;
+        settings.output_dir = dc::path_from_utf8(positional_[0]);
+        if (const auto iso = option("--iso")) {
+            settings.iso = dc::path_from_utf8(*iso);
+        }
+        settings.overwrite = has("--overwrite");
+        auto report = dc::dub::write_sacd_audio_dvd(project_, *disc, settings, progress_printer("Writing"));
+        std::fprintf(stderr, "\n");
+        if (!report.ok()) {
+            say(report.error().message);
+            return 1;
+        }
+        const auto& r = report.value();
+        std::printf("%s: %zu stereo and %zu multi-channel DSF file(s), %.1f MB\n",
+                    dc::path_to_utf8(r.album_dir).c_str(), r.stereo.size(), r.multichannel.size(),
+                    static_cast<double>(r.bytes) / 1e6);
+        if (r.iso) {
+            std::printf("%s: %.1f MB, for a %s DVD\n", dc::path_to_utf8(*r.iso).c_str(),
+                        static_cast<double>(r.iso_bytes) / 1e6, r.dual_layer ? "dual-layer" : "single-layer");
+        }
+        return 0;
+    }
+
+    /// Gives a progress function that prints a label and the part done on one line of the error stream.
+    static sacd::RenderProgressFn progress_printer(const char* label) {
+        return [label](u64 done, u64 total) {
+            /// Prints the part done.
+            std::fprintf(stderr, "\r%s: %3.0f%%", label,
+                         total > 0 ? 100.0 * static_cast<double>(done) / static_cast<double>(total) : 100.0);
+        };
     }
 
     const std::vector<std::string>& args_;             ///< The arguments after "dsd".

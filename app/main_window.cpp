@@ -300,6 +300,7 @@ void MainWindow::build() {
         burn_page_->open_cue(cue);
     });
     dvd_page_ = std::make_unique<DvdPage>(root_, *shell_, post_, settings_);
+    sacd_master_page_ = std::make_unique<SacdMasterPage>(root_, *shell_, post_, settings_);
     folder_page_ = std::make_unique<FolderPage>(root_, *shell_, post_, settings_);
     folder_page_->set_action([this](const FolderScan& scan, FolderOffer offer) {
         if (offer == FolderOffer::open_cue) {

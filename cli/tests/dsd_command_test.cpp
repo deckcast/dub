@@ -100,6 +100,8 @@ TEST_F(DsdCommand, MakesAProjectAndAMaster) {
     EXPECT_EQ(run_dsd({"master", project, at("master.dff")}), 0);
     EXPECT_TRUE(std::filesystem::exists(at("master.dff")));
     EXPECT_EQ(run_dsd({"master", project, at("master.dff")}), 1);
+    EXPECT_EQ(run_dsd({"master", project, at("dst.dff"), "--dst"}), 0);
+    EXPECT_LT(std::filesystem::file_size(at("dst.dff")), std::filesystem::file_size(at("master.dff")));
 }
 
 /// Bad actions, counts, values and targets give 1.
@@ -126,6 +128,42 @@ TEST_F(DsdCommand, RefusesBadArguments) {
     EXPECT_EQ(run_dsd({"album", project, "--genre", "30"}), 1);
     EXPECT_EQ(run_dsd({"album", project, "--date", "22-12-2026"}), 1);
     EXPECT_EQ(run_dsd({"master", project}), 1);
+}
+
+/// image writes an SACD disc image of the project, cd-layer writes WAV files, a CUE sheet and a DDP fileset, and
+/// audio-dvd writes DSF files and a DVD image.
+TEST_F(DsdCommand, MakesAnImageAndACdLayer) {
+    const auto project = at("album.dubsacd");
+    ASSERT_EQ(run_dsd({"new", project, "--title", "Album", "--artist", "Band"}), 0);
+    ASSERT_EQ(run_dsd({"add", project, at("song.dsf"), at("song.dsf")}), 0);
+    ASSERT_EQ(run_dsd({"album", project, "--image-name", "ALBUM"}), 0);
+
+    EXPECT_EQ(run_dsd({"image", project, at("album.iso")}), 0);
+    EXPECT_GT(std::filesystem::file_size(at("album.iso")), 540U * 2048U);
+    EXPECT_EQ(run_dsd({"image", project, at("album.iso")}), 1) << "the file is there";
+    EXPECT_EQ(run_dsd({"image", project, at("album.iso"), "--overwrite", "--dst-stereo"}), 0);
+    EXPECT_FALSE(std::filesystem::exists(at("album.iso.part")));
+
+    EXPECT_EQ(run_dsd({"cd-layer", project, at("cd")}), 1) << "each track is shorter than 4 s";
+    auto p = sacd::read_project(project);
+    ASSERT_TRUE(p.ok());
+    p.value().discs[0].stereo->tracks.resize(1);
+    p.value().discs[0].stereo->tracks[0].length = 300;
+    ASSERT_TRUE(sacd::write_project(project, p.value()).ok());
+    EXPECT_EQ(run_dsd({"cd-layer", project, at("cd"), "--ddp", at("ddp")}), 0);
+    EXPECT_EQ(std::filesystem::file_size(dir_ / "cd" / "01 song.wav"), 44U + 300U * 2352U);
+    EXPECT_TRUE(std::filesystem::exists(dir_ / "cd" / "album.cue"));
+    EXPECT_FALSE(std::filesystem::is_empty(dir_ / "ddp"));
+    EXPECT_EQ(run_dsd({"cd-layer", project, at("cd")}), 1) << "the files are there";
+    EXPECT_EQ(run_dsd({"cd-layer", project, at("cd"), "--overwrite"}), 0);
+    EXPECT_EQ(run_dsd({"cd-layer", project}), 1);
+    EXPECT_EQ(run_dsd({"image", project}), 1);
+
+    EXPECT_EQ(run_dsd({"audio-dvd", project, at("dvd"), "--iso", at("dvd.iso")}), 0);
+    EXPECT_TRUE(std::filesystem::exists(dir_ / "dvd" / "Album" / "Stereo" / "01 - song.dsf"));
+    EXPECT_TRUE(std::filesystem::exists(at("dvd.iso")));
+    EXPECT_EQ(run_dsd({"audio-dvd", project, at("dvd")}), 1) << "the files are there";
+    EXPECT_EQ(run_dsd({"audio-dvd", project}), 1);
 }
 
 }  // namespace
