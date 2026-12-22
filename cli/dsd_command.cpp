@@ -21,8 +21,8 @@ namespace dc::dub::cli {
 namespace {
 
 /// The actions of the dsd command.
-constexpr std::array<std::string_view, 10> kActions{"new",  "info",  "check",  "add",   "track",
-                                                    "clip", "album", "master", "image", "cd-layer"};
+constexpr std::array<std::string_view, 11> kActions{"new",   "info",   "check", "add",      "track",    "clip",
+                                                    "album", "master", "image", "cd-layer", "audio-dvd"};
 /// The options that take no value.
 constexpr std::array<std::string_view, 4> kFlags{"--no-stereo", "--dst-stereo", "--no-dst", "--overwrite"};
 /// The names of the fade curves of --curve, in the order of dsp::FadeCurve.
@@ -93,6 +93,9 @@ public:
         if (action_ == "cd-layer") {
             return cd_layer();
         }
+        if (action_ == "audio-dvd") {
+            return audio_dvd();
+        }
         const int code = action_ == "add" ? add() : action_ == "track" ? track() : action_ == "clip" ? clip() : album();
         if (code != 0) {
             return code;
@@ -105,7 +108,7 @@ private:
     /// problem and gives false for bad arguments.
     bool parse() {
         if (args_.empty() || std::find(kActions.begin(), kActions.end(), args_[0]) == kActions.end()) {
-            say("dsd takes new, info, check, add, track, clip, album, master, image or cd-layer");
+            say("dsd takes new, info, check, add, track, clip, album, master, image, cd-layer or audio-dvd");
             return false;
         }
         action_ = args_[0];
@@ -132,10 +135,11 @@ private:
             options_.insert({a, args_[++i]});
         }
         const usize n = positional_.size();
-        const bool good = action_ == "add"                                                     ? n >= 1
-                          : action_ == "track" || action_ == "clip"                            ? n == 1
-                          : action_ == "master" || action_ == "image" || action_ == "cd-layer" ? n == 1
-                                                                                               : n == 0;
+        const bool good = action_ == "add"                          ? n >= 1
+                          : action_ == "track" || action_ == "clip" ? n == 1
+                          : action_ == "master" || action_ == "image" || action_ == "cd-layer" || action_ == "audio-dvd"
+                              ? n == 1
+                              : n == 0;
         if (!good) {
             say("Wrong count of arguments for dsd " + action_);
             return false;
@@ -553,6 +557,35 @@ private:
         std::printf("\n");
         if (r.clipped > 0) {
             std::printf("Note: %llu sample(s) were clipped to 16 bits\n", static_cast<unsigned long long>(r.clipped));
+        }
+        return 0;
+    }
+
+    /// Writes the SA-CD audio DVD of a disc: a DSF file for each track and, with --iso, an image of the album folder.
+    int audio_dvd() {
+        auto* disc = find_disc();
+        if (disc == nullptr) {
+            return 1;
+        }
+        dc::dub::AudioDvdSettings settings;
+        settings.output_dir = dc::path_from_utf8(positional_[0]);
+        if (const auto iso = option("--iso")) {
+            settings.iso = dc::path_from_utf8(*iso);
+        }
+        settings.overwrite = has("--overwrite");
+        auto report = dc::dub::write_sacd_audio_dvd(project_, *disc, settings, progress_printer("Writing"));
+        std::fprintf(stderr, "\n");
+        if (!report.ok()) {
+            say(report.error().message);
+            return 1;
+        }
+        const auto& r = report.value();
+        std::printf("%s: %zu stereo and %zu multi-channel DSF file(s), %.1f MB\n",
+                    dc::path_to_utf8(r.album_dir).c_str(), r.stereo.size(), r.multichannel.size(),
+                    static_cast<double>(r.bytes) / 1e6);
+        if (r.iso) {
+            std::printf("%s: %.1f MB, for a %s DVD\n", dc::path_to_utf8(*r.iso).c_str(),
+                        static_cast<double>(r.iso_bytes) / 1e6, r.dual_layer ? "dual-layer" : "single-layer");
         }
         return 0;
     }

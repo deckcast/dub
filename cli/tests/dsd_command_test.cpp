@@ -128,7 +128,8 @@ TEST_F(DsdCommand, RefusesBadArguments) {
     EXPECT_EQ(run_dsd({"master", project}), 1);
 }
 
-/// image writes an SACD disc image of the project, and cd-layer writes WAV files, a CUE sheet and a DDP fileset.
+/// image writes an SACD disc image of the project, cd-layer writes WAV files, a CUE sheet and a DDP fileset, and
+/// audio-dvd writes DSF files and a DVD image.
 TEST_F(DsdCommand, MakesAnImageAndACdLayer) {
     const auto project = at("album.dubsacd");
     ASSERT_EQ(run_dsd({"new", project, "--title", "Album", "--artist", "Band"}), 0);
@@ -155,6 +156,12 @@ TEST_F(DsdCommand, MakesAnImageAndACdLayer) {
     EXPECT_EQ(run_dsd({"cd-layer", project, at("cd"), "--overwrite"}), 0);
     EXPECT_EQ(run_dsd({"cd-layer", project}), 1);
     EXPECT_EQ(run_dsd({"image", project}), 1);
+
+    EXPECT_EQ(run_dsd({"audio-dvd", project, at("dvd"), "--iso", at("dvd.iso")}), 0);
+    EXPECT_TRUE(std::filesystem::exists(dir_ / "dvd" / "Album" / "Stereo" / "01 - song.dsf"));
+    EXPECT_TRUE(std::filesystem::exists(at("dvd.iso")));
+    EXPECT_EQ(run_dsd({"audio-dvd", project, at("dvd")}), 1) << "the files are there";
+    EXPECT_EQ(run_dsd({"audio-dvd", project}), 1);
 }
 
 }  // namespace

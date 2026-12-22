@@ -4,8 +4,9 @@
 
 /// @file
 /// The SACD outputs of Dub (milestone 8, step 6), from an SACD album project of core `dc_sacd`: the SACD disc image
-/// (with DST for the areas that ask for it), and the CD layer of a hybrid disc as WAV files, a CUE sheet and a DDP
-/// fileset. The DSDIFF Edited Master is in dsd_project.hpp. Run each job on a worker thread.
+/// (with DST for the areas that ask for it), the CD layer of a hybrid disc as WAV files, a CUE sheet and a DDP
+/// fileset, and the SA-CD audio DVD (a DSF file for each track, and a DVD image). The DSDIFF Edited Master is in
+/// dsd_project.hpp. Run each job on a worker thread.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -16,6 +17,7 @@
 #include <atomic>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace dc::dub {
@@ -76,5 +78,44 @@ inline constexpr u64 kCdLayerMinTrackFrames = 4 * 75;
                                                         const CdLayerSettings& settings,
                                                         const sacd::RenderProgressFn& progress = {},
                                                         const std::atomic<bool>* cancel = nullptr);
+
+/// The bytes of a single-layer DVD±R.
+inline constexpr u64 kDvdSingleLayerBytes = 4'700'372'992;
+/// The bytes of a dual-layer DVD±R.
+inline constexpr u64 kDvdDualLayerBytes = 8'547'991'552;
+
+/// The choices of an SA-CD audio DVD.
+struct AudioDvdSettings {
+    std::filesystem::path output_dir;          ///< The folder that gets the album folder.
+    std::optional<std::filesystem::path> iso;  ///< Also an image of the album folder (ISO 9660, Joliet and UDF).
+    bool overwrite{false};                     ///< Replace files that exist.
+};
+
+/// What an SA-CD audio DVD job did.
+struct AudioDvdReport {
+    std::filesystem::path album_dir;                  ///< The album folder.
+    std::vector<std::filesystem::path> stereo;        ///< The DSF files of the stereo area, in track order.
+    std::vector<std::filesystem::path> multichannel;  ///< The DSF files of the multi-channel area, in track order.
+    u64 bytes{0};                                     ///< The bytes of all DSF files.
+    std::optional<std::filesystem::path> iso;         ///< The image, when the settings ask for one.
+    u64 iso_bytes{0};                                 ///< The size of the image.
+    bool dual_layer{false};                           ///< The image needs a dual-layer DVD.
+};
+
+/// Gives the file name of a track of the SA-CD audio DVD: "01 - Title.dsf", or "01.dsf" without a title. The name is
+/// safe on all file systems.
+[[nodiscard]] std::string audio_dvd_track_name(usize number, const std::string& title);
+
+/// Makes the SA-CD audio DVD of a disc, as the `dub-re-psa` rules sheet gives it: each track of each area becomes a
+/// DSF file (DSD64, 4096-byte blocks, channel type 2, 6 or 7, and an ID3v2.3 tag with the title, artist, album,
+/// album artist, composer, ISRC, year, track and disc). The files go into "<Album>/Stereo" and "<Album>/Multichannel".
+/// Each track is cut at its start, without gaps; the last track ends at its end. DST clips are decoded, so all files
+/// are plain DSD. With iso, it also builds an image of the album folder and fails with invalid_argument when the image
+/// is larger than a dual-layer DVD. It fails with conflict for a file that exists (unless overwrite) or a cancel. A
+/// burned DVD is not an SACD: it plays in players and computers that play DSF files.
+[[nodiscard]] Result<AudioDvdReport> write_sacd_audio_dvd(const sacd::Project& project, const sacd::Disc& disc,
+                                                          const AudioDvdSettings& settings,
+                                                          const sacd::RenderProgressFn& progress = {},
+                                                          const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace dc::dub

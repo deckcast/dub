@@ -126,7 +126,8 @@ TEST(SacdMasterPage, SavesOpensAndRemoves) {
     EXPECT_FALSE(page.open(f.dir.path() / "missing.dubsacd").ok());
 }
 
-/// Checks that the page writes the SACD disc image and the CD layer, and refuses a CD layer over files that exist.
+/// Checks that the page writes the SACD disc image, the CD layer and the audio DVD, and refuses a CD layer over files
+/// that exist.
 TEST(SacdMasterPage, MakesTheImageAndTheCdLayer) {
     Fixture f;
     SacdMasterPage page(f.root, f.shell, f.posts.poster(), f.settings);
@@ -166,6 +167,17 @@ TEST(SacdMasterPage, MakesTheImageAndTheCdLayer) {
     f.posts.drain();
     EXPECT_FALSE(page.last_cd_layer().has_value()) << "the files are there";
     EXPECT_EQ(page.state(), SacdMasterPage::State::ready);
+
+    AudioDvdSettings dvd;
+    dvd.output_dir = f.dir.path() / "dvd";
+    dvd.iso = f.dir.path() / "dvd.iso";
+    page.make_audio_dvd(dvd);
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_audio_dvd().has_value());
+    EXPECT_EQ(page.last_audio_dvd()->stereo.size(), 1U);
+    EXPECT_TRUE(std::filesystem::exists(dvd.output_dir / "Album" / "Stereo" / "01 - One.dsf"));
+    EXPECT_TRUE(page.last_audio_dvd()->iso.has_value());
 }
 
 }  // namespace

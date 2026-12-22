@@ -10,6 +10,7 @@
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/sacd.hpp>
+#include <deckcast/tags/tags.hpp>
 
 #include <cmath>
 #include <filesystem>
@@ -181,6 +182,74 @@ TEST(SacdOutputs, RefusesBadCdLayers) {
 
     p.discs[0].stereo.reset();
     EXPECT_EQ(write_sacd_cd_layer(p, p.discs[0], settings).error().code, ErrorCode::invalid_argument);
+}
+
+/// The audio DVD has a DSF file with an ID3v2.3 tag for each track of each area, with the DSD bits of the clips, and
+/// an image of the album folder. A second run does not replace the files.
+TEST(SacdOutputs, WritesTheAudioDvd) {
+    test::TestDir dir;
+    auto p = stereo_project(dir, 75, 90);
+    const auto mc1 = write_dsf(dir.path() / "Mc1.dsf", 75, 6);
+    sacd::Area mc;
+    mc.kind = sacd::AreaKind::six;
+    ASSERT_TRUE(add_dsd_files(p, mc, {dir.path() / "Mc1.dsf"}).ok());
+    sacd::set_text(mc.texts, 0, sacd::TextType::title, "5.1");
+    mc.tracks[0].groups = sacd::area_groups(sacd::AreaKind::six);
+    p.discs[0].multichannel = std::move(mc);
+    p.date = sacd::Date{2026, 12, 22};
+
+    AudioDvdSettings settings;
+    settings.output_dir = dir.path() / "dvd";
+    settings.iso = dir.path() / "dvd.iso";
+    auto r = write_sacd_audio_dvd(p, p.discs[0], settings);
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    const auto& report = r.value();
+    EXPECT_EQ(report.album_dir, dir.path() / "dvd" / "Signal Orange");
+    ASSERT_EQ(report.stereo.size(), 2U);
+    ASSERT_EQ(report.multichannel.size(), 1U);
+    EXPECT_EQ(report.stereo[1], report.album_dir / "Stereo" / "02 - Two.dsf");
+    EXPECT_EQ(report.multichannel[0], report.album_dir / "Multichannel" / "01 - Mc1.dsf");
+
+    auto one = formats::read_dsd(report.stereo[0]);
+    ASSERT_TRUE(one.ok()) << one.error().message;
+    auto source = formats::read_dsd(dir.path() / "One.dsf");
+    ASSERT_TRUE(source.ok());
+    EXPECT_EQ(one.value().channels, source.value().channels) << "a clip with no edits keeps its DSD bits";
+    auto six = formats::read_dsd(report.multichannel[0]);
+    ASSERT_TRUE(six.ok());
+    EXPECT_EQ(six.value().channels, mc1.channels);
+
+    std::ifstream in(report.multichannel[0], std::ios::binary);
+    std::vector<char> head(96);
+    in.read(head.data(), 96);
+    auto info = formats::probe_dsd(std::as_bytes(std::span(head)));
+    ASSERT_TRUE(info.ok());
+    EXPECT_EQ(info.value().dsf_channel_type, 7U) << "5.1";
+    EXPECT_NE(info.value().metadata_offset, 0U);
+
+    auto tags = tags::read_tags(report.stereo[0]);
+    ASSERT_TRUE(tags.ok()) << tags.error().message;
+    EXPECT_EQ(tags.value().title, "One");
+    EXPECT_EQ(tags.value().artist, "The DeckCast Band");
+    EXPECT_EQ(tags.value().album, "Signal Orange");
+    EXPECT_EQ(tags.value().album_artist, "The DeckCast Band");
+    EXPECT_EQ(tags.value().isrc, "ZZDC02600001");
+    EXPECT_EQ(tags.value().track_number, 1);
+    EXPECT_EQ(tags.value().track_total, 2);
+
+    ASSERT_TRUE(report.iso.has_value());
+    EXPECT_EQ(std::filesystem::file_size(*report.iso), report.iso_bytes);
+    EXPECT_GT(report.iso_bytes, report.bytes);
+    EXPECT_FALSE(report.dual_layer);
+
+    auto again = write_sacd_audio_dvd(p, p.discs[0], settings);
+    ASSERT_FALSE(again.ok());
+    EXPECT_EQ(again.error().code, ErrorCode::conflict);
+    settings.overwrite = true;
+    settings.iso.reset();
+    EXPECT_TRUE(write_sacd_audio_dvd(p, p.discs[0], settings).ok());
+    EXPECT_EQ(audio_dvd_track_name(3, ""), "03.dsf");
+    EXPECT_EQ(audio_dvd_track_name(12, "A/B").find('/'), std::string::npos);
 }
 
 }  // namespace

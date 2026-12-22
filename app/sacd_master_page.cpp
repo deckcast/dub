@@ -194,6 +194,20 @@ void SacdMasterPage::build_header(ui::Stack& page) {
             }
         });
     });
+    dvd_button_ = &header.emplace<ui::Button>("Make audio DVD...");
+    /// Asks for the image file and starts the job.
+    dvd_button_->on_click([this] {
+        choose_files(
+            true, false, "Save the SA-CD audio DVD image", {{"Disc images", {"*.iso"}}},
+            [this](std::vector<std::filesystem::path> files) {
+                /// Writes the DSF files next to the image, in a folder with the name of the image.
+                AudioDvdSettings dvd;
+                dvd.iso = files.front();
+                dvd.output_dir = files.front().parent_path() / files.front().stem();
+                make_audio_dvd(std::move(dvd));
+            },
+            (disc().image_name.empty() ? std::string("SACD") : disc().image_name) + "_DVD.iso");
+    });
     edit_controls_.insert(edit_controls_.end(),
                           {&new_button, &open_button, &save_button, &save_as_button, &add_button, &check_button});
 }
@@ -646,6 +660,33 @@ void SacdMasterPage::make_cd_layer(CdLayerSettings options) {
         });
 }
 
+/// Writes the audio DVD on the worker thread, with a copy of the project.
+void SacdMasterPage::make_audio_dvd(AudioDvdSettings options) {
+    if (!can_make_image()) {
+        return;
+    }
+    dvd_report_.reset();
+    const std::string target = path_to_utf8(options.iso ? *options.iso : options.output_dir);
+    start_output<AudioDvdReport>(
+        "audio DVD", target,
+        /// Writes the audio DVD of the disc of the copy.
+        [options = std::move(options)](const sacd::Project& copy, const sacd::RenderProgressFn& progress,
+                                       const std::atomic<bool>* cancel) {
+            return write_sacd_audio_dvd(copy, copy.discs.front(), options, progress, cancel);
+        },
+        /// Keeps the report and gives the notice.
+        [this](AudioDvdReport report) {
+            dvd_report_ = std::move(report);
+            const auto& r = *dvd_report_;
+            char detail[200];
+            std::snprintf(
+                detail, sizeof detail, "%zu stereo and %zu multi-channel DSF file(s), %.1f MB%s.", r.stereo.size(),
+                r.multichannel.size(), static_cast<double>(r.bytes) / 1e6,
+                r.iso ? (r.dual_layer ? "; the image needs a dual-layer DVD" : "; the image fits a DVD") : "");
+            return std::pair<std::string, std::string>{"Made the audio DVD", detail};
+        });
+}
+
 /// Asks the worker to stop.
 void SacdMasterPage::cancel() {
     cancel_job();
@@ -767,6 +808,7 @@ void SacdMasterPage::update_controls() {
     master_button_->set_enabled(can_master());
     image_button_->set_enabled(can_make_image());
     cd_button_->set_enabled(can_make_cd_layer());
+    dvd_button_->set_enabled(can_make_image());
     cancel_button_->set_enabled(state_ == State::mastering);
     relayout();
 }
