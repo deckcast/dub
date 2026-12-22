@@ -43,6 +43,7 @@
 #include "partition_page.hpp"
 #include "photo_cd_make_page.hpp"
 #include "photo_cd_page.hpp"
+#include "sacd_master_page.hpp"
 #include "sacd_page.hpp"
 #include "shell.hpp"
 #include "usb_page.hpp"
@@ -132,6 +133,8 @@ public:
     [[nodiscard]] FolderPage& folder_page() noexcept { return *folder_page_; }
     /// Gives the Create › DVD-Video menus page.
     [[nodiscard]] DvdPage& dvd_page() noexcept { return *dvd_page_; }
+    /// Gives the Create › SACD master page.
+    [[nodiscard]] SacdMasterPage& sacd_master_page() noexcept { return *sacd_master_page_; }
     /// Gives the Burn › USB drive page.
     [[nodiscard]] UsbPage& usb_page() noexcept { return *usb_page_; }
     /// Gives the Create › Data disc page.
@@ -380,6 +383,8 @@ private:
     std::unique_ptr<UsbPage> usb_page_;        ///< The Burn › USB drive page. It is destroyed before the shell.
     std::unique_ptr<FolderPage> folder_page_;  ///< The Create › Folder page. It is destroyed before the shell.
     std::unique_ptr<DvdPage> dvd_page_;  ///< The Create › DVD-Video menus page. It is destroyed before the shell.
+    std::unique_ptr<SacdMasterPage>
+        sacd_master_page_;  ///< The Create › SACD master page. It is destroyed before the shell.
     std::unique_ptr<CdAudioPage> cd_audio_page_;  ///< The Create › Audio CD page. It is destroyed before the shell
                                                   ///< and the Burn page.
     std::function<void()> quit_;                  ///< The action of File › Quit.
