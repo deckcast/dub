@@ -26,7 +26,7 @@ constexpr usize kMaxGroups = 9;
 
 /// Gives the index of a rate in kDvdAudioRates, or the index of 48 kHz.
 usize rate_index(u32 rate) {
-    const auto* it = std::find(kDvdAudioRates.begin(), kDvdAudioRates.end(), rate);
+    const auto it = std::find(kDvdAudioRates.begin(), kDvdAudioRates.end(), rate);
     return it == kDvdAudioRates.end() ? 1 : static_cast<usize>(it - kDvdAudioRates.begin());
 }
 
