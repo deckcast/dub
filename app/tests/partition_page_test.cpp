@@ -325,7 +325,7 @@ TEST(PartitionPage, CopiesAndErasesPartitions) {
 }
 
 /// Checks the file system of the demo stick (read-only), repairs it, and refuses the repair in forensic mode and while
-/// operations wait for Apply. The menu offers the repair only for FAT, exFAT, ext and HFS+.
+/// operations wait for Apply. The menu offers the repair only for FAT, exFAT, ext, HFS+ and NTFS.
 TEST(PartitionPage, ChecksAndRepairsAFileSystem) {
     Fixture f;
     PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
@@ -371,6 +371,29 @@ TEST(PartitionPage, ChecksAndRepairsAFileSystem) {
     f.settle(page);
     EXPECT_NE(page.check_text().find("FAT32"), std::string::npos);
     ASSERT_TRUE(f.source->set_forensic_mode(false).ok());
+}
+
+/// Formats a partition as NTFS and repairs it: the page names the file system, offers the repair, and the new volume
+/// needs no change.
+TEST(PartitionPage, RepairsNtfs) {
+    Fixture f;
+    PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
+    page.choose_drive("demo-usb-1");
+    page.start_report();
+    f.settle(page);
+    ASSERT_TRUE(page.new_table(fs::PartitionScheme::mbr).ok());
+    const auto number = page.add_partition("ntfs", "16M");
+    ASSERT_TRUE(number.ok()) << number.error().message;
+    fs::FormatOptions options;
+    options.kind = fs::VolumeKind::ntfs;
+    ASSERT_TRUE(page.format_partition(number.value(), options).ok());
+    page.start_apply();
+    f.settle(page);
+    ASSERT_TRUE(page.repairable(number.value())) << page.notice_text();
+    ASSERT_TRUE(page.start_repair(number.value()).ok());
+    f.settle(page);
+    EXPECT_NE(page.check_text().find("NTFS"), std::string::npos) << page.check_text();
+    EXPECT_NE(page.notice_text().find("needed no repair"), std::string::npos) << page.notice_text();
 }
 
 }  // namespace

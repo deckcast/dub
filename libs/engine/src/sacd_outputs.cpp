@@ -333,7 +333,7 @@ Result<SacdImageResult> write_sacd_disc_image(const sacd::Project& project, cons
     if (settings.dst_stereo && disc.stereo) {
         options.stereo_dst = dst_coder(sacd::area_channels(disc.stereo->kind), result);
     }
-    if (settings.dst_multichannel && disc.multichannel) {
+    if (disc.multichannel) {
         options.multichannel_dst = dst_coder(sacd::area_channels(disc.multichannel->kind), result);
     }
     std::filesystem::path part = file;

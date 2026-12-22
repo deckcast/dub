@@ -24,7 +24,7 @@ namespace {
 constexpr std::array<std::string_view, 11> kActions{"new",   "info",   "check", "add",      "track",    "clip",
                                                     "album", "master", "image", "cd-layer", "audio-dvd"};
 /// The options that take no value.
-constexpr std::array<std::string_view, 5> kFlags{"--no-stereo", "--dst-stereo", "--no-dst", "--overwrite", "--dst"};
+constexpr std::array<std::string_view, 4> kFlags{"--no-stereo", "--dst-stereo", "--overwrite", "--dst"};
 /// The names of the fade curves of --curve, in the order of dsp::FadeCurve.
 constexpr std::array<std::string_view, 4> kCurves{"linear", "equal-power", "logarithmic", "s-curve"};
 
@@ -504,7 +504,6 @@ private:
         }
         dc::dub::SacdImageSettings settings;
         settings.dst_stereo = has("--dst-stereo");
-        settings.dst_multichannel = !has("--no-dst");
         auto report = dc::dub::write_sacd_disc_image(project_, *disc, file, settings, progress_printer("Rendering"));
         std::fprintf(stderr, "\n");
         if (!report.ok()) {
@@ -524,10 +523,6 @@ private:
             std::printf("DST: %llu frame(s) coded, %llu stored plain\n",
                         static_cast<unsigned long long>(r.coded_frames),
                         static_cast<unsigned long long>(r.plain_frames));
-        }
-        const u64 dropped = r.image.stereo.dropped_indexes + r.image.multichannel.dropped_indexes;
-        if (dropped > 0) {
-            std::printf("Note: %llu index point(s) are not in the image\n", static_cast<unsigned long long>(dropped));
         }
         return 0;
     }
