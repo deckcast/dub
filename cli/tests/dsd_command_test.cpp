@@ -142,6 +142,7 @@ TEST_F(DsdCommand, MakesAnImageAndACdLayer) {
     EXPECT_GT(std::filesystem::file_size(at("album.iso")), 540U * 2048U);
     EXPECT_EQ(run_dsd({"image", project, at("album.iso")}), 1) << "the file is there";
     EXPECT_EQ(run_dsd({"image", project, at("album.iso"), "--overwrite", "--dst-stereo"}), 0);
+    EXPECT_EQ(run_dsd({"image", project, at("album.iso"), "--overwrite", "--no-dst"}), 1) << "not an option";
     EXPECT_FALSE(std::filesystem::exists(at("album.iso.part")));
 
     EXPECT_EQ(run_dsd({"cd-layer", project, at("cd")}), 1) << "each track is shorter than 4 s";
