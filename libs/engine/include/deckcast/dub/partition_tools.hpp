@@ -94,8 +94,8 @@ public:
     /// ext, HFS and HFS+. It fails with not_found for an unknown partition, with unsupported for a file system without
     /// a check, and with the errors of layout() and of the check.
     [[nodiscard]] Result<fs::ConsistencyReport> check(u32 number, const fs::CheckOptions& options = {});
-    /// Tells if repair() knows the file system of a partition of the table (FAT, exFAT, ext2, ext3, ext4, HFS+ and
-    /// HFSX).
+    /// Tells if repair() knows the file system of a partition of the table (FAT, exFAT, ext2, ext3, ext4, HFS+,
+    /// HFSX and NTFS).
     [[nodiscard]] bool can_repair(u32 number);
     /// Repairs the file system of a partition of the table in place (dc::fs::repair_volume()). A repair can lose
     /// data: the caller must show dc::fs::repair_warning_text() and get a confirmation first. It fails like check(),
