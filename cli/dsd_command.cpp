@@ -525,10 +525,6 @@ private:
                         static_cast<unsigned long long>(r.coded_frames),
                         static_cast<unsigned long long>(r.plain_frames));
         }
-        const u64 dropped = r.image.stereo.dropped_indexes + r.image.multichannel.dropped_indexes;
-        if (dropped > 0) {
-            std::printf("Note: %llu index point(s) are not in the image\n", static_cast<unsigned long long>(dropped));
-        }
         return 0;
     }
 

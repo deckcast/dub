@@ -49,9 +49,9 @@ The report reads the drive only. The volumes of the drive stay mounted. The repo
 | Change type | Sets the type of the partition |
 | Boot flag | Sets or clears the MBR active flag or the GPT legacy BIOS bootable attribute |
 | Check file system | Reads the file system of the partition and shows the report of the consistency check of core (`check_volume()`): NTFS, FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS, HFS+ and HFSX. It writes nothing, also in forensic mode. It does not go to the queue |
-| Repair file system | Repairs a FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+ or HFSX file system, as fsck.fat, fsck.exfat, e2fsck and fsck_hfs do (`repair_volume()` of core). A dialog first tells that the repair may cause data loss: it can cut damaged files, delete entries that are not valid, move files that no folder names to lost+found and free lost clusters. It does not repair an ext or HFS+ volume with a journal to replay. After the repair, a dialog shows each change and the check after the repair. It does not go to the queue, and it is not available in forensic mode or while operations wait for Apply |
+| Repair file system | Repairs a FAT12, FAT16, FAT32, exFAT, ext2, ext3, ext4, HFS+, HFSX or NTFS file system, as fsck.fat, fsck.exfat, e2fsck, fsck_hfs and chkdsk do (`repair_volume()` of core). A dialog first tells that the repair may cause data loss: it can cut damaged files, delete entries that are not valid, move files that no folder names to lost+found (`found.000` on NTFS) and free lost clusters. It does not repair an ext or HFS+ volume with a journal to replay, or the NTFS volume of a hibernated Windows. After the repair, a dialog shows each change and the check after the repair. It does not go to the queue, and it is not available in forensic mode or while operations wait for Apply |
 
-The changes of a repair are in `external/core/docs/modules/fs-repair-fat.md`.
+The changes of a repair are in the `fs-repair-*.md` files of `external/core/docs/modules`, one for each family of file systems.
 
 After a move or a copy, Dub tells a FAT, NTFS or exFAT volume its new start (the hidden sectors, or the exFAT PartitionOffset with its checksum), so that it starts and mounts at the new place.
 
