@@ -24,7 +24,7 @@ namespace {
 constexpr std::array<std::string_view, 11> kActions{"new",   "info",   "check", "add",      "track",    "clip",
                                                     "album", "master", "image", "cd-layer", "audio-dvd"};
 /// The options that take no value.
-constexpr std::array<std::string_view, 4> kFlags{"--no-stereo", "--dst-stereo", "--no-dst", "--overwrite"};
+constexpr std::array<std::string_view, 5> kFlags{"--no-stereo", "--dst-stereo", "--no-dst", "--overwrite", "--dst"};
 /// The names of the fade curves of --curve, in the order of dsp::FadeCurve.
 constexpr std::array<std::string_view, 4> kCurves{"linear", "equal-power", "logarithmic", "s-curve"};
 
@@ -470,11 +470,8 @@ private:
             say(positional_[0] + " exists");
             return 1;
         }
-        auto report = dc::dub::write_dsd_master(project_, *disc, *area, file, [](u64 done, u64 total) {
-            /// Prints the part done on one line of the error stream.
-            std::fprintf(stderr, "\rRendering: %3.0f%%",
-                         total > 0 ? 100.0 * static_cast<double>(done) / static_cast<double>(total) : 100.0);
-        });
+        auto report = dc::dub::write_dsd_master(project_, *disc, *area, file, dc::dub::DsdMasterOptions{has("--dst")},
+                                                progress_printer("Rendering"));
         std::fprintf(stderr, "\n");
         if (!report.ok()) {
             say(report.error().message);
@@ -486,6 +483,11 @@ private:
                     static_cast<unsigned long long>(r.render.clips),
                     static_cast<unsigned long long>(r.render.kept_clips),
                     static_cast<unsigned long long>(r.render.edits), static_cast<double>(r.bytes) / 1e6);
+        if (r.coded_frames + r.plain_frames > 0) {
+            std::printf("DST: %llu frame(s) coded, %llu stored plain\n",
+                        static_cast<unsigned long long>(r.coded_frames),
+                        static_cast<unsigned long long>(r.plain_frames));
+        }
         return 0;
     }
 

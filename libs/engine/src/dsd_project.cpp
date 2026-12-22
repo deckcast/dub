@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dsp/dst_encoder.hpp>
 #include <deckcast/dub/dsd_project.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/media/decoder.hpp>
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <memory>
 #include <system_error>
 #include <utility>
 
@@ -185,31 +187,68 @@ formats::DsdiffMetadata dsd_master_metadata(const sacd::Project& project, const 
     return meta;
 }
 
-/// Checks the disc, then renders the area into a DSDIFF writer and finishes the file with the metadata.
+/// Writes the master with the default options: plain DSD.
 Result<DsdMasterReport> write_dsd_master(const sacd::Project& project, const sacd::Disc& disc, const sacd::Area& area,
                                          const std::filesystem::path& file, const sacd::RenderProgressFn& progress,
                                          const std::atomic<bool>* cancel) {
-    sacd::CheckOptions options;
-    options.disc = disc.id;
-    options.sync = false;
-    for (const auto& issue : check_dsd_project(project, options)) {
+    return write_dsd_master(project, disc, area, file, DsdMasterOptions{}, progress, cancel);
+}
+
+/// Checks the disc, then renders the area into a DSDIFF writer: plain DSD, or one DST frame for each SACD frame.
+Result<DsdMasterReport> write_dsd_master(const sacd::Project& project, const sacd::Disc& disc, const sacd::Area& area,
+                                         const std::filesystem::path& file, const DsdMasterOptions& options,
+                                         const sacd::RenderProgressFn& progress, const std::atomic<bool>* cancel) {
+    sacd::CheckOptions check;
+    check.disc = disc.id;
+    check.sync = false;
+    for (const auto& issue : check_dsd_project(project, check)) {
         if (issue.severity == sacd::Severity::error) {
             return fail(ErrorCode::invalid_argument, "The project has errors. First: " + issue.message);
         }
     }
+    const u32 channels = sacd::area_channels(area.kind);
     formats::DsdFileFormat format;
-    format.kind = formats::DsdFileKind::dsdiff;
+    format.kind = options.dst ? formats::DsdFileKind::dsdiff_dst : formats::DsdFileKind::dsdiff;
     format.sample_rate = sacd::kSacdDsdRate;
-    format.channels = sacd::area_channels(area.kind);
+    format.channels = channels;
     auto writer = formats::DsdFileWriter::create(file, format);
     if (!writer.ok()) {
         return writer.error();
     }
     auto& w = writer.value();
-    const sacd::DsdSinkFn sink = [&w](std::span<const std::vector<u8>> channels) -> Result<void> {
-        /// Writes the bytes of a clip to the file.
-        std::vector<std::span<const u8>> spans(channels.begin(), channels.end());
-        return w.write(spans);
+    DsdMasterReport report;
+    std::unique_ptr<dsp::DstEncoder> encoder;
+    if (options.dst) {
+        encoder = std::make_unique<dsp::DstEncoder>(channels);
+    }
+    std::vector<u8> frame;
+    const sacd::DsdSinkFn sink = [&](std::span<const std::vector<u8>> bytes) -> Result<void> {
+        /// Writes the bytes of a clip to the file, as they are or as DST frames.
+        if (!encoder) {
+            std::vector<std::span<const u8>> spans(bytes.begin(), bytes.end());
+            return w.write(spans);
+        }
+        const usize size = bytes.front().size();
+        if (size % sacd::kFrameBytes != 0) {
+            return fail(ErrorCode::internal, "A clip of the render is not whole SACD frames.");
+        }
+        frame.resize(encoder->input_bytes());
+        for (usize at = 0; at < size; at += sacd::kFrameBytes) {
+            for (usize k = 0; k < sacd::kFrameBytes; ++k) {
+                for (usize c = 0; c < channels; ++c) {
+                    frame[k * channels + c] = bytes[c][at + k];
+                }
+            }
+            auto coded = encoder->encode(frame);
+            if (!coded) {
+                return coded.error();
+            }
+            ++(encoder->last_frame().coded ? report.coded_frames : report.plain_frames);
+            if (auto r = w.write_dst_frame(coded.value()); !r) {
+                return r;
+            }
+        }
+        return {};
     };
     auto render = sacd::render_area(area, dsd_clip_reader(), sink, progress, cancel);
     if (!render.ok()) {
@@ -218,7 +257,6 @@ Result<DsdMasterReport> write_dsd_master(const sacd::Project& project, const sac
     if (auto r = w.finish(dsd_master_metadata(project, disc, area)); !r.ok()) {
         return r.error();
     }
-    DsdMasterReport report;
     report.render = render.value();
     std::error_code ec;
     report.bytes = std::filesystem::file_size(file, ec);

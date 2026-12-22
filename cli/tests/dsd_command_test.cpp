@@ -100,6 +100,8 @@ TEST_F(DsdCommand, MakesAProjectAndAMaster) {
     EXPECT_EQ(run_dsd({"master", project, at("master.dff")}), 0);
     EXPECT_TRUE(std::filesystem::exists(at("master.dff")));
     EXPECT_EQ(run_dsd({"master", project, at("master.dff")}), 1);
+    EXPECT_EQ(run_dsd({"master", project, at("dst.dff"), "--dst"}), 0);
+    EXPECT_LT(std::filesystem::file_size(at("dst.dff")), std::filesystem::file_size(at("master.dff")));
 }
 
 /// Bad actions, counts, values and targets give 1.
