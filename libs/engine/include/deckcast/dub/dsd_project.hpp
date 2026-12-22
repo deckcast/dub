@@ -61,16 +61,32 @@ inline constexpr const char* kDsdProjectExtension = ".dubsacd";
 [[nodiscard]] formats::DsdiffMetadata dsd_master_metadata(const sacd::Project& project, const sacd::Disc& disc,
                                                           const sacd::Area& area);
 
+/// The choices of a DSDIFF Edited Master.
+struct DsdMasterOptions {
+    bool dst{false};  ///< Code the audio with the DST encoder of core (a DST frame for each SACD frame).
+};
+
 /// What a master render did.
 struct DsdMasterReport {
     sacd::RenderReport render;  ///< The report of the render.
     u64 bytes{0};               ///< The size of the DSDIFF file.
+    u64 coded_frames{0};        ///< With DST: the frames that DST made smaller.
+    u64 plain_frames{0};        ///< With DST: the frames that stay plain DSD in their DST frame.
 };
 
 /// Renders an area to a DSDIFF Edited Master file. It writes "<file>.part" and gives it its name at the end, so a
 /// failure or a cancel (ErrorCode::conflict) leaves no file. The project must have no error in the rules check.
 [[nodiscard]] Result<DsdMasterReport> write_dsd_master(const sacd::Project& project, const sacd::Disc& disc,
                                                        const sacd::Area& area, const std::filesystem::path& file,
+                                                       const sacd::RenderProgressFn& progress = {},
+                                                       const std::atomic<bool>* cancel = nullptr);
+
+/// Renders an area to a DSDIFF Edited Master file with options. With dst, the file has DST frames (an FRTE chunk and a
+/// DSTF chunk for each SACD frame), as an SACD authoring facility takes them; the frames decode to the same bits as
+/// the plain master.
+[[nodiscard]] Result<DsdMasterReport> write_dsd_master(const sacd::Project& project, const sacd::Disc& disc,
+                                                       const sacd::Area& area, const std::filesystem::path& file,
+                                                       const DsdMasterOptions& options,
                                                        const sacd::RenderProgressFn& progress = {},
                                                        const std::atomic<bool>* cancel = nullptr);
 

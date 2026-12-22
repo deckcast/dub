@@ -158,12 +158,55 @@ void SacdMasterPage::build_header(ui::Stack& page) {
     auto& check_button = header.emplace<ui::Button>("Check");
     check_button.on_click([this] { run_check(); });
     master_button_ = &header.emplace<ui::Button>("Make master...", ui::ButtonKind::primary);
+    /// Asks for the output and starts the job.
     master_button_->on_click([this] {
         const std::string name =
             (disc().image_name.empty() ? std::string("master") : disc().image_name) + (multichannel_ ? "_MC" : "_ST");
         choose_files(
             true, false, "Save the DSDIFF Edited Master", {{"DSDIFF files", {"*.dff"}}},
             [this](std::vector<std::filesystem::path> files) { make_master(files.front()); }, name + ".dff");
+    });
+    image_button_ = &header.emplace<ui::Button>("Make SACD image...");
+    /// Asks for the output and starts the job.
+    image_button_->on_click([this] {
+        choose_files(
+            true, false, "Save the SACD disc image", {{"Disc images", {"*.iso"}}},
+            [this](std::vector<std::filesystem::path> files) { make_image(files.front()); },
+            (disc().image_name.empty() ? std::string("SACD") : disc().image_name) + ".iso");
+    });
+    cd_button_ = &header.emplace<ui::Button>("Make CD layer...");
+    /// Asks for the output and starts the job.
+    cd_button_->on_click([this] {
+        ui::FileDialogOptions options;
+        options.mode = ui::FileDialogMode::folder;
+        options.title = "Choose the folder of the CD layer";
+        options.folder = file_.empty() ? settings_.output_dir : file_.parent_path();
+        /// Makes the CD layer in the chosen folder, with the DDP fileset in its DDP folder.
+        ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+            if (result.status == ui::FileDialogStatus::failed) {
+                show_notice(ui::NoticeKind::error, "The folder dialog failed", result.message);
+            }
+            if (result.status == ui::FileDialogStatus::chosen && !result.paths.empty()) {
+                CdLayerSettings layer;
+                layer.output_dir = result.paths.front();
+                layer.ddp_dir = result.paths.front() / "DDP";
+                make_cd_layer(std::move(layer));
+            }
+        });
+    });
+    dvd_button_ = &header.emplace<ui::Button>("Make audio DVD...");
+    /// Asks for the image file and starts the job.
+    dvd_button_->on_click([this] {
+        choose_files(
+            true, false, "Save the SA-CD audio DVD image", {{"Disc images", {"*.iso"}}},
+            [this](std::vector<std::filesystem::path> files) {
+                /// Writes the DSF files next to the image, in a folder with the name of the image.
+                AudioDvdSettings dvd;
+                dvd.iso = files.front();
+                dvd.output_dir = files.front().parent_path() / files.front().stem();
+                make_audio_dvd(std::move(dvd));
+            },
+            (disc().image_name.empty() ? std::string("SACD") : disc().image_name) + "_DVD.iso");
     });
     edit_controls_.insert(edit_controls_.end(),
                           {&new_button, &open_button, &save_button, &save_as_button, &add_button, &check_button});
@@ -502,52 +545,146 @@ void SacdMasterPage::run_check() {
     relayout();
 }
 
+/// Starts the job: sets the state and the progress row, runs the job on the worker thread and shows its result.
+template <class Value, class Job, class Done>
+void SacdMasterPage::start_output(const std::string& what, const std::string& target, Job job, Done done) {
+    state_ = State::mastering;
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Rendering");
+    show_notice(ui::NoticeKind::info, "Making the " + what, target);
+    update_controls();
+    run_worker([this, what, copy = project_, job = std::move(job), done = std::move(done)]() mutable {
+        /// Sends the part done to the UI thread.
+        auto progress = [this](u64 part_done, u64 total) {
+            const f32 part = total == 0 ? 1.0f : static_cast<f32>(part_done) / static_cast<f32>(total);
+            post_([this, part] { progress_->set_progress(part); });
+        };
+        Result<Value> result = job(copy, progress, &cancel_);
+        /// Shows the result on the UI thread.
+        post_([this, what, result = std::move(result), done = std::move(done)]() mutable {
+            state_ = State::ready;
+            if (!result.ok()) {
+                const bool cancelled = result.error().code == ErrorCode::conflict && cancel_.load();
+                progress_->set_progress(0.0f);
+                progress_text_->set_text("");
+                show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                            cancelled ? "The " + what + " was cancelled" : "The " + what + " could not be made",
+                            result.error().message);
+            } else {
+                progress_->set_progress(1.0f);
+                progress_text_->set_text("Done");
+                const auto [title, detail] = done(std::move(result.value()));
+                show_notice(ui::NoticeKind::success, title, detail);
+            }
+            update_controls();
+        });
+    });
+}
+
 /// Renders the shown area into the file on the worker thread, with a copy of the project.
 void SacdMasterPage::make_master(const std::filesystem::path& file) {
     if (!can_master()) {
         return;
     }
-    state_ = State::mastering;
     report_.reset();
-    progress_->set_progress(0.0f);
-    progress_text_->set_text("Rendering");
-    show_notice(ui::NoticeKind::info, "Making the master", path_to_utf8(file));
-    update_controls();
-    run_worker([this, file, copy = project_, mc = multichannel_] {
-        /// Sends the part done to the UI thread.
-        auto progress = [this](u64 done, u64 total) {
-            const f32 part = total == 0 ? 1.0f : static_cast<f32>(done) / static_cast<f32>(total);
-            post_([this, part] { progress_->set_progress(part); });
-        };
-        const auto& d = copy.discs.front();
-        const auto& a = mc ? *d.multichannel : *d.stereo;
-        auto result = write_dsd_master(copy, d, a, file, progress, &cancel_);
-        post_([this, result = std::move(result), file]() mutable { finish_master(std::move(result), file); });
-    });
+    start_output<DsdMasterReport>(
+        "master", path_to_utf8(file),
+        /// Writes the master of the shown area of the copy.
+        [file, mc = multichannel_](const sacd::Project& copy, const sacd::RenderProgressFn& progress,
+                                   const std::atomic<bool>* cancel) {
+            const auto& d = copy.discs.front();
+            return write_dsd_master(copy, d, mc ? *d.multichannel : *d.stereo, file, progress, cancel);
+        },
+        /// Keeps the report and gives the notice.
+        [this, file](DsdMasterReport report) {
+            report_ = std::move(report);
+            const auto& r = report_->render;
+            char detail[160];
+            std::snprintf(detail, sizeof detail, "%s, %llu track(s), %.1f MB, %llu clip(s) with no gain or fades.",
+                          sacd::format_timecode(r.frames).c_str(),
+                          static_cast<unsigned long long>(area()->tracks.size()),
+                          static_cast<double>(report_->bytes) / 1e6, static_cast<unsigned long long>(r.kept_clips));
+            return std::pair<std::string, std::string>{"Made " + path_to_utf8(file.filename()), detail};
+        });
 }
 
-/// Shows the report of the master, or the error or the cancel.
-void SacdMasterPage::finish_master(Result<DsdMasterReport> result, const std::filesystem::path& file) {
-    state_ = State::ready;
-    if (!result.ok()) {
-        const bool cancelled = result.error().code == ErrorCode::conflict && cancel_.load();
-        progress_->set_progress(0.0f);
-        progress_text_->set_text("");
-        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
-                    cancelled ? "The master was cancelled" : "The master could not be made", result.error().message);
-        update_controls();
+/// Writes the disc image on the worker thread, with a copy of the project.
+void SacdMasterPage::make_image(const std::filesystem::path& file, SacdImageSettings options) {
+    if (!can_make_image()) {
         return;
     }
-    report_ = result.value();
-    progress_->set_progress(1.0f);
-    progress_text_->set_text("Done");
-    const auto& r = report_->render;
-    char detail[160];
-    std::snprintf(detail, sizeof detail, "%s, %llu track(s), %.1f MB, %llu clip(s) with no gain or fades.",
-                  sacd::format_timecode(r.frames).c_str(), static_cast<unsigned long long>(area()->tracks.size()),
-                  static_cast<double>(report_->bytes) / 1e6, static_cast<unsigned long long>(r.kept_clips));
-    show_notice(ui::NoticeKind::success, "Made " + path_to_utf8(file.filename()), detail);
-    update_controls();
+    image_report_.reset();
+    start_output<SacdImageResult>(
+        "disc image", path_to_utf8(file),
+        /// Writes the image of the disc of the copy.
+        [file, options](const sacd::Project& copy, const sacd::RenderProgressFn& progress,
+                        const std::atomic<bool>* cancel) {
+            return write_sacd_disc_image(copy, copy.discs.front(), file, options, progress, cancel);
+        },
+        /// Keeps the report and gives the notice.
+        [this, file](SacdImageResult report) {
+            image_report_ = std::move(report);
+            const auto& r = *image_report_;
+            char detail[200];
+            std::snprintf(detail, sizeof detail, "%llu sectors, %.1f MB; DST: %llu frame(s) coded, %llu stored plain.",
+                          static_cast<unsigned long long>(r.image.sectors), static_cast<double>(r.bytes) / 1e6,
+                          static_cast<unsigned long long>(r.coded_frames),
+                          static_cast<unsigned long long>(r.plain_frames));
+            return std::pair<std::string, std::string>{"Made " + path_to_utf8(file.filename()), detail};
+        });
+}
+
+/// Writes the CD layer on the worker thread, with a copy of the project.
+void SacdMasterPage::make_cd_layer(CdLayerSettings options) {
+    if (!can_make_cd_layer()) {
+        return;
+    }
+    cd_report_.reset();
+    const std::string target = path_to_utf8(options.output_dir);
+    start_output<CdLayerReport>(
+        "CD layer", target,
+        /// Writes the CD layer of the disc of the copy.
+        [options = std::move(options)](const sacd::Project& copy, const sacd::RenderProgressFn& progress,
+                                       const std::atomic<bool>* cancel) {
+            return write_sacd_cd_layer(copy, copy.discs.front(), options, progress, cancel);
+        },
+        /// Keeps the report and gives the notice.
+        [this](CdLayerReport report) {
+            cd_report_ = std::move(report);
+            const auto& r = *cd_report_;
+            char detail[200];
+            std::snprintf(detail, sizeof detail, "%zu track(s), %s%s%s.", r.tracks.size(),
+                          sacd::format_timecode(r.sectors).c_str(), r.ddp ? ", with a DDP fileset" : "",
+                          r.clipped > 0 ? ", some samples were clipped" : "");
+            return std::pair<std::string, std::string>{"Made the CD layer", detail};
+        });
+}
+
+/// Writes the audio DVD on the worker thread, with a copy of the project.
+void SacdMasterPage::make_audio_dvd(AudioDvdSettings options) {
+    if (!can_make_image()) {
+        return;
+    }
+    dvd_report_.reset();
+    const std::string target = path_to_utf8(options.iso ? *options.iso : options.output_dir);
+    start_output<AudioDvdReport>(
+        "audio DVD", target,
+        /// Writes the audio DVD of the disc of the copy.
+        [options = std::move(options)](const sacd::Project& copy, const sacd::RenderProgressFn& progress,
+                                       const std::atomic<bool>* cancel) {
+            return write_sacd_audio_dvd(copy, copy.discs.front(), options, progress, cancel);
+        },
+        /// Keeps the report and gives the notice.
+        [this](AudioDvdReport report) {
+            dvd_report_ = std::move(report);
+            const auto& r = *dvd_report_;
+            char detail[200];
+            std::snprintf(
+                detail, sizeof detail, "%zu stereo and %zu multi-channel DSF file(s), %.1f MB%s.", r.stereo.size(),
+                r.multichannel.size(), static_cast<double>(r.bytes) / 1e6,
+                r.iso ? (r.dual_layer ? "; the image needs a dual-layer DVD" : "; the image fits a DVD") : "");
+            return std::pair<std::string, std::string>{"Made the audio DVD", detail};
+        });
 }
 
 /// Asks the worker to stop.
@@ -559,6 +696,19 @@ void SacdMasterPage::cancel() {
 bool SacdMasterPage::can_master() const noexcept {
     const auto* a = area();
     return state_ == State::ready && a != nullptr && !a->clips.empty();
+}
+
+/// Tells if no job runs and an area of the disc has clips.
+bool SacdMasterPage::can_make_image() const noexcept {
+    const auto& d = project_.discs.front();
+    return state_ == State::ready &&
+           ((d.stereo && !d.stereo->clips.empty()) || (d.multichannel && !d.multichannel->clips.empty()));
+}
+
+/// Tells if no job runs and the stereo area has clips.
+bool SacdMasterPage::can_make_cd_layer() const noexcept {
+    const auto& d = project_.discs.front();
+    return state_ == State::ready && d.stereo && !d.stereo->clips.empty();
 }
 
 /// Puts the album, the area choice and the tracks into the widgets.
@@ -656,6 +806,9 @@ void SacdMasterPage::update_controls() {
     down_button_->set_enabled(paired && *selected_ + 1 < a->tracks.size());
     remove_button_->set_enabled(paired);
     master_button_->set_enabled(can_master());
+    image_button_->set_enabled(can_make_image());
+    cd_button_->set_enabled(can_make_cd_layer());
+    dvd_button_->set_enabled(can_make_image());
     cancel_button_->set_enabled(state_ == State::mastering);
     relayout();
 }

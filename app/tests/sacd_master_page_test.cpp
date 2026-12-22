@@ -126,5 +126,59 @@ TEST(SacdMasterPage, SavesOpensAndRemoves) {
     EXPECT_FALSE(page.open(f.dir.path() / "missing.dubsacd").ok());
 }
 
+/// Checks that the page writes the SACD disc image, the CD layer and the audio DVD, and refuses a CD layer over files
+/// that exist.
+TEST(SacdMasterPage, MakesTheImageAndTheCdLayer) {
+    Fixture f;
+    SacdMasterPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    EXPECT_FALSE(page.can_make_image());
+    EXPECT_FALSE(page.can_make_cd_layer());
+    const auto one = f.dir.path() / "One.wav";
+    write_wav(one, 300);
+    f.add(page, {one});
+    page.set_album("Album", "Band", "ALBUM");
+    EXPECT_TRUE(page.can_make_image());
+    EXPECT_TRUE(page.can_make_cd_layer());
+
+    const auto image = f.dir.path() / "ALBUM.iso";
+    page.make_image(image);
+    EXPECT_EQ(page.state(), SacdMasterPage::State::mastering);
+    EXPECT_FALSE(page.can_make_image());
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_EQ(page.state(), SacdMasterPage::State::ready);
+    ASSERT_TRUE(page.last_image().has_value());
+    EXPECT_TRUE(page.last_image()->image.stereo.present);
+    EXPECT_EQ(std::filesystem::file_size(image), page.last_image()->bytes);
+
+    CdLayerSettings layer;
+    layer.output_dir = f.dir.path() / "cd";
+    layer.ddp_dir = f.dir.path() / "cd" / "DDP";
+    page.make_cd_layer(layer);
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_cd_layer().has_value());
+    EXPECT_EQ(page.last_cd_layer()->tracks.size(), 1U);
+    EXPECT_EQ(page.last_cd_layer()->sectors, 300U);
+    EXPECT_TRUE(page.last_cd_layer()->ddp.has_value());
+
+    page.make_cd_layer(layer);
+    page.wait_for_worker();
+    f.posts.drain();
+    EXPECT_FALSE(page.last_cd_layer().has_value()) << "the files are there";
+    EXPECT_EQ(page.state(), SacdMasterPage::State::ready);
+
+    AudioDvdSettings dvd;
+    dvd.output_dir = f.dir.path() / "dvd";
+    dvd.iso = f.dir.path() / "dvd.iso";
+    page.make_audio_dvd(dvd);
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_audio_dvd().has_value());
+    EXPECT_EQ(page.last_audio_dvd()->stereo.size(), 1U);
+    EXPECT_TRUE(std::filesystem::exists(dvd.output_dir / "Album" / "Stereo" / "01 - One.dsf"));
+    EXPECT_TRUE(page.last_audio_dvd()->iso.has_value());
+}
+
 }  // namespace
 }  // namespace dc::dub::app

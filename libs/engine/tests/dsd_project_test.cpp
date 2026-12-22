@@ -4,12 +4,15 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/dsp/dsd.hpp>
+#include <deckcast/dsp/dst.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/wav.hpp>
 
 #include <atomic>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <numbers>
 #include <vector>
 
@@ -119,6 +122,48 @@ TEST(DsdProject, MakesAMasterFromFiles) {
     EXPECT_EQ(meta.value().markers[2].position, 75 * fs);
     EXPECT_EQ(meta.value().markers[3].position, 150 * fs);
     EXPECT_EQ(meta.value().markers[3].text, "Two");
+}
+
+/// A DST master has one DST frame for each SACD frame, and the frames decode to the bits of the plain master.
+TEST(DsdProject, WritesADstMaster) {
+    test::TestDir dir;
+    const auto dsf = dir.path() / "One.dsf";
+    write_dsf(dsf, 90);
+    auto p = sacd::new_project("Album");
+    p.discs[0].image_name = "ALBUM";
+    auto& area = *p.discs[0].stereo;
+    ASSERT_TRUE(add_dsd_files(p, area, {dsf}).ok());
+    const auto plain = dir.path() / "plain.dff";
+    const auto dst = dir.path() / "dst.dff";
+    ASSERT_TRUE(write_dsd_master(p, p.discs[0], area, plain).ok());
+    auto r = write_dsd_master(p, p.discs[0], area, dst, DsdMasterOptions{true});
+    ASSERT_TRUE(r.ok()) << r.error().message;
+    EXPECT_EQ(r.value().coded_frames + r.value().plain_frames, 90U);
+    EXPECT_GT(r.value().coded_frames, 0U);
+    EXPECT_LT(r.value().bytes, std::filesystem::file_size(plain));
+
+    auto audio = formats::read_dsd(plain);
+    ASSERT_TRUE(audio.ok());
+    std::ifstream in(dst, std::ios::binary);
+    std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto bytes = std::as_bytes(std::span(raw));
+    auto frames = formats::read_dst_frames(bytes);
+    ASSERT_TRUE(frames.ok()) << frames.error().message;
+    ASSERT_EQ(frames.value().size(), 90U);
+    auto meta = formats::read_dsdiff_metadata(bytes);
+    ASSERT_TRUE(meta.ok());
+    EXPECT_FALSE(meta.value().markers.empty());
+    dsp::DstDecoder decoder(2);
+    std::vector<u8> out(decoder.output_bytes());
+    for (usize f = 0; f < 90; ++f) {
+        const auto& frame = frames.value()[f];
+        ASSERT_TRUE(decoder.decode(std::span(reinterpret_cast<const u8*>(frame.data()), frame.size()), out).ok());
+        for (usize k = 0; k < sacd::kFrameBytes; ++k) {
+            for (usize c = 0; c < 2; ++c) {
+                ASSERT_EQ(out[k * 2 + c], audio.value().channels[c][f * sacd::kFrameBytes + k]) << "frame " << f;
+            }
+        }
+    }
 }
 
 /// Bad files change nothing; a project with errors, a cancel or a failed render leave no master.

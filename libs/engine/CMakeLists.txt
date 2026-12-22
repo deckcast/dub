@@ -58,6 +58,7 @@ dub_add_library(engine
     src/drive_offset.cpp
     src/dsd_input.cpp
     src/dsd_project.cpp
+    src/sacd_outputs.cpp
     src/gap_plan.cpp
     src/hdcd_scan.cpp
     src/audio_convert.cpp
@@ -118,6 +119,7 @@ dub_add_library(engine
     tests/dvd_import_test.cpp
     tests/dvd_project_test.cpp
     tests/dsd_project_test.cpp
+    tests/sacd_outputs_test.cpp
     tests/floppy_drive_test.cpp
     tests/floppy_image_test.cpp
     tests/disc_surface_test.cpp

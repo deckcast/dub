@@ -5,12 +5,16 @@
 /// @file
 /// The Create › SACD master page (milestone 8, step 5): an SACD album project of core `dc_sacd`. The page adds DSD and
 /// PCM files as tracks, edits the album text and the tracks (title, performer, ISRC, gain and fades), shows the rules
-/// check, and writes the DSDIFF Edited Master of an area with dc::dub::write_dsd_master(). The probe of the files and
-/// the render run on the worker thread; their results come back to the UI thread through the post function.
+/// check, and writes the outputs (step 6): the DSDIFF Edited Master of an area with dc::dub::write_dsd_master(), the
+/// SACD disc image with dc::dub::write_sacd_disc_image(), the CD layer with dc::dub::write_sacd_cd_layer() and the
+/// SA-CD audio DVD with dc::dub::write_sacd_audio_dvd(). The
+/// probe of the files and the outputs run on the worker thread; their results come back to the UI thread through the
+/// post function.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/dsd_project.hpp>
+#include <deckcast/dub/sacd_outputs.hpp>
 #include <deckcast/sacd/check.hpp>
 #include <deckcast/sacd/project.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -19,11 +23,13 @@
 #include "page.hpp"
 #include "shell.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dc::dub::app {
@@ -35,7 +41,7 @@ public:
     enum class State {
         ready,      ///< The project can be changed.
         adding,     ///< The worker probes files to add.
-        mastering,  ///< The worker writes a master.
+        mastering,  ///< The worker writes an output: a master, an image or the CD layer.
     };
 
     /// Builds the widgets in the page of the shell, with a new project. The root, the shell and the settings must live
@@ -78,6 +84,14 @@ public:
     void run_check();
     /// Writes the DSDIFF Edited Master of the shown area to a file, on the worker thread.
     void make_master(const std::filesystem::path& file);
+    /// Writes the SACD disc image of the disc to a file, on the worker thread.
+    void make_image(const std::filesystem::path& file, SacdImageSettings options = {});
+    /// Writes the CD layer of the stereo area (WAV files, a CUE sheet and a DDP fileset if the settings have a DDP
+    /// folder), on the worker thread.
+    void make_cd_layer(CdLayerSettings options);
+    /// Writes the SA-CD audio DVD of the disc (a DSF file for each track, and an image if the settings ask for one), on
+    /// the worker thread.
+    void make_audio_dvd(AudioDvdSettings options);
     /// Asks the job to stop.
     void cancel();
 
@@ -99,8 +113,18 @@ public:
     [[nodiscard]] const std::vector<sacd::Issue>& issues() const noexcept { return issue_list_; }
     /// Gives the report of the last master, if there is one.
     [[nodiscard]] const std::optional<DsdMasterReport>& last_report() const noexcept { return report_; }
+    /// Gives the report of the last disc image, if there is one.
+    [[nodiscard]] const std::optional<SacdImageResult>& last_image() const noexcept { return image_report_; }
+    /// Gives the report of the last CD layer, if there is one.
+    [[nodiscard]] const std::optional<CdLayerReport>& last_cd_layer() const noexcept { return cd_report_; }
+    /// Gives the report of the last audio DVD, if there is one.
+    [[nodiscard]] const std::optional<AudioDvdReport>& last_audio_dvd() const noexcept { return dvd_report_; }
     /// Tells if Make master can start: no job runs and the shown area has clips.
     [[nodiscard]] bool can_master() const noexcept;
+    /// Tells if Make SACD image can start: no job runs and an area of the disc has clips.
+    [[nodiscard]] bool can_make_image() const noexcept;
+    /// Tells if Make CD layer can start: no job runs and the stereo area has clips.
+    [[nodiscard]] bool can_make_cd_layer() const noexcept;
 
 private:
     /// Makes the widgets.
@@ -125,8 +149,11 @@ private:
     void update_controls();
     /// Shows the result of the probe of added files.
     void finish_add(Result<sacd::Project> result, usize added);
-    /// Shows the result of a master.
-    void finish_master(Result<DsdMasterReport> result, const std::filesystem::path& file);
+    /// Starts an output job on the worker thread with a copy of the project. The job gets the copy, the progress
+    /// function and the cancel flag, and gives a result. On the UI thread, done gets the value of a good result and
+    /// gives the title and the text of the success notice. What names the output in the notices ("master").
+    template <class Value, class Job, class Done>
+    void start_output(const std::string& what, const std::string& target, Job job, Done done);
     /// Shows the file dialog and gives the chosen files to the function.
     void choose_files(bool save, bool many, const std::string& title, std::vector<ui::FileFilter> filters,
                       std::function<void(std::vector<std::filesystem::path>)> then, std::string file_name = {});
@@ -140,6 +167,9 @@ private:
     std::optional<usize> selected_;                 ///< The selected track of the shown area.
     std::vector<sacd::Issue> issue_list_;           ///< The issues of the last check.
     std::optional<DsdMasterReport> report_;         ///< The report of the last master.
+    std::optional<SacdImageResult> image_report_;   ///< The report of the last disc image.
+    std::optional<CdLayerReport> cd_report_;        ///< The report of the last CD layer.
+    std::optional<AudioDvdReport> dvd_report_;      ///< The report of the last audio DVD.
     std::shared_ptr<ui::StringTableModel> tracks_;  ///< The rows of the track table.
     std::shared_ptr<ui::StringTableModel> issues_;  ///< The rows of the issue table.
     std::vector<ui::Widget*> edit_controls_;        ///< The controls that a job disables.
@@ -160,6 +190,9 @@ private:
     ui::Button* down_button_{nullptr};
     ui::Button* remove_button_{nullptr};
     ui::Button* master_button_{nullptr};
+    ui::Button* image_button_{nullptr};
+    ui::Button* cd_button_{nullptr};
+    ui::Button* dvd_button_{nullptr};
     ui::Button* cancel_button_{nullptr};
     ui::Table* issue_table_{nullptr};
     ui::ProgressBar* progress_{nullptr};
