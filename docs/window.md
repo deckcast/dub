@@ -14,7 +14,7 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 | --- | --- |
 | Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode and, on Windows, Ask for administrator rights at start) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, **Forensic mode** (only while it is on; click it to turn it off) and **Database...** |
-| Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
+| Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, SACD master, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
 
@@ -292,6 +292,19 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 
 The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)).
 
+## Master an SACD album
+
+1. Click **Create**, then **SACD master**. The page starts with a new project: one hybrid disc with a stereo area.
+2. Click **Add files...** and select DSF, DSDIFF or PCM files (WAV, FLAC, AIFF and the other files that Dub plays). Each file becomes a clip and a track at the end of the shown area. Dub changes PCM to DSD64 when it makes the master.
+3. Type the album title, the album artist and the disc image name (A to Z, 0 to 9 and `_`).
+4. Select **Stereo** or **Multi-channel** to show an area. The list next to it removes the multi-channel area or sets it to 5 channels or to 6 channels (with LFE).
+5. Select a track. Type its title, performer and ISRC in the row under the tracks. Type the gain of its clip in dB (-60 to 20) and the fades as `MMM:SS:FF` (75 frames each second). A clip with no gain and no fades keeps its DSD bits. **Up**, **Down** and **Remove** change the list.
+6. Click **Check**. The list under the tracks shows the errors and the warnings of the rules check.
+7. Click **Make master...** and type the name of the `.dff` file. Dub checks the disc, then writes the DSDIFF Edited Master of the shown area, with a marker at each track and index. The bar shows the progress, and **Cancel** stops the job.
+8. **Save** and **Open...** keep the project in a `.dubsacd` file.
+
+The command-line program does the same with `dsd` (see [cli.md](cli.md#sacd-projects)).
+
 ## Forensic image
 
 1. Click **Explore**, then **Forensic image**.
@@ -378,6 +391,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/convert_audio_page.cpp` | The page Convert › Audio files: the file list and the conversion on its own worker thread |
 | `app/convert_image_page.cpp` | The page Convert › Disc image: the read of the image and the conversion on its own worker thread |
 | `app/explore_files_page.cpp` | The page Explore › Files: the open of the image and the extract on its own worker thread, and the folder list on the UI thread |
+| `app/sacd_master_page.cpp` | The page Create › SACD master: the SACD album project, the track editor, the rules check, and the probe and the master on its own worker thread |
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
 | `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
 | `app/photo_cd_make_page.cpp` | The page Create › Photo CD: the list of pictures with the previews, and the make on its own worker thread |
@@ -385,4 +399,4 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/disc_source.cpp` | The drives of the system (with MusicBrainz and AccurateRip) and the demo disc. The demo drive reads the audio of a burn and writes nothing. Its disc is a blank CD-RW that a write closes and an erasure makes blank again |
 | `app/app_settings.cpp` | The settings file |
 
-The disc read and the rip run on a worker thread. The worker sends its results to the UI thread with `App::post`. The test `app/tests/main_window_test.cpp` reads and rips the demo disc through the window. The test `app/tests/sacd_page_test.cpp` reads and copies test SACD images through the SACD page. The test `app/tests/photo_cd_page_test.cpp` reads and copies the clean-room Photo CD disc of core through the Photo CD page. The test `app/tests/photo_cd_make_page_test.cpp` makes a Photo CD from a folder of pictures through the page Create › Photo CD, and reads it back. The test `app/tests/burn_page_test.cpp` opens a CUE sheet on the page Burn › Disc or floppy and writes two copies to the demo drive, with the wait for the second disc. It also checks the disc state of the demo CD-RW before and after a write, and erases it. It runs the drive tools on the demo writer (the drive facts, the tray lock, a sector of a written image, the close of the disc, a region change and a refused BD-RE format). It writes a data image with verify and an open disc, then with **Layer break: half** (the demo disc is then a DVD+R DL), and refuses an image that is not a whole number of 2048-byte sectors. It opens a two-session CUE sheet with data tracks as a disc image, checks the track table, writes it with verify, and refuses a file that is not an image.
+The disc read and the rip run on a worker thread. The worker sends its results to the UI thread with `App::post`. The test `app/tests/main_window_test.cpp` reads and rips the demo disc through the window. The test `app/tests/sacd_page_test.cpp` reads and copies test SACD images through the SACD page. The test `app/tests/sacd_master_page_test.cpp` adds WAV files on the page Create › SACD master, edits the tracks, saves and opens the project, and writes a DSDIFF master. The test `app/tests/photo_cd_page_test.cpp` reads and copies the clean-room Photo CD disc of core through the Photo CD page. The test `app/tests/photo_cd_make_page_test.cpp` makes a Photo CD from a folder of pictures through the page Create › Photo CD, and reads it back. The test `app/tests/burn_page_test.cpp` opens a CUE sheet on the page Burn › Disc or floppy and writes two copies to the demo drive, with the wait for the second disc. It also checks the disc state of the demo CD-RW before and after a write, and erases it. It runs the drive tools on the demo writer (the drive facts, the tray lock, a sector of a written image, the close of the disc, a region change and a refused BD-RE format). It writes a data image with verify and an open disc, then with **Layer break: half** (the demo disc is then a DVD+R DL), and refuses an image that is not a whole number of 2048-byte sectors. It opens a two-session CUE sheet with data tracks as a disc image, checks the track table, writes it with verify, and refuses a file that is not an image.

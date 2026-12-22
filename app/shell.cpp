@@ -24,6 +24,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD", ""},
     {Page::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus", ""},
     {Page::create_dvd_program, Tab::create, "create-dvd-program", "DVD programming", ""},
+    {Page::create_sacd, Tab::create, "create-sacd", "SACD master", ""},
     {Page::create_data, Tab::create, "create-data", "Data disc", ""},
     {Page::create_photo_cd, Tab::create, "create-photo-cd", "Photo CD", ""},
     {Page::create_floppy, Tab::create, "create-floppy", "Floppy", ""},
