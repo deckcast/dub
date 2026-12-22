@@ -219,9 +219,11 @@ TEST(SacdOutputs, WritesTheAudioDvd) {
     ASSERT_TRUE(six.ok());
     EXPECT_EQ(six.value().channels, mc1.channels);
 
-    std::ifstream in(report.multichannel[0], std::ios::binary);
     std::vector<char> head(96);
-    in.read(head.data(), 96);
+    {
+        std::ifstream in(report.multichannel[0], std::ios::binary);
+        in.read(head.data(), 96);
+    }  // Windows cannot replace a file that is open, and the last run below replaces it.
     auto info = formats::probe_dsd(std::as_bytes(std::span(head)));
     ASSERT_TRUE(info.ok());
     EXPECT_EQ(info.value().dsf_channel_type, 7U) << "5.1";
@@ -247,7 +249,8 @@ TEST(SacdOutputs, WritesTheAudioDvd) {
     EXPECT_EQ(again.error().code, ErrorCode::conflict);
     settings.overwrite = true;
     settings.iso.reset();
-    EXPECT_TRUE(write_sacd_audio_dvd(p, p.discs[0], settings).ok());
+    auto replaced = write_sacd_audio_dvd(p, p.discs[0], settings);
+    EXPECT_TRUE(replaced.ok()) << replaced.error().message;
     EXPECT_EQ(audio_dvd_track_name(3, ""), "03.dsf");
     EXPECT_EQ(audio_dvd_track_name(12, "A/B").find('/'), std::string::npos);
 }
