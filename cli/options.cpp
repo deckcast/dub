@@ -223,6 +223,11 @@ std::string usage() {
            "(the\n"
            "                 SA-CD audio DVD: a DSF file for each track; --iso FILE, --overwrite). --multichannel\n"
            "                 and --disc N select the area and the disc; times are MMM:SS:FF (75 frames each second)\n"
+           "  dvda FOLDER FILE... [--group FILE...]  Make a DVD-Audio disc in FOLDER: an AUDIO_TS folder of LPCM\n"
+           "                 audio and an empty VIDEO_TS. Each group is one title of gapless tracks (1 to 9 groups,\n"
+           "                 99 tracks in all). --rate N, --bits 16|24 and --channels 1|2 set the format of the\n"
+           "                 group before them (default: the rate and channels of its first file, 24 bits);\n"
+           "                 --iso FILE (a disc image), --label TEXT, --overwrite\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -646,6 +651,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         } else if (c == "dsd") {
             o.command = Command::dsd;
             o.dsd_args.assign(args.begin() + 1, args.end());
+            return o;
+        } else if (c == "dvda") {
+            o.command = Command::dvda;
+            o.dvda_args.assign(args.begin() + 1, args.end());
             return o;
         } else if (c == "samples") {
             o.command = Command::samples;
