@@ -57,6 +57,7 @@ dub_add_library(engine
     src/disc_read.cpp
     src/drive_offset.cpp
     src/dsd_input.cpp
+    src/dsd_project.cpp
     src/gap_plan.cpp
     src/hdcd_scan.cpp
     src/audio_convert.cpp
@@ -84,6 +85,7 @@ dub_add_library(engine
     deckcast::mastering
     deckcast::media
     deckcast::net
+    deckcast::sacd
     deckcast::tags
   TESTS
     tests/album_test.cpp
@@ -115,6 +117,7 @@ dub_add_library(engine
     tests/dvd_image_test.cpp
     tests/dvd_import_test.cpp
     tests/dvd_project_test.cpp
+    tests/dsd_project_test.cpp
     tests/floppy_drive_test.cpp
     tests/floppy_image_test.cpp
     tests/disc_surface_test.cpp
