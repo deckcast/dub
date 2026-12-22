@@ -154,8 +154,6 @@ void DvdVideoFrames::run() {
         }
         lock.lock();
         videos_[key] = std::move(frames);
-        busy_ = false;
-        wake_.notify_all();
         if (post_ && on_loaded_ && !stop_) {
             std::weak_ptr<bool> alive = alive_;
             lock.unlock();  // A post function can run the call at once, and the call can ask for frames.
@@ -167,6 +165,9 @@ void DvdVideoFrames::run() {
             });
             lock.lock();
         }
+        // The read ends after the post, so that wait() gives the call in the queue of the post function.
+        busy_ = false;
+        wake_.notify_all();
     }
 }
 
