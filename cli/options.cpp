@@ -218,7 +218,7 @@ std::string usage() {
            "                 --artist, --catalog, --image-name, --genre N, --date YYYY-MM-DD) and master FILE\n"
            "                 (the DSDIFF Edited Master of an area; --dst codes it with DST), image FILE (the SACD disc "
            "image: --dst-stereo,\n"
-           "                 --no-dst, --overwrite) and cd-layer FOLDER (the CD layer of the stereo area: a WAV\n"
+           "                 --overwrite) and cd-layer FOLDER (the CD layer of the stereo area: a WAV\n"
            "                 file for each track and a CUE sheet; --ddp FOLDER, --overwrite) and audio-dvd FOLDER "
            "(the\n"
            "                 SA-CD audio DVD: a DSF file for each track; --iso FILE, --overwrite). --multichannel\n"

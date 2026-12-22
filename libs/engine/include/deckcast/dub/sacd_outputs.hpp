@@ -22,10 +22,9 @@
 
 namespace dc::dub {
 
-/// The choices of an SACD disc image.
+/// The choices of an SACD disc image. The multi-channel area always uses DST, because the format needs it there.
 struct SacdImageSettings {
-    bool dst_stereo{false};       ///< Code the stereo area with DST.
-    bool dst_multichannel{true};  ///< Code the multi-channel area with DST, as the Scarlet Book asks.
+    bool dst_stereo{false};  ///< Code the stereo area with DST.
 };
 
 /// What an SACD disc image job did.
