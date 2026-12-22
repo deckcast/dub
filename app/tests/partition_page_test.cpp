@@ -325,7 +325,7 @@ TEST(PartitionPage, CopiesAndErasesPartitions) {
 }
 
 /// Checks the file system of the demo stick (read-only), repairs it, and refuses the repair in forensic mode and while
-/// operations wait for Apply. The menu offers the repair only for FAT, exFAT and ext.
+/// operations wait for Apply. The menu offers the repair only for FAT, exFAT, ext and HFS+.
 TEST(PartitionPage, ChecksAndRepairsAFileSystem) {
     Fixture f;
     PartitionPage page(f.root, f.shell, f.posts.poster(), *f.source);
