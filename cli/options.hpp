@@ -78,6 +78,9 @@ enum class Command {
     forensic_mode,
     /// Make or change a DVD-Video project (.dubdvd): titles, slideshows, chapters, menus and the rules check.
     dvd,
+    /// Make or change an SACD album project (.dubsacd): DSD and PCM files, tracks, text, the rules check and the
+    /// DSDIFF Edited Master.
+    dsd,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -238,6 +241,7 @@ struct Options {
     std::string dvd_action;                     ///< dvd: the action, for example "add-title".
     std::filesystem::path dvd_project;          ///< dvd: the project file (.dubdvd).
     std::vector<std::string> dvd_args;          ///< dvd: the other arguments of the action.
+    std::vector<std::string> dsd_args;          ///< dsd: all arguments after "dsd" (dsd_command.cpp reads them).
     std::string dvd_name;                       ///< dvd --name: the name of the project, title or chapter.
     std::string dvd_standard{"ntsc"};           ///< dvd new --standard: ntsc or pal.
     std::string dvd_aspect{"4:3"};              ///< dvd new --aspect: 4:3 or 16:9.

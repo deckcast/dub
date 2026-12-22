@@ -85,6 +85,7 @@
 #include <vector>
 
 #include "about_info.hpp"
+#include "dsd_command.hpp"
 #include "options.hpp"
 
 #ifdef _WIN32
@@ -3515,6 +3516,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic_verify: return run_forensic_verify(options.value());
         case dub::cli::Command::floppy: return run_floppy(options.value());
         case dub::cli::Command::dvd: return run_dvd(options.value());
+        case dub::cli::Command::dsd: return dub::cli::run_dsd(options.value().dsd_args);
         case dub::cli::Command::partition: return run_partition(options.value());
         case dub::cli::Command::wipe: return run_wipe(options.value());
         case dub::cli::Command::volume: return run_volume(options.value());

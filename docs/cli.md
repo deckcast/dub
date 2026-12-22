@@ -17,6 +17,7 @@
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
 | `cd-project INPUT...` | Opens a CD mastering project, a CUE sheet or audio files. Shows the track list and the disc check, then exports a DDP fileset or WAV and CUE, and saves the project. See [CD projects](#cd-projects) |
+| `dsd ACTION PROJECT` | Makes or changes an SACD album project (DSD mastering) and writes the DSDIFF Edited Master of an area. See [SACD projects](#sacd-projects) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `build PATH...` | Makes a data image (`.iso` or `.udf`) from files and folders, with ISO 9660, Joliet and UDF. See [Data images](#data-images) |
 | `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
@@ -331,6 +332,23 @@ A script that ends without a jump shows the menu that was shown before. For exam
 A menu with a background video, music or a moving button (a picture or a button picture that is a video; a scene button plays its chapter) is a moving menu: `author` lays the page over each frame of the video and adds the music, and the disc plays the menu again from its start when it ends. For example: `deckcast-dub-cli dvd menu trip.dubdvd 1 --background sea.mp4 --music song.wav --length auto`.
 
 To burn the disc, write the image with `burn`. `--layer-break half` uses the layer break of the DVD-Video in the image, not the half of the data. For example: `deckcast-dub-cli dvd image trip.dubdvd trip-disc trip.iso`, then `deckcast-dub-cli burn trip.iso --layer-break half`.
+
+### SACD projects
+
+`dsd ACTION PROJECT [ARG...]` makes and changes an SACD album project file (`.dubsacd`, the JSON project file of core `dc_sacd`). Each action reads the project, changes it, and writes it again. Times are `MMM:SS:FF`, with 75 frames in one second. `--disc N` selects the disc (default 1), and `--multichannel` selects the multi-channel area in place of the stereo area.
+
+| Action | Result |
+| --- | --- |
+| `new` | A new project with one hybrid disc and a stereo area. `--title` (default: the file name), `--artist`, `--multichannel 5` or `6` (adds a multi-channel area), `--no-stereo` (no stereo area). The file must not exist |
+| `info` | The album, the discs, the areas with their clips and tracks |
+| `check` | The rules check of the `dub-re-psa` verifier, with the audio files: errors and warnings. Exit status 2 when there is an error |
+| `add FILE...` | Adds DSF, DSDIFF or PCM files (WAV, FLAC and so on) at the end of the area: a clip and a track for each file, with the file name as the title |
+| `track N` | Changes track N: `--title`, `--performer`, `--isrc`, `--start`, `--length`, `--index TIME` (one or more; times in the area) or `--index none` |
+| `clip N` | Changes clip N: `--start` (the first frame of the file), `--length`, `--gain DB` (-60 to 20), `--fade-in`, `--fade-out` and `--curve linear`, `equal-power`, `logarithmic` or `s-curve`. When the area has one track for each clip, the tracks follow the clips |
+| `album` | Changes the album and the disc: `--title`, `--artist`, `--catalog`, `--image-name` (1 to 32 characters of 0-9, A-Z and _), `--genre N` (the general genre table, 1 to 29, or 0), `--date YYYY-MM-DD` |
+| `master FILE` | Writes the DSDIFF Edited Master of the area: the DSD64 audio, a track marker and the title for each track, the index markers, the album title and artist and a master ID. The project must pass the check. The file must not exist |
+
+A DSD file of DSD64 keeps its bits when its clip has no gain and no fades. A DSDIFF file with DST is decoded. A PCM file goes through the PCM to DSD modulator of core: FFmpeg resamples it to 88.2 kHz or 176.4 kHz first, when its rate is not 1, 2, 4 or 8 times 44.1 kHz. The gain and the fades change only the frames of their clip, through DXD. For example: `deckcast-dub-cli dsd new album.dubsacd --title "Album" --artist "Band"`, `deckcast-dub-cli dsd add album.dubsacd one.dsf two.wav`, `deckcast-dub-cli dsd album album.dubsacd --image-name ALBUM`, then `deckcast-dub-cli dsd master album.dubsacd album.dff`.
 
 ### E-mu samples
 

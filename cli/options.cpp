@@ -210,6 +210,14 @@ std::string usage() {
            "                 --length auto|TIME), and import FOLDER (a new project from an existing VIDEO_TS\n"
            "                 folder: the titles, chapters, menus, buttons and links; the video is copied\n"
            "                 next to the project)\n"
+           "  dsd ACTION PROJECT [ARG...]  Make or change an SACD album project (.dubsacd). ACTION is one of:\n"
+           "                 new (--title, --artist, --multichannel 5|6, --no-stereo), info, check, add FILE...\n"
+           "                 (DSF, DSDIFF or PCM files: a clip and a track for each), track N (--title,\n"
+           "                 --performer, --isrc, --start, --length, --index TIME, --index none), clip N\n"
+           "                 (--start, --length, --gain DB, --fade-in, --fade-out, --curve), album (--title,\n"
+           "                 --artist, --catalog, --image-name, --genre N, --date YYYY-MM-DD) and master FILE\n"
+           "                 (the DSDIFF Edited Master of an area). --multichannel and --disc N select the area\n"
+           "                 and the disc; times are MMM:SS:FF (75 frames each second)\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"
            "                 --json), mbr (the MBR viewer: the fields, the name of the boot code from\n"
@@ -630,6 +638,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "dvd " + o.dvd_action + " needs the project file");
             }
             o.dvd_project = args[2];
+        } else if (c == "dsd") {
+            o.command = Command::dsd;
+            o.dsd_args.assign(args.begin() + 1, args.end());
+            return o;
         } else if (c == "samples") {
             o.command = Command::samples;
         } else if (c == "floppy") {
