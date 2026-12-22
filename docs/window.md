@@ -269,7 +269,7 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 
 ## Make DVD-Video menus
 
-1. Click **Create**, then **DVD-Video menus**. A new project has a main menu with the title of the default theme. **New** starts a new project. **Open...** opens a `.dubdvd` file. **Save** and **Save as...** write it.
+1. Click **Create**, then **DVD-Video menus**. A new project has a main menu with the title of the default theme. **New** starts a new project. **Open...** opens a `.dubdvd` file. **Save** and **Save as...** write it. **Open VIDEO_TS...** opens an existing disc folder as a new project: choose the `VIDEO_TS` folder (or the folder that holds it), then the new project file. Dub copies the video next to the project file, with a progress bar and **Cancel**, then opens the project. The notice names the first command that it could not keep (for example a register command), and how many more.
 2. **Add video...** adds a title for each video file, and **Add slideshow...** adds one title from the pictures (5 s for each picture). Each title gets a button on the main menu. When a page has 8 buttons, Dub adds a page with **Previous** and **Next** buttons.
 3. Select a title in the list. Type a time in the field (for example `1:30`) and click **Add chapter**. **Scene menu** makes a menu with a button for each chapter (6 on each page) and a **Scenes** button on the main menu. **Delete part** deletes the selected menu, title or playlist, and the links to it. The main menu stays.
 4. Select a menu in the list to show its first page on the canvas. **Previous page** and **Next page** show the other pages, and **Add page** adds a page. The blue dashed box is the title safe area and the orange dashed box is the action safe area.

@@ -901,6 +901,11 @@ TEST(Options, ParsesTheDvdCommand) {
     EXPECT_EQ(menu.value().dvd_music, "none");
     EXPECT_EQ(menu.value().dvd_length, "auto");
     EXPECT_FALSE(parse_options({"dvd", "menu", "trip.dubdvd"}).ok());
+    auto import = parse_options({"dvd", "import", "copy.dubdvd", "/media/DVD/VIDEO_TS"});
+    ASSERT_TRUE(import.ok());
+    EXPECT_EQ(import.value().dvd_action, "import");
+    EXPECT_EQ(import.value().dvd_args, (std::vector<std::string>{"/media/DVD/VIDEO_TS"}));
+    EXPECT_FALSE(parse_options({"dvd", "import", "copy.dubdvd"}).ok());
     EXPECT_FALSE(parse_options({"dvd", "info", "trip.dubdvd", "--music", "a.mp3"}).ok());
 
     EXPECT_FALSE(parse_options({"dvd"}).ok());

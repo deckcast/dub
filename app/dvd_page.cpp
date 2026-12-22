@@ -91,7 +91,23 @@ void DvdPage::build() {
                       /// Asks for the image file of the chosen folder.
                       [this](const std::filesystem::path& folder) { choose_image(folder); });
     });
-    edit_controls_.insert(edit_controls_.end(), {&new_button, &open_button});
+    auto& import_button = header.emplace<ui::Button>("Open VIDEO_TS...");
+    /// Asks for the folder of the disc, then for the new project file.
+    import_button.on_click([this] {
+        choose_folder("Choose a VIDEO_TS folder, or the folder that holds it", "Open",
+                      [this](const std::filesystem::path& folder) {
+                          /// Asks for the new project file next to which the video goes.
+                          choose_files(
+                              true, false, "Save the imported project (the video goes next to it)",
+                              {{"DVD projects", {"*.dubdvd"}}},
+                              [this, folder](std::vector<std::filesystem::path> files) {
+                                  /// Imports into the chosen file.
+                                  import_folder(folder, files.front());
+                              },
+                              "Imported.dubdvd");
+                      });
+    });
+    edit_controls_.insert(edit_controls_.end(), {&new_button, &open_button, &import_button});
 
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
@@ -946,6 +962,62 @@ void DvdPage::author(const std::filesystem::path& folder) {
         auto result = author_dvd_project(project, base, folder, pages, {}, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { finish_author(std::move(result)); });
     });
+}
+
+/// Copies the video and saves the project on the worker, with the progress bar.
+void DvdPage::import_folder(const std::filesystem::path& folder, const std::filesystem::path& file) {
+    if (encoding_ || previewing()) {
+        return;
+    }
+    encoding_ = true;
+    progress_->set_progress(0.0f);
+    progress_text_->set_text("Importing");
+    show_notice(ui::NoticeKind::info, "Opening the VIDEO_TS folder", path_to_utf8(folder));
+    update_controls();
+    run_worker([this, folder, file] {
+        /// Sends the part of the video copied to the UI thread.
+        auto progress = [this](u64 done, u64 total) {
+            if (total == 0 || (done % 256 != 0 && done != total)) {
+                return;
+            }
+            const f32 part = static_cast<f32>(done) / static_cast<f32>(total);
+            post_([this, part] { progress_->set_progress(part); });
+        };
+        auto result = import_dvd_folder(folder, file, progress, &cancel_);
+        post_([this, result = std::move(result), file]() mutable { finish_import(std::move(result), file); });
+    });
+}
+
+/// Opens the new project, then shows the counts and the first notes, or the error.
+void DvdPage::finish_import(Result<DvdImportReport> result, const std::filesystem::path& file) {
+    encoding_ = false;
+    if (!result.ok()) {
+        const bool cancelled = result.error().code == ErrorCode::conflict && cancel_.load();
+        progress_->set_progress(0.0f);
+        progress_text_->set_text("");
+        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                    cancelled ? "The import was cancelled" : "The VIDEO_TS folder could not be opened",
+                    result.error().message);
+        update_controls();
+        return;
+    }
+    progress_->set_progress(1.0f);
+    progress_text_->set_text("Done");
+    update_controls();
+    if (!open(file).ok()) {
+        return;  // open() shows the error.
+    }
+    const auto& r = result.value();
+    std::string text = std::to_string(r.titles) + " title(s) and " + std::to_string(r.menus) + " menu(s)";
+    if (r.notes.empty()) {
+        show_notice(ui::NoticeKind::success, "Opened the VIDEO_TS folder as " + path_to_utf8(file.filename()), text);
+        return;
+    }
+    text += ". Not kept: " + r.notes.front();
+    if (r.notes.size() > 1) {
+        text += " (and " + std::to_string(r.notes.size() - 1) + " more)";
+    }
+    show_notice(ui::NoticeKind::warning, "Opened the VIDEO_TS folder as " + path_to_utf8(file.filename()), text);
 }
 
 /// Keeps the report and shows the result: success, cancelled or the error.

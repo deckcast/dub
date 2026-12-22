@@ -471,6 +471,37 @@ TEST(DvdPage, MakesTheDiscImage) {
     EXPECT_NE(page.notice_text().find("not made"), std::string::npos) << page.notice_text();
 }
 
+/// Makes a VIDEO_TS folder, then opens it as a new project: the page opens the project and names it.
+TEST(DvdPage, OpensAVideoTsFolder) {
+    Fixture f;
+    PostQueue posts;
+    DvdPage page(f.root, f.shell, posts.poster(), f.settings);
+    f.show();
+    write_ppm(f.dir.path() / "red.ppm", 32, 24, 220, 30, 30);
+    page.add_slideshow({"red.ppm"});
+    ASSERT_TRUE(page.save(f.dir.path() / "slides.dubdvd").ok());
+    page.author(f.dir.path() / "disc");
+    page.wait_for_worker();
+    posts.drain();
+    ASSERT_TRUE(page.authored().has_value()) << page.notice_text();
+
+    const auto file = f.dir.path() / "imported" / "copy.dubdvd";
+    page.import_folder(f.dir.path() / "disc", file);
+    EXPECT_TRUE(page.encoding());
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_FALSE(page.encoding());
+    EXPECT_EQ(page.file(), file) << page.notice_text();
+    EXPECT_EQ(page.project().titles.size(), 1U);
+    EXPECT_NE(page.notice_text().find("Opened the VIDEO_TS folder"), std::string::npos) << page.notice_text();
+    EXPECT_TRUE(std::filesystem::is_regular_file(f.dir.path() / "imported" / "TITLE_01.mpg"));
+
+    page.import_folder(f.dir.path() / "missing", f.dir.path() / "other.dubdvd");
+    page.wait_for_worker();
+    posts.drain();
+    EXPECT_NE(page.notice_text().find("could not be opened"), std::string::npos) << page.notice_text();
+}
+
 /// Writes a DVD stream of a number of frames of one grey level, as a menu video.
 void write_grey_video(const std::filesystem::path& file, u32 frames, u8 grey) {
     auto writer = media::DvdStreamWriter::create(file, {});
