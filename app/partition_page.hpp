@@ -10,12 +10,11 @@
 /// Device menu reads the drive, makes a new partition table of any type (MBR, GPT, Apple, BSD, Sun, SGI, Amiga, Atari
 /// or PC-98), erases the drive and exports the forensic report. The Partition menu (also on a right click) adds,
 /// deletes, moves, resizes, copies and pastes a partition, formats it (FAT32, exFAT or NTFS), erases it (quick or
-/// secure), sets its name, type and boot flag, checks its file system (read-only), repairs a FAT or exFAT file system
-/// after a confirmation of the data loss, and shows its facts.
-/// Each change goes to the queue of pending operations (dc::dub::PartitionPlan) and shows at once; nothing is
-/// written before Apply, which asks first. Undo removes the last operation and Clear removes all. The report reads
-/// the drive only (its volumes stay mounted). The worker thread uses dc::dub::PartitionEditor; the results come back
-/// to the UI thread through the post function.
+/// secure), sets its name, type and boot flag, checks its file system (read-only), repairs a FAT, exFAT or ext file
+/// system after a confirmation of the data loss, and shows its facts. Each change goes to the queue of pending
+/// operations (dc::dub::PartitionPlan) and shows at once; nothing is written before Apply, which asks first. Undo
+/// removes the last operation and Clear removes all. The report reads the drive only (its volumes stay mounted). The
+/// worker thread uses dc::dub::PartitionEditor; the results come back to the UI thread through the post function.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -147,7 +146,8 @@ public:
     /// reads the drive again. It fails with conflict when the page is busy or operations wait for Apply, and with
     /// unsupported in forensic mode.
     Result<void> start_repair(u32 number);
-    /// Tells if Dub can repair the file system of a partition of the drive (FAT12, FAT16, FAT32, exFAT).
+    /// Tells if Dub can repair the file system of a partition of the drive (FAT12, FAT16, FAT32, exFAT,
+    /// ext2, ext3, ext4).
     [[nodiscard]] bool repairable(u32 number) const;
     /// Gives the text of the last check or repair, for its dialog.
     [[nodiscard]] const std::string& check_text() const noexcept { return check_text_; }
