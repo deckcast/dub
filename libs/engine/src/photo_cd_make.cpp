@@ -4,6 +4,7 @@
 #include "deckcast/dub/photo_cd_make.hpp"
 
 #include "deckcast/dub/photo_cd_cdi.hpp"
+#include "image_output.hpp"
 
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/file_bytes.hpp>
@@ -31,7 +32,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -57,16 +57,6 @@ struct StbPixels {
     unsigned char* data{nullptr};  ///< The pixels.
     /// Frees the pixels.
     ~StbPixels() { stbi_image_free(data); }
-};
-
-/// Removes a folder and its files when it goes out of scope.
-struct RemoveFolder {
-    std::filesystem::path folder;  ///< The folder.
-    /// Removes the folder. An error is ignored.
-    ~RemoveFolder() {
-        std::error_code ec;
-        std::filesystem::remove_all(folder, ec);
-    }
 };
 
 /// Gives the current time in seconds from 1970-01-01 UTC.
@@ -162,14 +152,11 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
     }
     PhotoCdMakeReport report;
     report.bin = settings.output;
-    // The CUE sheet takes the letter case of the BIN extension: DISC.BIN and DISC.CUE, disc.bin and disc.cue.
-    const std::string bin_ext = settings.output.extension().string();
-    const bool upper_ext = bin_ext.size() > 1 && std::isupper(static_cast<unsigned char>(bin_ext[1])) != 0;
-    report.cue = std::filesystem::path(settings.output).replace_extension(upper_ext ? ".CUE" : ".cue");
+    report.cue = cue_file_of(report.bin);
     std::error_code ec;
-    for (const auto& file : {report.bin, report.cue}) {
-        if (!settings.overwrite && std::filesystem::exists(file, ec)) {
-            return fail(ErrorCode::conflict, "The file exists: " + file.string());
+    if (!settings.overwrite) {
+        if (auto ok = need_new_files({report.bin, report.cue}); !ok.ok()) {
+            return ok.error();
         }
     }
     const auto cancelled = [&] { return is_cancelled(cancel); };
@@ -183,11 +170,9 @@ Result<PhotoCdMakeReport> make_photo_cd(const PhotoCdMakeSettings& settings,
 
     // The Image Pacs, in a temporary folder next to the output.
     const std::filesystem::path parent = report.bin.parent_path().empty() ? "." : report.bin.parent_path();
-    RemoveFolder temp{parent / (report.bin.filename().string() + ".pacs.tmp")};
-    std::filesystem::remove_all(temp.folder, ec);
-    std::filesystem::create_directories(temp.folder, ec);
-    if (ec) {
-        return fail(ErrorCode::io, "Cannot make the folder " + temp.folder.string());
+    const WorkFolder temp{parent / (report.bin.filename().string() + ".pacs.tmp")};
+    if (auto ok = temp.make(); !ok.ok()) {
+        return ok.error();
     }
     std::vector<fs::PcdDiscImage> images;
     std::vector<fs::PcdCdiFile> cdi_files;

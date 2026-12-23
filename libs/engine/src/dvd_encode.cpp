@@ -72,6 +72,19 @@ media::DvdTitleSource dvd_title_source(const dvd::Title& title, const std::files
     return source;
 }
 
+/// Adds the lengths of the clips.
+Result<s64> dvd_title_length(const media::DvdTitleSource& source) {
+    s64 total = 0;
+    for (const auto& clip : source.clips) {
+        auto length = clip_length(clip, source.slide_time);
+        if (!length.ok()) {
+            return length.error();
+        }
+        total += length.value();
+    }
+    return total;
+}
+
 /// Divides the free bits of the disc by the seconds, takes away the audio, and keeps the rate in its range.
 u32 fit_video_kbps(s64 duration, dvd::DiscSize disc, u32 audio_kbps) noexcept {
     if (duration <= 0) {
@@ -106,13 +119,11 @@ Result<DvdEncodePlan> plan_dvd_encode(const dvd::Project& project, const std::fi
         t.name = title.name;
         t.file = folder / dvd_title_file_name(i);
         t.source = dvd_title_source(title, base);
-        for (const auto& clip : t.source.clips) {
-            auto length = clip_length(clip, t.source.slide_time);
-            if (!length.ok()) {
-                return length.error();
-            }
-            t.duration += length.value();
+        auto length = dvd_title_length(t.source);
+        if (!length.ok()) {
+            return length.error();
         }
+        t.duration = length.value();
         plan.duration += t.duration;
         plan.titles.push_back(std::move(t));
     }
