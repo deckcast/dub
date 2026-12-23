@@ -90,6 +90,8 @@ TEST(DvdaCommand, MakesASurroundDisc) {
     EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "5.1"}), 1);  // 13.8 Mbit/s.
     EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "5.1", "--rate2", "44100"}), 1);
     EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "12", "--rate", "48000"}), 0);
+    EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "5.0", "--rate", "48000", "--order", "groups"}), 0);
+    EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "5.0", "--order", "other"}), 1);
     std::filesystem::remove_all(dir);
 }
 

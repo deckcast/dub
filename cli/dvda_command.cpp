@@ -35,13 +35,14 @@ std::optional<u32> to_number(std::string_view text) {
 
 /// One group of the command line: its files and the format fields that the options set.
 struct GroupArgs {
-    std::vector<std::filesystem::path> files;  ///< The files.
-    std::optional<u32> rate;                   ///< --rate.
-    std::optional<u32> bits;                   ///< --bits.
-    std::optional<u32> channels;               ///< --channels.
-    std::optional<u8> layout;                  ///< --layout, as a channel assignment code.
-    std::optional<u32> rate2;                  ///< --rate2.
-    std::optional<u32> bits2;                  ///< --bits2.
+    std::vector<std::filesystem::path> files;       ///< The files.
+    std::optional<u32> rate;                        ///< --rate.
+    std::optional<u32> bits;                        ///< --bits.
+    std::optional<u32> channels;                    ///< --channels.
+    std::optional<u8> layout;                       ///< --layout, as a channel assignment code.
+    std::optional<u32> rate2;                       ///< --rate2.
+    std::optional<u32> bits2;                       ///< --bits2.
+    std::optional<dvd::DvdAudioSampleOrder> order;  ///< --order.
 };
 
 /// Reads a --layout value: a channel assignment code (0 to 20) or a name (mono, stereo, 2.1, 3.0, quad, 4.1, 5.0,
@@ -98,7 +99,7 @@ int run_dvda(const std::vector<std::string>& args) {
         } else if (a == "--overwrite") {
             settings.overwrite = true;
         } else if ((a == "--iso" || a == "--label" || a == "--rate" || a == "--bits" || a == "--channels" ||
-                    a == "--layout" || a == "--rate2" || a == "--bits2") &&
+                    a == "--layout" || a == "--rate2" || a == "--bits2" || a == "--order") &&
                    !has_value) {
             say(a + " needs a value");
             return 1;
@@ -106,6 +107,14 @@ int run_dvda(const std::vector<std::string>& args) {
             settings.iso = path_from_utf8(args[++i]);
         } else if (a == "--label") {
             settings.label = args[++i];
+        } else if (a == "--order") {
+            const std::string& v = args[++i];
+            if (v != "dvda-author" && v != "groups") {
+                say("--order needs dvda-author or groups");
+                return 1;
+            }
+            groups.back().order =
+                v == "groups" ? dvd::DvdAudioSampleOrder::channel_groups : dvd::DvdAudioSampleOrder::dvda_author;
         } else if (a == "--layout") {
             const auto code = to_layout(args[++i]);
             if (!code) {
@@ -165,6 +174,7 @@ int run_dvda(const std::vector<std::string>& args) {
         }
         input.format.sample_rate2 = g.rate2.value_or(input.format.sample_rate2);
         input.format.bits2 = g.bits2.value_or(input.format.bits2);
+        input.format.sample_order = g.order.value_or(input.format.sample_order);
         for (const auto& f : g.files) {
             input.tracks.push_back({f, path_to_utf8(f.stem())});
         }

@@ -130,6 +130,7 @@ private:
     ui::Dropdown* bits_{nullptr};
     ui::Dropdown* channels_{nullptr};  ///< The channel assignment (mono, stereo or surround).
     ui::Dropdown* group2_{nullptr};    ///< The format of channel group 2.
+    ui::Dropdown* order_{nullptr};     ///< The order of the surround samples.
     ui::CheckBox* overwrite_box_{nullptr};
     ui::TextField* output_folder_{nullptr};
     ui::Button* output_button_{nullptr};

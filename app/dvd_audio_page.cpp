@@ -164,6 +164,10 @@ void DvdAudioPage::build() {
         usize{0});
     group2_->set_fixed_size({170, 0});
     group2_->on_change([this](usize) { format_from_lists(); });
+    order_ = &format_row.emplace<ui::Dropdown>(std::vector<std::string>{"Order: dvda-author", "Order: channel groups"},
+                                               usize{0});
+    order_->set_fixed_size({170, 0});
+    order_->on_change([this](usize) { format_from_lists(); });
     overwrite_box_ = &format_row.emplace<ui::CheckBox>("Replace files", false);
 
     auto& output_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -445,6 +449,8 @@ void DvdAudioPage::show_group_format() {
         }
     }
     group2_->set_selected(g2);
+    order_->set_selected(f.sample_order == dvd::DvdAudioSampleOrder::channel_groups ? 1 : 0);
+    order_->set_enabled(state_ == State::idle && f.assignment.has_value());
     group2_->set_enabled(state_ == State::idle && f.assignment.has_value() &&
                          !dvd::channel_assignment(*f.assignment)->group2.empty());
     root_.context().invalidate();
@@ -465,6 +471,8 @@ void DvdAudioPage::format_from_lists() {
         const auto& [half, bits2] = kGroup2[std::min(group2_->selected(), kGroup2.size() - 1)];
         f.sample_rate2 = half != 0 ? f.sample_rate / 2 : 0;
         f.bits2 = bits2;
+        f.sample_order =
+            order_->selected() == 1 ? dvd::DvdAudioSampleOrder::channel_groups : dvd::DvdAudioSampleOrder::dvda_author;
     }
     set_group_format(f);
 }
@@ -483,6 +491,7 @@ void DvdAudioPage::set_state(State state) {
     channels_->set_enabled(idle);
     const auto& f = groups_[current_].format;
     group2_->set_enabled(idle && f.assignment.has_value() && !dvd::channel_assignment(*f.assignment)->group2.empty());
+    order_->set_enabled(idle && f.assignment.has_value());
     overwrite_box_->set_enabled(idle);
     output_folder_->set_enabled(idle);
     output_button_->set_enabled(idle);

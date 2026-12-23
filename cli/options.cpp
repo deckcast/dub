@@ -229,6 +229,7 @@ std::string usage() {
            "                 group before them (default: the rate and speakers of its first file, 24 bits);\n"
            "                 --layout CODE|mono|stereo|2.1|3.0|quad|4.1|5.0|5.1 sets surround, --rate2 N and\n"
            "                 --bits2 16|24 set channel group 2 (half rate of 88.2/96 kHz, or 16 bits);\n"
+           "                 --order dvda-author|groups sets the order of the surround samples;\n"
            "                 --iso FILE (a disc image), --label TEXT, --overwrite\n"
            "  partition ACTION TARGET [ARG...]  Report, change or format the partitions of a USB drive, a\n"
            "                 memory card or a disk image file (TARGET). ACTION is one of: report (--deep,\n"

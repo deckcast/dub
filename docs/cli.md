@@ -347,11 +347,12 @@ To burn the disc, write the image with `burn`. `--layer-break half` uses the lay
 | `--layout CODE` | Surround: a channel assignment code from 0 to 20, or `mono`, `stereo`, `2.1`, `3.0`, `quad`, `4.1`, `5.0` or `5.1`. Default: the speakers of the first file when it has more than two channels (for example 5.1 is L R C in group 1 and LFE Ls Rs in group 2) |
 | `--rate2 N` | The rate of channel group 2: the rate of group 1, or half of 88200 or 96000. Default: the rate of group 1, or half when the first file needs it to fit in 9.6 Mbit/s |
 | `--bits2 16\|24` | The sample size of channel group 2: at most the size of group 1 |
+| `--order dvda-author\|groups` | The order of the surround samples in the packs. `dvda-author` (default) is the order that dvda-author writes; `groups` is group 1, then group 2, as in a patent figure. Half-rate and mixed-size groups always use `groups` |
 | `--iso FILE` | Also a disc image (ISO 9660 and UDF 1.02) for a single-layer DVD |
 | `--label TEXT` | The volume label of the image (default `DVD_AUDIO`) |
 | `--overwrite` | Replace an `AUDIO_TS` folder or an image that exists |
 
-The audio is LPCM. Dub maps the speakers of each file to the channels of the layout (FFmpeg mixes a file with other speakers), filters a half-rate group 2 with a low-pass filter, and dithers each group to its size. The LPCM limit is 9.6 Mbit/s, so 5.1 at 96 kHz needs group 2 at 48 kHz and 16 bits. The order of the surround samples in the packs is not sure: no DVD-Audio player has checked it yet. The disc has no menu, no still pictures, no text, no MLP and no CPPM. `AUDIO_PP.IFO` holds absolute sectors, so burn the image that `--iso` makes and not the folder alone. Example:
+The audio is LPCM. Dub maps the speakers of each file to the channels of the layout (FFmpeg mixes a file with other speakers), filters a half-rate group 2 with a low-pass filter, and dithers each group to its size. The LPCM limit is 9.6 Mbit/s, so 5.1 at 96 kHz needs group 2 at 48 kHz and 16 bits. No written source gives the order of the surround samples in the packs, and no DVD-Audio player has checked either order yet. The disc has no menu, no still pictures, no text, no MLP and no CPPM. `AUDIO_PP.IFO` holds absolute sectors, so burn the image that `--iso` makes and not the folder alone. Example:
 
 ```
 deckcast-dub-cli dvda out album/*.flac --iso album.iso --label "My Album"
