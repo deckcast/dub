@@ -340,64 +340,22 @@ std::optional<s32> listed_offset(dc::net::HttpClient& http, const dc::cd::DriveI
     return dub::drive_offset_of(list.value(), drive);
 }
 
-/// Writes a signed offset, for example "+30" or "-1164".
-std::string signed_text(s32 value) {
-    return (value > 0 ? "+" : "") + std::to_string(value);
-}
-
 /// Finds the read offset of the drive: the drive offset list, then the frame 450 search with the
 /// disc in the drive. The votes of each disc go into a file, so that more discs give a decision.
 int run_offset(dc::cd::Drive& drive, const dub::DiscInfo& disc, dc::net::HttpClient& http) {
-    const auto name = dc::cd::accuraterip_drive_name(disc.drive);
-    std::printf("Drive: %s\n", name.c_str());
-    if (const auto listed = listed_offset(http, disc.drive, false)) {
-        std::printf("Drive offset list: %s samples\n", signed_text(*listed).c_str());
-    } else {
-        std::printf("Drive offset list: the drive is not in the list\n");
-    }
-    if (disc.audio_track_count() == 0) {
-        note("The disc has no audio track, so it cannot check the offset.");
-        return 2;
-    }
-    auto accuraterip = dub::fetch_accuraterip(http, disc.accuraterip);
-    if (!accuraterip.ok()) {
-        note("AccurateRip: " + accuraterip.error().message);
-        return 1;
-    }
-    if (!accuraterip.value().found) {
-        std::printf("Key disc: AccurateRip does not have this disc. Use a disc that it has.\n");
-        return 2;
-    }
     dc::cd::DriveSectorReader reader(drive, false);
-    auto votes = dub::detect_offset_with_disc(reader, disc.toc, accuraterip.value());
-    if (!votes.ok()) {
-        note("deckcast-dub-cli: " + votes.error().message);
+    const auto found = dub::find_read_offset(http, reader, disc, dub::drive_offsets_file(), dub::offset_votes_file());
+    for (const auto& line : dub::offset_search_lines(found)) {
+        std::printf("%s\n", line.c_str());
+    }
+    if (found.key_disc == dub::OffsetSearch::KeyDisc::failed) {
         return 1;
     }
-    if (votes.value().empty()) {
-        std::printf("Key disc: no offset from %s to %s samples matches this disc\n",
-                    signed_text(-dc::cd::offset_search_range).c_str(),
-                    signed_text(dc::cd::offset_search_range).c_str());
+    if (!found.discs.decision.found) {
+        return 2;
     }
-    for (const auto& v : votes.value()) {
-        std::printf("Key disc: %s samples (%d tracks, confidence %d)\n", signed_text(v.offset).c_str(), v.tracks,
-                    v.confidence);
-    }
-    auto all =
-        dub::add_key_disc(dub::config_dir() / "offset-votes.txt", name, disc.accuraterip.file_name(), votes.value());
-    if (!all.ok()) {
-        note("deckcast-dub-cli: " + all.error().message);
-        return 1;
-    }
-    const auto& d = all.value().decision;
-    if (d.found) {
-        std::printf("Read offset: %s samples (%d tracks on %d discs). Rip with --offset %d.\n",
-                    signed_text(d.offset).c_str(), d.tracks, d.discs, d.offset);
-        return 0;
-    }
-    std::printf("Read offset: not certain after %d discs. Run this command with another key disc.\n",
-                all.value().discs);
-    return 2;
+    std::printf("Rip with --offset %d.\n", found.discs.decision.offset);
+    return 0;
 }
 
 /// Sends the CTDB submission of a rip, and writes the answer.
@@ -414,9 +372,7 @@ void submit_to_ctdb(dc::net::HttpClient& http, const dub::RipReport& report, boo
         return;
     }
     if (!quiet) {
-        const auto& r = sent.value().result;
-        note("CTDB submission: " + r.status +
-             (r.message.empty() || r.message == r.status ? "" : " (" + r.message + ")"));
+        note("CTDB submission: " + dub::ctdb_submit_summary(sent.value().result));
     }
 }
 
@@ -530,7 +486,7 @@ int run(const dub::cli::Options& options) {
         if (const auto listed = listed_offset(*http, disc.value().drive, o.quiet)) {
             o.settings.rip.read_offset = *listed;
             if (!o.quiet) {
-                note("Read offset: " + signed_text(*listed) + " samples, from the drive offset list");
+                note("Read offset: " + dub::signed_offset(*listed) + " samples, from the drive offset list");
             }
         } else if (!o.quiet) {
             note("Read offset: the drive is not in the drive offset list. Run the offset command, then use --offset.");
@@ -603,7 +559,7 @@ int run(const dub::cli::Options& options) {
     }
     if (o.ctdb_submit) {
         settings.ctdb_submit = true;
-        settings.ctdb_user_id = dub::ctdb_user_id(dub::config_dir() / "ctdb-user-id");
+        settings.ctdb_user_id = dub::ctdb_user_id(dub::ctdb_user_id_file());
     }
     const bool c2 = settings.rip.use_c2 && dub::drive_has_c2(drive, disc.value().toc.tracks.front().lba);
     if (settings.rip.use_c2 && !c2 && !o.quiet) {
@@ -614,13 +570,20 @@ int run(const dub::cli::Options& options) {
     std::mutex print_mutex;
     dub::RipEvents events;
     if (!o.quiet) {
+        events.on_test_progress = [&](int track, f64 p) {
+            const std::lock_guard lock(print_mutex);
+            std::fprintf(stderr, "\rTrack %2d: test %3.0f%%", track, p * 100.0);
+        };
         events.on_rip_progress = [&](int track, f64 p) {
             const std::lock_guard lock(print_mutex);
-            std::fprintf(stderr, "\rTrack %2d: %3.0f%%", track, p * 100.0);
+            std::fprintf(stderr, "\rTrack %2d: %3.0f%%     ", track, p * 100.0);
         };
         events.on_track_ripped = [&](const dub::TrackResult& t) {
             const std::lock_guard lock(print_mutex);
             std::string state = t.secure() ? "secure" : std::to_string(t.rip.suspicious.size()) + " suspicious sectors";
+            if (t.test) {
+                state += t.test->matches() ? ", test CRC the same" : ", test CRC different";
+            }
             if (t.accurate) {
                 state += t.accurate->accurate()
                              ? ", accurate (confidence " +
@@ -651,10 +614,7 @@ int run(const dub::cli::Options& options) {
         }
     }
     if (report.value().ctdb_repair && !o.quiet) {
-        const auto& r = *report.value().ctdb_repair;
-        note(r.repaired ? "CTDB repair: " + std::to_string(r.words) + " words in " + std::to_string(r.sectors.size()) +
-                              " sectors repaired"
-                        : "CTDB repair: not done, " + r.error);
+        note("CTDB repair: " + dub::ctdb_repair_summary(*report.value().ctdb_repair));
     }
     if (o.ctdb_submit) {
         submit_to_ctdb(*http, report.value(), o.quiet);

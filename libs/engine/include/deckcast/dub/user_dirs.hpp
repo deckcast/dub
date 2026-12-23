@@ -27,6 +27,12 @@ namespace dc::dub {
 /// Gives the cache file of the AccurateRip drive offset list in the settings folder.
 [[nodiscard]] std::filesystem::path drive_offsets_file();
 
+/// Gives the file of the key disc votes in the settings folder (see add_key_disc()).
+[[nodiscard]] std::filesystem::path offset_votes_file();
+
+/// Gives the file of the CTDB identifier in the settings folder (see ctdb_user_id()).
+[[nodiscard]] std::filesystem::path ctdb_user_id_file();
+
 /// Gives the CTDB identifier of this installation from a file. When the file is not there, it
 /// makes a random identifier of 32 hexadecimal digits and writes it. The identifier has no personal
 /// data. When the file cannot be written, the identifier is used for this run only.

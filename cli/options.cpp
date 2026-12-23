@@ -296,6 +296,7 @@ std::string usage() {
            "  --min-reads N        The equal reads that each sector needs (default: 2)\n"
            "  --max-reads N        The most reads of a sector (default: 16)\n"
            "  --no-c2              Do not use the C2 error pointers of the drive\n"
+           "  --test-and-copy      Read each track two times (a test read, then the copy) and compare the CRCs\n"
            "  --speed N            The read speed in kB/s (176 is 1x)\n"
            "  --release N          Use the Nth MusicBrainz release, from 1 (default: the best match)\n"
            "  --no-musicbrainz     Do not look up the album at MusicBrainz\n"
@@ -1804,6 +1805,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.ctdb_repair = false;
         } else if (a == "--ctdb-submit") {
             o.ctdb_submit = true;
+        } else if (a == "--test-and-copy") {
+            o.settings.test_and_copy = true;
         } else if (a == "--no-offset-list") {
             o.offset_list = false;
         } else if (a == "--hdcd-decode") {

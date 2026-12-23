@@ -217,6 +217,16 @@ public:
     /// one opens the release list.
     void look_up_online();
 
+    /// Finds the read offset of the drive on the worker thread, with the disc and the drive offset list, then shows the
+    /// result in a dialog that can put the offset in the field.
+    void find_read_offset();
+
+    /// Puts a read offset in the field and in the settings, as a choice of the user.
+    void set_read_offset(int samples);
+
+    /// Gives the result of the last offset search, if it ran.
+    [[nodiscard]] const std::optional<OffsetSearch>& last_offset_search() const noexcept { return offset_search_; }
+
     /// Shows the dialog "Search for a release": artist, title, barcode and catalogue number.
     void show_search_dialog();
 
@@ -255,6 +265,9 @@ public:
     /// Gives the outcome of the library step of the last rip, if it ran.
     [[nodiscard]] const std::optional<LibraryOutcome>& last_library() const noexcept { return library_; }
 
+    /// Gives what the last rip sent to CTDB, for example "CTDB submission: success.", or an empty text.
+    [[nodiscard]] const std::string& last_submission() const noexcept { return submission_; }
+
     /// Gives the text about the earlier rips of the loaded disc, or an empty text.
     [[nodiscard]] const std::string& earlier_rips() const noexcept { return earlier_rips_; }
 
@@ -280,6 +293,18 @@ private:
     void show_release_dialog();
     /// Finds the releases on the worker thread with find, and gets their small covers.
     void find_releases(std::function<Result<std::vector<net::ReleaseInfo>>()> find, bool search);
+    /// Shows the result of an offset search in a dialog.
+    void apply_offset_search(Result<OffsetSearch> found);
+    /// Uses the offset of the drive offset list for the loaded disc when the user gave no offset.
+    void use_listed_offset();
+    /// Sends the CTDB submission of a rip when there is one, and gives the line of the notice. Runs on the worker
+    /// thread.
+    [[nodiscard]] std::string send_submission(const RipSettings& settings, const RipReport& report);
+    /// The progress event of a read: the track number and 0 to 1.
+    using ReadProgress = std::function<void(int, f64)>;
+    /// Makes the progress event of a read of a track: its verb ("Testing" or "Ripping"), and the part of the track
+    /// that is done before it and that it does, 0 to 1.
+    [[nodiscard]] ReadProgress read_progress(std::string verb, f64 before, f64 share);
     /// Enables the lookup buttons for the state.
     void update_lookup_controls();
     /// Puts the album data into the fields.
@@ -359,6 +384,8 @@ private:
     ui::Dialog* release_dialog_{nullptr};                       ///< The open release list, or nullptr.
     std::optional<RipReport> report_;
     std::optional<LibraryOutcome> library_;
+    std::string submission_;  ///< The line about the CTDB submission of the last rip, or empty.
+    std::optional<OffsetSearch> offset_search_;
     std::string earlier_rips_;
     std::map<int, std::string> track_status_;  ///< The status text of each track during and after a rip.
     std::map<int, std::string> track_crc_;     ///< The copy CRC of each ripped track.
@@ -417,6 +444,10 @@ private:
     ui::SegmentedControl* format_{nullptr};
     ui::Dropdown* gaps_{nullptr};
     ui::TextField* offset_{nullptr};
+    ui::Button* offset_button_{nullptr};  ///< "Find offset...": the offset search with the disc in the drive.
+    ui::CheckBox* test_box_{nullptr};     ///< "Test and copy".
+    ui::CheckBox* repair_box_{nullptr};   ///< "Repair with CTDB".
+    ui::CheckBox* submit_box_{nullptr};   ///< "Send to CTDB".
     ui::TextField* output_dir_{nullptr};
     ui::Button* browse_button_{nullptr};
     ui::CheckBox* library_box_{nullptr};

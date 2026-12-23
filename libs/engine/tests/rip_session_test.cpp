@@ -633,6 +633,129 @@ TEST(RipSession, CtdbSubmission) {
     EXPECT_EQ(repaired.value().ctdb_submit_note, "the rip was repaired");
 }
 
+/// Checks test and copy: each track is read two times, the CRCs agree, the cache is defeated between the reads, and
+/// the files are the same as those of a rip without it.
+TEST(RipSession, TestAndCopy) {
+    Fixture f;
+    test::TestDir dir;
+    EmulatedReader reader(f.disc, false);
+    auto settings = wav_settings(dir.path());
+    auto plain = rip_album(reader, f.info, f.album, settings, std::nullopt);
+    ASSERT_TRUE(plain.ok()) << plain.error().message;
+    EXPECT_FALSE(plain.value().tracks[0].test.has_value());
+    EXPECT_NE(plain.value().log_text.find("Test and copy: off"), std::string::npos);
+    const int plain_reads = f.disc.reads[600];
+    const auto plain_audio = wav_audio(plain.value().tracks[1].output);
+    const int plain_defeats = reader.cache_defeats;
+
+    settings.test_and_copy = true;
+    settings.overwrite = true;
+    f.disc.reads.clear();
+    reader.cache_defeats = 0;
+    std::vector<std::pair<char, int>> order;
+    const auto note = [&order](char kind) {
+        return [&order, kind](int track, f64 p) {
+            EXPECT_GE(p, 0.0);
+            EXPECT_LE(p, 1.0);
+            if (order.empty() || order.back() != std::pair{kind, track}) {
+                order.emplace_back(kind, track);
+            }
+        };
+    };
+    RipEvents events;
+    events.on_test_progress = note('t');
+    events.on_rip_progress = note('c');
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt, events);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_TRUE(report.value().ok());
+    ASSERT_EQ(report.value().tracks.size(), 3U);
+    for (usize i = 0; i < 3; ++i) {
+        const auto& t = report.value().tracks[i];
+        ASSERT_TRUE(t.test.has_value());
+        EXPECT_TRUE(t.test->matches());
+        EXPECT_EQ(t.test->test_crc, plain.value().tracks[i].rip.crc32);
+    }
+    EXPECT_EQ(order, (std::vector<std::pair<char, int>>{{'t', 1}, {'c', 1}, {'t', 2}, {'c', 2}, {'t', 3}, {'c', 3}}));
+    EXPECT_EQ(f.disc.reads[600], 2 * plain_reads);
+    EXPECT_EQ(reader.cache_defeats, 2 * plain_defeats + 3);
+    EXPECT_TRUE(wav_audio(report.value().tracks[1].output) == plain_audio);
+    EXPECT_NE(report.value().log_text.find("Test and copy: 3 of 3 tracks gave the same CRC in both reads"),
+              std::string::npos);
+}
+
+/// Checks a track whose copy is different from its test read, although each read is secure: the rip is not good, the
+/// log names the track, and CTDB gets nothing.
+TEST(RipSession, TestReadDiffers) {
+    Fixture f;
+    const CtdbFixture ctdb(f);
+    test::TestDir dir;
+    EmulatedReader reader(f.disc, true);
+    auto settings = wav_settings(dir.path());
+    settings.test_and_copy = true;
+    settings.ctdb_submit = true;
+    // Sector 500, in track 2, gives the same wrong bytes until the end of the test read.
+    f.disc.faults[500] = {1000, false, true, 0};
+    RipEvents events;
+    events.on_test_progress = [&](int track, f64 p) {
+        if (track == 2 && p > 0.9) {
+            f.disc.faults.clear();
+        }
+    };
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt, events, nullptr, ctdb.data);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const auto& r = report.value();
+    EXPECT_TRUE(r.tracks[0].test->matches());
+    ASSERT_TRUE(r.tracks[1].test.has_value());
+    EXPECT_FALSE(r.tracks[1].test->matches());
+    EXPECT_TRUE(r.tracks[1].secure());
+    EXPECT_EQ(r.tracks[1].test->copy_crc, r.tracks[1].rip.crc32);
+    EXPECT_FALSE(r.ok());
+    EXPECT_NE(r.log_text.find("Test and copy: 2 of 3 tracks"), std::string::npos);
+    EXPECT_NE(r.log_text.find(", different"), std::string::npos);
+    EXPECT_FALSE(r.ctdb_submission.has_value());
+    EXPECT_EQ(r.ctdb_submit_note, "a test read is different from its copy");
+}
+
+/// Checks that a cancel in a test read stops the rip and leaves no file of the track.
+TEST(RipSession, CancelInTheTestRead) {
+    Fixture f;
+    test::TestDir dir;
+    EmulatedReader reader(f.disc, true);
+    auto settings = wav_settings(dir.path());
+    settings.test_and_copy = true;
+    std::atomic<bool> cancel{false};
+    RipEvents events;
+    events.on_test_progress = [&](int track, f64 p) { cancel = cancel || (track == 2 && p > 0.3); };
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt, events, &cancel);
+    ASSERT_FALSE(report.ok());
+    EXPECT_EQ(report.error().code, ErrorCode::conflict);
+    const auto folder = dir.path() / "Ann" / "Test Album";
+    EXPECT_TRUE(std::filesystem::exists(folder / "01 One.wav"));
+    EXPECT_FALSE(std::filesystem::exists(folder / "02 Two.wav"));
+    EXPECT_FALSE(std::filesystem::exists(folder / "02 Two.wav.part"));
+}
+
+/// Checks that a track that is read only for the pregap of the next track gets no test read.
+TEST(RipSession, TestAndCopyOfOneTrackWithItsPregap) {
+    Fixture f;
+    test::TestDir dir;
+    EmulatedReader reader(f.disc, true);
+    auto settings = wav_settings(dir.path());
+    settings.gap_mode = GapMode::append_to_next;
+    settings.tracks = {2};
+    settings.test_and_copy = true;
+    std::vector<int> tested;
+    RipEvents events;
+    events.on_test_progress = [&](int track, f64) { tested.push_back(track); };
+    auto report = rip_album(reader, f.info, f.album, settings, std::nullopt, events);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    ASSERT_EQ(report.value().tracks.size(), 1U);
+    ASSERT_TRUE(report.value().tracks[0].test.has_value());
+    EXPECT_TRUE(report.value().tracks[0].test->matches());
+    EXPECT_FALSE(tested.empty());
+    EXPECT_TRUE(std::all_of(tested.begin(), tested.end(), [](int track) { return track == 2; }));
+}
+
 /// The bytes of a sector, as an iterator offset.
 constexpr std::ptrdiff_t kSectorOffset = 2352;
 

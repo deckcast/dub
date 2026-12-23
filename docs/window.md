@@ -34,8 +34,20 @@ At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** c
 5. To find a release that the TOC does not find, click **Search...**. Type the artist, the album title, the barcode or the catalogue number, and click **Search**. Then click **Use** next to the release in the list. The program gets the tracks of the release and uses the medium that fits the disc.
 6. Click **Use CD-TEXT** to show the CD-TEXT of the disc again.
 7. Change the album artist, the album title, the year and the genre if necessary. Select a track in the table to change its title, its artist and its songwriter. The fields and the table are the data that the rip writes: the tags, the CUE sheet, the CD-TEXT file of an image and the library.
-8. Select the format, the gap mode, the read offset of the drive and the output folder. Type the folder, or click **Browse...** to choose it in the folder dialog. When a database is connected, keep **Add to library** on to add the files to its library. See [library.md](library.md).
-9. Click **Start ripping**. The Status column shows the progress of each track as a bar and a percentage. **Cancel** stops the rip.
+8. Select the format, the gap mode and the output folder. Type the folder, or click **Browse...** to choose it in the folder dialog. When a database is connected, keep **Add to library** on to add the files to its library. See [library.md](library.md).
+9. Select the options of the rip. See the table below.
+10. Click **Start ripping**. The Status column shows the progress of each track as a bar and a percentage. **Cancel** stops the rip.
+
+| Option | Function |
+| --- | --- |
+| **Test and copy** | Reads each track two times and compares the CRCs. The rip takes twice as long. The Status column shows "Testing" during the first read, then "test OK" or "Test differs". The default is off |
+| **Repair with CTDB** | Repairs the files with the data of the CUETools database when the rip has errors that it can repair. The result notice gives the number of repaired sectors. The default is on |
+| **Send to CTDB** | Sends each good rip to the CUETools database. It sends the checksums, the repair data, the drive name, the catalogue number, the artist and the title. It sends no audio and no personal data. The result notice gives the answer. The default is off |
+| **Decode HDCD** | See below |
+| **Read offset** | The read offset correction of the drive in samples. Dub fills it from the AccurateRip drive offset list when it reads a disc, until you type an offset |
+| **Find offset...** | Finds the read offset with the disc in the drive and the drive offset list. The dialog shows the result, and a button such as **Use +6** puts the offset in the field. Do this with two or more discs that AccurateRip has |
+
+See [discs.md](discs.md) for CTDB and read offsets.
 
 The status bar shows the kind of the disc: Audio CD, CD+G, CD+EG, CD+MIDI (or graphics and MIDI), CD-i, Enhanced CD, Mixed-mode CD, Data CD, or the media of a DVD or a BD. For a CD+G or CD+EG disc, the rip also writes a `.cdg` file next to each audio file. For a CD+MIDI disc, it writes a `.mid` file next to each audio file with MIDI data. Turn on **Disc image** to rip a disc image of all sessions in place of track files (Read mode). The list next to the box selects the container: BIN/CUE (with SUB and CDT files), CloneCD, Alcohol 120%, Nero, ISO, Toast, CDR or DMG. A container other than BIN/CUE is converted from a rip in a temporary folder. A log file next to the image names the unreadable and suspicious sectors. **Measure angles (DPM)** times reads of the disc after the rip to find the angle of each sector, for the disc surface of the sector map (see [sector-maps.md](sector-maps.md#measured-angles-dpm)). For a CD-i disc or a disc with no audio, **Disc image** is always on, and the button is **Rip disc image**. A DVD or a BD shows its media (for example DVD-ROM) in the status bar and always goes to an ISO file: Dub reads each 2048-byte sector with READ (10), reads a failed block again one sector at a time with software retries, and writes a log next to the ISO file with the sectors that it could not read. These sectors are zeros in the file. See [discs.md](discs.md).
 
@@ -372,7 +384,7 @@ Click **About** in the header to show the About box. The About box shows the ver
 
 ## Settings
 
-The program keeps the output folder, the format, the gap mode, the read offset, **Disc image** and its container, **Decode HDCD**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output, the checksum files and the DAT files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
+The program keeps the output folder, the format, the gap mode, the read offset, **Disc image** and its container, **Decode HDCD**, **Test and copy**, **Repair with CTDB**, **Send to CTDB**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output, the checksum files and the DAT files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
 
 | System | Folder |
 | --- | --- |

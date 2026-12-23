@@ -10,9 +10,9 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/album.hpp` | `AlbumMetadata`, `TrackMetadata`, `album_from_cd_text`, `album_from_release`, `empty_album` and `track_tags` |
 | `deckcast/dub/accuraterip_db.hpp` | `AccurateRipData` and `fetch_accuraterip` |
 | `deckcast/dub/cover_art.hpp` | `fetch_cover_art`, `embed_cover`, `write_cover_file` and `image_mime_type`: the front cover from the Cover Art Archive |
-| `deckcast/dub/ctdb.hpp` | `fetch_ctdb` (the CTDB lookup), `fetch_ctdb_parity` (the repair data) and `submit_ctdb`. The checksums, the check, the repair and the submission form are in core (`deckcast/cd/ctdb.hpp`) |
-| `deckcast/dub/drive_offset.hpp` | `load_drive_offsets`, `fetch_drive_offsets`, `drive_offset_of`, `detect_offset_with_disc` and `add_key_disc`: the read offset of the drive |
-| `deckcast/dub/user_dirs.hpp` | `config_dir`, `drive_offsets_file` and `ctdb_user_id`: the settings folder of Dub. The home folder and the environment variables come from core (`dc::home_folder` and `dc::environment_path` in `deckcast/base/folders.hpp`) |
+| `deckcast/dub/ctdb.hpp` | `fetch_ctdb` (the CTDB lookup), `fetch_ctdb_parity` (the repair data), `submit_ctdb` and `ctdb_submit_summary`. The checksums, the check, the repair and the submission form are in core (`deckcast/cd/ctdb.hpp`) |
+| `deckcast/dub/drive_offset.hpp` | `load_drive_offsets`, `fetch_drive_offsets`, `drive_offset_of`, `detect_offset_with_disc`, `add_key_disc`, `OffsetSearch`, `find_read_offset`, `offset_search_lines` and `signed_offset`: the read offset of the drive |
+| `deckcast/dub/user_dirs.hpp` | `config_dir`, `drive_offsets_file`, `offset_votes_file`, `ctdb_user_id_file` and `ctdb_user_id`: the settings folder of Dub. The home folder and the environment variables come from core (`dc::home_folder` and `dc::environment_path` in `deckcast/base/folders.hpp`) |
 | `deckcast/dub/raw_reader.hpp` | `RawSectorReader` and `DriveRawReader`: raw sectors of any type, with the sub-channel |
 | `deckcast/dub/karaoke.hpp` | `CdgFormat`, `detect_subcode`, `detect_cdg`, `rip_cdg`, `CdgReport`, `cdg_file_for` and `midi_file_for` |
 | `deckcast/dub/disc_image.hpp` | `ImageSettings`, `ImageReport`, `rip_image`, `make_image_cue_sheet` and `data_sector_mode` |
@@ -71,7 +71,7 @@ The rip engine is the library `dub_engine` in `libs/engine`, namespace `dc::dub`
 | `deckcast/dub/hdcd_scan.hpp` | `HdcdScan`, `hdcd_summary`, `hdcd_output_for` and `write_hdcd_wav`: HDCD on rips |
 | `deckcast/dub/cue_sheet.hpp` | `CueTrackFile` and `make_cue_sheet`, and `cue_quoted`, `append_cue_line` and `cue_msf` for each CUE sheet that Dub writes |
 | `deckcast/dub/host_tree.hpp` | `file_date`, `set_file_date`, `join_image_path` and `sorted_entries`: the dates of the files of the computer, the paths in an image, and the entries of a folder in name order, for the data, floppy, disk and volume writers |
-| `deckcast/dub/rip_session.hpp` | `RipSettings`, `TrackResult`, `RipReport`, `CtdbRepairReport`, `RipEvents`, `rip_album`, `rip_cdg_files` and `image_path` |
+| `deckcast/dub/rip_session.hpp` | `RipSettings`, `TestRead`, `TrackResult`, `RipReport`, `CtdbRepairReport`, `ctdb_repair_summary`, `RipEvents`, `rip_album`, `rip_cdg_files` and `image_path` |
 | `deckcast/dub/time_format.hpp` | `format_sector_time` ("m:ss.ff") and `format_size` |
 | `deckcast/dub/version.hpp` | `version` and `program_name` |
 
@@ -109,6 +109,19 @@ For each audio track, `rip_album()` calls `dc::cd::rip_track()` on the TOC range
 - A sector that does not give `min_reads` equal reads in `max_reads` reads is suspicious. The track is kept, and the report and the log give the sector.
 - `cancel` stops the rip at the next block. The rip then fails with `conflict`, and the files of the track that was ripping are removed. The files of the tracks before it stay.
 - A file that exists stops the rip before it reads the disc, with `conflict`, unless `overwrite` is set.
+
+## Test and copy
+
+With `RipSettings::test_and_copy`, `rip_album()` reads each track two times: a test read that writes no file, then the copy.
+
+- Each read is a secure read with the same settings. A sector that gives the same wrong bytes in one read can give other bytes in the second read. Test and copy finds this fault.
+- The engine defeats the cache of the drive between the two reads, so that the copy of a short track comes from the disc.
+- `TrackResult::test` keeps the CRC-32 of both reads. They cover the TOC range of the track, before a CTDB repair. Thus they can differ from the copy CRC of the log, which covers the audio in the file.
+- When the CRCs are different, the copy stays. `RipReport::ok()` is false, the log names the track, and there is no CTDB submission.
+- A track that is read only for the pregap of the next track gets no test read.
+- `RipEvents::on_test_progress` gives the progress of the test read. A cancel stops it, as it stops the copy.
+
+The benchmark `BM_RipAlbum10Seconds/2` measures a rip with test and copy.
 
 ## Output files
 
