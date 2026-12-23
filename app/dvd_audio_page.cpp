@@ -51,7 +51,7 @@ std::string layout_name(u8 code) {
             speakers += std::string(speakers.empty() ? "" : " ") + dvd::speaker_name(s);
         }
     }
-    constexpr std::array<std::pair<u8, const char*>, 8> kNames{
+    constexpr std::array<std::pair<u32, const char*>, 8> kNames{
         {{0, "Mono"}, {1, "Stereo"}, {3, "Quad"}, {4, "2.1"}, {6, "4.1"}, {7, "3.0"}, {14, "5.0"}, {17, "5.1"}}};
     for (const auto& [c, name] : kNames) {
         if (c == code) {

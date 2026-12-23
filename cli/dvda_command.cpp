@@ -48,11 +48,11 @@ struct GroupArgs {
 /// Reads a --layout value: a channel assignment code (0 to 20) or a name (mono, stereo, 2.1, 3.0, quad, 4.1, 5.0,
 /// 5.1), or gives no value.
 std::optional<u8> to_layout(std::string_view text) {
-    constexpr std::array<std::pair<std::string_view, u8>, 8> kNames{
+    constexpr std::array<std::pair<std::string_view, u32>, 8> kNames{
         {{"mono", 0}, {"stereo", 1}, {"2.1", 4}, {"3.0", 7}, {"quad", 3}, {"4.1", 6}, {"5.0", 14}, {"5.1", 17}}};
     for (const auto& [name, code] : kNames) {
         if (text == name) {
-            return code;
+            return static_cast<u8>(code);
         }
     }
     const auto n = to_number(text);
