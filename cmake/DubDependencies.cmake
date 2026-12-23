@@ -4,6 +4,12 @@
 # With vcpkg they come from vcpkg.json. With DC_FETCH_DEPS=ON, FetchContent downloads them.
 include(FetchContent)
 
+# The engine reads and writes the Video CD projects with nlohmann_json. An installed package that core found is visible
+# in the folder of core only, so this finds it again. A package that core downloaded is visible here already.
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  find_package(nlohmann_json 3.11 CONFIG REQUIRED)
+endif()
+
 if(DUB_BUILD_TESTS AND NOT TARGET GTest::gtest_main)
   find_package(GTest 1.14 CONFIG QUIET)
   if(NOT GTest_FOUND)
