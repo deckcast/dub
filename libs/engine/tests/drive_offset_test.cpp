@@ -183,6 +183,110 @@ TEST(DriveOffset, KeyDiscsInAFile) {
     EXPECT_EQ(two.value().votes.front().offset, 30);
 }
 
+/// An HTTP client with a drive offset list and an AccurateRip answer. An empty answer gives HTTP status 404.
+class SearchHttp final : public net::HttpClient {
+public:
+    /// Gives the body for the URL.
+    Result<net::HttpResponse> send(const net::HttpRequest& request) override {
+        net::HttpResponse response;
+        response.body = request.url == cd::drive_offsets_url() ? list : accuraterip;
+        response.status = response.body.empty() ? 404 : 200;
+        return response;
+    }
+    std::string list;
+    std::string accuraterip;
+};
+
+/// Writes the AccurateRip answer of a disc: one entry with the frame 450 checksum of each track.
+std::string accuraterip_body(const cd::test::EmulatedDisc& disc, const cd::AccurateRipId& id) {
+    std::string out;
+    const auto put = [&out](u32 value, int bytes) {
+        for (int i = 0; i < bytes; ++i) {
+            out.push_back(static_cast<char>((value >> (8 * i)) & 0xFFU));
+        }
+    };
+    put(static_cast<u32>(disc.toc.tracks.size()), 1);
+    put(id.id1, 4);
+    put(id.id2, 4);
+    put(id.freedb, 4);
+    for (const auto& t : disc.toc.tracks) {
+        put(4, 1);
+        put(0, 4);
+        put(cd::frame_checksum(disc.bytes((s64{t.lba} + 450) * s64{cd::sector_bytes}, 588 * 4)), 4);
+    }
+    return out;
+}
+
+/// Joins the lines of a search.
+std::string text_of(const OffsetSearch& search) {
+    std::string out;
+    for (const auto& line : offset_search_lines(search)) {
+        out += line + "\n";
+    }
+    return out;
+}
+
+/// Checks the whole search: the list and the key disc, a disc that AccurateRip does not have, a disc with no audio, and
+/// no list.
+TEST(DriveOffset, Search) {
+    using KeyDisc = OffsetSearch::KeyDisc;
+    const cd::test::EmulatedDisc disc({0, 1000, 2000}, 3000);
+    auto info = identify_disc(disc.toc, {}, std::nullopt).value();
+    info.drive.vendor = "PLEXTOR";
+    info.drive.product = "DVDR   PX-716A";
+    test::TestDir dir;
+    const auto votes = dir.path() / "votes.txt";
+    SearchHttp http;
+    http.list = make_list({{"PLEXTOR  - DVDR   PX-716A", 30}});
+    http.accuraterip = accuraterip_body(disc, info.accuraterip);
+    OffsetReader reader(disc, 667);
+
+    // One key disc does not decide, so the list gives the offset.
+    auto found = find_read_offset(http, reader, info, dir.path() / "list.bin", votes);
+    EXPECT_EQ(found.key_disc, KeyDisc::checked) << found.error;
+    EXPECT_EQ(found.listed, 30);
+    ASSERT_FALSE(found.votes.empty());
+    EXPECT_EQ(found.votes.front().offset, 667);
+    EXPECT_EQ(found.discs.discs, 1);
+    EXPECT_FALSE(found.discs.decision.found);
+    EXPECT_EQ(found.best(), 30);
+    EXPECT_NE(text_of(found).find("Drive offset list: +30 samples"), std::string::npos);
+    EXPECT_NE(text_of(found).find("Key disc: +667 samples"), std::string::npos);
+    EXPECT_NE(text_of(found).find("not certain after 1 discs"), std::string::npos);
+
+    // A second key disc decides, and its decision is before the list.
+    ASSERT_TRUE(add_key_disc(votes, found.drive, "other-disc", {{667, 5, 12}}).ok());
+    found = find_read_offset(http, reader, info, dir.path() / "list.bin", votes);
+    EXPECT_EQ(found.best(), 667);
+    EXPECT_NE(text_of(found).find("Read offset: +667 samples"), std::string::npos);
+
+    http.accuraterip.clear();
+    found = find_read_offset(http, reader, info, dir.path() / "list.bin", votes);
+    EXPECT_EQ(found.key_disc, KeyDisc::unknown);
+    EXPECT_EQ(found.best(), 30);
+    EXPECT_NE(text_of(found).find("AccurateRip does not have this disc"), std::string::npos);
+
+    // The server has no list and there is no cache file.
+    http.list.clear();
+    found = find_read_offset(http, reader, info, dir.path() / "none.bin", votes);
+    EXPECT_FALSE(found.best().has_value());
+    EXPECT_FALSE(found.list_error.empty());
+
+    for (auto& t : info.toc.tracks) {
+        t.audio = false;
+    }
+    found = find_read_offset(http, reader, info, dir.path() / "none.bin", votes);
+    EXPECT_EQ(found.key_disc, KeyDisc::no_audio);
+    EXPECT_NE(text_of(found).find("no audio track"), std::string::npos);
+}
+
+/// Checks the sign of an offset.
+TEST(DriveOffset, SignedOffset) {
+    EXPECT_EQ(signed_offset(30), "+30");
+    EXPECT_EQ(signed_offset(0), "0");
+    EXPECT_EQ(signed_offset(-1164), "-1164");
+}
+
 /// Checks that the CTDB identifier is made once and then read from its file.
 TEST(UserDirs, CtdbUserId) {
     test::TestDir dir;

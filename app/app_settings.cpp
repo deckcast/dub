@@ -55,6 +55,8 @@ AppSettings load_settings(const std::filesystem::path& file) {
     if (offset >= -5880 && offset <= 5880) {
         s.read_offset = static_cast<int>(offset);
     }
+    // Older settings files have no "read_offset_set". An offset that is not 0 came from the user.
+    s.read_offset_set = v.get_bool("read_offset_set", s.read_offset != 0);
     s.online = v.get_bool("online", true);
     s.add_to_library = v.get_bool("add_to_library", true);
     s.disc_image = v.get_bool("disc_image", false);
@@ -62,6 +64,9 @@ AppSettings load_settings(const std::filesystem::path& file) {
     s.image_format = image_format >= 0 && image_format <= 8 ? static_cast<int>(image_format) : 0;
     s.measure_dpm = v.get_bool("measure_dpm", false);
     s.hdcd_decode = v.get_bool("hdcd_decode", false);
+    s.test_and_copy = v.get_bool("test_and_copy", false);
+    s.ctdb_repair = v.get_bool("ctdb_repair", true);
+    s.ctdb_submit = v.get_bool("ctdb_submit", false);
     const auto sacd_output = v.get_int("sacd_output", 0);
     if (sacd_output >= 0 && sacd_output <= 2) {
         s.sacd_output = static_cast<int>(sacd_output);
@@ -133,12 +138,16 @@ void save_settings(const AppSettings& settings, const std::filesystem::path& fil
         case GapMode::append_to_next: v.set("gap_mode", "next"); break;
     }
     v.set("read_offset", settings.read_offset);
+    v.set("read_offset_set", settings.read_offset_set);
     v.set("online", settings.online);
     v.set("add_to_library", settings.add_to_library);
     v.set("disc_image", settings.disc_image);
     v.set("image_format", settings.image_format);
     v.set("measure_dpm", settings.measure_dpm);
     v.set("hdcd_decode", settings.hdcd_decode);
+    v.set("test_and_copy", settings.test_and_copy);
+    v.set("ctdb_repair", settings.ctdb_repair);
+    v.set("ctdb_submit", settings.ctdb_submit);
     v.set("sacd_output", settings.sacd_output);
     v.set("sacd_multichannel", settings.sacd_multichannel);
     v.set("sacd_pcm_rate", static_cast<int>(settings.sacd_pcm_rate));

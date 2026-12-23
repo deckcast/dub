@@ -21,7 +21,7 @@ Notes:
 
 ### CTDB repair
 
-An entry of CTDB can have repair data: Reed-Solomon syndromes of the audio, in columns of 11760 words. Core does the calculation (see `docs/modules/cd.md` in core). Dub does these steps when `RipSettings::ctdb_parity` is set (the default in the command-line program):
+An entry of CTDB can have repair data: Reed-Solomon syndromes of the audio, in columns of 11760 words. Core does the calculation (see `docs/modules/cd.md` in core). Dub does these steps when `RipSettings::ctdb_parity` is set (the default in both programs):
 
 1. During the rip, the accumulator also calculates the syndromes of the rip. The encodes wait until all tracks are ripped, because a repair changes the WAV files.
 2. After the rip, `check()` compares the syndromes of the first column with each entry, at each shift. Dub uses an entry that matches with no errors. Otherwise it uses the entry with the most confidence that matches with errors.
@@ -33,9 +33,9 @@ The log gives the repaired sectors, or why there was no repair. A rip with too m
 
 ### CTDB submission
 
-With `RipSettings::ctdb_submit` (the option `--ctdb-submit`), Dub makes a submission of a good rip. The user must agree to it. The submission has the checksums, the repair data, the drive name, the catalogue number, the artist and the title. It has no audio and no personal data: the user identifier is a random text in the settings folder (`ctdb-user-id`).
+With `RipSettings::ctdb_submit` (the option `--ctdb-submit`, or **Send to CTDB** in the window), Dub makes a submission of a good rip. The user must agree to it. The submission has the checksums, the repair data, the drive name, the catalogue number, the artist and the title. It has no audio and no personal data: the user identifier is a random text in the settings folder (`ctdb-user-id`).
 
-Dub makes a submission only when the rip has all tracks, all tracks are secure, and there was no repair. A rip that matches an entry with no errors confirms that entry. A rip that matches no entry is a new entry only when AccurateRip has the disc and all tracks are accurate in it.
+Dub makes a submission only when the rip has all tracks, all tracks are secure, no track differs from its test read, and there was no repair. A rip that matches an entry with no errors confirms that entry. A rip that matches no entry is a new entry only when AccurateRip has the disc and all tracks are accurate in it.
 
 `submit_ctdb()` sends the form first without the repair data. When CTDB asks for the repair data ("parity needed"), it sends the form again with the rows that CTDB asks for. The tests use a fake HTTP client. They send no data to CTDB.
 
@@ -43,8 +43,10 @@ Dub makes a submission only when the rip has all tracks, all tracks are secure, 
 
 A rip is accurate only with the correct read offset correction of the drive. Dub has two methods. `deckcast/dub/drive_offset.hpp` has both.
 
-1. The AccurateRip drive offset list. `load_drive_offsets()` gets the list and keeps it in the settings folder (`DriveOffsets.bin`) for 7 days. When the server does not answer, an old file is used. `drive_offset_of()` finds the drive by its INQUIRY vendor and product. The command-line program uses this offset when `--offset` is not given.
-2. Key discs. `detect_offset_with_disc()` reads frame 450 of each track with no offset correction and compares it with the AccurateRip entries at each shift from -3000 to 3000 samples. Use two or more discs that AccurateRip has. `add_key_disc()` keeps the votes of each disc in the settings folder (`offset-votes.txt`), so that discs of different runs count together. The offset is certain when it matches 3 or more tracks on 2 or more discs, and no other offset matches as many tracks. The command `deckcast-dub-cli offset` does these steps.
+1. The AccurateRip drive offset list. `load_drive_offsets()` gets the list and keeps it in the settings folder (`DriveOffsets.bin`) for 7 days. When the server does not answer, an old file is used. `drive_offset_of()` finds the drive by its INQUIRY vendor and product. The command-line program uses this offset when `--offset` is not given. The window uses it until the user types an offset.
+2. Key discs. `detect_offset_with_disc()` reads frame 450 of each track with no offset correction and compares it with the AccurateRip entries at each shift from -3000 to 3000 samples. Use two or more discs that AccurateRip has. `add_key_disc()` keeps the votes of each disc in the settings folder (`offset-votes.txt`), so that discs of different runs count together. The offset is certain when it matches 3 or more tracks on 2 or more discs, and no other offset matches as many tracks.
+
+`find_read_offset()` does both methods. The command `deckcast-dub-cli offset` and the button **Find offset...** of the window use it. The offset of the key discs comes before the offset of the list.
 
 ## CD+G, CD+EG and CD+MIDI
 

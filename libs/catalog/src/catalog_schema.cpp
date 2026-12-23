@@ -259,11 +259,27 @@ constexpr std::string_view firebird_v2 = R"sql(
 ALTER TABLE dub_rip_track ADD hdcd BLOB SUB_TYPE TEXT DEFAULT '' NOT NULL, ADD hdcd_file BLOB SUB_TYPE TEXT DEFAULT '' NOT NULL;
 )sql";
 
-constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}, {2, v2_text, sqlite_v2}};
-constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, mysql_v2}};
-constexpr db::Migration postgresql_steps[] = {{1, v1_text, postgresql_v1}, {2, v2_text, postgresql_v2}};
-constexpr db::Migration sqlserver_steps[] = {{1, v1_text, sqlserver_v1}, {2, v2_text, sqlserver_v2}};
-constexpr db::Migration firebird_steps[] = {{1, v1_text, firebird_v1}, {2, v2_text, firebird_v2}};
+/// The description of version 3, for the migration log.
+constexpr std::string_view v3_text = "Dub: test CRC of rip tracks";
+
+/// Version 3 for SQLite, MySQL, MariaDB and PostgreSQL: the CRC of the test read, or NULL without one.
+constexpr std::string_view common_v3 = R"sql(
+ALTER TABLE dub_rip_track ADD COLUMN test_crc BIGINT;
+)sql";
+
+/// Version 3 for SQL Server and Firebird, which have no COLUMN keyword here.
+constexpr std::string_view no_keyword_v3 = R"sql(
+ALTER TABLE dub_rip_track ADD test_crc BIGINT;
+)sql";
+
+constexpr db::Migration sqlite_steps[] = {{1, v1_text, sqlite_v1}, {2, v2_text, sqlite_v2}, {3, v3_text, common_v3}};
+constexpr db::Migration mysql_steps[] = {{1, v1_text, mysql_v1}, {2, v2_text, mysql_v2}, {3, v3_text, common_v3}};
+constexpr db::Migration postgresql_steps[] = {
+    {1, v1_text, postgresql_v1}, {2, v2_text, postgresql_v2}, {3, v3_text, common_v3}};
+constexpr db::Migration sqlserver_steps[] = {
+    {1, v1_text, sqlserver_v1}, {2, v2_text, sqlserver_v2}, {3, v3_text, no_keyword_v3}};
+constexpr db::Migration firebird_steps[] = {
+    {1, v1_text, firebird_v1}, {2, v2_text, firebird_v2}, {3, v3_text, no_keyword_v3}};
 
 }  // namespace
 

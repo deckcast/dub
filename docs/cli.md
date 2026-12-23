@@ -60,6 +60,7 @@ Run `deckcast-dub-cli help` for the full list. The most important options are:
 | `--release N` | The MusicBrainz release to use, as `info` numbers them |
 | `--library` | Add the files to the shared DeckCast library and record the rip. Without this option or `--database`, the program uses no database. See [library.md](library.md) |
 | `--database FILE` | Add the files to the library in a SQLite database file that exists, and record the rip |
+| `--test-and-copy` | Read each track two times and compare the CRCs. The exit status is 2 when a track differs. See [engine.md](engine.md#test-and-copy) |
 | `--no-ctdb` | Do not check the rip against the CUETools database (CTDB) |
 | `--no-ctdb-repair` | Do not repair the rip with the CTDB repair data |
 | `--ctdb-submit` | Send a good rip to CTDB: the checksums and the repair data, with no audio and no personal data. See [discs.md](discs.md#ctdb-submission) |
@@ -643,7 +644,7 @@ The write removes all data on each drive. A cancelled write gives a drive that y
 | --- | --- |
 | 0 | All tracks are secure. Each track is accurate, or the disc is not in AccurateRip or CTDB. For a disc image: each sector is secure |
 | 1 | An error stopped the program. The message tells why |
-| 2 | The rip is complete, but a track has suspicious sectors, or an SACD track has frames that are not in the image (they become silence), a track is not accurate, or did not encode, or a `.cdg` or `.mid` file lost sub-channel packs. Or the library step failed. Read the log and the messages |
+| 2 | The rip is complete, but a track has suspicious sectors, or differs from its test read, or an SACD track has frames that are not in the image (they become silence), a track is not accurate, or did not encode, or a `.cdg` or `.mid` file lost sub-channel packs. Or the library step failed. Read the log and the messages |
 
 ## Test a real drive
 

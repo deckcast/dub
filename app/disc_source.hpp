@@ -20,6 +20,7 @@
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_image.hpp>
+#include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_browse.hpp>
 #include <deckcast/dub/image_burn.hpp>
@@ -45,8 +46,11 @@ struct LoadedDisc {
     DiscInfo disc;                               ///< The disc facts. Its CD-TEXT is the first album data.
     std::optional<AccurateRipData> accuraterip;  ///< The AccurateRip data, when the download worked.
     std::optional<cd::CtdbData> ctdb;            ///< The CTDB data, when the lookup worked.
-    bool c2{false};                              ///< True when the drive gives C2 error pointers.
-    std::vector<std::string> notes;              ///< Problems that did not stop the read, for the status bar.
+    /// The read offset of the drive from the AccurateRip drive offset list: 0 when the drive is not in the list, or
+    /// nothing when there is no list.
+    std::optional<s32> listed_offset;
+    bool c2{false};                  ///< True when the drive gives C2 error pointers.
+    std::vector<std::string> notes;  ///< Problems that did not stop the read, for the status bar.
 };
 
 /// Gives drives, reads discs and rips them.
@@ -83,6 +87,16 @@ public:
     [[nodiscard]] virtual Result<RipReport> rip(const std::string& drive, const LoadedDisc& disc,
                                                 const AlbumMetadata& album, const RipSettings& settings,
                                                 const RipEvents& events, const std::atomic<bool>* cancel) = 0;
+
+    /// Gets the first npar rows of the CTDB repair data of an entry, for RipSettings::ctdb_parity. See
+    /// fetch_ctdb_parity().
+    [[nodiscard]] virtual Result<std::vector<u8>> ctdb_parity(const cd::CtdbEntry& entry, int npar) = 0;
+    /// Gives the CTDB identifier of this installation, for RipSettings::ctdb_user_id. See dub::ctdb_user_id().
+    [[nodiscard]] virtual std::string ctdb_user() = 0;
+    /// Sends the submission of a good rip to CTDB. Call it only when the user agreed. See dub::submit_ctdb().
+    [[nodiscard]] virtual Result<CtdbSubmitOutcome> submit_ctdb(const cd::CtdbSubmission& submission) = 0;
+    /// Finds the read offset of a drive with its disc and the drive offset list. See find_read_offset().
+    [[nodiscard]] virtual Result<OffsetSearch> find_offset(const std::string& drive, const DiscInfo& disc) = 0;
 
     /// Reads the disc in a drive to a disc image of a container (Read mode). See read_cd_image().
     [[nodiscard]] virtual Result<CdReadReport> read_image(const std::string& drive, const LoadedDisc& disc,
@@ -223,6 +237,11 @@ inline constexpr std::string_view kForensicRefusal =
 
 /// Makes the source of the demo disc. Each read of the demo rip waits delay_us microseconds.
 [[nodiscard]] std::unique_ptr<DiscSource> make_demo_source(int delay_us);
+
+/// Makes a demo source with online data for the demo disc: CTDB has an entry with repair data, and the drive offset
+/// list has the drive with listed_offset. The sectors of damaged always give the same wrong audio, so that a rip needs
+/// the CTDB repair. submit_ctdb() sends nothing and gives "success".
+[[nodiscard]] std::unique_ptr<DiscSource> make_demo_online_source(std::vector<s32> damaged, s32 listed_offset = 0);
 
 /// Makes a demo source with a DVD-ROM of 4096 sectors in its drive, in place of the demo audio CD. Each
 /// part of a read waits delay_us microseconds. The sectors in unreadable fail on each read.

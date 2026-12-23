@@ -12,6 +12,7 @@
 #include <deckcast/cd/offset.hpp>
 #include <deckcast/cd/ripper.hpp>
 #include <deckcast/dub/accuraterip_db.hpp>
+#include <deckcast/dub/disc.hpp>
 #include <deckcast/net/http.hpp>
 
 #include <chrono>
@@ -61,5 +62,43 @@ struct KeyDiscResult {
 /// confidence, with a tab between them. It fails with io when the file cannot be written.
 [[nodiscard]] Result<KeyDiscResult> add_key_disc(const std::filesystem::path& file, const std::string& drive,
                                                  const std::string& disc_id, const std::vector<cd::OffsetVote>& votes);
+
+/// What find_read_offset() learned about the read offset of a drive.
+struct OffsetSearch {
+    /// How the check with the disc in the drive ended.
+    enum class KeyDisc {
+        checked,   ///< The disc was checked. votes can be empty: no offset matches.
+        no_audio,  ///< The disc has no audio track.
+        unknown,   ///< AccurateRip does not have the disc.
+        failed,    ///< The check failed: see error.
+    };
+
+    std::string drive;                  ///< The drive name of AccurateRip.
+    std::optional<s32> listed;          ///< The offset in the drive offset list, or nothing.
+    std::string list_error;             ///< Why there is no drive offset list, or empty.
+    KeyDisc key_disc{KeyDisc::failed};  ///< The end of the check with the disc.
+    std::string error;                  ///< Why the check failed, or empty.
+    std::vector<cd::OffsetVote> votes;  ///< The offsets that match this disc, the best first.
+    KeyDiscResult discs;                ///< The decision from all key discs of the drive, when key_disc is checked.
+
+    /// Gives the offset to use: the decision of the key discs, else the offset of the list, else nothing.
+    [[nodiscard]] std::optional<s32> best() const noexcept {
+        return discs.decision.found ? std::optional<s32>(discs.decision.offset) : listed;
+    }
+};
+
+/// Finds the read offset of the drive of a disc: from the drive offset list (load_drive_offsets() with the cache
+/// file), and with the disc as a key disc (detect_offset_with_disc()). The votes of the disc go into votes_file (see
+/// add_key_disc()). The reader must not correct the offset. A part that fails is in the result, so the other part
+/// can still give the offset.
+[[nodiscard]] OffsetSearch find_read_offset(net::HttpClient& http, cd::SectorReader& reader, const DiscInfo& disc,
+                                            const std::filesystem::path& cache,
+                                            const std::filesystem::path& votes_file);
+
+/// Gives the result of a search as lines of text for people.
+[[nodiscard]] std::vector<std::string> offset_search_lines(const OffsetSearch& search);
+
+/// Writes a signed offset, for example "+30" or "-1164".
+[[nodiscard]] std::string signed_offset(s32 samples);
 
 }  // namespace dc::dub

@@ -480,22 +480,45 @@ std::string hdcd_log(const RipReport& report, const std::filesystem::path& folde
     return out;
 }
 
+/// Gives the test and copy lines of the log: both CRCs of each track.
+std::string test_log(const RipReport& report) {
+    const auto tested =
+        std::count_if(report.tracks.begin(), report.tracks.end(), [](const TrackResult& t) { return t.test; });
+    if (tested == 0) {
+        return "Test and copy: off\n";
+    }
+    const auto same = std::count_if(report.tracks.begin(), report.tracks.end(),
+                                    [](const TrackResult& t) { return t.test && t.test->matches(); });
+    std::string out = "Test and copy: " + std::to_string(same) + " of " + std::to_string(tested) +
+                      " tracks gave the same CRC in both reads\n";
+    for (const auto& t : report.tracks) {
+        if (!t.test) {
+            continue;
+        }
+        std::array<char, 80> line{};
+        std::snprintf(line.data(), line.size(), "  Track %d: test read CRC %08X, second read CRC %08X, %s\n", t.number,
+                      static_cast<unsigned>(t.test->test_crc), static_cast<unsigned>(t.test->copy_crc),
+                      t.test->matches() ? "same" : "different");
+        out += line.data();
+    }
+    return out;
+}
+
 /// Gives the CTDB repair and submission lines of the log.
 std::string ctdb_repair_log(const RipReport& report) {
     std::string out;
     if (report.ctdb_repair) {
         const auto& r = *report.ctdb_repair;
         if (r.repaired) {
-            out += "CTDB repair: " + std::to_string(r.words) + " words in " + std::to_string(r.sectors.size()) +
-                   " sectors repaired with entry " + std::to_string(r.entry_id) + " (" + std::to_string(r.npar) +
-                   " rows of repair data)\n";
+            out += "CTDB repair: " + ctdb_repair_summary(r) + " with entry " + std::to_string(r.entry_id) + " (" +
+                   std::to_string(r.npar) + " rows of repair data)\n";
             std::string list;
             for (const auto lba : r.sectors) {
                 list += (list.empty() ? "" : ", ") + cd::format_msf(lba);
             }
             out += "  Repaired sectors: " + list + "\n";
         } else {
-            out += "CTDB repair: not done, " + r.error + "\n";
+            out += "CTDB repair: " + ctdb_repair_summary(r) + "\n";
         }
     }
     if (report.ctdb_submission) {
@@ -527,6 +550,11 @@ void make_submission(RipReport& report, const cd::CtdbAccumulator& sum, const cd
         report.ctdb_submit_note = "a track is not secure";
         return;
     }
+    if (std::any_of(report.tracks.begin(), report.tracks.end(),
+                    [](const TrackResult& t) { return t.test && !t.test->matches(); })) {
+        report.ctdb_submit_note = "a test read is different from its copy";
+        return;
+    }
     cd::CtdbSubmitInfo info;
     info.user_id = settings.ctdb_user_id;
     info.drive_name = disc.drive.vendor.empty() ? std::string{} : cd::accuraterip_drive_name(disc.drive);
@@ -556,14 +584,22 @@ void make_submission(RipReport& report, const cd::CtdbAccumulator& sum, const cd
 
 }  // namespace
 
+/// Counts the words and the sectors, or gives the error.
+std::string ctdb_repair_summary(const CtdbRepairReport& repair) {
+    if (!repair.repaired) {
+        return "not done, " + repair.error;
+    }
+    return std::to_string(repair.words) + " words in " + std::to_string(repair.sectors.size()) + " sectors repaired";
+}
+
 /// Checks each track.
 bool RipReport::ok() const noexcept {
     if (!cdg_error.empty() || (cdg && cdg->dropped() > 0)) {
         return false;
     }
     return std::all_of(tracks.begin(), tracks.end(), [](const TrackResult& t) {
-        return t.secure() && t.encoded && t.hdcd_error.empty() && (!t.accurate || t.accurate->accurate()) &&
-               (!t.ctdb || !t.ctdb->checked || t.ctdb->accurate());
+        return t.secure() && t.encoded && t.hdcd_error.empty() && (!t.test || t.test->matches()) &&
+               (!t.accurate || t.accurate->accurate()) && (!t.ctdb || !t.ctdb->checked || t.ctdb->accurate());
     });
 }
 
@@ -739,15 +775,35 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
         const usize toc_index = plan[k].toc_index;
         const int number = plan[k].number;
         router.seek(toc.tracks[toc_index].lba);
-        auto progress = [&](f64 p) {
-            if (is_cancelled(cancel)) {
-                return false;
-            }
-            if (events.on_rip_progress) {
-                events.on_rip_progress(number, p);
-            }
-            return true;
+        // Makes the progress function of a read: it tells the event of the read, and stops the read on a cancel.
+        const auto progress_to = [&](const std::function<void(int, f64)>& event) {
+            return [&event, cancel, number](f64 p) {
+                if (is_cancelled(cancel)) {
+                    return false;
+                }
+                if (event) {
+                    event(number, p);
+                }
+                return true;
+            };
         };
+
+        // The test read. A track that is read only for the pregap of the next track has no result, so no test.
+        std::optional<u32> test_crc;
+        if (settings.test_and_copy &&
+            std::any_of(files.begin(), files.end(), [k](const FileState& f) { return f.audio_index == k; })) {
+            auto tested = cd::rip_track(
+                reader, toc, toc_index, settings.rip, [](std::span<const u8>) { return Result<void>{}; },
+                progress_to(events.on_test_progress));
+            if (!tested.ok()) {
+                return tested.error();
+            }
+            test_crc = tested.value().crc32;
+            if (settings.rip.defeat_cache) {
+                // A short track can fit in the cache of the drive. The copy must come from the disc.
+                reader.defeat_cache(toc.tracks[toc_index].lba, toc.audio_leadout());
+            }
+        }
         auto ripped = cd::rip_track(
             reader, toc, toc_index, settings.rip,
             [&](std::span<const u8> data) {
@@ -756,7 +812,7 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
                 }
                 return router.write(data);
             },
-            progress);
+            progress_to(events.on_rip_progress));
         if (!ripped.ok()) {
             return ripped.error();
         }
@@ -769,6 +825,9 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
                 return ok.error();
             }
             f.result.rip = ripped.value();
+            if (test_crc) {
+                f.result.test = TestRead{*test_crc, f.result.rip.crc32};
+            }
             if (accuraterip && accuraterip->found) {
                 f.result.accurate = cd::match_accuraterip(accuraterip->entries, disc.accuraterip, k,
                                                           f.result.rip.accuraterip_v1, f.result.rip.accuraterip_v2);
@@ -930,6 +989,7 @@ Result<RipReport> rip_album(cd::SectorReader& reader, const DiscInfo& disc, cons
         report.log_text += "Sub-channel data: " + disc.cdg->kind() + "\n";
     }
     report.log_text += "Output format: " + std::string(codec_name(settings.codec)) + "\n";
+    report.log_text += test_log(report);
     report.log_text += hdcd_log(report, folder);
     report.log_text += ctdb_log(ctdb, report);
     report.log_text += ctdb_repair_log(report);

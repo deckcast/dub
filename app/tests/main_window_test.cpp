@@ -75,6 +75,115 @@ TEST(MainWindow, ReadsAndRipsTheDemoDisc) {
     std::filesystem::remove_all(dir, ec);
 }
 
+/// A window with online demo data, ready to rip to WAV files in a new folder.
+class OnlineRip {
+public:
+    /// Reads the demo disc with damaged sectors and a drive in the drive offset list.
+    OnlineRip(const std::string& name, AppSettings settings, std::vector<s32> damaged, s32 listed_offset = 0)
+        : dir_(std::filesystem::temp_directory_path() / name) {
+        std::filesystem::remove_all(dir_, ec_);
+        settings.output_dir = dir_;
+        settings.format = OutputFormat::wav;
+        window_.emplace(root_, posts_.poster(), make_demo_online_source(std::move(damaged), listed_offset), settings,
+                        std::filesystem::path{});
+        root_.layout({1280, 800});
+        wait();
+    }
+
+    /// Stops the window, then removes the files.
+    ~OnlineRip() {
+        window_.reset();
+        std::filesystem::remove_all(dir_, ec_);
+    }
+    OnlineRip(const OnlineRip&) = delete;
+    OnlineRip& operator=(const OnlineRip&) = delete;
+
+    /// Waits for the worker and the cover, and runs their events.
+    void wait() {
+        window_->wait_for_worker();
+        window_->wait_for_cover();
+        posts_.drain();
+    }
+
+    /// Rips the disc and gives the report.
+    const RipReport& rip() {
+        window_->start_rip();
+        wait();
+        return window_->last_report().value();
+    }
+
+    /// Gives the window.
+    MainWindow& window() { return *window_; }
+
+private:
+    std::filesystem::path dir_;
+    std::error_code ec_;
+    ui::Root root_{ui::Theme::make(ui::Product::dub, ui::Mode::light)};
+    PostQueue posts_;
+    std::optional<MainWindow> window_;
+};
+
+/// Checks test and copy and the CTDB submission of a good rip: each status shows the test, and CTDB answers.
+TEST(MainWindow, TestsCopiesAndSends) {
+    AppSettings settings;
+    settings.test_and_copy = true;
+    settings.ctdb_submit = true;
+    OnlineRip rip("dub_test_main_window_test_copy", settings, {});
+    ASSERT_EQ(rip.window().state(), MainWindow::State::ready);
+    const auto& report = rip.rip();
+    EXPECT_TRUE(report.ok());
+    for (const auto& t : report.tracks) {
+        ASSERT_TRUE(t.test.has_value());
+        EXPECT_TRUE(t.test->matches());
+    }
+    const auto status = rip.window().track_model().cell(0, 8);
+    EXPECT_NE(status.find("test OK"), std::string::npos) << status;
+    EXPECT_FALSE(report.ctdb_repair.has_value());
+    EXPECT_EQ(rip.window().last_submission(), "CTDB submission: success.");
+}
+
+/// Checks the CTDB repair of the window: a damaged sector is repaired, and a repaired rip is not sent. Without the
+/// setting, the rip keeps the damage.
+TEST(MainWindow, RepairsWithCtdb) {
+    AppSettings settings;
+    settings.ctdb_submit = true;
+    {
+        OnlineRip rip("dub_test_main_window_repair", settings, {700});
+        const auto& report = rip.rip();
+        ASSERT_TRUE(report.ctdb_repair.has_value());
+        EXPECT_TRUE(report.ctdb_repair->repaired) << report.ctdb_repair->error;
+        EXPECT_EQ(report.ctdb_repair->sectors, std::vector<s32>{700});
+        EXPECT_EQ(rip.window().last_submission(), "CTDB submission: none, the rip was repaired.");
+    }
+    settings.ctdb_repair = false;
+    settings.ctdb_submit = false;
+    OnlineRip rip("dub_test_main_window_repair", settings, {700});
+    EXPECT_FALSE(rip.rip().ctdb_repair.has_value());
+    EXPECT_FALSE(rip.window().last_report()->ok());
+    EXPECT_TRUE(rip.window().last_submission().empty());
+}
+
+/// Checks the read offset: the drive offset list gives it, an offset of the user stays, and the search gives one.
+TEST(MainWindow, FindsTheReadOffset) {
+    {
+        OnlineRip rip("dub_test_main_window_offset", AppSettings{}, {}, 30);
+        EXPECT_EQ(rip.window().settings().read_offset, 30);
+        EXPECT_FALSE(rip.window().settings().read_offset_set);
+        rip.window().find_read_offset();
+        rip.wait();
+        ASSERT_TRUE(rip.window().last_offset_search().has_value());
+        EXPECT_EQ(rip.window().last_offset_search()->best(), 6);
+        rip.window().set_read_offset(6);
+        EXPECT_EQ(rip.window().settings().read_offset, 6);
+        EXPECT_TRUE(rip.window().settings().read_offset_set);
+    }
+    AppSettings settings;
+    settings.read_offset = 102;
+    settings.read_offset_set = true;
+    OnlineRip rip("dub_test_main_window_offset", settings, {}, 30);
+    EXPECT_EQ(rip.window().settings().read_offset, 102);
+}
+
 /// Checks the album data flow: the read shows the CD-TEXT, the lookup by the TOC opens the release list with covers,
 /// a search gives releases whose tracks come when the user picks one, and "Use CD-TEXT" goes back.
 TEST(MainWindow, LooksUpAndSearchesReleases) {

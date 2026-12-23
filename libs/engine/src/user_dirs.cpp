@@ -67,6 +67,16 @@ std::filesystem::path drive_offsets_file() {
     return config_dir() / "DriveOffsets.bin";
 }
 
+/// Uses the settings folder.
+std::filesystem::path offset_votes_file() {
+    return config_dir() / "offset-votes.txt";
+}
+
+/// Uses the settings folder.
+std::filesystem::path ctdb_user_id_file() {
+    return config_dir() / "ctdb-user-id";
+}
+
 /// Reads the identifier, or makes and writes a new one.
 std::string ctdb_user_id(const std::filesystem::path& file) {
     {

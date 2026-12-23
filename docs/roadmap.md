@@ -74,8 +74,8 @@ Before Dub burns a `VIDEO_TS` folder as it is, it checks the structure: the IFO 
 | 8 | Cover art: the front cover from the Cover Art Archive next to the track table, in the tags of each file and as `cover.jpg` | Done |
 | 9 | CTDB repair and submission, the drive offset list and key disc offset detection (engine and command-line program) | Done |
 | 10 | Rename from Ripper to Dub | Done |
-| 11 | Test and copy: read each track two times and compare the CRCs | To do |
-| 12 | CTDB repair, CTDB submission and offset detection in the window program | To do |
+| 11 | Test and copy: read each track two times and compare the CRCs | Done |
+| 12 | CTDB repair, CTDB submission and offset detection in the window program | Done |
 | 13 | Tests of the rip on real drives, also with CD+G and CD-i discs (needs hardware) | To do |
 
 ## Milestone 2: write audio CDs, copy CDs, verify

@@ -11,6 +11,7 @@
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/cover_art.hpp>
 #include <deckcast/dub/demo_disc.hpp>
+#include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/mount_block.hpp>
@@ -147,10 +148,18 @@ public:
         if (!loaded.disc.gaps_scanned) {
             loaded.notes.push_back(loaded.disc.scan_note);
         }
-        if (!online || loaded.disc.toc.audio_tracks().empty()) {
+        if (loaded.disc.toc.audio_tracks().empty()) {
             return loaded;  // A disc with no audio is in none of the databases.
         }
-        auto http = make_http();
+        const auto http = online ? make_http() : nullptr;
+        if (auto list = load_drive_offsets(http.get(), drive_offsets_file()); list.ok()) {
+            loaded.listed_offset = drive_offset_of(list.value(), loaded.disc.drive).value_or(0);
+        } else if (online) {
+            loaded.notes.push_back("Drive offset list: " + list.error().message);
+        }
+        if (!online) {
+            return loaded;
+        }
         if (auto ctdb = fetch_ctdb(*http, loaded.disc.toc); ctdb.ok()) {
             loaded.ctdb = std::move(ctdb).value();
         } else {
@@ -175,6 +184,32 @@ public:
         cd::DriveSectorReader reader(opened.value(), disc.c2 && settings.rip.use_c2);
         DriveRawReader raw(opened.value());
         return rip_album_and_cdg(reader, raw, disc, album, settings, events, cancel);
+    }
+
+    /// Downloads the rows from CTDB.
+    Result<std::vector<u8>> ctdb_parity(const cd::CtdbEntry& entry, int npar) override {
+        auto http = make_http();
+        return fetch_ctdb_parity(*http, entry, npar);
+    }
+
+    /// Reads the identifier in the settings folder.
+    std::string ctdb_user() override { return ctdb_user_id(ctdb_user_id_file()); }
+
+    /// Sends the form to CTDB.
+    Result<CtdbSubmitOutcome> submit_ctdb(const cd::CtdbSubmission& submission) override {
+        auto http = make_http();
+        return dub::submit_ctdb(*http, submission);
+    }
+
+    /// Opens the drive and searches with a reader that does not correct the offset.
+    Result<OffsetSearch> find_offset(const std::string& drive, const DiscInfo& disc) override {
+        auto opened = cd::Drive::open(drive);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        cd::DriveSectorReader reader(opened.value(), false);
+        auto http = make_http();
+        return find_read_offset(*http, reader, disc, drive_offsets_file(), offset_votes_file());
     }
 
     /// Opens the drive again and reads the image.
@@ -498,6 +533,31 @@ std::vector<net::ReleaseInfo> demo_releases(bool tracks) {
     return out;
 }
 
+/// Reads the demo disc with damaged sectors: each read of such a sector gives the same wrong audio.
+class DamagedReader final : public cd::SectorReader {
+public:
+    /// Keeps the damaged sectors and the delay of each read.
+    DamagedReader(const std::vector<s32>& damaged, int delay_us) : damaged_(damaged), reader_(delay_us) {}
+
+    /// Reads the good audio, then changes one sample of each damaged sector.
+    Result<void> read(s32 lba, u32 count, std::span<u8> audio, std::span<u8> c2) override {
+        auto ok = reader_.read(lba, count, audio, c2);
+        for (const s32 bad : damaged_) {
+            if (ok.ok() && bad >= lba && bad < lba + static_cast<s32>(count)) {
+                audio[static_cast<usize>(bad - lba) * cd::sector_bytes] ^= 0x55U;
+            }
+        }
+        return ok;
+    }
+
+    /// Gives C2 pointers, as the demo drive does. They are always zero, so the damage does not show.
+    [[nodiscard]] bool has_c2() const noexcept override { return true; }
+
+private:
+    const std::vector<s32>& damaged_;
+    DemoSectorReader reader_;
+};
+
 /// The demo disc in a demo drive.
 class DemoSource final : public DiscSource {
 public:
@@ -518,17 +578,62 @@ public:
         return read_data_image(reader, sectors, settings, progress, cancel);
     }
 
+    /// Gives the disc a CTDB entry, damaged sectors, and the offset of the drive in the drive offset list.
+    void use_online(std::vector<s32> damaged, s32 listed_offset) {
+        damaged_ = std::move(damaged);
+        listed_offset_ = listed_offset;
+    }
+
+    /// Gives the rows of the repair data of the good audio.
+    Result<std::vector<u8>> ctdb_parity(const cd::CtdbEntry& /*entry*/, int npar) override {
+        if (!ctdb_sum_) {
+            return fail(ErrorCode::not_found, "The demo has no CTDB data");
+        }
+        return ctdb_sum_->syndrome_bytes(npar, cd::ctdb_stride_words, 0);
+    }
+
+    /// Gives a fixed identifier.
+    std::string ctdb_user() override { return "demo"; }
+
+    /// Sends nothing.
+    Result<CtdbSubmitOutcome> submit_ctdb(const cd::CtdbSubmission& /*submission*/) override {
+        CtdbSubmitOutcome out;
+        out.result.status = "success";
+        return out;
+    }
+
+    /// Gives a made-up search whose key discs agree on +6 samples. It reads nothing.
+    Result<OffsetSearch> find_offset(const std::string& /*drive*/, const DiscInfo& disc) override {
+        OffsetSearch out;
+        out.drive = cd::accuraterip_drive_name(disc.drive);
+        out.listed = 6;
+        out.key_disc = OffsetSearch::KeyDisc::checked;
+        out.votes = {{6, 8, 24}};
+        out.discs.votes = {{6, 16, 48}};
+        out.discs.discs = 2;
+        out.discs.decision = {true, 6, 16, 2};
+        return out;
+    }
+
     /// Gives one demo drive.
     std::vector<std::string> drives() override { return {"Demo drive"}; }
 
     /// Gives the demo disc, or the demo DVD-ROM. The demo has no AccurateRip data.
-    Result<LoadedDisc> load(const std::string& /*drive*/, bool /*online*/) override {
+    Result<LoadedDisc> load(const std::string& /*drive*/, bool online) override {
         if (dvd_) {
             return data_disc(cd::profile::dvd_rom, kDemoDvdSectors);
         }
         LoadedDisc loaded;
         loaded.disc = demo_disc_info();
         loaded.c2 = true;
+        if (online && listed_offset_) {
+            loaded.listed_offset = listed_offset_;
+            auto ctdb = make_ctdb(loaded.disc.toc);
+            if (!ctdb.ok()) {
+                return ctdb.error();
+            }
+            loaded.ctdb = std::move(ctdb).value();
+        }
         return loaded;
     }
 
@@ -536,8 +641,9 @@ public:
     Result<RipReport> rip(const std::string& /*drive*/, const LoadedDisc& disc, const AlbumMetadata& album,
                           const RipSettings& settings, const RipEvents& events,
                           const std::atomic<bool>* cancel) override {
-        DemoSectorReader reader(delay_us_);
-        return rip_album_and_cdg(reader, reader, disc, album, settings, events, cancel);
+        DamagedReader reader(damaged_, delay_us_);
+        DemoSectorReader raw(delay_us_);
+        return rip_album_and_cdg(reader, raw, disc, album, settings, events, cancel);
     }
 
     /// Reads an image of the demo disc.
@@ -1191,6 +1297,37 @@ private:
         return region;
     }
 
+    /// Calculates the CTDB entry of the good audio, with its repair data.
+    Result<cd::CtdbData> make_ctdb(const cd::Toc& toc) {
+        const s32 first = toc.tracks[toc.audio_tracks().front()].lba;
+        const auto sectors = static_cast<u32>(toc.audio_leadout() - first);
+        std::vector<u8> audio(usize{sectors} * cd::sector_bytes);
+        DemoSectorReader reader(0);
+        if (auto ok = reader.read(first, sectors, audio, {}); !ok.ok()) {
+            return ok.error();
+        }
+        ctdb_sum_.emplace(toc, true);
+        ctdb_sum_->add(audio);
+        cd::CtdbEntry entry;
+        entry.id = 1;
+        entry.confidence = 5;
+        entry.toc = cd::ctdb_toc(toc);
+        entry.crc32 = ctdb_sum_->disc_crc();
+        entry.track_crcs = ctdb_sum_->track_crcs();
+        entry.has_parity = true;
+        entry.parity_url = "demo";
+        entry.npar = 16;
+        entry.stride = cd::ctdb_stride_words / 2;
+        const auto words = ctdb_sum_->syndrome_bytes(entry.npar, 1);
+        for (usize i = 0; i + 1 < words.size(); i += 2) {
+            entry.syndrome.push_back(static_cast<u16>(words[i] | (words[i + 1] << 8U)));
+        }
+        cd::CtdbData data;
+        data.found = true;
+        data.entries.push_back(std::move(entry));
+        return data;
+    }
+
     MediaState media_{blank_demo_media()};
     std::filesystem::path last_session_;                   ///< The image of the last session that the demo wrote.
     s32 last_start_{0};                                    ///< The first sector of that session on the demo disc.
@@ -1199,8 +1336,11 @@ private:
     cd::RegionState region_{demo_region()};                ///< The DVD region of the demo writer.
     std::vector<u8> written_;  ///< The audio of the last demo write with verify, from LBA 0.
     int delay_us_;
-    bool dvd_{false};              ///< The demo drive has the demo DVD-ROM in place of the audio CD.
-    std::vector<s32> unreadable_;  ///< The sectors of the demo DVD-ROM that fail.
+    bool dvd_{false};                              ///< The demo drive has the demo DVD-ROM in place of the audio CD.
+    std::vector<s32> unreadable_;                  ///< The sectors of the demo DVD-ROM that fail.
+    std::vector<s32> damaged_;                     ///< The sectors of the demo CD that always give wrong audio.
+    std::optional<s32> listed_offset_;             ///< The offset in the drive offset list. Set only with online data.
+    std::optional<cd::CtdbAccumulator> ctdb_sum_;  ///< The CTDB sums of the good audio. Set only with online data.
     std::optional<CoverArt> cover_;
     std::mutex cover_mutex_;               ///< Guards cover_, which two threads can make.
     std::atomic<bool> demo_block_{false};  ///< The demo mount block is on.
@@ -1298,6 +1438,13 @@ std::unique_ptr<DiscSource> make_drive_source() {
 /// Makes the demo source.
 std::unique_ptr<DiscSource> make_demo_source(int delay_us) {
     return std::make_unique<DemoSource>(delay_us);
+}
+
+/// Makes the demo source with the CTDB entry and the damage.
+std::unique_ptr<DiscSource> make_demo_online_source(std::vector<s32> damaged, s32 listed_offset) {
+    auto source = std::make_unique<DemoSource>(0);
+    source->use_online(std::move(damaged), listed_offset);
+    return source;
 }
 
 /// Makes the demo source with the demo DVD-ROM.

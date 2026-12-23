@@ -13,6 +13,7 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace dc::dub {
 
@@ -200,6 +201,88 @@ Result<KeyDiscResult> add_key_disc(const std::filesystem::path& file, const std:
     out.votes = finder.votes();
     out.discs = static_cast<int>(discs.size());
     return out;
+}
+
+/// Reads the list, then checks the disc with AccurateRip and adds its votes to the file.
+OffsetSearch find_read_offset(net::HttpClient& http, cd::SectorReader& reader, const DiscInfo& disc,
+                              const std::filesystem::path& cache, const std::filesystem::path& votes_file) {
+    using KeyDisc = OffsetSearch::KeyDisc;
+    OffsetSearch out;
+    out.drive = cd::accuraterip_drive_name(disc.drive);
+    if (auto list = load_drive_offsets(&http, cache); list.ok()) {
+        out.listed = drive_offset_of(list.value(), disc.drive);
+    } else {
+        out.list_error = list.error().message;
+    }
+    if (disc.audio_track_count() == 0) {
+        out.key_disc = KeyDisc::no_audio;
+        return out;
+    }
+    auto accuraterip = fetch_accuraterip(http, disc.accuraterip);
+    if (!accuraterip.ok()) {
+        out.error = "AccurateRip: " + accuraterip.error().message;
+        return out;
+    }
+    if (!accuraterip.value().found) {
+        out.key_disc = KeyDisc::unknown;
+        return out;
+    }
+    auto votes = detect_offset_with_disc(reader, disc.toc, accuraterip.value());
+    if (!votes.ok()) {
+        out.error = votes.error().message;
+        return out;
+    }
+    out.votes = std::move(votes).value();
+    auto discs = add_key_disc(votes_file, out.drive, disc.accuraterip.file_name(), out.votes);
+    if (!discs.ok()) {
+        out.error = discs.error().message;
+        return out;
+    }
+    out.discs = std::move(discs).value();
+    out.key_disc = KeyDisc::checked;
+    return out;
+}
+
+/// Writes the list, the votes of the disc and the decision.
+std::vector<std::string> offset_search_lines(const OffsetSearch& search) {
+    using KeyDisc = OffsetSearch::KeyDisc;
+    std::vector<std::string> lines{"Drive: " + search.drive};
+    if (search.listed) {
+        lines.push_back("Drive offset list: " + signed_offset(*search.listed) + " samples");
+    } else if (search.list_error.empty()) {
+        lines.emplace_back("Drive offset list: the drive is not in the list");
+    } else {
+        lines.push_back("Drive offset list: " + search.list_error);
+    }
+    for (const auto& v : search.votes) {
+        lines.push_back("Key disc: " + signed_offset(v.offset) + " samples (" + std::to_string(v.tracks) +
+                        " tracks, confidence " + std::to_string(v.confidence) + ")");
+    }
+    switch (search.key_disc) {
+        case KeyDisc::no_audio:
+            lines.emplace_back("Key disc: the disc has no audio track, so it cannot check the offset");
+            return lines;
+        case KeyDisc::unknown:
+            lines.emplace_back("Key disc: AccurateRip does not have this disc. Use a disc that it has");
+            return lines;
+        case KeyDisc::failed: lines.push_back("Key disc: " + search.error); return lines;
+        case KeyDisc::checked: break;
+    }
+    if (search.votes.empty()) {
+        lines.push_back("Key disc: no offset from " + signed_offset(-cd::offset_search_range) + " to " +
+                        signed_offset(cd::offset_search_range) + " samples matches this disc");
+    }
+    const auto& d = search.discs.decision;
+    lines.push_back(d.found ? "Read offset: " + signed_offset(d.offset) + " samples (" + std::to_string(d.tracks) +
+                                  " tracks on " + std::to_string(d.discs) + " discs)"
+                            : "Read offset: not certain after " + std::to_string(search.discs.discs) +
+                                  " discs. Use another key disc");
+    return lines;
+}
+
+/// Adds the plus sign.
+std::string signed_offset(s32 samples) {
+    return (samples > 0 ? "+" : "") + std::to_string(samples);
 }
 
 }  // namespace dc::dub

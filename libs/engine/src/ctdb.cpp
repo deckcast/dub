@@ -123,4 +123,10 @@ Result<CtdbSubmitOutcome> submit_ctdb(net::HttpClient& http, const cd::CtdbSubmi
     return out;
 }
 
+/// Adds the message to the status when it says more.
+std::string ctdb_submit_summary(const cd::CtdbSubmitResult& result) {
+    return result.message.empty() || result.message == result.status ? result.status
+                                                                     : result.status + " (" + result.message + ")";
+}
+
 }  // namespace dc::dub
