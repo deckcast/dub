@@ -1183,7 +1183,8 @@ std::function<void(int, f64)> MainWindow::read_progress(std::string verb, f64 be
             return;
         }
         last = percent;
-        post_([this, verb, track, percent, done = before + p * share] {
+        const f64 done = before + p * share;
+        post_([this, verb, track, percent, done] {
             track_status_[track] = verb + " " + std::to_string(percent) + "%";
             const f32 overall = rip_track_count_ > 0 ? (static_cast<f32>(ripped_tracks_) + static_cast<f32>(done)) /
                                                            static_cast<f32>(rip_track_count_)
