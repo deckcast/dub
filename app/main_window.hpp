@@ -297,9 +297,11 @@ private:
     /// Sends the CTDB submission of a rip when there is one, and gives the line of the notice. Runs on the worker
     /// thread.
     [[nodiscard]] std::string send_submission(const RipSettings& settings, const RipReport& report);
+    /// The progress event of a read: the track number and 0 to 1.
+    using ReadProgress = std::function<void(int, f64)>;
     /// Makes the progress event of a read of a track: its verb ("Testing" or "Ripping"), and the part of the track
     /// that is done before it and that it does, 0 to 1.
-    [[nodiscard]] std::function<void(int, f64)> read_progress(std::string verb, f64 before, f64 share);
+    [[nodiscard]] ReadProgress read_progress(std::string verb, f64 before, f64 share);
     /// Enables the lookup buttons for the state.
     void update_lookup_controls();
     /// Puts the album data into the fields.

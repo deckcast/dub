@@ -1174,7 +1174,7 @@ Result<RipSettings> MainWindow::rip_settings() {
 }
 
 /// Posts the status of the track and the progress of the disc for each new percent.
-std::function<void(int, f64)> MainWindow::read_progress(std::string verb, f64 before, f64 share) {
+MainWindow::ReadProgress MainWindow::read_progress(std::string verb, f64 before, f64 share) {
     auto last_percent = std::make_shared<std::map<int, int>>();
     return [this, last_percent, verb = std::move(verb), before, share](int track, f64 p) {
         const int percent = static_cast<int>(p * 100.0);
