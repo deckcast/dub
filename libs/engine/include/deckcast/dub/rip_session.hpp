@@ -62,6 +62,17 @@ struct RipSettings {
     /// the track file: a 24-bit FLAC file when there is a codec, or a 24-bit WAV file when there is
     /// none. The track file does not change.
     bool hdcd_decode{false};
+    /// Read each track two times and compare the CRCs: a test read that writes no file, then the copy.
+    bool test_and_copy{false};
+};
+
+/// The test read of a track (RipSettings::test_and_copy) against its copy.
+struct TestRead {
+    u32 test_crc{0};  ///< The CRC-32 of the TOC range of the track in the test read.
+    u32 copy_crc{0};  ///< The CRC-32 of the same range in the copy, before a CTDB repair.
+
+    /// Tells if both reads gave the same audio.
+    [[nodiscard]] bool matches() const noexcept { return test_crc == copy_crc; }
 };
 
 /// The result of one track.
@@ -83,6 +94,7 @@ struct TrackResult {
     std::optional<dsp::HdcdReport> hdcd;
     std::filesystem::path hdcd_output;  ///< The decoded 24-bit file (RipSettings::hdcd_decode), or empty.
     std::string hdcd_error;             ///< Why the decoded file failed, or empty.
+    std::optional<TestRead> test;       ///< The test read, when RipSettings::test_and_copy is set.
 
     /// Tells if each sector had enough equal reads.
     [[nodiscard]] bool secure() const noexcept { return rip.suspicious.empty(); }
@@ -118,14 +130,16 @@ struct RipReport {
     std::optional<cd::CtdbSubmission> ctdb_submission;
     std::string ctdb_submit_note;  ///< Why there is no submission, or empty.
 
-    /// Tells if all tracks are secure, encoded and, when a database has the disc, accurate in it, and
-    /// the .cdg files (when there are any) have all graphics.
+    /// Tells if all tracks are secure, encoded, the same as their test read (when there is one) and, when a
+    /// database has the disc, accurate in it, and the .cdg files (when there are any) have all graphics.
     [[nodiscard]] bool ok() const noexcept;
 };
 
 /// What happens during a rip. All functions are optional. They run on the thread of rip_album(), or
 /// on an encode thread (on_encode). They must return quickly.
 struct RipEvents {
+    /// The progress of the test read of a track, 0 to 1 (RipSettings::test_and_copy). The rip of the track follows.
+    std::function<void(int track, f64 progress)> on_test_progress;
     /// The rip progress of a track, 0 to 1.
     std::function<void(int track, f64 progress)> on_rip_progress;
     /// A track is ripped and its encode is queued.
@@ -147,6 +161,11 @@ struct RipEvents {
 /// When ctdb has the disc and the rip has all audio tracks, each track is also checked against the
 /// CTDB track checksums, with the search for a different offset (see cd::CtdbAccumulator).
 ///
+/// Test and copy: with settings.test_and_copy, each track of the rip is read one time before its copy, also
+/// securely, and TrackResult::test keeps both CRCs. The CRCs are for the TOC range of the track, so they do not
+/// change with the gap mode. The cache of the drive is defeated between the two reads. A difference does not
+/// stop the rip: RipReport::ok() is false, and the log names the track.
+///
 /// CTDB repair: when settings.ctdb_parity is set, the rip has all audio tracks and an entry of ctdb
 /// matches the rip with errors, the encodes wait until all tracks are ripped. The rip gets 4, then
 /// 8, then 16 rows of the repair data of the entry. When the repair gives the checksum of the entry,
@@ -154,9 +173,9 @@ struct RipEvents {
 /// CTDB result again. Then the encodes start. The report and the log give the repaired sectors.
 ///
 /// CTDB submission: when settings.ctdb_submit is true, ctdb has the lookup answer and the rip has
-/// all audio tracks, all secure and not repaired, the report gets a submission for submit_ctdb(). A
-/// rip that matches an entry with no errors confirms that entry. A rip that matches no entry is a
-/// new entry only when AccurateRip has the disc and all tracks are accurate in it.
+/// all audio tracks, all secure, the same as their test reads and not repaired, the report gets a submission for
+/// submit_ctdb(). A rip that matches an entry with no errors confirms that entry. A rip that matches no entry is a new
+/// entry only when AccurateRip has the disc and all tracks are accurate in it.
 ///
 /// HDCD: the rip looks for HDCD codes in the audio of each file (after a CTDB repair, in the repaired
 /// audio). The files keep the audio of the disc. TrackResult::hdcd and the log give what was found,
@@ -167,6 +186,9 @@ struct RipEvents {
                                           const std::optional<AccurateRipData>& accuraterip,
                                           const RipEvents& events = {}, const std::atomic<bool>* cancel = nullptr,
                                           const std::optional<cd::CtdbData>& ctdb = std::nullopt);
+
+/// Gives the result of a CTDB repair in one line, for example "100 words in 2 sectors repaired".
+[[nodiscard]] std::string ctdb_repair_summary(const CtdbRepairReport& repair);
 
 /// Writes the .cdg file of each track of a rip of a CD+G disc, next to the audio file (see
 /// rip_cdg()). It fails with invalid_argument when the disc has no CD+G format or the rip has no

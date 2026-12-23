@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 
 #include "app_settings.hpp"
@@ -166,6 +167,34 @@ TEST(Shell, KeepsTheStartPageSetting) {
     const auto loaded = load_settings(file);
     EXPECT_FALSE(loaded.show_start_page);
     EXPECT_EQ(loaded.last_page, "burn-usb");
+    std::filesystem::remove(file, ec);
+}
+
+/// Checks that the options of the rip stay in the settings file, and that a read offset in an older file, which does
+/// not tell who gave it, counts as an offset of the user.
+TEST(Shell, KeepsTheRipSettings) {
+    const auto file = std::filesystem::temp_directory_path() / "dub_test_rip_settings.json";
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    const auto fresh = load_settings(file);
+    EXPECT_FALSE(fresh.test_and_copy);
+    EXPECT_TRUE(fresh.ctdb_repair);
+    EXPECT_FALSE(fresh.ctdb_submit);
+    EXPECT_FALSE(fresh.read_offset_set);
+    AppSettings settings;
+    settings.test_and_copy = true;
+    settings.ctdb_repair = false;
+    settings.ctdb_submit = true;
+    settings.read_offset = 6;
+    save_settings(settings, file);
+    auto loaded = load_settings(file);
+    EXPECT_TRUE(loaded.test_and_copy);
+    EXPECT_FALSE(loaded.ctdb_repair);
+    EXPECT_TRUE(loaded.ctdb_submit);
+    EXPECT_EQ(loaded.read_offset, 6);
+    EXPECT_FALSE(loaded.read_offset_set);
+    std::ofstream(file) << R"({"read_offset": 6})";
+    EXPECT_TRUE(load_settings(file).read_offset_set);
     std::filesystem::remove(file, ec);
 }
 

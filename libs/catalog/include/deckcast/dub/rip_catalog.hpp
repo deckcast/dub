@@ -41,7 +41,7 @@ inline constexpr std::string_view kCatalogOrigin = "dub";
 inline constexpr std::string_view kCatalogModule = "dub";
 
 /// The schema version of the Dub tables that this code writes.
-inline constexpr int kCatalogSchemaVersion = 2;
+inline constexpr int kCatalogSchemaVersion = 3;
 
 /// The ID of a rip in the catalog. IDs start at 1.
 using RipId = s64;
@@ -63,6 +63,9 @@ struct RipTrackRecord {
     std::string encode_error;                  ///< Why the encode failed, or empty.
     std::string hdcd;  ///< What the HDCD decoder found (see hdcd_summary()), or empty when the file has no HDCD.
     std::filesystem::path hdcd_file;  ///< The decoded 24-bit file, or empty.
+    /// The CRC-32 of the test read (see TestRead), or nothing when the rip had no test read. It covers the same
+    /// range as copy_crc, which is the CRC after a CTDB repair.
+    std::optional<u32> test_crc;
 
     /// Compares all the fields.
     friend bool operator==(const RipTrackRecord&, const RipTrackRecord&) = default;

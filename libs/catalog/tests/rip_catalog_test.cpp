@@ -118,6 +118,9 @@ TEST(RipCatalog, MakesTheRecordOfARip) {
     EXPECT_EQ(h.tracks[1].hdcd, "peak extension permanent, gain down to -6.0 dB, 812 codes");
     EXPECT_EQ(h.tracks[1].hdcd_file, report.tracks[1].hdcd_output);
     EXPECT_TRUE(h.tracks[0].hdcd.empty());
+    EXPECT_FALSE(h.tracks[1].test_crc.has_value());
+    report.tracks[1].test = TestRead{7, 8};
+    EXPECT_EQ(make_rip_record(d.info, d.album, d.settings, report, 1000).tracks[1].test_crc, 7U);
 }
 
 /// Checks that a rip adds its files to the library with their tags, and that the rip reads back the same.
@@ -129,6 +132,7 @@ TEST(RipCatalog, AddsTheTracksAndRecordsTheRip) {
     RipRecord record = make_rip_record(d.info, d.album, d.settings, d.report, 1000);
     record.tracks[1].hdcd = "peak extension permanent, gain down to -6.0 dB, 812 codes";
     record.tracks[1].hdcd_file = dir.path() / "HDCD 24-bit" / "02 Two.flac";
+    record.tracks[1].test_crc = 0xFEDCBA98U;
     auto added = catalog->add_rip(record);
     ASSERT_TRUE(added.ok()) << added.error().message;
     EXPECT_EQ(added.value().added, 3);
@@ -255,7 +259,8 @@ TEST(RipCatalog, OpensTheSharedDatabase) {
     EXPECT_TRUE(std::filesystem::exists(file));
 }
 
-/// Checks that a database of version 1 gets the HDCD columns, and that its rips read back with no HDCD.
+/// Checks that a database of version 1 gets the new columns, and that its rips read back with no HDCD and no
+/// test read.
 TEST(RipCatalog, UpgradesVersion1) {
     auto connection = db::Connection::open(db::Config{});
     ASSERT_TRUE(connection.ok());
@@ -274,6 +279,7 @@ TEST(RipCatalog, UpgradesVersion1) {
     EXPECT_EQ(found.value()->tracks[0].file, std::filesystem::path("a.flac"));
     EXPECT_TRUE(found.value()->tracks[0].hdcd.empty());
     EXPECT_TRUE(found.value()->tracks[0].hdcd_file.empty());
+    EXPECT_FALSE(found.value()->tracks[0].test_crc.has_value());
 }
 
 /// Checks that each back end has the steps up to the current version.
@@ -284,7 +290,7 @@ TEST(RipCatalog, HasASchemaForEachBackEnd) {
         ASSERT_FALSE(steps.empty());
         EXPECT_EQ(steps.back().version, kCatalogSchemaVersion);
         EXPECT_NE(steps.front().sql.find("CREATE TABLE"), std::string_view::npos);
-        EXPECT_NE(steps.back().sql.find("hdcd_file"), std::string_view::npos);
+        EXPECT_NE(steps.back().sql.find("test_crc"), std::string_view::npos);
     }
 }
 

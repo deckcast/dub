@@ -45,4 +45,7 @@ struct CtdbSubmitOutcome {
 [[nodiscard]] Result<CtdbSubmitOutcome> submit_ctdb(net::HttpClient& http, const cd::CtdbSubmission& full,
                                                     std::string_view boundary = {});
 
+/// Gives the answer of CTDB in one line, for example "success" or "error (the disc is too short)".
+[[nodiscard]] std::string ctdb_submit_summary(const cd::CtdbSubmitResult& result);
+
 }  // namespace dc::dub

@@ -23,12 +23,16 @@ struct AppSettings {
     OutputFormat format{OutputFormat::flac};        ///< The output format.
     GapMode gap_mode{GapMode::append_to_previous};  ///< The gap mode.
     int read_offset{0};                             ///< The read offset correction of the drive, in samples.
+    bool read_offset_set{false};                    ///< The user gave read_offset. Else the drive offset list does.
     bool online{true};                              ///< Ask MusicBrainz and AccurateRip.
     bool add_to_library{true};                      ///< Add the files of a rip to the shared library.
     bool disc_image{false};                         ///< Rip a disc image (BIN, CUE and SUB) and no track files.
     int image_format{0};  ///< The container of a disc image on Copy › CD or DVD: an index of dc::dub::kImageOutputs.
     bool measure_dpm{false};        ///< After a CD image rip, measure the angles of the sectors (DPM).
     bool hdcd_decode{false};        ///< Also write a decoded 24-bit file of each HDCD track.
+    bool test_and_copy{false};      ///< Read each track two times and compare the CRCs.
+    bool ctdb_repair{true};         ///< Repair a rip with the CTDB repair data when an entry matches with errors.
+    bool ctdb_submit{false};        ///< The user agreed to send each good rip to CTDB.
     int sacd_output{0};             ///< The SACD copy format: 0 DSF, 1 DSDIFF, 2 FLAC (SacdOutput).
     bool sacd_multichannel{false};  ///< Copy the multi-channel area of an SACD image.
     u32 sacd_pcm_rate{88200};       ///< The FLAC rate of an SACD copy: 88200 or 176400.

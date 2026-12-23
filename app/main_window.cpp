@@ -110,6 +110,10 @@ std::string final_status(const TrackResult& t) {
     } else {
         s = (all_match ? "Accurate (" : "Not accurate (") + checks + ")";
     }
+    if (t.test) {
+        // A difference comes first, because a narrow column cuts the end of the text.
+        s = t.test->matches() ? s + ", test OK" : "Test differs, " + s;
+    }
     if (t.hdcd) {
         s += ", HDCD";
     }
@@ -466,10 +470,33 @@ void MainWindow::build() {
         "After the rip, time reads of the disc to find the angle of each sector, for the disc surface of the sector "
         "map. It takes some minutes.");
     dpm_box_->on_change([this](bool on) { settings_.measure_dpm = on; });
-    hdcd_box_ = &track_row.emplace<ui::CheckBox>("Decode HDCD", settings_.hdcd_decode);
+
+    // How the rip checks the audio, and what it adds to the files.
+    auto& option_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 18.0f);
+    option_row.set_align(ui::Align::center);
+    test_box_ = &option_row.emplace<ui::CheckBox>("Test and copy", settings_.test_and_copy);
+    test_box_->set_tooltip("Read each track two times and compare the CRCs. The rip takes twice as long.");
+    test_box_->on_change([this](bool on) { settings_.test_and_copy = on; });
+    repair_box_ = &option_row.emplace<ui::CheckBox>("Repair with CTDB", settings_.ctdb_repair);
+    repair_box_->set_tooltip(
+        "When the CUETools database (CTDB) knows the disc and the rip has errors, repair the files with its data.");
+    repair_box_->on_change([this](bool on) { settings_.ctdb_repair = on; });
+    submit_box_ = &option_row.emplace<ui::CheckBox>("Send to CTDB", settings_.ctdb_submit);
+    submit_box_->set_tooltip(
+        "Send each good rip to the CUETools database: the checksums, the repair data, the drive name, the catalogue "
+        "number, the artist and the title. No audio and no personal data.");
+    submit_box_->on_change([this](bool on) { settings_.ctdb_submit = on; });
+    hdcd_box_ = &option_row.emplace<ui::CheckBox>("Decode HDCD", settings_.hdcd_decode);
     hdcd_box_->on_change([this](bool on) { settings_.hdcd_decode = on; });
-    library_box_ = &track_row.emplace<ui::CheckBox>("Add to library", settings_.add_to_library);
+    library_box_ = &option_row.emplace<ui::CheckBox>("Add to library", settings_.add_to_library);
     library_box_->on_change([this](bool on) { settings_.add_to_library = on; });
+    option_row.emplace<ui::Label>("Read offset", ui::TextRole::caption);
+    offset_ = &option_row.emplace<ui::TextField>(std::to_string(settings_.read_offset), "0");
+    offset_->set_fixed_size({70, 0});
+    offset_->on_change([this](const std::string&) { settings_.read_offset_set = true; });
+    offset_button_ = &option_row.emplace<ui::Button>("Find offset...");
+    offset_button_->set_tooltip("Find the read offset of the drive with the disc in it and the AccurateRip drive list");
+    offset_button_->on_click([this] { find_read_offset(); });
 
     auto& rip_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     rip_row.set_align(ui::Align::center);
@@ -482,9 +509,6 @@ void MainWindow::build() {
         static_cast<usize>(settings_.gap_mode));
     gaps_->set_fixed_size({210, 0});
     gaps_->on_change([this](usize i) { settings_.gap_mode = static_cast<GapMode>(i); });
-    rip_row.emplace<ui::Label>("Read offset", ui::TextRole::caption);
-    offset_ = &rip_row.emplace<ui::TextField>(std::to_string(settings_.read_offset), "0");
-    offset_->set_fixed_size({70, 0});
     output_dir_ = &rip_row.emplace<ui::TextField>(path_to_utf8(settings_.output_dir), "Output folder");
     output_dir_->set_flex(1);
     browse_button_ = &rip_row.emplace<ui::Button>("Browse...");
@@ -648,6 +672,8 @@ void MainWindow::apply_loaded(Result<LoadedDisc> loaded) {
     thumbnails_.clear();
     use_cd_text();
 
+    use_listed_offset();
+
     const auto& d = loaded_->disc;
     if (d.audio_track_count() > 0) {
         status_->set_left(std::string(d.drive.vendor + " " + d.drive.product) + "   " + d.kind() + ", " +
@@ -664,6 +690,9 @@ void MainWindow::apply_loaded(Result<LoadedDisc> loaded) {
     }
     if (loaded_->ctdb) {
         ar += loaded_->ctdb->found ? "   CTDB: in the database" : "   CTDB: not in the database";
+    }
+    if (loaded_->listed_offset && !settings_.read_offset_set) {
+        ar += "   Read offset: " + signed_offset(settings_.read_offset);
     }
     disc_facts_ = ar + (loaded_->c2 ? "   C2: yes" : "   C2: no");
     update_status_right();
@@ -691,6 +720,62 @@ void MainWindow::use_cd_text() {
     album_ = choose_album(loaded_->disc, {}, -1);
     show_album();
     load_cover();
+}
+
+/// The offset of the list is for the drive of the disc, so each read of a disc sets it again.
+void MainWindow::use_listed_offset() {
+    if (settings_.read_offset_set || !loaded_->listed_offset) {
+        return;
+    }
+    settings_.read_offset = *loaded_->listed_offset;
+    offset_->set_text(std::to_string(settings_.read_offset));
+}
+
+/// Keeps the offset for all drives, until the user changes it.
+void MainWindow::set_read_offset(int samples) {
+    offset_->set_text(std::to_string(samples));
+    settings_.read_offset = samples;
+    settings_.read_offset_set = true;
+    relayout();
+}
+
+/// Runs the search on the worker. No rip and no lookup can start while it runs.
+void MainWindow::find_read_offset() {
+    if (state_ != State::ready || looking_up_ || !loaded_) {
+        return;
+    }
+    looking_up_ = true;
+    update_lookup_controls();
+    show_notice(ui::NoticeKind::info, "Finding the read offset", "Reading a part of each track of the disc");
+    run_worker([this, drive = selected_drive(), disc = loaded_->disc] {
+        auto found = source_->find_offset(drive, disc);
+        post_([this, found = std::move(found)]() mutable { apply_offset_search(std::move(found)); });
+    });
+}
+
+/// Shows the lines of the search, with a button to use the offset when there is one.
+void MainWindow::apply_offset_search(Result<OffsetSearch> found) {
+    looking_up_ = false;
+    update_lookup_controls();
+    if (!found.ok()) {
+        show_notice(ui::NoticeKind::error, "The offset search did not work", found.error().message);
+        return;
+    }
+    show_notice(ui::NoticeKind::info, "", "");
+    offset_search_ = std::move(found).value();
+    std::string text;
+    for (const auto& line : offset_search_lines(*offset_search_)) {
+        text += (text.empty() ? "" : "\n") + line;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Read offset of the drive", 560.0F);
+    dialog->set_body(std::make_unique<ui::Label>(text, ui::TextRole::body)).set_wrap(true);
+    dialog->add_button("Close", {}, ui::DialogButton::cancel);
+    if (const auto best = offset_search_->best()) {
+        dialog->add_button(
+            "Use " + signed_offset(*best), [this, samples = *best] { set_read_offset(samples); },
+            ui::DialogButton::accept);
+    }
+    ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
 /// Starts a lookup by the TOC.
@@ -883,6 +968,7 @@ void MainWindow::update_lookup_controls() {
     const bool can = state_ == State::ready && !looking_up_ && loaded_.has_value();
     lookup_button_->set_enabled(can && !loaded_->disc.toc.audio_tracks().empty());
     search_button_->set_enabled(can);
+    offset_button_->set_enabled(can && !loaded_->disc.toc.audio_tracks().empty());
     cd_text_button_->set_enabled(can && loaded_->disc.cd_text.has_value());
     rip_button_->set_enabled(state_ == State::ready && !looking_up_);
     read_button_->set_enabled(state_ != State::reading && state_ != State::ripping && !looking_up_ && !drives_.empty());
@@ -1036,6 +1122,9 @@ void MainWindow::update_rip_controls() {
     format_->set_enabled(state_ == State::ready && !image_mode());
     gaps_->set_enabled(state_ == State::ready && !image_mode());
     hdcd_box_->set_enabled(state_ == State::ready && !image_mode());
+    test_box_->set_enabled(state_ == State::ready && !image_mode());
+    repair_box_->set_enabled(state_ == State::ready && !image_mode() && settings_.online);
+    submit_box_->set_enabled(state_ == State::ready && !image_mode() && settings_.online);
     // A DVD or a BD always goes to an ISO file.
     image_format_->set_enabled(state_ == State::ready && image_mode() && !(loaded_ && loaded_->disc.dvd_or_bd()));
     dpm_box_->set_enabled(image_format_->enabled());
@@ -1072,8 +1161,40 @@ Result<RipSettings> MainWindow::rip_settings() {
     s.codec = codec_of(settings_.format);
     s.gap_mode = settings_.gap_mode;
     s.hdcd_decode = settings_.hdcd_decode;
+    s.test_and_copy = settings_.test_and_copy;
+    if (settings_.online && settings_.ctdb_repair) {
+        s.ctdb_parity = [this](const cd::CtdbEntry& entry, int npar) { return source_->ctdb_parity(entry, npar); };
+    }
+    s.ctdb_submit = settings_.online && settings_.ctdb_submit;
+    if (s.ctdb_submit) {
+        s.ctdb_user_id = source_->ctdb_user();
+    }
     s.rip.read_offset = offset;
     return s;
+}
+
+/// Posts the status of the track and the progress of the disc for each new percent.
+std::function<void(int, f64)> MainWindow::read_progress(std::string verb, f64 before, f64 share) {
+    auto last_percent = std::make_shared<std::map<int, int>>();
+    return [this, last_percent, verb = std::move(verb), before, share](int track, f64 p) {
+        const int percent = static_cast<int>(p * 100.0);
+        auto& last = (*last_percent)[track];
+        if (percent == last && p > 0.0) {
+            return;
+        }
+        last = percent;
+        post_([this, verb, track, percent, done = before + p * share] {
+            track_status_[track] = verb + " " + std::to_string(percent) + "%";
+            const f32 overall = rip_track_count_ > 0 ? (static_cast<f32>(ripped_tracks_) + static_cast<f32>(done)) /
+                                                           static_cast<f32>(rip_track_count_)
+                                                     : 0.0f;
+            progress_->set_progress(overall);
+            progress_text_->set_text(verb + " track " + std::to_string(track));
+            shell_->set_job(job_name(), "Track " + std::to_string(track) + " of " + std::to_string(rip_track_count_),
+                            overall);
+            update_rows();
+        });
+    };
 }
 
 /// Starts the rip on the worker thread. The events come back to the UI thread through post.
@@ -1104,27 +1225,11 @@ void MainWindow::start_rip() {
     set_state(State::ripping);
 
     auto events = std::make_shared<RipEvents>();
-    auto last_percent = std::make_shared<std::map<int, int>>();
     auto encode_mutex = std::make_shared<std::mutex>();
-    events->on_rip_progress = [this, last_percent](int track, f64 p) {
-        const int percent = static_cast<int>(p * 100.0);
-        auto& last = (*last_percent)[track];
-        if (percent == last && p > 0.0) {
-            return;
-        }
-        last = percent;
-        post_([this, track, p] {
-            track_status_[track] = "Ripping " + std::to_string(static_cast<int>(p * 100.0)) + "%";
-            const f32 overall = rip_track_count_ > 0 ? (static_cast<f32>(ripped_tracks_) + static_cast<f32>(p)) /
-                                                           static_cast<f32>(rip_track_count_)
-                                                     : 0.0f;
-            progress_->set_progress(overall);
-            progress_text_->set_text("Ripping track " + std::to_string(track));
-            shell_->set_job(job_name(), "Track " + std::to_string(track) + " of " + std::to_string(rip_track_count_),
-                            overall);
-            update_rows();
-        });
-    };
+    // With test and copy, the test read is the first half of the work of a track.
+    const f64 test_share = settings_.test_and_copy ? 0.5 : 0.0;
+    events->on_test_progress = read_progress("Testing", 0.0, test_share);
+    events->on_rip_progress = read_progress("Ripping", test_share, 1.0 - test_share);
     events->on_track_ripped = [this](const TrackResult& t) {
         post_([this, number = t.number, crc = t.file_crc32, secure = t.secure()] {
             ++ripped_tracks_;
@@ -1162,10 +1267,27 @@ void MainWindow::start_rip() {
             post_([this] { progress_text_->set_text("Adding to the library..."); });
             outcome = add_to_library(disc.disc, album, settings, report.value());
         }
-        post_([this, report = std::move(report), outcome = std::move(outcome)]() mutable {
+        std::string sent = report.ok() ? send_submission(settings, report.value()) : std::string{};
+        post_([this, report = std::move(report), outcome = std::move(outcome), sent = std::move(sent)]() mutable {
+            submission_ = std::move(sent);
             apply_report(std::move(report), std::move(outcome));
         });
     });
+}
+
+/// Tells the answer of CTDB, or why there was nothing to send.
+std::string MainWindow::send_submission(const RipSettings& settings, const RipReport& report) {
+    if (!settings.ctdb_submit) {
+        return {};
+    }
+    if (!report.ctdb_submission) {
+        return "CTDB submission: none, " +
+               (report.ctdb_submit_note.empty() ? "the CTDB lookup did not work" : report.ctdb_submit_note) + ".";
+    }
+    post_([this] { progress_text_->set_text("Sending to CTDB..."); });
+    auto sent = source_->submit_ctdb(*report.ctdb_submission);
+    return "CTDB submission: " +
+           (sent.ok() ? ctdb_submit_summary(sent.value().result) : "failed, " + sent.error().message) + ".";
 }
 
 /// Names the image after the album, then rips it on the worker thread with the progress in the bar.
@@ -1612,7 +1734,7 @@ void MainWindow::apply_report(Result<RipReport> report, std::optional<LibraryOut
     library_ = std::move(library);
     if (!report.ok()) {
         for (auto& [n, s] : track_status_) {
-            if (s.rfind("Ripping", 0) == 0 || s == "Waiting") {
+            if (s.rfind("Ripping", 0) == 0 || s.rfind("Testing", 0) == 0 || s == "Waiting") {
                 s = report.error().code == ErrorCode::conflict && cancel_ ? "Cancelled" : "Not ripped";
             }
         }
@@ -1656,6 +1778,12 @@ void MainWindow::apply_report(Result<RipReport> report, std::optional<LibraryOut
                              : ".");
     } else if (!report_->cdg_error.empty()) {
         library_text += " " + sub_kind + ": " + report_->cdg_error + ".";
+    }
+    if (report_->ctdb_repair) {
+        library_text += " CTDB repair: " + ctdb_repair_summary(*report_->ctdb_repair) + ".";
+    }
+    if (!submission_.empty()) {
+        library_text += " " + submission_;
     }
     const bool library_ok = !library_ || library_->ok;
     if (report_->ok() && library_ok) {

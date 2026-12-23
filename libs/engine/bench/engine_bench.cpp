@@ -251,7 +251,8 @@ void BM_WriteHdcdWav10Seconds(benchmark::State& state) {
 }
 BENCHMARK(BM_WriteHdcdWav10Seconds)->Unit(benchmark::kMillisecond);
 
-/// Rips an album of 10 s (three tracks) from an emulated disc. Argument 0 keeps WAV files, 1 encodes FLAC.
+/// Rips an album of 10 s (three tracks) from an emulated disc. Argument 0 keeps WAV files, 1 encodes FLAC, 2 keeps WAV
+/// files with test and copy.
 void BM_RipAlbum10Seconds(benchmark::State& state) {
     ScratchDir dir("dub_bench_rip");
     dc::cd::test::EmulatedDisc disc({0, 250, 500}, 750);
@@ -264,9 +265,10 @@ void BM_RipAlbum10Seconds(benchmark::State& state) {
     settings.write_cue = false;
     settings.write_log = false;
     settings.date = "bench";
-    if (state.range(0) == 0) {
+    if (state.range(0) != 1) {
         settings.codec = std::nullopt;
     }
+    settings.test_and_copy = state.range(0) == 2;
     for (auto _ : state) {
         dc::cd::test::EmulatedReader reader(disc, true);
         auto report = dub::rip_album(reader, info, album, settings, std::nullopt);
@@ -274,7 +276,7 @@ void BM_RipAlbum10Seconds(benchmark::State& state) {
     }
     state.SetBytesProcessed(state.iterations() * 750 * 2352);
 }
-BENCHMARK(BM_RipAlbum10Seconds)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_RipAlbum10Seconds)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
 
 /// The sectors of one minute.
 constexpr s32 kMinute = 60 * 75;
