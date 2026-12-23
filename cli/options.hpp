@@ -81,6 +81,8 @@ enum class Command {
     /// Make or change an SACD album project (.dubsacd): DSD and PCM files, tracks, text, the rules check and the
     /// DSDIFF Edited Master.
     dsd,
+    /// Make or change a Video CD or Super Video CD project (.dubvcd), and make its disc image.
+    vcd,
     /// Make a DVD-Audio disc: the AUDIO_TS folder of LPCM groups and a disc image.
     dvda,
 };
@@ -240,9 +242,9 @@ struct Options {
     bool floppy_verify{true};                   ///< floppy write --no-verify: false.
     u32 floppy_first{1};                        ///< floppy batch --first: the number of the first disk.
     u32 floppy_count{0};                        ///< floppy batch --count: the disks to read (0: until the user stops).
-    std::string dvd_action;                     ///< dvd: the action, for example "add-title".
-    std::filesystem::path dvd_project;          ///< dvd: the project file (.dubdvd).
-    std::vector<std::string> dvd_args;          ///< dvd: the other arguments of the action.
+    std::string dvd_action;                     ///< dvd and vcd: the action, for example "add-title".
+    std::filesystem::path dvd_project;          ///< dvd and vcd: the project file. vcd make: the BIN file.
+    std::vector<std::string> dvd_args;          ///< dvd and vcd: the other arguments of the action.
     std::vector<std::string> dsd_args;          ///< dsd: all arguments after "dsd" (dsd_command.cpp reads them).
     std::vector<std::string> dvda_args;         ///< dvda: all arguments after "dvda" (dvda_command.cpp reads them).
     std::string dvd_name;                       ///< dvd --name: the name of the project, title or chapter.
@@ -255,6 +257,11 @@ struct Options {
     std::optional<std::string> dvd_background;  ///< dvd menu --background: a picture or a video, or "none".
     std::optional<std::string> dvd_music;       ///< dvd menu --music: an audio file, or "none".
     std::optional<std::string> dvd_length;      ///< dvd menu --length: "auto" or a time.
+    bool vcd_super{false};                      ///< vcd new and make --svcd: a Super Video CD.
+    bool vcd_menu{true};                        ///< vcd make --no-menu: false.
+    std::optional<std::string> vcd_album;       ///< vcd --album: the album ID.
+    std::optional<bool> vcd_cdi_player;         ///< vcd --cdi-player on or off.
+    std::optional<std::string> vcd_files;       ///< vcd --files: a folder of files for the data track, or "none".
     std::string partition_action;               ///< partition: the action, for example "add".
     std::string partition_target;               ///< partition: the drive or the disk image file.
     std::vector<std::string> partition_args;    ///< partition: the other arguments of the action.
