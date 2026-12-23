@@ -69,6 +69,30 @@ TEST(DvdAudioPage, DescribesFormats) {
     EXPECT_EQ(describe_dvd_audio_format({96'000, 24, 2}), "96 kHz, 24 bits, stereo");
     EXPECT_EQ(describe_dvd_audio_format({44'100, 16, 1}), "44.1 kHz, 16 bits, mono");
     EXPECT_EQ(describe_dvd_audio_format({176'400, 24, 2}), "176.4 kHz, 24 bits, stereo");
+    EXPECT_EQ(describe_dvd_audio_format({48'000, 24, 6, 17, 0, 0}), "48 kHz, 24 bits, 5.1 (L R C | LFE Ls Rs)");
+    EXPECT_EQ(describe_dvd_audio_format({88'200, 24, 6, 17, 44'100, 16}),
+              "88.2 kHz, 24 bits, 5.1 (L R C | LFE Ls Rs), group 2 at 44.1 kHz 16 bits");
+    EXPECT_EQ(describe_dvd_audio_format({48'000, 16, 5, 19, 0, 0}), "48 kHz, 16 bits, L R Ls Rs | C");
+}
+
+/// A surround format set on a group of stereo files makes a 5.1 disc.
+TEST(DvdAudioPage, MakesASurroundDisc) {
+    Fixture f;
+    f.settings.output_dir = f.dir.path();
+    write_wav(f.dir.path() / "a.wav", 48'000, 2, 4800);
+    DvdAudioPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    f.add(page, {f.dir.path() / "a.wav"});
+    page.set_group_format({48'000, 24, 6, 17, 0, 0});
+    page.set_output_folder(f.dir.path() / "disc");
+    page.set_image_file(f.dir.path() / "disc.iso");
+    ASSERT_TRUE(page.can_make());
+    page.start_make();
+    page.wait_for_worker();
+    f.posts.drain();
+    ASSERT_TRUE(page.last_report().has_value()) << page.notice_text();
+    EXPECT_TRUE(std::filesystem::exists(f.dir.path() / "disc" / "AUDIO_TS" / "ATS_01_1.AOB"));
+    page.set_group_format({96'000, 24, 6, 17, 0, 0});  // 13.8 Mbit/s: too much for LPCM.
+    EXPECT_FALSE(page.can_make());
 }
 
 /// The page groups files, takes the format of the first file of a group, and makes a disc with an image.
