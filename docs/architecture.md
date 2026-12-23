@@ -8,7 +8,7 @@ Dub is a C++20 program on DeckCast core. Core is in the `external/core` submodul
 | --- | --- | --- |
 | Rip engine | `libs/engine` | The target `dub_engine`, namespace `dc::dub`. The disc facts, the album data, the gap modes, the rip, the output files and the encode jobs. It has no UI. See [engine.md](engine.md) |
 | Rip catalog | `libs/catalog` | The target `dub_catalog`. Adds the ripped files to the shared library and records each rip. See [library.md](library.md) |
-| Menu drawing | `libs/render` | The target `dub_render` (built with the window only, because it uses `dc_ui`). `paint_dvd_page` draws a DVD menu page for the menu editor and for the disc, and `SurfacePagePainter` draws the page pictures of `VIDEO_TS` into a `dc_ui` software surface. See [window.md](window.md#make-dvd-video-menus) |
+| Menu drawing | `libs/render` | The target `dub_render` (built with the window only, because it uses `dc_ui`). `paint_dvd_page` draws a menu page of a DVD or a Video CD for the menu editor and for the disc, and `SurfacePagePainter` draws the page pictures of the disc into a `dc_ui` software surface. See [window.md](window.md#make-dvd-video-menus) |
 | Command-line program | `cli` | `deckcast-dub-cli`: rips from the command line. See [cli.md](cli.md) |
 | Window program | `app` | `deckcast-dub`: the main window, with `dc_ui`. See [window.md](window.md) |
 

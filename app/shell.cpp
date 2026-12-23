@@ -27,6 +27,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {Page::create_sacd, Tab::create, "create-sacd", "SACD master", ""},
     {Page::create_dvd_audio, Tab::create, "create-dvd-audio", "DVD-Audio", ""},
     {Page::create_data, Tab::create, "create-data", "Data disc", ""},
+    {Page::create_video_cd, Tab::create, "create-video-cd", "Video CD", ""},
     {Page::create_photo_cd, Tab::create, "create-photo-cd", "Photo CD", ""},
     {Page::create_floppy, Tab::create, "create-floppy", "Floppy", ""},
     {Page::create_image, Tab::create, "create-image", "Image file",
@@ -160,6 +161,7 @@ MediaGroup media_group(Page page) noexcept {
         case Page::copy_floppy:
         case Page::convert_floppy: return MediaGroup::floppy;
         case Page::create_audio_cd:
+        case Page::create_video_cd:
         case Page::create_photo_cd:
         case Page::copy_photo_cd:
         case Page::convert_pictures: return MediaGroup::cd;

@@ -19,6 +19,7 @@
 | `cd-project INPUT...` | Opens a CD mastering project, a CUE sheet or audio files. Shows the track list and the disc check, then exports a DDP fileset or WAV and CUE, and saves the project. See [CD projects](#cd-projects) |
 | `dsd ACTION PROJECT` | Makes or changes an SACD album project (DSD mastering) and writes the DSDIFF Edited Master of an area, the SACD disc image, the CD layer and the SA-CD audio DVD. See [SACD projects](#sacd-projects) |
 | `dvda FOLDER FILE...` | Makes a DVD-Audio disc: the `AUDIO_TS` folder of LPCM groups and a disc image. See [DVD-Audio](#dvd-audio) |
+| `vcd ACTION PROJECT` | Makes or changes a Video CD or Super Video CD project, and writes the disc image. `vcd make BIN VIDEO...` makes the image from video files. See [Video CD projects](#video-cd-projects) |
 | `burn CUE` | Writes an audio CD from a CUE sheet with WAV, FLAC or BIN files. See [Audio CDs from a CUE sheet](#audio-cds-from-a-cue-sheet) |
 | `build PATH...` | Makes a data image (`.iso` or `.udf`) from files and folders, with ISO 9660, Joliet and UDF. See [Data images](#data-images) |
 | `burn ISO` | Writes a data image (`.iso` or `.udf`) to a CD, DVD or BD. See [Data discs](#data-discs) |
@@ -334,6 +335,22 @@ A script that ends without a jump shows the menu that was shown before. For exam
 A menu with a background video, music or a moving button (a picture or a button picture that is a video; a scene button plays its chapter) is a moving menu: `author` lays the page over each frame of the video and adds the music, and the disc plays the menu again from its start when it ends. For example: `deckcast-dub-cli dvd menu trip.dubdvd 1 --background sea.mp4 --music song.wav --length auto`.
 
 To burn the disc, write the image with `burn`. `--layer-break half` uses the layer break of the DVD-Video in the image, not the half of the data. For example: `deckcast-dub-cli dvd image trip.dubdvd trip-disc trip.iso`, then `deckcast-dub-cli burn trip.iso --layer-break half`.
+
+### Video CD projects
+
+`vcd ACTION PROJECT [ARG...]` makes and changes a Video CD or Super Video CD project file (`.dubvcd`). The file is a DVD-Video project file with the settings of the disc, so a `.dubdvd` file also opens. The actions `check`, `add-title`, `add-slideshow`, `add-chapter`, `scenes`, `add-button` and `menu` are the same as for `dvd` (see [DVD-Video projects](#dvd-video-projects)).
+
+| Action | Result |
+| --- | --- |
+| `new` | A new project with a main menu. `--svcd` makes a Super Video CD project. `--name` (default: the file name), `--standard ntsc` or `pal`. The file must not exist |
+| `info` | The settings of the disc and the parts of the project, with their ids |
+| `set` | Changes the settings. `--album ID` sets the album ID (at most 16 characters: A to Z, 0 to 9 and `_`). `--cdi-player on` or `off` puts the [CD-i player](vcd-cdi-player.md) on a Video CD (default: on) or leaves it out. `--files FOLDER` puts the files of a folder on the data track, and `--files none` removes them. `--video-kbps N` (500 to 2600, default 2200) sets the video rate of a Super Video CD |
+| `image BIN` | The disc image: the file BIN and a CUE sheet with the same name. Dub encodes each title and each menu page. It does not encode a title that is one MPEG file and that already agrees with the disc format. `--overwrite` replaces an image that exists. `--keep-streams` keeps the encoded streams. The check must find no error |
+| `make BIN VIDEO...` | The image from video files, without a project file. It takes the options of `new`, `set` and `image`. `--no-menu` makes a disc without a menu: the player plays the tracks in order |
+
+The viewer selects a button with the number keys of the remote control. Thus Dub puts a number before the label of each button. The keys Previous and Next change the page, and Return goes to the menu before. The command-line program draws the menu pages without the text, but with the numbers. The window draws the text also. A Video CD does not run scripts.
+
+To write the disc, use `burn` with the CUE sheet. For example: `deckcast-dub-cli vcd make trip.bin beach.mp4 party.mp4 --name "My trip"`, then `deckcast-dub-cli burn trip.cue`.
 
 ### DVD-Audio
 

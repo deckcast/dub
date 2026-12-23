@@ -3,21 +3,21 @@
 #pragma once
 
 /// @file
-/// The menu canvas of the Create › DVD-Video menus page (roadmap milestone 7, steps 2 and 4). In edit mode the view
-/// shows one page of a menu in the frame of the TV picture (4:3 or 16:9) with the title and action safe areas. The
-/// pointer selects the top item, drags it, and drags the corner handle to change its size. The arrow keys move the
-/// selected item by one pixel of the 720-pixel frame. In preview mode the view shows what a dvd::Player shows: the
-/// page of the shown menu with the highlight of the selected button in its colour set, or the shown title. The
-/// arrow keys, Enter and the menu key (Esc) go to the player, the pointer selects and presses buttons, and a tick
-/// moves the time of the player on.
+/// The menu canvas of the pages Create › DVD-Video menus and Create › Video CD (roadmap milestones 7 and 9). In edit
+/// mode the view shows one page of a menu in the frame of the TV picture (4:3 or 16:9) with the title and action safe
+/// areas. The pointer selects the top item, drags it, and drags the corner handle to change its size. The arrow keys
+/// move the selected item by one pixel of the 720-pixel frame. In preview mode the view shows what a player shows
+/// (MenuPreview): the page of the shown menu, with the highlight of the selected button in its colour set on a DVD, or
+/// the shown title. The keys go to the player, the pointer selects and presses buttons, and a tick moves the time of
+/// the player on.
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/menu_render.hpp>
-#include <deckcast/dvd/navigation.hpp>
 #include <deckcast/dvd/project.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "dvd_video_frames.hpp"
+#include "menu_preview.hpp"
 
 #include <functional>
 #include <utility>
@@ -67,8 +67,9 @@ public:
     /// reader must live longer than the view or the next call.
     void set_video_frames(DvdVideoFrames* frames) noexcept { frames_ = frames; }
 
-    /// Starts the preview with a player, or stops it with nullptr. The player must live longer than the preview.
-    void set_player(dvd::Player* player);
+    /// Starts the preview with a player, or stops it with nullptr. The view must show the project of the player, which
+    /// must live longer than the preview.
+    void set_preview(MenuPreview* player);
     /// Tells if the view shows the preview.
     [[nodiscard]] bool previewing() const noexcept { return player_ != nullptr; }
 
@@ -130,7 +131,7 @@ private:
     void sync_preview();
 
     dvd::Project* project_{nullptr};
-    dvd::Player* player_{nullptr};
+    MenuPreview* player_{nullptr};
     PictureCache* pictures_{nullptr};
     DvdVideoFrames* frames_{nullptr};
     u64 menu_{0};

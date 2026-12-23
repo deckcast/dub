@@ -100,7 +100,7 @@ void DvdMenuView::select(u64 item) {
 }
 
 /// Keeps the player and shows its state, or goes back to edit mode.
-void DvdMenuView::set_player(dvd::Player* player) {
+void DvdMenuView::set_preview(MenuPreview* player) {
     player_ = player;
     drag_ = Drag::none;
     last_tick_ = -1.0;
@@ -139,7 +139,7 @@ void DvdMenuView::advance_preview(s64 ticks) {
 /// Names the menu and the page, or the title of the preview.
 std::string DvdMenuView::accessible_name() const {
     if (project_ == nullptr) {
-        return "DVD menu (no project)";
+        return "Menu (no project)";
     }
     if (player_ != nullptr && player_->state().mode == dvd::PlayerMode::title) {
         const auto* title = project_->find_title(player_->state().title);
@@ -147,9 +147,9 @@ std::string DvdMenuView::accessible_name() const {
     }
     const auto* menu = project_->find_menu(menu_);
     if (menu == nullptr) {
-        return "DVD menu (none)";
+        return "Menu (none)";
     }
-    return (player_ != nullptr ? "Preview: " : "DVD menu: ") + menu->name + ", page " + std::to_string(page_ + 1);
+    return (player_ != nullptr ? "Preview: " : "Menu: ") + menu->name + ", page " + std::to_string(page_ + 1);
 }
 
 /// Looks at the background of the shown menu and the pictures of the items of the shown page.
@@ -208,7 +208,7 @@ void DvdMenuView::paint_page(ui::Painter& p, ui::Context& ctx, const dvd::Menu& 
                              u64 highlight, bool activated) const {
     PagePaintStyle style;
     style.edit_marks = player_ == nullptr;
-    style.highlights = player_ != nullptr;
+    style.highlights = player_ != nullptr && player_->highlights();
     style.highlight = highlight;
     style.activated = activated;
     style.pictures = pictures_;
@@ -258,15 +258,15 @@ bool DvdMenuView::on_pointer(ui::Context& ctx, const ui::PointerEvent& event) {
         }
         const u64 button = dvd_item_at(*page, x, y, true);
         if (event.type == ui::PointerType::move && button != 0) {
-            player_->select(button);
+            player_->point_at(button);
             ctx.invalidate();
             return true;
         }
         if (event.type == ui::PointerType::down && event.button == ui::PointerButton::left) {
             ctx.root().set_focus(this);
             if (button != 0) {
-                player_->select(button);
-                player_->activate();
+                player_->press(button);
+                sync_preview();
                 ctx.request_tick_at(ctx.now());
             }
             ctx.invalidate();
@@ -334,28 +334,17 @@ bool DvdMenuView::on_pointer(ui::Context& ctx, const ui::PointerEvent& event) {
 }
 
 /// Edit mode: the arrows move the selected item by one pixel (ten with Shift), and Delete calls the delete
-/// function. Preview: the arrows move the selection, Enter presses the button and Esc is the menu key.
+/// function. Preview: the player takes the keys.
 bool DvdMenuView::on_key(ui::Context& ctx, const ui::KeyEvent& event) {
     if (event.type != ui::KeyType::down || project_ == nullptr) {
         return false;
     }
-    const bool arrow = event.key == ui::Key::left || event.key == ui::Key::right || event.key == ui::Key::up ||
-                       event.key == ui::Key::down;
     if (player_ != nullptr) {
-        if (arrow) {
-            player_->press(event.key == ui::Key::left    ? dvd::Direction::left
-                           : event.key == ui::Key::right ? dvd::Direction::right
-                           : event.key == ui::Key::up    ? dvd::Direction::up
-                                                         : dvd::Direction::down);
-        } else if (event.key == ui::Key::enter || event.key == ui::Key::space) {
-            player_->activate();
-            ctx.request_tick_at(ctx.now());
-        } else if (event.key == ui::Key::escape) {
-            player_->menu_key();
-            sync_preview();
-        } else {
+        if (!player_->key(event)) {
             return false;
         }
+        sync_preview();
+        ctx.request_tick_at(ctx.now());
         ctx.invalidate();
         return true;
     }
@@ -369,6 +358,8 @@ bool DvdMenuView::on_key(ui::Context& ctx, const ui::KeyEvent& event) {
         }
         return true;
     }
+    const bool arrow = event.key == ui::Key::left || event.key == ui::Key::right || event.key == ui::Key::up ||
+                       event.key == ui::Key::down;
     if (!arrow) {
         return false;
     }

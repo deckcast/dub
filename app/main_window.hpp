@@ -48,6 +48,7 @@
 #include "sacd_page.hpp"
 #include "shell.hpp"
 #include "usb_page.hpp"
+#include "vcd_page.hpp"
 
 namespace dc::dub::app {
 
@@ -134,6 +135,8 @@ public:
     [[nodiscard]] FolderPage& folder_page() noexcept { return *folder_page_; }
     /// Gives the Create › DVD-Video menus page.
     [[nodiscard]] DvdPage& dvd_page() noexcept { return *dvd_page_; }
+    /// Gives the Create › Video CD page.
+    [[nodiscard]] VcdPage& vcd_page() noexcept { return *vcd_page_; }
     /// Gives the Create › SACD master page.
     [[nodiscard]] SacdMasterPage& sacd_master_page() noexcept { return *sacd_master_page_; }
     /// Gives the Create › DVD-Audio page.
@@ -413,6 +416,7 @@ private:
     std::unique_ptr<UsbPage> usb_page_;        ///< The Burn › USB drive page. It is destroyed before the shell.
     std::unique_ptr<FolderPage> folder_page_;  ///< The Create › Folder page. It is destroyed before the shell.
     std::unique_ptr<DvdPage> dvd_page_;  ///< The Create › DVD-Video menus page. It is destroyed before the shell.
+    std::unique_ptr<VcdPage> vcd_page_;  ///< The Create › Video CD page. It is destroyed before the shell.
     std::unique_ptr<SacdMasterPage>
         sacd_master_page_;  ///< The Create › SACD master page. It is destroyed before the shell.
     std::unique_ptr<DvdAudioPage> dvd_audio_page_;  ///< The Create › DVD-Audio page. It is destroyed before the shell.

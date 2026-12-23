@@ -4,7 +4,7 @@ Dub can put an original CD-i program in the `CDI` folder of a Video CD. A CD-i p
 
 Super Video CD discs get no CD-i program, because the cartridge cannot decode MPEG-2.
 
-**Status.** The program and the engine functions that make the `CDI` folder are complete. Dub cannot make Video CDs yet (roadmap milestone 9, step 4). When it can, the authoring puts this folder on each Video CD. The program was not tested on a CD-i player or with player firmware yet (see [Test on a CD-i player](#test-on-a-cd-i-player)).
+**Status.** Dub puts this folder on each Video CD that it makes, unless you set **CD-i player** off (see [window.md](window.md#make-a-video-cd) and [cli.md](cli.md#video-cd-projects)). The program was not tested on a CD-i player or with player firmware yet (see [Test on a CD-i player](#test-on-a-cd-i-player)).
 
 ## How a CD-i player finds the program
 

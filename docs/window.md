@@ -304,6 +304,20 @@ The command-line program does the same with `floppy` (see [cli.md](cli.md#floppy
 
 The command-line program does the same with `dvd` (see [cli.md](cli.md#dvd-video-projects)).
 
+## Make a Video CD
+
+![Create › Video CD with two titles](images/video-cd-page-light.png)
+
+1. Click **Create**, then **Video CD**. **Open...** opens a `.dubvcd` file, or a `.dubdvd` file as a Video CD.
+2. Select **Video CD** or **Super Video CD**, and **NTSC** or **PAL**. A Super Video CD has a better picture, but it holds less video and fewer players read it. **Video kbit/s** sets its video rate. The rate of a Video CD is always 1150.
+3. Add videos, slideshows, chapters and scene menus, and change the menu pages, as for a DVD (see [Make DVD-Video menus](#make-dvd-video-menus)). A Video CD has no start scripts.
+4. Type an **Album ID** if the disc is part of an album (A to Z, 0 to 9 and `_`). **CD-i player** puts the [CD-i player](vcd-cdi-player.md) on a Video CD. **Files...** selects a folder whose files go on the disc for computers, and **No files** removes it.
+5. Click **Preview** to try the disc as a Video CD player does. The menus show the number of each button. Type a number, or click a button. Right is Next, Left is Previous, Esc is Return, Enter is Default, and End goes to the end of the title. When a number can have a second digit, Dub waits 2 s for it.
+6. Click **Make disc image...** and type the name of the `.bin` file. Dub draws the menus with their numbers, encodes the titles and the menus, and writes the BIN file and its CUE sheet. It does not encode an MPEG file that already agrees with the disc format. **Cancel** stops it.
+7. Click **Burn...** to open the CUE sheet on **Burn › Disc or floppy**. If the project has no image, or if you changed it, Dub makes the image first.
+
+The command-line program does the same with `vcd` (see [cli.md](cli.md#video-cd-projects)).
+
 ## Master an SACD album
 
 1. Click **Create**, then **SACD master**. The page starts with a new project: one hybrid disc with a stereo area.
@@ -390,6 +404,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--cd-project FILE` | Opens a CD project (`.dubcd`), imports a CUE sheet, or adds an audio file on **Create › Audio CD**. With `--screenshot`: draws that page in place of the rip |
 | `--dvd-project FILE` | Opens a DVD project (`.dubdvd`) on **Create › DVD-Video menus**. With `--screenshot`: draws that page in place of the rip |
 | `--dvd-preview` | With `--dvd-project`: starts the preview |
+| `--vcd-project FILE` | Opens a Video CD project (`.dubvcd`) on **Create › Video CD**. With `--screenshot`: draws that page in place of the rip |
+| `--vcd-preview` | With `--vcd-project`: starts the preview |
 | `--burn-cue FILE` | Opens a CUE sheet on **Burn › Disc or floppy**. With `--screenshot`: draws that page in place of the rip |
 | `--convert-audio PATH` | Adds an audio file, or the audio files of a folder, on **Convert › Audio files**. With `--screenshot`: draws that page in place of the rip |
 | `--explore-image FILE` | Opens a disc image on **Explore › Files**. With `--screenshot`: draws that page in place of the rip |

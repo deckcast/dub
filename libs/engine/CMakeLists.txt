@@ -74,7 +74,10 @@ dub_add_library(engine
     src/rip_session.cpp
     src/time_format.cpp
     src/user_dirs.cpp
+    src/vcd_author.cpp
     src/vcd_cdi.cpp
+    src/vcd_player.cpp
+    src/vcd_project.cpp
     src/version.cpp
     src/wav_writer.cpp
   DEPS
@@ -89,6 +92,9 @@ dub_add_library(engine
     deckcast::net
     deckcast::sacd
     deckcast::tags
+    deckcast::vcd
+  PRIVATE_DEPS
+    nlohmann_json::nlohmann_json
   TESTS
     tests/album_test.cpp
     tests/audio_convert_test.cpp
@@ -155,7 +161,10 @@ dub_add_library(engine
     tests/sacd_copy_test.cpp
     tests/time_format_test.cpp
     tests/user_dirs_test.cpp
+    tests/vcd_author_test.cpp
     tests/vcd_cdi_test.cpp
+    tests/vcd_player_test.cpp
+    tests/vcd_project_test.cpp
     tests/wav_writer_test.cpp
   TEST_DEPS
     dub_test_support

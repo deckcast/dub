@@ -210,6 +210,14 @@ std::string usage() {
            "                 --length auto|TIME), and import FOLDER (a new project from an existing VIDEO_TS\n"
            "                 folder: the titles, chapters, menus, buttons and links; the video is copied\n"
            "                 next to the project)\n"
+           "  vcd ACTION PROJECT [ARG...]  Make or change a Video CD or Super Video CD project (.dubvcd). ACTION\n"
+           "                 is one of: new (--name, --standard ntsc|pal, --svcd, and the options of set), info,\n"
+           "                 check, add-title, add-slideshow, add-chapter, scenes, add-button and menu (as for\n"
+           "                 dvd), set (--album ID, --cdi-player on|off, --files FOLDER|none adds the files\n"
+           "                 of a folder, --video-kbps N for a Super Video CD) and image BIN (the disc image: a\n"
+           "                 BIN file and a CUE sheet for \"burn\"; --overwrite, --keep-streams).\n"
+           "                 \"vcd make BIN VIDEO...\" (with the options of new and image) makes the image\n"
+           "                 from video files without a project, with a menu (--no-menu leaves it out)\n"
            "  dsd ACTION PROJECT [ARG...]  Make or change an SACD album project (.dubsacd). ACTION is one of:\n"
            "                 new (--title, --artist, --multichannel 5|6, --no-stereo), info, check, add FILE...\n"
            "                 (DSF, DSDIFF or PCM files: a clip and a track for each), track N (--title,\n"
@@ -652,6 +660,23 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "dvd " + o.dvd_action + " needs the project file");
             }
             o.dvd_project = args[2];
+        } else if (c == "vcd") {
+            o.command = Command::vcd;
+            static constexpr std::array<std::string_view, 12> kActions{
+                "new",    "info",       "check", "add-title", "add-slideshow", "add-chapter",
+                "scenes", "add-button", "menu",  "set",       "image",         "make"};
+            if (args.size() < 2 || std::find(kActions.begin(), kActions.end(), args[1]) == kActions.end()) {
+                return fail(ErrorCode::invalid_argument,
+                            "vcd takes new, info, check, add-title, add-slideshow, add-chapter, scenes, add-button, "
+                            "menu, set, image or make");
+            }
+            o.dvd_action = args[1];
+            if (args.size() < 3 || args[2].starts_with("-")) {
+                return fail(
+                    ErrorCode::invalid_argument,
+                    "vcd " + o.dvd_action + (args[1] == "make" ? " needs the BIN file" : " needs the project file"));
+            }
+            o.dvd_project = args[2];
         } else if (c == "dsd") {
             o.command = Command::dsd;
             o.dsd_args.assign(args.begin() + 1, args.end());
@@ -772,7 +797,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             !args[1].starts_with("-")) {
             i = 2;
         }
-        if (o.command == Command::dvd) {
+        if (o.command == Command::dvd || o.command == Command::vcd) {
+            const bool vcd = o.command == Command::vcd;
             for (i = 3; i < args.size() && (!args[i].starts_with("-") || args[i] == "-"); ++i) {
                 o.dvd_args.push_back(args[i]);
             }
@@ -781,13 +807,15 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             const bool good = act == "add-title" || act == "scenes" || act == "encode" || act == "author" ||
                                       act == "menu" || act == "import"
                                   ? n == 1
+                              : act == "image" && vcd                                           ? n == 1
                               : act == "add-chapter" || act == "image" || act == "start-script" ? n == 2
                               : act == "script"                                                 ? n == 1 || n == 2
                               : act == "add-button"                                             ? n >= 2
-                              : act == "add-slideshow"                                          ? n >= 1
+                              : act == "add-slideshow" || act == "make"                         ? n >= 1
                                                                                                 : n == 0;
             if (!good) {
-                return fail(ErrorCode::invalid_argument, "Wrong count of arguments for dvd " + act);
+                return fail(ErrorCode::invalid_argument,
+                            std::string("Wrong count of arguments for ") + (vcd ? "vcd " : "dvd ") + act);
             }
         }
         if (o.command == Command::samples) {
@@ -949,8 +977,25 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return format.error();
             }
             o.usb_format = format.value();
-        } else if (o.command == Command::dvd &&
-                   (a == "--name" || a == "--standard" || a == "--aspect" || a == "--disc")) {
+        } else if (o.command == Command::vcd && (a == "--svcd" || a == "--no-menu")) {
+            (a == "--svcd" ? o.vcd_super : o.vcd_menu) = a == "--svcd";
+        } else if (o.command == Command::vcd && (a == "--album" || a == "--files" || a == "--cdi-player")) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            if (a == "--album") {
+                o.vcd_album = v.value();
+            } else if (a == "--files") {
+                o.vcd_files = v.value();
+            } else if (v.value() == "on" || v.value() == "off") {
+                o.vcd_cdi_player = v.value() == "on";
+            } else {
+                return fail(ErrorCode::invalid_argument, "--cdi-player takes on or off, not " + v.value());
+            }
+        } else if ((o.command == Command::dvd &&
+                    (a == "--name" || a == "--standard" || a == "--aspect" || a == "--disc")) ||
+                   (o.command == Command::vcd && (a == "--name" || a == "--standard"))) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -964,16 +1009,17 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
              : a == "--standard" ? o.dvd_standard
              : a == "--aspect"   ? o.dvd_aspect
                                  : o.dvd_disc) = t;
-        } else if (o.command == Command::dvd && o.dvd_action == "menu" &&
+        } else if ((o.command == Command::dvd || o.command == Command::vcd) && o.dvd_action == "menu" &&
                    (a == "--background" || a == "--music" || a == "--length")) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
             }
             (a == "--background" ? o.dvd_background : a == "--music" ? o.dvd_music : o.dvd_length) = v.value();
-        } else if (o.command == Command::dvd && a == "--keep-streams") {
+        } else if ((o.command == Command::dvd || o.command == Command::vcd) && a == "--keep-streams") {
             o.dvd_keep_streams = true;
-        } else if (o.command == Command::dvd && (a == "--video-kbps" || a == "--audio-kbps")) {
+        } else if ((o.command == Command::dvd && (a == "--video-kbps" || a == "--audio-kbps")) ||
+                   (o.command == Command::vcd && a == "--video-kbps")) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
@@ -982,10 +1028,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             const std::string& t = v.value();
             const auto [end, ec] = std::from_chars(t.data(), t.data() + t.size(), n);
             const bool video = a == "--video-kbps";
-            if (ec != std::errc{} || end != t.data() + t.size() || (video && (n < 1000 || n > 9000)) ||
-                (!video && (n < 96 || n > 448))) {
-                return fail(ErrorCode::invalid_argument,
-                            a + " takes " + (video ? "1000 to 9000" : "96 to 448") + " kbit/s, not " + t);
+            const auto [least, most] = o.command == Command::vcd ? std::pair<u32, u32>{500, 2600}
+                                       : video                   ? std::pair<u32, u32>{1000, 9000}
+                                                                 : std::pair<u32, u32>{96, 448};
+            if (ec != std::errc{} || end != t.data() + t.size() || n < least || n > most) {
+                return fail(ErrorCode::invalid_argument, a + " takes " + std::to_string(least) + " to " +
+                                                             std::to_string(most) + " kbit/s, not " + t);
             }
             (video ? o.dvd_video_kbps : o.dvd_audio_kbps) = n;
         } else if (o.command == Command::floppy && a == "--system") {

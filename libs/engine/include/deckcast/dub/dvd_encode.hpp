@@ -83,6 +83,10 @@ using DvdProjectProgressFn = std::function<void(const DvdProjectProgress&)>;
 /// Gives the parts of a title for the encode. A relative path is read from the base folder.
 [[nodiscard]] media::DvdTitleSource dvd_title_source(const dvd::Title& title, const std::filesystem::path& base);
 
+/// Gives the expected length of a title in ticks. It reads the length of each whole video clip; a video that does not
+/// give its length counts as 0.
+[[nodiscard]] Result<s64> dvd_title_length(const media::DvdTitleSource& source);
+
 /// Gives the video rate in kbit/s that puts a length of ticks on a disc, with kDvdSpaceReserve free and the audio
 /// rate added. The rate is kept between kDvdMinVideoKbps and kDvdMaxVideoKbps.
 [[nodiscard]] u32 fit_video_kbps(s64 duration, dvd::DiscSize disc, u32 audio_kbps) noexcept;

@@ -299,10 +299,14 @@ void MainWindow::build() {
     burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
     usb_page_ = std::make_unique<UsbPage>(root_, *shell_, post_, *source_, settings_);
     cd_audio_page_ = std::make_unique<CdAudioPage>(root_, *shell_, post_, settings_);
-    cd_audio_page_->set_burn_action([this](const std::filesystem::path& cue) {
+    /// Opens the Burn page with a CUE sheet.
+    const auto burn_cue = [this](const std::filesystem::path& cue) {
         shell_->show(Page::burn_disc);
         burn_page_->open_cue(cue);
-    });
+    };
+    cd_audio_page_->set_burn_action(burn_cue);
+    vcd_page_ = std::make_unique<VcdPage>(root_, *shell_, post_, settings_);
+    vcd_page_->set_burn_action(burn_cue);
     dvd_page_ = std::make_unique<DvdPage>(root_, *shell_, post_, settings_);
     sacd_master_page_ = std::make_unique<SacdMasterPage>(root_, *shell_, post_, settings_);
     dvd_audio_page_ = std::make_unique<DvdAudioPage>(root_, *shell_, post_, settings_);

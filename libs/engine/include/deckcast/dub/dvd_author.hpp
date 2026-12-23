@@ -126,6 +126,14 @@ inline constexpr s64 kDvdMovingButtonsLength = 10 * dvd::kTicksPerSecond;
 /// the base folder. Fails when a file cannot be read.
 [[nodiscard]] Result<s64> dvd_menu_play_length(const dvd::Menu& menu, const std::filesystem::path& base);
 
+/// Gives what the encode of a menu page needs: the picture or the videos, the see-through page, the music and the
+/// length. Relative paths are read from the base folder. Fails when a video or the music cannot be read.
+[[nodiscard]] Result<media::DvdMenuSource> dvd_menu_source(const dvd::Project& project, const dvd::Menu& menu,
+                                                           const DvdPageFrame& page, const std::filesystem::path& base);
+
+/// Finds the picture of a page of a menu, or gives nullptr.
+[[nodiscard]] const DvdPageFrame* find_dvd_page(const std::vector<DvdPageFrame>& pages, u64 menu, u32 page) noexcept;
+
 /// Encodes a still picture with silence for a length of ticks (at least one frame) into a program stream.
 [[nodiscard]] Result<void> encode_dvd_still(const media::RgbFrame& frame, s64 length, const std::filesystem::path& file,
                                             const media::DvdVideoFormat& format);
