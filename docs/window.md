@@ -311,13 +311,13 @@ The command-line program does the same with `dsd` (see [cli.md](cli.md#sacd-proj
 ## Make a DVD-Audio disc
 
 1. Click **Create**, then **DVD-Audio**. The page starts with one empty group.
-2. Click **Add audio files...** and select the files of the first group (FLAC, WAV, AIFF and the other files that Dub plays). The first file sets the format of the group: its sample rate (or 48 kHz or 44.1 kHz when DVD-Audio does not have it), 24 bits, and mono or stereo.
-3. Change the rate, the bits or the channels of the group in the lists under the tracks. Select a track to show the format of its group.
+2. Click **Add audio files...** and select the files of the first group (FLAC, WAV, AIFF and the other files that Dub plays). The first file sets the format of the group: its sample rate (or 48 kHz or 44.1 kHz when DVD-Audio does not have it), 24 bits, and mono, stereo or the surround layout of its speakers (for example 5.1).
+3. Change the rate, the bits, the speakers (mono, stereo, 5.1 and the other channel layouts) or the format of channel group 2 (the same, 16 bits, half rate, or both) in the lists under the tracks. **Make DVD-Audio** stays off for a format above 9.6 Mbit/s. Select a track to show the format of its group.
 4. Click **New group** to start the next group, then add its files. A disc has 1 to 9 groups and at most 99 tracks. The tracks of a group play without gaps.
 5. Type the folder for `AUDIO_TS`, and the name of the disc image. Clear **Disc image** for the folder alone.
 6. Click **Make DVD-Audio**. Dub counts the samples of each file, writes `AUDIO_TS` (and an empty `VIDEO_TS`), then builds the image. The bar shows each step. Burn the image, not the folder: `AUDIO_PP.IFO` holds the sectors of the image.
 
-The disc has LPCM audio only: no menu, no still pictures, no text and no MLP. The command-line program does the same with `dvda` (see [cli.md](cli.md#dvd-audio)).
+The disc has LPCM audio only. The order of the surround samples is not checked on a player yet. There is no menu, no still pictures, no text and no MLP. The command-line program does the same with `dvda` (see [cli.md](cli.md#dvd-audio)).
 
 ## Forensic image
 

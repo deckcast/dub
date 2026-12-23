@@ -10,9 +10,11 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 
 namespace dc::dub {
 namespace {
@@ -42,6 +44,44 @@ void write_wav(const std::filesystem::path& file, u32 rate, u32 channels, u64 fr
     put(u64{rate} * channels * 2, 4);
     put(channels * 2, 2);
     put(16, 2);
+    out.write("data", 4);
+    put(data, 4);
+    for (u64 f = 0; f < frames; ++f) {
+        for (u32 c = 0; c < channels; ++c) {
+            put(static_cast<u16>(test_sample(f, c)), 2);
+        }
+    }
+}
+
+/// Writes a 16-bit WAVE_FORMAT_EXTENSIBLE file with a speaker mask and the test samples.
+void write_wav_mask(const std::filesystem::path& file, u32 rate, u32 channels, u32 mask, u64 frames) {
+    std::ofstream out(file, std::ios::binary);
+    /// Writes a little-endian number of n bytes.
+    const auto put = [&out](u64 v, int n) {
+        for (int i = 0; i < n; ++i) {
+            out.put(static_cast<char>((v >> (8 * i)) & 0xff));
+        }
+    };
+    const u64 data = frames * channels * 2;
+    out.write("RIFF", 4);
+    put(60 + data, 4);
+    out.write("WAVEfmt ", 8);
+    put(40, 4);
+    put(0xfffe, 2);
+    put(channels, 2);
+    put(rate, 4);
+    put(u64{rate} * channels * 2, 4);
+    put(channels * 2, 2);
+    put(16, 2);
+    put(22, 2);
+    put(16, 2);
+    put(mask, 4);
+    // The PCM sub-format GUID.
+    constexpr std::array<u8, 16> kPcm{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+                                      0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71};
+    for (const u8 b : kPcm) {
+        out.put(static_cast<char>(b));
+    }
     out.write("data", 4);
     put(data, 4);
     for (u64 f = 0; f < frames; ++f) {
@@ -129,6 +169,40 @@ TEST(DvdAudio, MakesTheFolderAndTheImage) {
     settings.overwrite = true;
     settings.iso.reset();
     EXPECT_TRUE(make_dvd_audio(groups, settings).ok());
+}
+
+/// Makes a 5.0 disc with the assignment L R Ls Rs | C (code 19) from a file in the order L R C Ls Rs (side speakers),
+/// and checks that each speaker goes to its place in the groups. It also checks the suggested formats of 5.1 and 5.0.
+TEST(DvdAudio, MapsSurroundSpeakers) {
+    test::TestDir dir;
+    write_wav_mask(dir.path() / "s.wav", 48'000, 5, 0x607, 9'600);
+    write_wav_mask(dir.path() / "six.wav", 96'000, 6, 0x3f, 960);
+    auto five = suggest_dvd_audio_format(dir.path() / "s.wav");
+    ASSERT_TRUE(five.ok()) << five.error().message;
+    EXPECT_EQ(five.value(), (dvd::DvdAudioFormat{48'000, 24, 5, 14, 0, 0}));
+    auto six = suggest_dvd_audio_format(dir.path() / "six.wav");
+    ASSERT_TRUE(six.ok()) << six.error().message;
+    EXPECT_EQ(six.value(), (dvd::DvdAudioFormat{96'000, 24, 6, 17, 48'000, 16}));
+
+    const dvd::DvdAudioFormat format{48'000, 24, 5, 19, 0, 0};
+    const std::vector<DvdAudioGroupInput> groups{{format, {{dir.path() / "s.wav", "S"}}}};
+    DvdAudioSettings settings;
+    settings.output_dir = dir.path() / "disc";
+    auto made = make_dvd_audio(groups, settings);
+    ASSERT_TRUE(made.ok()) << made.error().message;
+    std::ifstream in(dir.path() / "disc" / "AUDIO_TS" / "ATS_01_1.AOB", std::ios::binary);
+    const std::vector<u8> aob{std::istreambuf_iterator<char>(in), {}};
+    auto audio = dvd::read_aob_lpcm(aob);
+    ASSERT_TRUE(audio.ok()) << audio.error().message;
+    EXPECT_EQ(audio.value().format, format);
+    // The file channel of each channel of code 19: L R Ls Rs C.
+    const std::array<u32, 5> from{0, 1, 3, 4, 2};
+    for (u64 f = 100; f < 9'000; f += 997) {
+        for (usize c = 0; c < 5; ++c) {
+            const s32 got = audio.value().samples[f * 5 + c];
+            EXPECT_NEAR(got, test_sample(f, from[c]) * 256, 512) << "frame " << f << " channel " << c;
+        }
+    }
 }
 
 /// Refuses a format that DVD-Audio cannot hold, a file that does not decode, and a cancel.

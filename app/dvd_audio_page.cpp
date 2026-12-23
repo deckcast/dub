@@ -3,9 +3,12 @@
 
 #include "dvd_audio_page.hpp"
 
+#include <deckcast/dvd/dvd_audio_channels.hpp>
+
 #include <deckcast/base/path.hpp>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace dc::dub::app {
@@ -30,6 +33,34 @@ usize rate_index(u32 rate) {
     return it == kDvdAudioRates.end() ? 1 : static_cast<usize>(it - kDvdAudioRates.begin());
 }
 
+/// The choices of the channel group 2 list: the rate (0: as group 1, 1: half) and the bits (0: as group 1).
+constexpr std::array<std::pair<u32, u32>, 4> kGroup2{{{0, 0}, {0, 16}, {1, 0}, {1, 16}}};
+
+/// Gives the name of a channel assignment: a short name for the usual ones, then the speakers of each group.
+std::string layout_name(u8 code) {
+    const auto a = dvd::channel_assignment(code);
+    std::string speakers;
+    for (const auto* group : {&a->group1, &a->group2}) {
+        if (group == &a->group2) {
+            if (group->empty()) {
+                break;
+            }
+            speakers += " |";
+        }
+        for (const auto s : *group) {
+            speakers += std::string(speakers.empty() ? "" : " ") + dvd::speaker_name(s);
+        }
+    }
+    constexpr std::array<std::pair<u8, const char*>, 8> kNames{
+        {{0, "Mono"}, {1, "Stereo"}, {3, "Quad"}, {4, "2.1"}, {6, "4.1"}, {7, "3.0"}, {14, "5.0"}, {17, "5.1"}}};
+    for (const auto& [c, name] : kNames) {
+        if (c == code) {
+            return std::string(name) + " (" + speakers + ")";
+        }
+    }
+    return speakers;
+}
+
 }  // namespace
 
 /// Gives the rate in kHz, the bits and mono or stereo.
@@ -39,7 +70,18 @@ std::string describe_dvd_audio_format(const dvd::DvdAudioFormat& format) {
     if (tenths % 10 != 0) {
         rate += "." + std::to_string(tenths % 10);
     }
-    return rate + " kHz, " + std::to_string(format.bits) + " bits, " + (format.channels == 1 ? "mono" : "stereo");
+    std::string text = rate + " kHz, " + std::to_string(format.bits) + " bits, ";
+    if (!format.assignment) {
+        return text + (format.channels == 1 ? "mono" : "stereo");
+    }
+    text += layout_name(*format.assignment);
+    if (format.sample_rate2 != 0 || format.bits2 != 0) {
+        const u32 r2 = format.sample_rate2 != 0 ? format.sample_rate2 : format.sample_rate;
+        text += ", group 2 at " + std::to_string(r2 / 1000) +
+                (r2 % 1000 != 0 ? "." + std::to_string(r2 % 1000 / 100) : "") + " kHz " +
+                std::to_string(format.bits2 != 0 ? format.bits2 : format.bits) + " bits";
+    }
+    return text;
 }
 
 /// Keeps the references, makes the widgets and shows one empty group.
@@ -110,9 +152,18 @@ void DvdAudioPage::build() {
     bits_ = &format_row.emplace<ui::Dropdown>(std::vector<std::string>{"16 bits", "24 bits"}, usize{1});
     bits_->set_fixed_size({100, 0});
     bits_->on_change([this](usize) { format_from_lists(); });
-    channels_ = &format_row.emplace<ui::Dropdown>(std::vector<std::string>{"Mono", "Stereo"}, usize{1});
-    channels_->set_fixed_size({100, 0});
+    std::vector<std::string> layouts;
+    for (const auto& a : dvd::channel_assignments()) {
+        layouts.push_back(layout_name(a.code));
+    }
+    channels_ = &format_row.emplace<ui::Dropdown>(layouts, usize{1});
+    channels_->set_fixed_size({190, 0});
     channels_->on_change([this](usize) { format_from_lists(); });
+    group2_ = &format_row.emplace<ui::Dropdown>(
+        std::vector<std::string>{"Group 2: same", "Group 2: 16 bits", "Group 2: half rate", "Group 2: half, 16 bits"},
+        usize{0});
+    group2_->set_fixed_size({170, 0});
+    group2_->on_change([this](usize) { format_from_lists(); });
     overwrite_box_ = &format_row.emplace<ui::CheckBox>("Replace files", false);
 
     auto& output_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -386,7 +437,16 @@ void DvdAudioPage::show_group_format() {
     group_label_->set_text("Group " + std::to_string(current_ + 1));
     rate_->set_selected(rate_index(f.sample_rate));
     bits_->set_selected(f.bits == 16 ? 0 : 1);
-    channels_->set_selected(f.channels == 1 ? 0 : 1);
+    channels_->set_selected(f.assignment.value_or(f.channels == 1 ? 0 : 1));
+    usize g2 = 0;
+    for (usize i = 0; i < kGroup2.size(); ++i) {
+        if ((kGroup2[i].first != 0) == (f.sample_rate2 != 0) && kGroup2[i].second == f.bits2) {
+            g2 = i;
+        }
+    }
+    group2_->set_selected(g2);
+    group2_->set_enabled(state_ == State::idle && f.assignment.has_value() &&
+                         !dvd::channel_assignment(*f.assignment)->group2.empty());
     root_.context().invalidate();
 }
 
@@ -395,7 +455,17 @@ void DvdAudioPage::format_from_lists() {
     dvd::DvdAudioFormat f;
     f.sample_rate = kDvdAudioRates[std::min(rate_->selected(), kDvdAudioRates.size() - 1)];
     f.bits = bits_->selected() == 0 ? 16 : 24;
-    f.channels = channels_->selected() == 0 ? 1 : 2;
+    const auto code = static_cast<u8>(std::min(channels_->selected(), dvd::channel_assignments().size() - 1));
+    if (code <= 1) {
+        f.channels = code + 1U;
+    } else {
+        const auto a = dvd::channel_assignment(code);
+        f.channels = static_cast<u32>(a->group1.size() + a->group2.size());
+        f.assignment = code;
+        const auto& [half, bits2] = kGroup2[std::min(group2_->selected(), kGroup2.size() - 1)];
+        f.sample_rate2 = half != 0 ? f.sample_rate / 2 : 0;
+        f.bits2 = bits2;
+    }
     set_group_format(f);
 }
 
@@ -411,6 +481,8 @@ void DvdAudioPage::set_state(State state) {
     rate_->set_enabled(idle);
     bits_->set_enabled(idle);
     channels_->set_enabled(idle);
+    const auto& f = groups_[current_].format;
+    group2_->set_enabled(idle && f.assignment.has_value() && !dvd::channel_assignment(*f.assignment)->group2.empty());
     overwrite_box_->set_enabled(idle);
     output_folder_->set_enabled(idle);
     output_button_->set_enabled(idle);

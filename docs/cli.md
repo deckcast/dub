@@ -343,15 +343,19 @@ To burn the disc, write the image with `burn`. `--layer-break half` uses the lay
 | `--group` | Starts the next group. The files after it are its tracks |
 | `--rate N` | The sample rate of the group before the option: 44100, 48000, 88200, 96000, 176400 or 192000. Default: the rate of the first file of the group, or 48000 (44100 for a rate of the 44.1 kHz family) when DVD-Audio does not have it |
 | `--bits 16\|24` | The sample size of the group. Default 24 |
-| `--channels 1\|2` | Mono or stereo. Default: 1 for a mono file, else 2 |
+| `--channels 1\|2` | Mono or stereo. Default: 1 for a mono file, 2 for a stereo file |
+| `--layout CODE` | Surround: a channel assignment code from 0 to 20, or `mono`, `stereo`, `2.1`, `3.0`, `quad`, `4.1`, `5.0` or `5.1`. Default: the speakers of the first file when it has more than two channels (for example 5.1 is L R C in group 1 and LFE Ls Rs in group 2) |
+| `--rate2 N` | The rate of channel group 2: the rate of group 1, or half of 88200 or 96000. Default: the rate of group 1, or half when the first file needs it to fit in 9.6 Mbit/s |
+| `--bits2 16\|24` | The sample size of channel group 2: at most the size of group 1 |
 | `--iso FILE` | Also a disc image (ISO 9660 and UDF 1.02) for a single-layer DVD |
 | `--label TEXT` | The volume label of the image (default `DVD_AUDIO`) |
 | `--overwrite` | Replace an `AUDIO_TS` folder or an image that exists |
 
-The audio is LPCM. The disc has no menu, no still pictures, no text, no MLP and no CPPM. `AUDIO_PP.IFO` holds absolute sectors, so burn the image that `--iso` makes and not the folder alone. Example:
+The audio is LPCM. Dub maps the speakers of each file to the channels of the layout (FFmpeg mixes a file with other speakers), filters a half-rate group 2 with a low-pass filter, and dithers each group to its size. The LPCM limit is 9.6 Mbit/s, so 5.1 at 96 kHz needs group 2 at 48 kHz and 16 bits. The order of the surround samples in the packs is not sure: no DVD-Audio player has checked it yet. The disc has no menu, no still pictures, no text, no MLP and no CPPM. `AUDIO_PP.IFO` holds absolute sectors, so burn the image that `--iso` makes and not the folder alone. Example:
 
 ```
 deckcast-dub-cli dvda out album/*.flac --iso album.iso --label "My Album"
+deckcast-dub-cli dvda out51 mix51.wav --layout 5.1 --rate 96000 --rate2 48000 --bits2 16
 ```
 
 ### SACD projects

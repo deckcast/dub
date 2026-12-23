@@ -8,6 +8,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <vector>
 
 namespace dc::dub::cli {
 namespace {
@@ -65,6 +67,29 @@ TEST(DvdaCommand, MakesADisc) {
     EXPECT_EQ(run_dvda({out, a, "--rate"}), 1);
     EXPECT_EQ(run_dvda({out, a, "--speed", "2"}), 1);
     EXPECT_EQ(run_dvda({}), 1);
+    std::filesystem::remove_all(dir);
+}
+
+/// Makes a 5.1 disc from a stereo file with --layout and a half-rate 16-bit group 2, and refuses a bad layout and a
+/// group 2 that breaks the rules.
+TEST(DvdaCommand, MakesASurroundDisc) {
+    const auto dir = std::filesystem::temp_directory_path() / "dub_dvda_command_surround_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    write_silence(dir / "a.wav", 96'000, 2, 9600);
+    const std::string out = (dir / "disc").string();
+    const std::string a = (dir / "a.wav").string();
+    EXPECT_EQ(run_dvda({out, a, "--layout", "5.1", "--rate2", "48000", "--bits2", "16"}), 0);
+    std::ifstream ifo(dir / "disc" / "AUDIO_TS" / "ATS_01_0.IFO", std::ios::binary);
+    const std::vector<char> bytes{std::istreambuf_iterator<char>(ifo), {}};
+    ASSERT_GT(bytes.size(), 260U);
+    EXPECT_EQ(static_cast<unsigned char>(bytes[256 + 2]), 0x20);  // 24 bits, then 16 bits.
+    EXPECT_EQ(static_cast<unsigned char>(bytes[256 + 3]), 0x10);  // 96 kHz, then 48 kHz.
+    EXPECT_EQ(static_cast<unsigned char>(bytes[256 + 4]), 17);
+    EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "7.1"}), 1);
+    EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "5.1"}), 1);  // 13.8 Mbit/s.
+    EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "5.1", "--rate2", "44100"}), 1);
+    EXPECT_EQ(run_dvda({out, a, "--overwrite", "--layout", "12", "--rate", "48000"}), 0);
     std::filesystem::remove_all(dir);
 }
 
