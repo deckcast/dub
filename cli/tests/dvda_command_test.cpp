@@ -80,8 +80,12 @@ TEST(DvdaCommand, MakesASurroundDisc) {
     const std::string out = (dir / "disc").string();
     const std::string a = (dir / "a.wav").string();
     EXPECT_EQ(run_dvda({out, a, "--layout", "5.1", "--rate2", "48000", "--bits2", "16"}), 0);
-    std::ifstream ifo(dir / "disc" / "AUDIO_TS" / "ATS_01_0.IFO", std::ios::binary);
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(ifo), {}};
+    std::vector<char> bytes;
+    {
+        // Closed before the next runs: Windows cannot replace or delete an open file.
+        std::ifstream ifo(dir / "disc" / "AUDIO_TS" / "ATS_01_0.IFO", std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(ifo), {});
+    }
     ASSERT_GT(bytes.size(), 260U);
     EXPECT_EQ(static_cast<unsigned char>(bytes[256 + 2]), 0x20);  // 24 bits, then 16 bits.
     EXPECT_EQ(static_cast<unsigned char>(bytes[256 + 3]), 0x10);  // 96 kHz, then 48 kHz.
