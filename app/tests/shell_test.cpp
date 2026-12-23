@@ -90,6 +90,7 @@ TEST(Shell, GroupsTheSubTabsByMedia) {
     EXPECT_EQ(media_group(Page::create_floppy), MediaGroup::floppy);
     EXPECT_EQ(media_group(Page::convert_floppy), MediaGroup::floppy);
     EXPECT_EQ(media_group(Page::create_audio_cd), MediaGroup::cd);
+    EXPECT_EQ(media_group(Page::create_video_cd), MediaGroup::cd);
     EXPECT_EQ(media_group(Page::copy_photo_cd), MediaGroup::cd);
     EXPECT_EQ(media_group(Page::create_dvd_menus), MediaGroup::dvd);
     EXPECT_EQ(media_group(Page::copy_disc), MediaGroup::any);

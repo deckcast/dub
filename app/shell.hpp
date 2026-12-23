@@ -33,6 +33,7 @@ enum class Page {
     create_sacd,         ///< Create › SACD master.
     create_dvd_audio,    ///< Create › DVD-Audio.
     create_data,         ///< Create › Data disc.
+    create_video_cd,     ///< Create › Video CD.
     create_photo_cd,     ///< Create › Photo CD.
     create_floppy,       ///< Create › Floppy.
     create_image,        ///< Create › Image file.
@@ -57,7 +58,7 @@ enum class Page {
 };
 
 /// The number of pages.
-inline constexpr usize kPageCount = 28;
+inline constexpr usize kPageCount = 29;
 
 /// The number of tabs in the header.
 inline constexpr usize kTabCount = 5;

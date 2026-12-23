@@ -16,6 +16,8 @@
 //                       Audio CD.
 //   --dvd-project FILE  Open a DVD project (.dubdvd) on the page Create › DVD-Video menus.
 //   --dvd-preview       With --dvd-project: start the preview.
+//   --vcd-project FILE  Open a Video CD project (.dubvcd) on the page Create › Video CD.
+//   --vcd-preview       With --vcd-project: start the preview.
 //   --convert-image F   Open a disc image on the page Convert › Disc image.
 //   --explore-image F   Open a disc image on the page Explore › Files.
 //   --sector-map FILE   With --screenshot: open a floppy image on Create › Floppy, or a disc image on Convert › Disc
@@ -99,6 +101,8 @@ struct Args {
     std::string cd_project;
     std::string dvd_project;              ///< --dvd-project: the DVD project to open.
     bool dvd_preview{false};              ///< --dvd-preview: start the preview of the DVD project.
+    std::string vcd_project;              ///< --vcd-project: the Video CD project to open.
+    bool vcd_preview{false};              ///< --vcd-preview: start the preview of the Video CD project.
     std::string menu_action;              ///< "checksums" for --checksums, "convert" for --convert, or empty.
     std::vector<std::string> menu_items;  ///< The items of --checksums, --convert or --gather.
     bool gather{false};                   ///< --gather: collect the items of other processes first.
@@ -141,6 +145,10 @@ Args parse_args(int argc, char** argv) {
             a.dvd_project = argv[++i];
         } else if (std::strcmp(argv[i], "--dvd-preview") == 0) {
             a.dvd_preview = true;
+        } else if (std::strcmp(argv[i], "--vcd-project") == 0 && i + 1 < argc) {
+            a.vcd_project = argv[++i];
+        } else if (std::strcmp(argv[i], "--vcd-preview") == 0) {
+            a.vcd_preview = true;
         } else if (std::strcmp(argv[i], "--convert-image") == 0 && i + 1 < argc) {
             a.convert_image = argv[++i];
         } else if (std::strcmp(argv[i], "--explore-image") == 0 && i + 1 < argc) {
@@ -218,6 +226,20 @@ void open_menu_items(app::MainWindow& window, const Args& a, const std::function
     }
 }
 
+/// Opens a project on the page of a disc with menus. It starts the preview, or selects the first item after the
+/// heading.
+void show_video_project(app::VideoProjectPage& page, const std::string& file, bool preview) {
+    (void)page.open(dc::path_from_utf8(file));
+    if (preview) {
+        page.start_preview();
+    } else if (!page.project().menus.empty()) {
+        const auto& items = page.project().menus.front().pages.front().items;
+        if (items.size() > 1) {
+            page.view().select(items[1].id);
+        }
+    }
+}
+
 /// Opens the demo library: a database in memory, so the demo does not change the library of the user.
 dc::Result<std::unique_ptr<dc::dub::RipCatalog>> demo_catalog() {
     auto catalog = app::memory_catalog();
@@ -291,15 +313,10 @@ int screenshot(const Args& a) {
         drain();
     } else if (!a.dvd_project.empty()) {
         window.show_page(app::Page::create_dvd_menus);
-        (void)window.dvd_page().open(dc::path_from_utf8(a.dvd_project));
-        if (a.dvd_preview) {
-            window.dvd_page().start_preview();
-        } else if (!window.dvd_page().project().menus.empty()) {
-            const auto& items = window.dvd_page().project().menus.front().pages.front().items;
-            if (items.size() > 1) {
-                window.dvd_page().view().select(items[1].id);
-            }
-        }
+        show_video_project(window.dvd_page(), a.dvd_project, a.dvd_preview);
+    } else if (!a.vcd_project.empty()) {
+        window.show_page(app::Page::create_video_cd);
+        show_video_project(window.vcd_page(), a.vcd_project, a.vcd_preview);
     } else if (!a.cd_project.empty()) {
         window.show_page(app::Page::create_audio_cd);
         window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
@@ -479,6 +496,9 @@ int main(int argc, char** argv) {
     } else if (!a.dvd_project.empty()) {
         main_window.show_page(app::Page::create_dvd_menus);
         (void)main_window.dvd_page().open(dc::path_from_utf8(a.dvd_project));
+    } else if (!a.vcd_project.empty()) {
+        main_window.show_page(app::Page::create_video_cd);
+        (void)main_window.vcd_page().open(dc::path_from_utf8(a.vcd_project));
     } else if (!a.cd_project.empty()) {
         main_window.show_page(app::Page::create_audio_cd);
         main_window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
