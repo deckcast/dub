@@ -3,7 +3,7 @@
 
 #include "test_dir.hpp"
 
-#include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_image.hpp>
 #include <deckcast/fs/block_source.hpp>

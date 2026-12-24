@@ -297,6 +297,7 @@ bool FolderFacts::has_folder(const std::string& name) const {
 /// Uses ISO 9660, Joliet and UDF 1.02, and the folder name as the label.
 DataBuildSettings DiscPreset::build_settings(const FolderScan& scan) const {
     DataBuildSettings s;
+    s.program = kGenerator;
     s.sources = {scan.folder};
     s.systems = FileSystems::iso9660_joliet_udf;
     s.udf = fs::UdfRevision::r1_02;

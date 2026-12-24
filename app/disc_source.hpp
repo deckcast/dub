@@ -9,18 +9,13 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/cd_copy.hpp>
-#include <deckcast/dub/cue_burn.hpp>
-#include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/disc_read.hpp>
-#include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
-#include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/net/metadata.hpp>
@@ -110,19 +105,19 @@ public:
     /// online is true. An album with no cover gives nothing. It runs on a worker thread.
     [[nodiscard]] virtual Result<std::optional<CoverArt>> fetch_cover(const AlbumMetadata& album, bool online) = 0;
 
-    /// Writes an audio CD from a CUE sheet in a drive. See burn_cue(). Each call writes one disc: the
+    /// Writes an audio CD from a CUE sheet in a drive. See CueBurnJob. Each call writes one disc: the
     /// page asks for the next disc itself.
-    [[nodiscard]] virtual Result<BurnReport> burn(const std::string& drive, const std::filesystem::path& cue,
-                                                  const BurnSettings& settings,
-                                                  const std::function<void(f64)>& progress,
-                                                  const std::atomic<bool>* cancel) = 0;
-    /// Writes a data image (.iso or .udf) to the disc in a drive. See burn_data_image(). Each call
+    [[nodiscard]] virtual Result<CueBurnReport> burn(const std::string& drive, const std::filesystem::path& cue,
+                                                     const CueBurnSettings& settings,
+                                                     const std::function<void(f64)>& progress,
+                                                     const std::atomic<bool>* cancel) = 0;
+    /// Writes a data image (.iso or .udf) to the disc in a drive. See DataBurnJob. Each call
     /// writes one disc: the page asks for the next disc itself.
     [[nodiscard]] virtual Result<DataBurnResult> burn_data(const std::string& drive, const std::filesystem::path& image,
                                                            const DataBurnSettings& settings,
                                                            const std::function<void(f64)>& progress,
                                                            const std::atomic<bool>* cancel) = 0;
-    /// Writes a disc image with all its sessions and tracks to the CD in a drive. See burn_image(). Each call
+    /// Writes a disc image with all its sessions and tracks to the CD in a drive. See ImageBurnJob. Each call
     /// writes one disc: the page asks for the next disc itself.
     [[nodiscard]] virtual Result<ImageBurnReport> burn_disc_image(const std::string& drive,
                                                                   const std::filesystem::path& image,

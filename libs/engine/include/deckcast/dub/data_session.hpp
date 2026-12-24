@@ -11,8 +11,8 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
-#include <deckcast/dub/data_build.hpp>
-#include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/block_source.hpp>
 
 #include <atomic>
@@ -68,7 +68,7 @@ struct SessionAppend {
 /// Adds a session to the appendable disc in the drive: it reads the last session, builds the image of the new
 /// session at build.output (with the files of the last session, see DataBuildSettings::previous), then writes it
 /// with burn (one copy). The disc stays appendable when burn.keep_appendable is set. The progress gives 0 to 1: the
-/// build first, then the write. It fails as plan_data_session(), build_data_image() and burn_data_image() do, and
+/// build first, then the write. It fails as plan_data_session(), DataBuildJob and DataBurnJob do, and
 /// with io when the drive writes the session at another sector than it gave before.
 [[nodiscard]] Result<SessionAppend> append_data_session(cd::Drive& drive, DataBuildSettings build,
                                                         DataBurnSettings burn,

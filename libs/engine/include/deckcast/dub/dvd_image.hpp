@@ -8,8 +8,8 @@
 /// after the other in DVD order (VIDEO_TS.IFO, VIDEO_TS.VOB, VIDEO_TS.BUP, then for each title set its IFO, its menu
 /// VOB, its title VOBs and its BUP), from the start of an ECC block (16 sectors), and an empty AUDIO_TS folder. A disc
 /// that does not fit on one layer gets a layer break from core (choose_layer_break()): the first sector of a VOBU of a
-/// title, on an ECC block, with layer 0 the larger layer. The burn of the image uses the data burn of the engine;
-/// dvd_video_layer_break() gives the same break back from an image, so the burn can set it.
+/// title, on an ECC block, with layer 0 the larger layer. The burn of the image uses dc::disc_jobs::DataBurnJob;
+/// dc::disc_jobs::dvd_video_layer_break() gives the same break back from an image, so the burn can set it.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -58,10 +58,5 @@ struct DvdImageReport {
                                                     const std::filesystem::path& image, const DvdImageOptions& options,
                                                     const std::function<void(f64)>& progress = {},
                                                     const std::atomic<bool>* cancel = nullptr);
-
-/// Gives the layer break of a DVD-Video volume (an image that make_dvd_image() wrote, or another one): the best VOBU
-/// start of a title on an ECC block in the second half of the sectors. Gives 0 when the volume has no VIDEO_TS or
-/// fits on one layer, or when no VOBU is on an ECC block.
-[[nodiscard]] u64 dvd_video_layer_break(fs::Volume& volume, u64 sectors);
 
 }  // namespace dc::dub

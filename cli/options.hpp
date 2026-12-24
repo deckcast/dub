@@ -8,13 +8,9 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/dub/audio_convert.hpp>
-#include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_master.hpp>
 #include <deckcast/dub/cd_project.hpp>
-#include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/dat_verify.hpp>
-#include <deckcast/dub/data_build.hpp>
-#include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
@@ -147,7 +143,7 @@ struct Options {
     /// The CUE sheet of the burn command and of the verify command.
     std::filesystem::path burn_cue;
     /// The settings of the burn command.
-    BurnSettings burn;
+    CueBurnSettings burn;
     /// The settings of the copy command. The copies, the speed, the test write, the write offset and CD-TEXT
     /// come from the options of burn, and the read offset and the reads from the options of a rip.
     CopySettings copy;

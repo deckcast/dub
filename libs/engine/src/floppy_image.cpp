@@ -5,7 +5,7 @@
 #include <deckcast/dub/floppy_image.hpp>
 
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/host_tree.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/greaseweazle.hpp>

@@ -32,24 +32,17 @@
 #include <deckcast/fs/session_scan.hpp>
 #include "core_discs.hpp"
 #include "deckcast/dub/audio_convert.hpp"
-#include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cd_master.hpp"
 #include "deckcast/dub/cd_project.hpp"
 #include "deckcast/dub/checksum_files.hpp"
-#include "deckcast/dub/cue_burn.hpp"
 #include "deckcast/dub/dat_verify.hpp"
-#include "deckcast/dub/data_build.hpp"
-#include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_jobs.hpp"
 #include "deckcast/dub/disc_surface.hpp"
-#include "deckcast/dub/disc_verify.hpp"
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/file_erase.hpp"
 #include "deckcast/dub/file_preview.hpp"
 #include "deckcast/dub/fs_jobs.hpp"
-#include "deckcast/dub/image_burn.hpp"
-#include "deckcast/dub/mp3_disc.hpp"
 #include "deckcast/dub/partition_plan.hpp"
 #include "deckcast/dub/photo_cd_cdi.hpp"
 #include "deckcast/dub/photo_cd_copy.hpp"
@@ -74,17 +67,6 @@ namespace {
 
 namespace dub = dc::dub;
 using dc::dub::test::ScratchDir;
-
-/// Formats the times of a full 99-track table.
-void BM_FormatSectorTime99Tracks(benchmark::State& state) {
-    for (auto _ : state) {
-        for (s64 track = 0; track < 99; ++track) {
-            benchmark::DoNotOptimize(dub::format_sector_time(track * 3'333 + 17));
-        }
-    }
-    state.SetItemsProcessed(state.iterations() * 99);
-}
-BENCHMARK(BM_FormatSectorTime99Tracks);
 
 /// Copies a 10-second stereo SACD image in memory to files. The argument is the output: 0 DSF, 1 DSDIFF, 2 FLAC.
 void BM_SacdCopy10Seconds(benchmark::State& state) {
@@ -416,190 +398,6 @@ void BM_DsdFileToPcm10Seconds(benchmark::State& state) {
 }
 BENCHMARK(BM_DsdFileToPcm10Seconds)->Unit(benchmark::kMillisecond);
 
-/// Gives the audio stream of a CUE sheet with a 30 s WAV file to the writer in 26-sector parts, as a
-/// burn does: the decode and the conversion to 16-bit samples.
-void BM_CueBurnStream30Seconds(benchmark::State& state) {
-    ScratchDir dir("dub_bench_cue_burn");
-    dc::formats::PcmAudio audio;
-    audio.sample_rate = 44100;
-    audio.channels = 2;
-    audio.samples.resize(std::size_t{44100} * 30 * 2);
-    for (std::size_t i = 0; i < audio.samples.size(); ++i) {
-        audio.samples[i] = 0.25F * static_cast<dc::f32>(std::sin(static_cast<double>(i / 2) * 0.0627));
-    }
-    if (!dc::formats::write_wav(dir.path() / "a.wav", audio, dc::formats::SampleFormat::int16).ok()) {
-        state.SkipWithError("Cannot write the WAV file");
-        return;
-    }
-    std::ofstream(dir.path() / "a.cue") << "FILE a.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n";
-    auto plan = dub::read_cue_burn(dir.path() / "a.cue");
-    if (!plan.ok()) {
-        state.SkipWithError("Cannot plan the CUE sheet");
-        return;
-    }
-    const auto sectors = static_cast<std::size_t>(dc::cd::layout_sectors(plan.value().layout));
-    std::vector<dc::u8> part(std::size_t{26} * 2352);
-    for (auto _ : state) {
-        auto source = dub::burn_stream(plan.value());
-        for (std::size_t done = 0; done < sectors; done += 26) {
-            const auto count = std::min<std::size_t>(26, sectors - done);
-            auto ok = source(std::span<dc::u8>(part).first(count * 2352));
-            benchmark::DoNotOptimize(ok.ok());
-        }
-        benchmark::DoNotOptimize(part.data());
-    }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(sectors * 2352));
-}
-BENCHMARK(BM_CueBurnStream30Seconds)->Unit(benchmark::kMillisecond);
-
-/// Gives the audio stream and the R-W sub-channel of a CUE sheet with a 30 s CD+G BIN file (2448-byte
-/// sectors), as the writer reads them: 26 sectors at a time.
-void BM_CueBurnCdg30Seconds(benchmark::State& state) {
-    ScratchDir dir("dub_bench_cue_burn_cdg");
-    constexpr std::size_t kSectors = 30 * 75;
-    {
-        std::vector<char> bytes(kSectors * 2448);
-        for (std::size_t i = 0; i < bytes.size(); ++i) {
-            bytes[i] = static_cast<char>((i * 31U) & 0x3FU);
-        }
-        std::ofstream(dir.path() / "a.bin", std::ios::binary)
-            .write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    }
-    std::ofstream(dir.path() / "a.cue") << "FILE a.bin BINARY\nTRACK 01 CDG\nINDEX 01 00:00:00\n";
-    auto plan = dub::read_cue_burn(dir.path() / "a.cue");
-    if (!plan.ok()) {
-        state.SkipWithError("Cannot plan the CUE sheet");
-        return;
-    }
-    std::vector<dc::u8> audio(std::size_t{26} * 2352);
-    std::vector<dc::u8> sub(std::size_t{26} * 96);
-    for (auto _ : state) {
-        auto source = dub::burn_stream(plan.value());
-        auto subcode = dub::burn_subcode(plan.value());
-        for (std::size_t done = 0; done < kSectors; done += 26) {
-            const auto count = std::min<std::size_t>(26, kSectors - done);
-            benchmark::DoNotOptimize(source(std::span<dc::u8>(audio).first(count * 2352)).ok());
-            benchmark::DoNotOptimize(subcode(std::span<dc::u8>(sub).first(count * 96)).ok());
-        }
-        benchmark::DoNotOptimize(sub.data());
-    }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(kSectors * 2448));
-}
-BENCHMARK(BM_CueBurnCdg30Seconds)->Unit(benchmark::kMillisecond);
-
-/// Reads 10 s of a one-track emulated disc to a copy image: the layout scan, the secure read with two
-/// reads of each sector, and the BIN file.
-void BM_CopyImage10Seconds(benchmark::State& state) {
-    ScratchDir dir("dub_bench_copy_image");
-    dc::cd::test::EmulatedDisc disc({0}, 750);
-    dc::cd::test::EmulatedReader reader(disc, true);
-    dub::CopySource source;
-    source.toc = disc.toc;
-    source.reader = &reader;
-    source.q = [](dc::s32 lba) -> dc::Result<dc::cd::QSubchannel> {
-        dc::cd::QSubchannel q;
-        q.crc_ok = true;
-        q.kind = dc::cd::QKind::position;
-        q.track = 1;
-        q.index = 1;
-        q.absolute = lba;
-        q.relative = lba;
-        return q;
-    };
-    dub::CopySettings settings;
-    settings.temp_dir = dir.path();
-    settings.rip.defeat_cache = false;
-    settings.scan.find_isrc = false;
-    for (auto _ : state) {
-        auto image = dub::read_copy_image(source, settings);
-        benchmark::DoNotOptimize(image.value().layout.tracks.size());
-    }
-    state.SetBytesProcessed(state.iterations() * std::int64_t{750} * 2352);
-}
-BENCHMARK(BM_CopyImage10Seconds)->Unit(benchmark::kMillisecond);
-
-/// Verifies 10 s of a one-track emulated disc against its image: the shift search, the comparison
-/// of each sector, and the MD5 of the image and of the disc.
-void BM_VerifyDisc10Seconds(benchmark::State& state) {
-    dc::cd::test::EmulatedDisc disc({0}, 750);
-    dc::cd::test::EmulatedReader reader(disc, false);
-    dc::cd::DiscLayout layout;
-    dc::cd::BurnTrack track;
-    track.sectors = 750;
-    layout.tracks.push_back(track);
-    const auto audio = disc.bytes(0, std::int64_t{750} * 2352);
-    for (auto _ : state) {
-        std::size_t position = 0;
-        const dc::cd::BurnSource source = [&](std::span<dc::u8> out) -> dc::Result<void> {
-            std::copy_n(audio.begin() + static_cast<std::ptrdiff_t>(position), out.size(), out.begin());
-            position += out.size();
-            return {};
-        };
-        auto result = dub::verify_against(reader, layout, source);
-        benchmark::DoNotOptimize(result.value().disc_md5.size());
-    }
-    state.SetBytesProcessed(state.iterations() * std::int64_t{750} * 2352);
-}
-BENCHMARK(BM_VerifyDisc10Seconds)->Unit(benchmark::kMillisecond);
-
-/// Burns a 16 MiB data image file to an emulated DVD+R: the file read, the ISO check and the write.
-void BM_BurnDataImage16MiB(benchmark::State& state) {
-    const auto file = std::filesystem::temp_directory_path() / "dub_bench_data.iso";
-    {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        const std::vector<char> block(1 << 20, 'd');
-        for (int i = 0; i < 16; ++i) {
-            out.write(block.data(), static_cast<std::streamsize>(block.size()));
-        }
-    }
-    for (auto _ : state) {
-        auto burner = std::make_shared<dc::cd::test::BurnerState>();
-        burner->profile = dc::cd::profile::dvd_plus_r;
-        burner->last_lead_out = 2295104;
-        auto drive = dc::cd::test::make_drive(burner);
-        auto result = dub::burn_data_image(drive, file, {});
-        if (!result.ok()) {
-            state.SkipWithError("burn_data_image failed");
-            break;
-        }
-    }
-    std::error_code ec;
-    std::filesystem::remove(file, ec);
-    state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
-}
-BENCHMARK(BM_BurnDataImage16MiB)->Unit(benchmark::kMillisecond);
-
-/// Burns a CUE sheet with one Mode 1 track of 7200 raw sectors (about 16 MiB) to an emulated CD-R and verifies
-/// it: the image read, the session-at-once write and the READ (10) compare of each data sector.
-void BM_BurnDiscImage16MiB(benchmark::State& state) {
-    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_disc_image";
-    std::filesystem::create_directories(folder);
-    {
-        std::ofstream out(folder / "data.bin", std::ios::binary | std::ios::trunc);
-        std::vector<char> sector(2352, 'd');
-        sector[15] = 1;
-        for (int i = 0; i < 7200; ++i) {
-            out.write(sector.data(), static_cast<std::streamsize>(sector.size()));
-        }
-    }
-    std::ofstream(folder / "data.cue") << "FILE \"data.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n";
-    dub::ImageBurnSettings settings;
-    settings.verify = true;
-    for (auto _ : state) {
-        auto burner = std::make_shared<dc::cd::test::BurnerState>();
-        auto drive = dc::cd::test::make_drive(burner);
-        auto result = dub::burn_image(drive, folder / "data.cue", settings);
-        if (!result.ok()) {
-            state.SkipWithError("burn_image failed");
-            break;
-        }
-    }
-    std::error_code ec;
-    std::filesystem::remove_all(folder, ec);
-    state.SetBytesProcessed(state.iterations() * std::int64_t{7200} * 2352);
-}
-BENCHMARK(BM_BurnDiscImage16MiB)->Unit(benchmark::kMillisecond);
-
 /// Makes a drive in memory bootable with UEFI from a 16 MiB ISO of 200 files and verifies it: the ISO walk and
 /// reads, the FAT32 volume, and the read back of each file. Argument 0 reads the files from ISO 9660 and Joliet;
 /// argument 1 reads them from UDF, as for a Windows ISO; argument 2 also makes the NTFS partition with all the
@@ -617,8 +415,8 @@ void BM_UsbUefi16MiB(benchmark::State& state) {
     build.sources = {root / "tree"};
     build.output = root / "live.iso";
     build.systems = state.range(0) == 0 ? dub::FileSystems::iso9660_joliet : dub::FileSystems::udf;
-    if (!dub::build_data_image(build).ok()) {
-        state.SkipWithError("build_data_image failed");
+    if (!dub::DataBuildJob(build).run().ok()) {
+        state.SkipWithError("DataBuildJob failed");
         return;
     }
     dc::fs::MemoryDrive drive(std::uint64_t{128} << 20);
@@ -771,55 +569,6 @@ void BM_CheckImage16MiB(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_CheckImage16MiB)->Unit(benchmark::kMillisecond);
-
-/// Checks 250 MP3 files of 64 KiB each (CBR frames without a tag, the slowest scan), as the plan of an MP3 disc
-/// does each time the list changes.
-void BM_CheckMp3Disc250Files(benchmark::State& state) {
-    const ScratchDir dir("dub_bench_mp3_disc");
-    std::vector<dc::u8> frames;
-    while (frames.size() + 417 <= 64 * 1024) {
-        const usize at = frames.size();
-        frames.resize(at + 417, 0x55);
-        frames[at] = 0xFF;
-        frames[at + 1] = 0xFB;
-        frames[at + 2] = 0x90;
-        frames[at + 3] = 0x40;
-    }
-    std::vector<std::string> folders;
-    std::vector<std::pair<std::string, std::filesystem::path>> files;
-    for (int i = 0; i < 250; ++i) {
-        const std::string folder = "/Album " + std::to_string(i / 12);
-        if (i % 12 == 0) {
-            folders.push_back(folder);
-        }
-        const auto disk = dir.path() / ("song" + std::to_string(i) + ".mp3");
-        std::ofstream(disk, std::ios::binary)
-            .write(reinterpret_cast<const char*>(frames.data()), static_cast<std::streamsize>(frames.size()));
-        files.emplace_back(folder + "/" + dub::numbered_name("Song.mp3", static_cast<usize>(i % 12), 12), disk);
-    }
-    for (auto _ : state) {
-        benchmark::DoNotOptimize(dub::check_mp3_disc(folders, files));
-    }
-    state.SetItemsProcessed(state.iterations() * 250);
-}
-BENCHMARK(BM_CheckMp3Disc250Files)->Unit(benchmark::kMillisecond);
-
-/// Sorts 1000 file names in natural order and gives each its play number.
-void BM_NumberMp3Names1000(benchmark::State& state) {
-    std::vector<std::string> names;
-    for (int i = 0; i < 1000; ++i) {
-        names.push_back("Artist - Track " + std::to_string((i * 7919) % 1000) + ".mp3");
-    }
-    for (auto _ : state) {
-        auto sorted = names;
-        std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return dub::natural_less(a, b); });
-        for (usize i = 0; i < sorted.size(); ++i) {
-            benchmark::DoNotOptimize(dub::numbered_name(sorted[i], i, sorted.size()));
-        }
-    }
-    state.SetItemsProcessed(state.iterations() * 1000);
-}
-BENCHMARK(BM_NumberMp3Names1000);
 
 /// Moves 64 MiB up by 1 MiB on a memory drive: the overlap makes copy_sectors() copy from the end.
 void BM_CopySectors64MiB(benchmark::State& state) {

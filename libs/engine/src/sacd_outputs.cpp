@@ -22,7 +22,6 @@
 #include <span>
 #include <string>
 
-#include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/disc_jobs.hpp"
 #include "deckcast/dub/dsd_project.hpp"
 #include "deckcast/dub/fs_jobs.hpp"
@@ -639,6 +638,7 @@ Result<AudioDvdReport> write_sacd_audio_dvd(const sacd::Project& project, const 
 
     if (settings.iso) {
         DataBuildSettings build;
+        build.program = kGenerator;
         build.sources = {report.album_dir};
         build.output = *settings.iso;
         build.label = disc.image_name.empty() ? "SACD_AUDIO" : disc.image_name;
@@ -660,7 +660,7 @@ Result<AudioDvdReport> write_sacd_audio_dvd(const sacd::Project& project, const 
                 progress(static_cast<u64>((static_cast<f64>(steps - 1) + part) * 1000.0), steps * 1000);
             }
         };
-        auto built = build_data_image(build, build_progress, cancel);
+        auto built = DataBuildJob(build).run(fraction_control(build_progress, cancel));
         if (!built) {
             return built.error();
         }

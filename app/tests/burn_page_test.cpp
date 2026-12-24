@@ -307,7 +307,7 @@ TEST(BurnPage, AddsASession) {
     EXPECT_FALSE(page.last_session().has_value());
     EXPECT_NE(page.notice_text().find("not appendable"), std::string::npos) << page.notice_text();
 
-    ASSERT_TRUE(build_data_image(first).ok());
+    ASSERT_TRUE(DataBuildJob(first).run().ok());
     page.open_cue(first.output);
     f.settle(page);
     EXPECT_FALSE(page.session().has_value());

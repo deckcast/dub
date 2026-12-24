@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/data_build.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/volume_change.hpp>
 
 #include <algorithm>

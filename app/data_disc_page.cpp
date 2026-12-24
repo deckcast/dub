@@ -201,6 +201,7 @@ void DataDiscPage::build() {
 /// Puts the items, the label, the file systems, the UDF revision and the output into the settings.
 DataBuildSettings DataDiscPage::make_settings() const {
     DataBuildSettings s;
+    s.program = kGenerator;
     for (const auto& item : items_) {
         s.sources.push_back(item.path);
     }
@@ -673,7 +674,7 @@ void DataDiscPage::start_build(bool burn) {
             progress_text_->set_text("Building: " + std::to_string(static_cast<int>(fraction * 100.0)) + " %");
         });
     run_worker([this, settings = std::move(settings), progress, burn] {
-        auto report = build_data_image(settings, progress, &cancel_);
+        auto report = DataBuildJob(settings).run(fraction_control(progress, &cancel_));
         post_([this, report = std::move(report), burn]() mutable { apply_report(std::move(report), burn); });
     });
 }

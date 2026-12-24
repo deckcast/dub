@@ -11,8 +11,8 @@
 /// preset in the list. Do not add a switch statement on FolderKind.
 
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/folder_scan.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 
 #include <filesystem>
 #include <map>

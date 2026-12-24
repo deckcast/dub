@@ -18,9 +18,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/cue_burn.hpp>
-#include <deckcast/dub/data_burn.hpp>
-#include <deckcast/dub/image_burn.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -166,7 +164,7 @@ private:
     /// Writes one copy on the worker thread.
     void burn_one();
     /// Shows the result of one copy, and asks for the next disc.
-    void apply_burn(Result<BurnReport> report);
+    void apply_burn(Result<CueBurnReport> report);
     /// Shows the data image that the worker opened, or the error.
     void apply_data(std::filesystem::path file, Result<DataImage> image);
     /// Writes one copy of the data image on the worker thread.
@@ -202,7 +200,7 @@ private:
     /// Shows the state that the worker read.
     void apply_media(Result<MediaState> state);
     /// Makes the settings of a write from the controls, or gives an error for a bad value.
-    [[nodiscard]] Result<BurnSettings> burn_settings() const;
+    [[nodiscard]] Result<CueBurnSettings> burn_settings() const;
     /// Makes the rows of the track table again, and the summary.
     void update_rows();
     /// Enables the controls that fit the state.
