@@ -20,15 +20,12 @@ dub_add_library(engine
     src/mp3_disc.cpp
     src/file_preview.cpp
     src/disc_surface.cpp
-    src/disc_user_source.cpp
-    src/image_browse.cpp
     src/image_formats.cpp
     src/image_burn.cpp
     src/data_session.cpp
     src/drive_tools.cpp
     src/folder_scan.cpp
     src/emu_samples.cpp
-    src/sample_bank_volume.cpp
     src/file_list.cpp
     src/floppy_batch.cpp
     src/disk_maker.cpp
@@ -42,8 +39,8 @@ dub_add_library(engine
     src/floppy_image.cpp
     src/sector_map.cpp
     src/forensic_image.cpp
+    src/drive_browse.cpp
     src/drive_image.cpp
-    src/usb_write.cpp
     src/partition_plan.cpp
     src/file_erase.cpp
     src/volume_change.cpp
@@ -51,7 +48,6 @@ dub_add_library(engine
     src/cue_sheet.cpp
     src/demo_disc.cpp
     src/disc.cpp
-    src/checksums.cpp
     src/checksum_files.cpp
     src/file_manager_menus.cpp
     src/disc_image.cpp
@@ -63,7 +59,6 @@ dub_add_library(engine
     src/gap_plan.cpp
     src/hdcd_scan.cpp
     src/audio_convert.cpp
-    src/image_convert.cpp
     src/karaoke.cpp
     src/media_state.cpp
     src/photo_cd_cdi.cpp
@@ -87,6 +82,7 @@ dub_add_library(engine
     deckcast::dvd
     deckcast::formats
     deckcast::fs
+    deckcast::fs_jobs
     deckcast::mastering
     deckcast::media
     deckcast::net
@@ -98,11 +94,9 @@ dub_add_library(engine
   TESTS
     tests/album_test.cpp
     tests/audio_convert_test.cpp
-    tests/checksums_test.cpp
     tests/checksum_files_test.cpp
     tests/file_manager_menus_test.cpp
     tests/dat_verify_test.cpp
-    tests/image_convert_test.cpp
     tests/cd_copy_test.cpp
     tests/disc_verify_test.cpp
     tests/cd_master_test.cpp
@@ -114,8 +108,6 @@ dub_add_library(engine
     tests/mp3_disc_test.cpp
     tests/data_burn_test.cpp
     tests/file_preview_test.cpp
-    tests/image_browse_test.cpp
-    tests/recover_browse_test.cpp
     tests/emu_samples_test.cpp
     tests/file_list_test.cpp
     tests/floppy_batch_test.cpp
@@ -138,8 +130,8 @@ dub_add_library(engine
     tests/data_session_test.cpp
     tests/drive_tools_test.cpp
     tests/folder_scan_test.cpp
+    tests/drive_browse_test.cpp
     tests/drive_image_test.cpp
-    tests/usb_write_test.cpp
     tests/partition_plan_test.cpp
     tests/file_erase_test.cpp
     tests/volume_change_test.cpp

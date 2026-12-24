@@ -46,11 +46,10 @@
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/file_erase.hpp"
 #include "deckcast/dub/file_preview.hpp"
+#include "deckcast/dub/fs_jobs.hpp"
 #include "deckcast/dub/gap_plan.hpp"
 #include "deckcast/dub/hdcd_scan.hpp"
-#include "deckcast/dub/image_browse.hpp"
 #include "deckcast/dub/image_burn.hpp"
-#include "deckcast/dub/image_convert.hpp"
 #include "deckcast/dub/karaoke.hpp"
 #include "deckcast/dub/mp3_disc.hpp"
 #include "deckcast/dub/partition_plan.hpp"
@@ -61,7 +60,6 @@
 #include "deckcast/dub/sacd_copy.hpp"
 #include "deckcast/dub/sector_map.hpp"
 #include "deckcast/dub/time_format.hpp"
-#include "deckcast/dub/usb_write.hpp"
 #include "deckcast/dub/vcd_cdi.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 #include "emulated_burner.hpp"
@@ -750,79 +748,6 @@ void BM_BurnDiscImage16MiB(benchmark::State& state) {
 }
 BENCHMARK(BM_BurnDiscImage16MiB)->Unit(benchmark::kMillisecond);
 
-/// Extracts all files of a 16 MiB volume (one file of 16 MiB and 64 small files) with the image browser: from an ISO
-/// file (argument 0) and from a BIN/CUE copy with raw 2352-byte sectors (argument 1).
-void BM_ExtractImage16MiB(benchmark::State& state) {
-    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_extract";
-    std::filesystem::create_directories(folder);
-    const std::vector<dc::u8> big(std::size_t{16} << 20, 'x');
-    const std::vector<dc::u8> small(3000, 's');
-    {
-        dc::fs::IsoBuilder builder;
-        const dc::fs::DateTime date{2026, 12, 14, 0, 0, 0, 0};
-        (void)builder.add_file("/big.bin", big.size(), date, dc::fs::bytes_reader(big));
-        for (int i = 0; i < 64; ++i) {
-            (void)builder.add_file("/small/file " + std::to_string(i) + ".txt", small.size(), date,
-                                   dc::fs::bytes_reader(small));
-        }
-        auto sink = dc::fs::FileSink::create(folder / "in.iso", 2048);
-        if (!sink.ok() || !builder.build(*sink.value(), {}).ok()) {
-            state.SkipWithError("The ISO build failed");
-            return;
-        }
-    }
-    auto image = folder / "in.iso";
-    if (state.range(0) == 1) {
-        dub::ImageConvertSettings settings;
-        settings.input = folder / "in.iso";
-        settings.output = folder / "copy.cue";
-        settings.overwrite = true;
-        if (!dub::convert_image(settings).ok()) {
-            state.SkipWithError("The BIN/CUE copy failed");
-            return;
-        }
-        image = folder / "copy.cue";
-    }
-    for (auto _ : state) {
-        auto browser = dub::open_image_browser(image);
-        if (!browser.ok() || !browser.value()->extract("/", folder / "out").ok()) {
-            state.SkipWithError("The extract failed");
-            break;
-        }
-    }
-    std::error_code ec;
-    std::filesystem::remove_all(folder, ec);
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(big.size() + 64 * small.size()));
-}
-BENCHMARK(BM_ExtractImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
-
-/// Writes a 16 MiB image file to two drives in memory and verifies them: the file read, the writes, the
-/// read back and the MD5 of each drive.
-void BM_UsbWrite16MiBTwoDrives(benchmark::State& state) {
-    const auto file = std::filesystem::temp_directory_path() / "dub_bench_usb.img";
-    {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        const std::vector<char> block(1 << 20, 'u');
-        for (int i = 0; i < 16; ++i) {
-            out.write(block.data(), static_cast<std::streamsize>(block.size()));
-        }
-    }
-    dc::fs::MemoryDrive first(std::uint64_t{32} << 20);
-    dc::fs::MemoryDrive second(std::uint64_t{32} << 20);
-    const std::vector<dub::UsbTarget> targets{{"first", &first}, {"second", &second}};
-    for (auto _ : state) {
-        auto result = dub::write_usb_image(file, targets);
-        if (!result.ok() || !result.value().ok()) {
-            state.SkipWithError("write_usb_image failed");
-            break;
-        }
-    }
-    std::error_code ec;
-    std::filesystem::remove(file, ec);
-    state.SetBytesProcessed(state.iterations() * std::int64_t{16} * (1 << 20));
-}
-BENCHMARK(BM_UsbWrite16MiBTwoDrives)->Unit(benchmark::kMillisecond);
-
 /// Makes a drive in memory bootable with UEFI from a 16 MiB ISO of 200 files and verifies it: the ISO walk and
 /// reads, the FAT32 volume, and the read back of each file. Argument 0 reads the files from ISO 9660 and Joliet;
 /// argument 1 reads them from UDF, as for a Windows ISO; argument 2 also makes the NTFS partition with all the
@@ -849,9 +774,9 @@ void BM_UsbUefi16MiB(benchmark::State& state) {
     settings.mode = dub::UsbWriteMode::uefi;
     settings.ntfs = state.range(0) == 2;
     for (auto _ : state) {
-        auto result = dub::write_usb_image(build.output, {{"drive", &drive}}, settings);
+        auto result = dub::UsbWriteJob(build.output, {{"drive", &drive}}, settings).run();
         if (!result.ok() || !result.value().ok()) {
-            state.SkipWithError("write_usb_image failed");
+            state.SkipWithError("The USB write failed");
             break;
         }
     }
@@ -860,43 +785,6 @@ void BM_UsbUefi16MiB(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * std::int64_t{200} * (80 << 10));
 }
 BENCHMARK(BM_UsbUefi16MiB)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
-
-/// Converts a 16 MiB ISO file (8192 sectors) to BIN/CUE: each sector is encoded as a raw Mode 1 sector. With
-/// argument 1 it also writes the MD5, SHA-1 and SHA-256 checksum files.
-void BM_ConvertImage16MiB(benchmark::State& state) {
-    const auto folder = std::filesystem::temp_directory_path() / "dub_bench_convert";
-    std::filesystem::create_directories(folder);
-    {
-        std::vector<dc::u8> iso(std::size_t{8192} * 2048);
-        for (std::size_t i = 0; i < iso.size(); ++i) {
-            iso[i] = static_cast<dc::u8>(i * 31 + (i >> 11));
-        }
-        std::ofstream out(folder / "in.iso", std::ios::binary);
-        out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
-    }
-    dub::ImageConvertSettings settings;
-    settings.input = folder / "in.iso";
-    settings.output = folder / "out.cue";
-    settings.overwrite = true;
-    if (state.range(0) != 0) {
-        settings.checksums = dub::ChecksumKinds{}
-                                 .with(dub::ChecksumKind::md5)
-                                 .with(dub::ChecksumKind::sha1)
-                                 .with(dub::ChecksumKind::sha256);
-    }
-    for (auto _ : state) {
-        auto report = dub::convert_image(settings);
-        if (!report.ok()) {
-            state.SkipWithError("The conversion failed");
-            break;
-        }
-        benchmark::DoNotOptimize(report.value().files.size());
-    }
-    state.SetBytesProcessed(state.iterations() * std::int64_t{8192} * 2352);
-    std::error_code ignored;
-    std::filesystem::remove_all(folder, ignored);
-}
-BENCHMARK(BM_ConvertImage16MiB)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 /// Converts 10 s of 24-bit 44.1 kHz stereo WAV: argument 0 to 16-bit FLAC with shaped dither, argument 1 to 24-bit
 /// WAV at 48 kHz (the FFmpeg resampler), argument 2 to DSD64 in a DSF file (the modulator of core).
@@ -944,30 +832,6 @@ void BM_ConvertAudio10s(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_ConvertAudio10s)->Arg(0)->Arg(1)->Arg(2)->Unit(benchmark::kMillisecond);
-
-/// Calculates all twenty digests of a 16 MiB file in one read: the cost of "--checksums" for each output file.
-void BM_AllChecksums16MiB(benchmark::State& state) {
-    const auto file = std::filesystem::temp_directory_path() / "dub_bench_checksums.bin";
-    {
-        std::vector<char> bytes(std::size_t{16} << 20);
-        for (std::size_t i = 0; i < bytes.size(); ++i) {
-            bytes[i] = static_cast<char>(i * 131 + (i >> 9));
-        }
-        std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    }
-    for (auto _ : state) {
-        auto d = dub::digest_file(file, dub::ChecksumKinds::all());
-        if (!d.ok()) {
-            state.SkipWithError("The checksum failed");
-            break;
-        }
-        benchmark::DoNotOptimize(d.value().hex.size());
-    }
-    state.SetBytesProcessed(state.iterations() * (std::int64_t{16} << 20));
-    std::error_code ignored;
-    std::filesystem::remove(file, ignored);
-}
-BENCHMARK(BM_AllChecksums16MiB)->Unit(benchmark::kMillisecond);
 
 /// Writes the SHA-256 and SFV files of a folder of 64 files of 256 KiB (16 MiB), then checks the SHA-256 file: the
 /// work of the "Create checksums" and "Check checksums" menu items of the file manager. Argument 0 writes, argument 1

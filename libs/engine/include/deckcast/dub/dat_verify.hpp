@@ -11,7 +11,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/checksums.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/disc_image.hpp>
 
 #include <array>

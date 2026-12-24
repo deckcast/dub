@@ -18,13 +18,11 @@
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/forensic_image.hpp>
-#include <deckcast/dub/image_browse.hpp>
-#include <deckcast/dub/image_convert.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
-#include <deckcast/dub/usb_write.hpp>
 
 #include <optional>
 #include <string>

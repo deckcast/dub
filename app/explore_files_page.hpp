@@ -26,7 +26,7 @@
 #include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_preview.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/volume_change.hpp>
 #include <deckcast/ui/ui.hpp>
 

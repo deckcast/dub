@@ -7,7 +7,7 @@
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/amiga.hpp>
 
 #include <algorithm>

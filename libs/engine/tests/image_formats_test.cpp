@@ -4,8 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/image_browse.hpp>
-#include <deckcast/dub/image_convert.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -106,7 +105,7 @@ TEST(ImageFormats, BrowsesAndConvertsARawTaoFile) {
     to_bin.input = dir.path() / "in.iso";
     to_bin.output = dir.path() / "copy.cue";
     to_bin.format = ImageOutput::bin_cue;
-    ASSERT_TRUE(convert_image(to_bin).ok());
+    ASSERT_TRUE(ImageConvertJob(to_bin).run().ok());
     std::filesystem::rename(dir.path() / "copy.bin", dir.path() / "copy.tao");
 
     auto browser = open_image_browser(dir.path() / "copy.tao");
@@ -120,7 +119,7 @@ TEST(ImageFormats, BrowsesAndConvertsARawTaoFile) {
     to_ccd.input = dir.path() / "copy.tao";
     to_ccd.output = dir.path() / "again.ccd";
     to_ccd.format = ImageOutput::clonecd;
-    auto converted = convert_image(to_ccd);
+    auto converted = ImageConvertJob(to_ccd).run();
     ASSERT_TRUE(converted.ok()) << converted.error().message;
     EXPECT_EQ(converted.value().plan.input_format, fs::ImageFormat::raw);
     auto again = open_image_browser(dir.path() / "again.ccd");
@@ -137,7 +136,7 @@ TEST(ImageFormats, PlansTheConversionOfABlindWriteImage) {
     to_bin.input = dir.path() / "in.iso";
     to_bin.output = dir.path() / "copy.cue";
     to_bin.format = ImageOutput::bin_cue;
-    ASSERT_TRUE(convert_image(to_bin).ok());
+    ASSERT_TRUE(ImageConvertJob(to_bin).run().ok());
     std::filesystem::rename(dir.path() / "copy.bin", dir.path() / "disc.b6i");
     write_file(dir.path() / "disc.b6t", std::vector<u8>(64, 0x42));
 

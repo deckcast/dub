@@ -391,6 +391,7 @@ void ConvertImagePage::start_convert() {
         return;
     }
     ImageConvertSettings settings;
+    settings.generator = kGenerator;
     settings.input = image_;
     settings.output = output_file();
     settings.format = output();
@@ -424,7 +425,7 @@ void ConvertImagePage::start_convert() {
     };
     shell_.set_job(job, "Starting", 0.0f);
     run_worker([this, settings, progress] {
-        auto report = convert_image(settings, progress, &cancel_);
+        auto report = ImageConvertJob(settings).run(JobControl(progress, &cancel_));
         post_([this, report = std::move(report)]() mutable { apply_report(std::move(report)); });
     });
 }

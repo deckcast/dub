@@ -3,6 +3,8 @@
 
 #include "disc_source.hpp"
 
+#include <deckcast/dub/drive_browse.hpp>
+
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
@@ -416,7 +418,7 @@ public:
     Result<DriveImageResult> read_usb(const std::string& device, const std::filesystem::path& image,
                                       DriveImageFormat format, bool verify, const std::function<void(f64)>& progress,
                                       const std::atomic<bool>* cancel) override {
-        return read_drive_device(device, image, format, verify, progress, cancel);
+        return read_drive_device(device, {image, format, verify}, fraction_control(progress, cancel));
     }
 
 protected:
@@ -434,7 +436,7 @@ protected:
     Result<UsbWriteResult> do_write_usb(const std::filesystem::path& image, const std::vector<std::string>& devices,
                                         const UsbWriteSettings& settings, const std::function<void(f64)>& progress,
                                         const std::atomic<bool>* cancel) override {
-        return write_usb_devices(image, devices, settings, progress, cancel);
+        return write_usb_devices(image, devices, settings, fraction_control(progress, cancel));
     }
 
     /// Starts the mount block of the system, or stops it.
@@ -1105,7 +1107,7 @@ public:
             }
             targets.push_back({device, drive.value()});
         }
-        return write_usb_image(image, targets, settings, progress, cancel);
+        return UsbWriteJob(image, targets, settings).run(fraction_control(progress, cancel));
     }
 
     /// Opens a demo drive. A drive that was never written gets an MBR and a FAT32 volume with one file first, so that
@@ -1158,7 +1160,7 @@ public:
         if (!drive.ok()) {
             return drive.error();
         }
-        return read_drive_image(*drive.value(), image, format, verify, progress, cancel);
+        return DriveReadJob(*drive.value(), {image, format, verify}).run(fraction_control(progress, cancel));
     }
 
 private:

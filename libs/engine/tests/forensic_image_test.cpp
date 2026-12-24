@@ -5,7 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/forensic_image.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 

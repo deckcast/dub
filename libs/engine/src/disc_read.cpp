@@ -323,7 +323,7 @@ Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc
                              share + (1.0 - share) * static_cast<f64>(i + 1) / static_cast<f64>(report.files.size()));
                 }
             }
-            auto written = write_checksum_files(report.rip.cue, settings.checksums, digests);
+            auto written = write_checksum_files(report.rip.cue, settings.checksums, digests, kGenerator);
             if (!written.ok()) {
                 return written.error();
             }
@@ -335,15 +335,15 @@ Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc
         convert.output = settings.output;
         convert.format = settings.format;
         convert.checksums = settings.checksums;
+        convert.generator = kGenerator;
         convert.overwrite = settings.rip.overwrite;
-        auto converted = convert_image(
-            convert,
+        auto converted = ImageConvertJob(convert).run(JobControl(
             [&](std::string_view part, f64 f) {
                 if (progress) {
                     progress(part, share + (1.0 - share) * f);
                 }
             },
-            cancel);
+            cancel));
         if (!converted.ok()) {
             clean();
             return converted.error();

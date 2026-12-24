@@ -21,6 +21,7 @@
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disk_maker.hpp>
+#include <deckcast/dub/drive_browse.hpp>
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
@@ -38,9 +39,8 @@
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/forensic_image.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/image_burn.hpp>
-#include <deckcast/dub/image_convert.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/partition_tools.hpp>
@@ -50,7 +50,6 @@
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 #include <deckcast/dub/time_format.hpp>
-#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/dub/volume_change.hpp>
@@ -1294,8 +1293,8 @@ int run_usb_read(const dub::cli::Options& o, const std::vector<dc::fs::Removable
     }
     const auto format = o.usb_format.value_or(dub::drive_image_format_of(o.usb_image));
     std::signal(SIGINT, on_interrupt);
-    auto result = dub::read_drive_device(o.usb_from, o.usb_image, format, o.usb_verify,
-                                         drive_job_progress(o, "Reading"), &g_cancel);
+    auto result = dub::read_drive_device(o.usb_from, {o.usb_image, format, o.usb_verify},
+                                         dub::fraction_control(drive_job_progress(o, "Reading"), &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1371,7 +1370,8 @@ int run_usb(const dub::cli::Options& o) {
         progress = [](f64 p) { std::fprintf(stderr, "\rWriting: %3.0f%%", p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto result = dub::write_usb_devices(o.usb_image, o.usb_targets, settings, progress, &g_cancel);
+    auto result =
+        dub::write_usb_devices(o.usb_image, o.usb_targets, settings, dub::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1435,6 +1435,7 @@ int run_scan(const dub::cli::Options& o) {
 /// writes the output files and their digests.
 int run_convert(const dub::cli::Options& o) {
     auto settings = o.convert;
+    settings.generator = dub::kGenerator;
     settings.password = password_of(settings.input, settings.password);
     auto plan = dub::plan_image_convert(settings.input, settings.format, settings.password);
     if (!plan.ok()) {
@@ -1458,7 +1459,7 @@ int run_convert(const dub::cli::Options& o) {
         };
     }
     std::signal(SIGINT, on_interrupt);
-    auto report = dub::convert_image(settings, progress, &g_cancel);
+    auto report = dub::ImageConvertJob(settings).run(dc::JobControl(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1553,7 +1554,7 @@ int run_read(const dub::cli::Options& o) {
                 note("deckcast-dub-cli: " + digest.error().message);
                 return 1;
             }
-            auto files = dub::write_checksum_files(r.iso, o.convert.checksums, {digest.value()});
+            auto files = dub::write_checksum_files(r.iso, o.convert.checksums, {digest.value()}, dub::kGenerator);
             if (!files.ok()) {
                 note("deckcast-dub-cli: " + files.error().message);
                 return 1;
@@ -1703,7 +1704,8 @@ int run_files(const dub::cli::Options& o) {
              (info.partition != 0 ? ", " + info.partition_scheme + " partition " + std::to_string(info.partition) +
                                         " of " + std::to_string(info.partitions.size())
                                   : std::string()) +
-             ", " + dub::to_string(info.file_system) + (info.label.empty() ? std::string() : ", label " + info.label));
+             ", " + dc::fs_jobs::to_string(info.file_system) +
+             (info.label.empty() ? std::string() : ", label " + info.label));
         for (const auto& p : info.partitions) {
             note("  Partition " + std::to_string(p.number) + ": " + p.type +
                  (p.file_system.empty() ? std::string() : ", " + p.file_system) +

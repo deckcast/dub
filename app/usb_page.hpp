@@ -5,15 +5,15 @@
 
 /// @file
 /// The Burn › USB drive page: choose an image file and one or more removable drives, then write the image to
-/// each drive from the first sector and verify it with dc::dub::write_usb_image(). The image can also be a virtual
+/// each drive from the first sector and verify it with dc::fs_jobs::UsbWriteJob. The image can also be a virtual
 /// disk (VHD, VHDX, VMDK, VDI or QCOW2). Read to image... reads one drive into an image file with
-/// dc::dub::read_drive_image(). The page asks before it
+/// dc::fs_jobs::DriveReadJob. The page asks before it
 /// writes, because the write removes all data on the drives. The write runs on a worker thread; its progress
 /// and result come back to the UI thread through the post function.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/usb_write.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/ui/ui.hpp>
 

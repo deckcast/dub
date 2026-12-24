@@ -34,8 +34,4 @@ struct EmuSampleReport {
 [[nodiscard]] Result<EmuSampleReport> save_emu_samples(const std::filesystem::path& file,
                                                        const std::filesystem::path& folder, bool overwrite = false);
 
-/// Adds a "smpl" chunk with one forward loop (frames from loop_start to loop_end, both in the loop) to a WAV file in
-/// memory, and corrects the size of the RIFF chunk. The unity note is 60 (middle C).
-void add_wav_loop(std::vector<u8>& wav, u32 sample_rate, u32 loop_start, u32 loop_end);
-
 }  // namespace dc::dub

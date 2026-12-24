@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/volume_change.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat32.hpp>

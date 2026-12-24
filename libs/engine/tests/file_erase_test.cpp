@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/dub/file_erase.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/removable_drive.hpp>

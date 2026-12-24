@@ -5,7 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/floppy_image.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 
 #include <filesystem>
 #include <fstream>

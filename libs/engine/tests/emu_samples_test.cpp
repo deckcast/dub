@@ -5,6 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/emu_samples.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/formats/wav.hpp>
 
 #include <algorithm>
