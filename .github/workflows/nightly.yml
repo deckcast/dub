@@ -6,7 +6,8 @@
 # its last job calls this workflow (workflow_call), which builds the Release packages of the same commit and
 # replaces the files of the "nightly" release. When main has no new commit since the last nightly release,
 # nothing is published. A manual run (workflow_dispatch) on main publishes the newest commit of main without
-# the CI gate, also when it did not change.
+# the CI gate, also when it did not change. A manual run on another branch only makes the packages, for a
+# test on real hardware before the merge. It publishes nothing.
 #
 # Trust. Each run checks out only the commit of its own event (github.sha), never a commit that comes from
 # another event. Thus a run that can save caches in the scope of main builds only code of main. An earlier
@@ -31,7 +32,7 @@ permissions:
 # Only one nightly build at a time. A new push to a pull request cancels its older run. On main, a run that
 # publishes is never cancelled.
 concurrency:
-  group: nightly-${{ github.event.pull_request.number || 'main' }}
+  group: nightly-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -65,11 +66,8 @@ jobs:
           sha="$GITHUB_SHA"
           build=true
           publish=false
-          if [ "$EVENT" != pull_request ]; then
-            if [ "$GITHUB_REF" != refs/heads/main ]; then
-              echo "::error::Only main can publish a nightly release. This run is on $GITHUB_REF."
-              exit 1
-            fi
+          # A pull request and a manual run on another branch make the packages only. Only main can publish.
+          if [ "$EVENT" != pull_request ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             publish=true
             # The nightly CI run (schedule) publishes only a new commit. A manual run always publishes.
             published="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly" --jq .object.sha 2>/dev/null || true)"

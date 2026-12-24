@@ -38,11 +38,15 @@ The workflow is `.github/workflows/nightly.yml`.
 4. The workflow unpacks each archive and runs `deckcast-dub-cli --version` to make sure that the program starts.
 5. The workflow moves the `nightly` tag to the commit and replaces the files of the `nightly` pre-release.
 
-To publish a nightly build immediately, start the **Nightly** workflow manually on `main` in the **Actions** tab. A manual run publishes the newest commit of `main`. It does not wait for the CI tests. A manual run on another branch stops with an error.
+To publish a nightly build immediately, start the **Nightly** workflow manually on `main` in the **Actions** tab. A manual run publishes the newest commit of `main`. It does not wait for the CI tests.
 
 The workflow always builds the commit of its own event (`github.sha`). It never checks out a commit that another workflow gives it. Thus a run that saves caches for `main` builds only the code of `main`.
 
 A pull request that changes the packaging (the nightly workflow, `CMakePresets.json` or `cmake/DubPackaging.cmake`) also builds the packages. It keeps them as workflow artifacts and does not publish them.
+
+## Packages of a branch
+
+To test a branch on a real drive before the merge, start the **Nightly** workflow manually on that branch. The run makes the packages and keeps them as workflow artifacts at the bottom of the page of the run. It publishes nothing and does not move the `nightly` tag: only `main` can publish.
 
 ## Make a package on your computer
 
