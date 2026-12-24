@@ -3,8 +3,8 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/text.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/partition_tools.hpp>
-#include <deckcast/dub/time_format.hpp>
 #include <deckcast/fs/file_drive.hpp>
 
 #include <algorithm>

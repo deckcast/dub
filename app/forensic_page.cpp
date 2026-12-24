@@ -4,11 +4,11 @@
 #include "forensic_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/image_formats.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <initializer_list>
 #include <system_error>
 #include <utility>
@@ -52,20 +52,8 @@ std::string verdict(const std::optional<bool>& match) {
 
 /// Gives a number of bytes with the binary unit, for example "1.5 MiB (1572864 bytes)".
 std::string bytes_text(u64 bytes) {
-    constexpr std::array<const char*, 5> kUnits{"bytes", "KiB", "MiB", "GiB", "TiB"};
-    auto value = static_cast<f64>(bytes);
-    usize unit = 0;
-    while (value >= 1024.0 && unit + 1 < kUnits.size()) {
-        value /= 1024.0;
-        ++unit;
-    }
-    if (unit == 0) {
-        return std::to_string(bytes) + " bytes";
-    }
-    std::array<char, 64> text{};
-    std::snprintf(text.data(), text.size(), "%.1f %s (%llu bytes)", value, kUnits[unit],
-                  static_cast<unsigned long long>(bytes));
-    return text.data();
+    const std::string size = format_size(bytes, SizeUnits::binary);
+    return bytes < 1024 ? size : size + " (" + std::to_string(bytes) + " bytes)";
 }
 
 /// Gives the names of the files, separated by commas.

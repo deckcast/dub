@@ -4,9 +4,9 @@
 #include "checksum_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
-#include <cstdio>
 #include <utility>
 
 namespace dc::dub::app {
@@ -20,23 +20,6 @@ enum Col : usize { kNumber, kName, kSize, kStatus, kDigest, kColumnCount };
 std::vector<ui::Column> file_columns() {
     return {table_column("#", 44, 0, true), table_column("File", 260, 2, false), table_column("Size", 96, 0, true),
             table_column("Status", 110, 0, false), table_column("Digest", 300, 2, false)};
-}
-
-/// Gives a size in bytes as a short text, for example "1.5 MB".
-std::string size_text(u64 bytes) {
-    constexpr std::array<const char*, 5> kUnits{"bytes", "KB", "MB", "GB", "TB"};
-    if (bytes < 1024) {
-        return std::to_string(bytes) + " bytes";
-    }
-    auto value = static_cast<f64>(bytes);
-    usize unit = 0;
-    while (value >= 1024.0 && unit + 1 < kUnits.size()) {
-        value /= 1024.0;
-        ++unit;
-    }
-    std::array<char, 32> text{};
-    std::snprintf(text.data(), text.size(), "%.1f %s", value, kUnits[unit]);
-    return text.data();
 }
 
 /// Gives the first selected kind, in the order of the boxes, or SHA-256.
@@ -220,14 +203,14 @@ void ChecksumPage::apply_plan(Result<ChecksumPlan> plan) {
     plan_ = std::move(plan).value();
     rows_.clear();
     for (const auto& f : plan_->files) {
-        rows_.push_back({f.name, size_text(f.size), "", ""});
+        rows_.push_back({f.name, format_size(f.size), "", ""});
     }
     if (output_.empty()) {
         output_field_->set_placeholder(path_to_utf8(plan_->main) + " (and the extensions)");
     }
     update_rows();
     set_state(State::idle);
-    show_notice(ui::NoticeKind::info, files_text(plan_->files.size()) + ", " + size_text(plan_->total_bytes()),
+    show_notice(ui::NoticeKind::info, files_text(plan_->files.size()) + ", " + format_size(plan_->total_bytes()),
                 "The checksum files go to " + path_to_utf8(plan_->main.parent_path()) + ".");
 }
 
@@ -415,7 +398,7 @@ void ChecksumPage::apply_checks(std::vector<Result<ChecksumCheck>> checks) {
             if (e.status == EntryStatus::mismatch) {
                 digest += " (the file has " + e.actual + ")";
             }
-            rows_.push_back({prefix + e.entry.name, ec ? "" : size_text(static_cast<u64>(size)),
+            rows_.push_back({prefix + e.entry.name, ec ? "" : format_size(static_cast<u64>(size)),
                              entry_status_text(e.status), digest});
             (e.status == EntryStatus::ok ? good : bad) += 1;
         }

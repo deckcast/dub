@@ -136,8 +136,8 @@ TEST(DataBurn, CopiesAndDescription) {
     EXPECT_EQ(asked, 2);
     EXPECT_EQ(result.value().copies, 2);
     EXPECT_TRUE(result.value().discs[1].appendable);
-    EXPECT_EQ(describe_data_disc(result.value().discs[1], false), "BD-R: 131.1 kB at LBA 0, appendable");
-    EXPECT_EQ(describe_data_disc(result.value().discs[1], true), "BD-R: 131.1 kB at LBA 0, simulated");
+    EXPECT_EQ(describe_data_disc(result.value().discs[1], false), "BD-R: 131.1 KB at LBA 0, appendable");
+    EXPECT_EQ(describe_data_disc(result.value().discs[1], true), "BD-R: 131.1 KB at LBA 0, simulated");
 
     settings.keep_appendable = false;
     *state = BurnerState{};
@@ -167,7 +167,7 @@ TEST(DataBurn, LayerBreak) {
     EXPECT_TRUE(state->error.empty()) << state->error;
     EXPECT_EQ(state->layer_breaks, (std::vector<u32>{32}));
     EXPECT_EQ(describe_data_disc(result.value().discs[0], false),
-              "DVD+R DL: 131.1 kB at LBA 0, closed, layer break at sector 32");
+              "DVD+R DL: 131.1 KB at LBA 0, closed, layer break at sector 32");
 
     for (const u16 kind : {cd::profile::dvd_plus_r_dl, cd::profile::dvd_plus_r}) {
         *state = BurnerState{};

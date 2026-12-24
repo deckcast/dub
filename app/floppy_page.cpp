@@ -6,7 +6,7 @@
 #include "sector_map_dialog.hpp"
 
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/time_format.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <charconv>
 #include <cstdio>

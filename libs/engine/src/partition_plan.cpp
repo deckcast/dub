@@ -3,8 +3,8 @@
 
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/text.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/partition_plan.hpp>
-#include <deckcast/dub/time_format.hpp>
 #include <deckcast/fs/volume_resize.hpp>
 
 #include <algorithm>
