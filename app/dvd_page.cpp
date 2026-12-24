@@ -14,8 +14,8 @@
 namespace dc::dub::app {
 
 /// Makes the widgets and starts a new NTSC 4:3 project.
-DvdPage::DvdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : VideoProjectPage(root, shell, std::move(post), settings, Page::create_dvd_menus,
+DvdPage::DvdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
+    : VideoProjectPage(root, shell, std::move(post), settings, PageId::create_dvd_menus,
                        {"DVD-Video menus", "DVD project", ".dubdvd"}) {
     build();
     build_program();
@@ -80,7 +80,7 @@ void DvdPage::build_page_row(ui::Stack& row) {
 /// Lays out Create › DVD programming: the title, the script row (list, name, Add script, Delete script) and the
 /// script editor.
 void DvdPage::build_program() {
-    auto& page = shell_.page(Page::create_dvd_program);
+    auto& page = shell_.page(PageId::create_dvd_program);
     page.set_gap(10.0f);
     page.emplace<ui::Label>("DVD programming", ui::TextRole::heading);
     auto& note = page.emplace<ui::Label>(

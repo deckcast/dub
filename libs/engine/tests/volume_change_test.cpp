@@ -82,7 +82,9 @@ class VolumeChangeTest : public ::testing::Test {
 protected:
     /// Makes the source files.
     void SetUp() override {
-        base_ = std::filesystem::temp_directory_path() / "dub_test_volume_change";
+        // Each test has its own folder, because the tests can run at the same time.
+        const std::string test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        base_ = std::filesystem::temp_directory_path() / ("dub_test_volume_change_" + test);
         std::filesystem::remove_all(base_);
         std::filesystem::create_directories(base_ / "Album" / "Disc 2");
         write_file(base_ / "song.flac", pattern(5U << 20U, 1));

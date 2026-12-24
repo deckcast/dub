@@ -48,7 +48,7 @@ std::string describe_sacd_area(const fs::SacdArea& area) {
 }
 
 /// Keeps the references, makes the widgets and shows the empty state.
-SacdPage::SacdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+SacdPage::SacdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::empty);
@@ -61,7 +61,7 @@ SacdPage::~SacdPage() {
 
 /// Lays out the page from the top: header, notices, album facts, area, table, copy row, progress.
 void SacdPage::build() {
-    auto& page = shell_.page(Page::copy_sacd);
+    auto& page = shell_.page(PageId::copy_sacd);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -78,12 +78,7 @@ void SacdPage::build() {
         }
     });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     album_label_ = &page.emplace<ui::Label>("No image is open.", ui::TextRole::body);
     auto& area_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -288,11 +283,11 @@ void SacdPage::start_copy() {
                                                 static_cast<f64>(std::max<usize>(count, 1)));
             progress_->set_progress(total);
             progress_text_->set_text("Track " + std::to_string(track) + " " + std::to_string(percent) + "%");
-            shell_.set_job("SACD copy", "Track " + std::to_string(track), total);
+            shell_.show_job("SACD copy", "Track " + std::to_string(track), total);
             root_.context().invalidate();
         });
     };
-    shell_.set_job("SACD copy", "Starting", 0.0f);
+    shell_.show_job("SACD copy", "Starting", 0.0f);
     run_worker([this, image = image_, settings, progress] {
         auto report = copy_sacd_file(image, settings, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_report(std::move(report)); });
@@ -309,7 +304,7 @@ void SacdPage::cancel() {
 
 /// Shows the status of each track and a notice with the folder or the error.
 void SacdPage::apply_report(Result<SacdCopyReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     if (!report.ok()) {
         for (auto& s : track_status_) {
             if (s != "Copied") {

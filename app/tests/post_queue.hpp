@@ -19,7 +19,7 @@ namespace dc::dub::test {
 class PostQueue {
 public:
     /// Gives the post function of the queue.
-    app::Poster poster() {
+    app::Post poster() {
         return [this](std::function<void()> fn) {
             const std::lock_guard lock(mutex_);
             queue_.push_back(std::move(fn));

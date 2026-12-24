@@ -34,7 +34,7 @@ class DvdPage final : public VideoProjectPage {
 public:
     /// Builds the widgets in the page of the shell with a new project. The root, the shell and the settings must
     /// live longer than the page.
-    DvdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    DvdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops an encode and waits for the worker.
     ~DvdPage() override;
     DvdPage(const DvdPage&) = delete;

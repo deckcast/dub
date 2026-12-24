@@ -158,7 +158,7 @@ std::string format_size(u64 bytes) {
 }
 
 /// Keeps the references, makes the widgets and shows the empty state.
-ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
+ExploreFilesPage::ExploreFilesPage(ui::Root& root, Shell& shell, Post post, DiscSource& source, AppSettings& settings)
     : PageBase(root, shell, std::move(post)),
       source_(source),
       settings_(settings),
@@ -182,7 +182,7 @@ ExploreFilesPage::~ExploreFilesPage() {
 
 /// Lays out the page from the top: header, drive row, notices, facts, path row, table, destination row, progress.
 void ExploreFilesPage::build() {
-    auto& page = shell_.page(Page::explore_files);
+    auto& page = shell_.page(PageId::explore_files);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -245,12 +245,7 @@ void ExploreFilesPage::build() {
         }
     });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     facts_ = &page.emplace<ui::Label>("No image is open.", ui::TextRole::body);
 
@@ -835,7 +830,7 @@ void ExploreFilesPage::start_extract(std::vector<std::string> paths) {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Extracting");
     const std::string job = "Extract · " + source_name();
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     auto* browser = browser_.get();
     run_worker([this, browser, paths = std::move(paths), to, job] {
         ExtractReport total;
@@ -849,7 +844,7 @@ void ExploreFilesPage::start_extract(std::vector<std::string> paths) {
                     }
                     progress_->set_progress(static_cast<f32>(fraction));
                     progress_text_->set_text("Extracting " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-                    shell_.set_job(job, "Extracting", static_cast<f32>(fraction));
+                    shell_.show_job(job, "Extracting", static_cast<f32>(fraction));
                     root_.context().invalidate();
                 });
             };
@@ -871,7 +866,7 @@ void ExploreFilesPage::start_extract(std::vector<std::string> paths) {
 
 /// Shows what the extract wrote, the files that it could not read, or the error.
 void ExploreFilesPage::apply_report(Result<ExtractReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::ready);
     if (!report.ok()) {
         progress_text_->set_text("");
@@ -913,7 +908,7 @@ void ExploreFilesPage::start_recover_scan(bool lost) {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Searching");
     const std::string job = "Find deleted files · " + source_name();
-    shell_.set_job(job, "Searching", 0.0f);
+    shell_.show_job(job, "Searching", 0.0f);
     auto* browser = browser_.get();
     run_worker([this, browser, lost] {
         RecoverScan scan;
@@ -925,7 +920,7 @@ void ExploreFilesPage::start_recover_scan(bool lost) {
 
 /// Shows the recovered files in the table, or the error.
 void ExploreFilesPage::apply_recover(Result<RecoverReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::ready);
     progress_->set_progress(report.ok() ? 1.0f : 0.0f);
     progress_text_->set_text("");
@@ -976,7 +971,7 @@ void ExploreFilesPage::start_extract_recovered(std::vector<usize> indexes) {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Extracting");
     const std::string job = "Recover · " + source_name();
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     auto* browser = browser_.get();
     run_worker([this, browser, indexes = std::move(indexes), to, job] {
         auto progress = [this, job](u64 done, u64 all, const std::string&) {
@@ -987,7 +982,7 @@ void ExploreFilesPage::start_extract_recovered(std::vector<usize> indexes) {
                 }
                 progress_->set_progress(static_cast<f32>(fraction));
                 progress_text_->set_text("Extracting " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-                shell_.set_job(job, "Extracting", static_cast<f32>(fraction));
+                shell_.show_job(job, "Extracting", static_cast<f32>(fraction));
                 root_.context().invalidate();
             });
         };
@@ -1443,7 +1438,7 @@ void ExploreFilesPage::start_secure_erase(EraseTarget target, EraseMode mode) {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Erasing");
     const std::string job = "Secure erase · " + (usb ? drive : path_to_utf8(image.filename()));
-    shell_.set_job(job, "Planning", 0.0f);
+    shell_.show_job(job, "Planning", 0.0f);
     auto progress = worker_progress(State::erasing, job, "Erasing");
     run_worker([this, browser, target, mode, paths = std::move(paths), indexes = std::move(indexes), usb, image, drive,
                 partition, what, progress]() mutable {
@@ -1471,7 +1466,7 @@ void ExploreFilesPage::start_secure_erase(EraseTarget target, EraseMode mode) {
 
 /// Keeps the report, and puts its result or its error in the notice that the next open shows.
 void ExploreFilesPage::apply_erase(Result<FileEraseReport> report, const std::string& what) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     if (!report.ok()) {
         const bool cancelled = report.error().code == ErrorCode::conflict;
@@ -1500,7 +1495,7 @@ void ExploreFilesPage::apply_erase(Result<FileEraseReport> report, const std::st
 
 /// Keeps the report, and puts its result or its error in the notice that the next open shows.
 void ExploreFilesPage::apply_change(Result<VolumeChangeReport> report, const std::string& what) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     if (!report.ok()) {
         const bool cancelled = report.error().code == ErrorCode::conflict && cancel_;
@@ -1559,7 +1554,7 @@ std::function<void(f64)> ExploreFilesPage::worker_progress(State state, std::str
             }
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text(verb + " " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-            shell_.set_job(job, verb, static_cast<f32>(fraction));
+            shell_.show_job(job, verb, static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
@@ -1730,7 +1725,7 @@ void ExploreFilesPage::start_volume_change(VolumeChange change, const std::strin
     const std::string verb = check_first ? "Checking" : "Writing";
     progress_text_->set_text(verb);
     const std::string job = what + " · " + (usb ? drive : path_to_utf8(image.filename()));
-    shell_.set_job(job, verb, 0.0f);
+    shell_.show_job(job, verb, 0.0f);
     change.progress = worker_progress(State::changing, job, "Writing");
     change.cancel = &cancel_;
     run_worker([this, browser, change = std::move(change), retry = std::move(retry), usb, image, drive, partition,

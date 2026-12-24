@@ -62,7 +62,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell, the source and the settings
     /// must live longer than the page.
-    BurnPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings);
+    BurnPage(ui::Root& root, Shell& shell, Post post, DiscSource& source, AppSettings& settings);
     /// Stops a write and waits for the worker.
     ~BurnPage();
     BurnPage(const BurnPage&) = delete;

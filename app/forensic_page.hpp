@@ -40,7 +40,7 @@ public:
     };
 
     /// Builds the widgets in the page of the shell. The root and the shell must live longer than the page.
-    ForensicPage(ui::Root& root, Shell& shell, Poster post);
+    ForensicPage(ui::Root& root, Shell& shell, Post post);
     /// Stops the job and waits for the worker.
     ~ForensicPage();
     ForensicPage(const ForensicPage&) = delete;

@@ -98,7 +98,7 @@ MakeSource read_make_source(const std::filesystem::path& file) {
 }
 
 /// Keeps the references, makes the widgets and shows the empty list.
-PhotoCdMakePage::PhotoCdMakePage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+PhotoCdMakePage::PhotoCdMakePage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
@@ -112,7 +112,7 @@ PhotoCdMakePage::~PhotoCdMakePage() {
 
 /// Lays out the page from the top: header, notices, summary, table and preview, options, output, progress.
 void PhotoCdMakePage::build() {
-    auto& page = shell_.page(Page::create_photo_cd);
+    auto& page = shell_.page(PageId::create_photo_cd);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -128,12 +128,7 @@ void PhotoCdMakePage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear");
     clear_button_->on_click([this] { clear(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     summary_label_ = &page.emplace<ui::Label>("", ui::TextRole::body);
 
@@ -376,11 +371,11 @@ void PhotoCdMakePage::start_make() {
             const std::string text = picture > 0 ? "Picture " + std::to_string(picture) + " of " + std::to_string(count)
                                                  : std::string("Writing the disc image");
             progress_text_->set_text(text);
-            shell_.set_job("Photo CD", text, static_cast<f32>(fraction));
+            shell_.show_job("Photo CD", text, static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
-    shell_.set_job("Photo CD", "Starting", 0.0f);
+    shell_.show_job("Photo CD", "Starting", 0.0f);
     run_worker([this, settings = std::move(settings), progress] {
         auto report = make_photo_cd(settings, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_report(std::move(report)); });
@@ -397,7 +392,7 @@ void PhotoCdMakePage::cancel() {
 
 /// Shows the status of each picture and a notice with the files or the error.
 void PhotoCdMakePage::apply_report(Result<PhotoCdMakeReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     if (!report.ok()) {
         status_.assign(sources_.size(), "");
         update_rows();

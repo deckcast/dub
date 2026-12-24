@@ -125,7 +125,7 @@ std::vector<ui::FileFilter> project_filters() {
 }  // namespace
 
 /// Keeps the references, makes the widgets and shows the empty project.
-CdAudioPage::CdAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+CdAudioPage::CdAudioPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     refresh();
@@ -140,7 +140,7 @@ CdAudioPage::~CdAudioPage() {
 /// Lays out the page from the top: header, notices, edit row, timeline, transport, event, track, disc, export rows,
 /// track list and status.
 void CdAudioPage::build() {
-    auto& page = shell_.page(Page::create_audio_cd);
+    auto& page = shell_.page(PageId::create_audio_cd);
     page.set_gap(10.0f);
     build_top(page);
 
@@ -231,12 +231,7 @@ void CdAudioPage::build_top(ui::Stack& page) {
     header.emplace<ui::Label>("", ui::TextRole::caption).set_flex(1);
     project_controls_ = {&add, &cue};
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     auto& edit = page.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     edit.set_align(ui::Align::center);

@@ -129,7 +129,7 @@ protected:
 
     /// Keeps the references and the texts. The constructor of the page of a disc type must then call build() and
     /// start_new(). The root, the shell and the settings must live longer than the page.
-    VideoProjectPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings, Page page, Texts texts);
+    VideoProjectPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings, PageId page, Texts texts);
 
     /// Adds the buttons of the disc type to the header row.
     virtual void build_actions(ui::Stack& header) = 0;
@@ -200,7 +200,7 @@ private:
     void show_dialog(ui::FileDialogOptions options, std::function<void(std::vector<std::filesystem::path>)> then);
 
     Texts texts_;
-    Page page_;
+    PageId page_;
     bool dirty_{false};
     std::vector<Part> parts_;
     std::vector<dvd::Issue> issues_;

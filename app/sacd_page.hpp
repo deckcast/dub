@@ -47,7 +47,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live
     /// longer than the page.
-    SacdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    SacdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops a copy and waits for the worker.
     ~SacdPage();
     SacdPage(const SacdPage&) = delete;

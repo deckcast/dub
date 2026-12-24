@@ -20,47 +20,47 @@ constexpr usize kForensicItem = 4;
 
 /// The facts of the pages, in the order of the sub-tabs.
 constexpr std::array<PageInfo, kPageCount> kPages{{
-    {Page::start, Tab::start, "start", "Start", ""},
-    {Page::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD", ""},
-    {Page::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus", ""},
-    {Page::create_dvd_program, Tab::create, "create-dvd-program", "DVD programming", ""},
-    {Page::create_sacd, Tab::create, "create-sacd", "SACD master", ""},
-    {Page::create_dvd_audio, Tab::create, "create-dvd-audio", "DVD-Audio", ""},
-    {Page::create_data, Tab::create, "create-data", "Data disc", ""},
-    {Page::create_video_cd, Tab::create, "create-video-cd", "Video CD", ""},
-    {Page::create_photo_cd, Tab::create, "create-photo-cd", "Photo CD", ""},
-    {Page::create_floppy, Tab::create, "create-floppy", "Floppy", ""},
-    {Page::create_image, Tab::create, "create-image", "Image file",
+    {PageId::start, Tab::start, "start", "Start", ""},
+    {PageId::create_audio_cd, Tab::create, "create-audio-cd", "Audio CD", ""},
+    {PageId::create_dvd_menus, Tab::create, "create-dvd-menus", "DVD-Video menus", ""},
+    {PageId::create_dvd_program, Tab::create, "create-dvd-program", "DVD programming", ""},
+    {PageId::create_sacd, Tab::create, "create-sacd", "SACD master", ""},
+    {PageId::create_dvd_audio, Tab::create, "create-dvd-audio", "DVD-Audio", ""},
+    {PageId::create_data, Tab::create, "create-data", "Data disc", ""},
+    {PageId::create_video_cd, Tab::create, "create-video-cd", "Video CD", ""},
+    {PageId::create_photo_cd, Tab::create, "create-photo-cd", "Photo CD", ""},
+    {PageId::create_floppy, Tab::create, "create-floppy", "Floppy", ""},
+    {PageId::create_image, Tab::create, "create-image", "Image file",
      "Open a disc image, see its sessions, tracks and files, and extract files. Convert › Disc image converts "
      "an image to other formats. Milestone 4 of the roadmap adds this page."},
-    {Page::create_folder, Tab::create, "create-folder", "Folder", ""},
-    {Page::copy_disc, Tab::copy, "copy-disc", "CD or DVD", ""},
-    {Page::copy_sacd, Tab::copy, "copy-sacd", "SACD image", ""},
-    {Page::copy_photo_cd, Tab::copy, "copy-photo-cd", "Photo CD", ""},
-    {Page::copy_floppy, Tab::copy, "copy-floppy", "Floppy",
+    {PageId::create_folder, Tab::create, "create-folder", "Folder", ""},
+    {PageId::copy_disc, Tab::copy, "copy-disc", "CD or DVD", ""},
+    {PageId::copy_sacd, Tab::copy, "copy-sacd", "SACD image", ""},
+    {PageId::copy_photo_cd, Tab::copy, "copy-photo-cd", "Photo CD", ""},
+    {PageId::copy_floppy, Tab::copy, "copy-floppy", "Floppy",
      "Copy a floppy to an image, to a flux file (SCP or KryoFlux stream) or to another disk, through a floppy "
      "drive, a Greaseweazle or a KryoFlux. Milestone 5 of the roadmap adds this page."},
-    {Page::burn_disc, Tab::burn, "burn-disc", "Disc or floppy", ""},
-    {Page::burn_usb, Tab::burn, "burn-usb", "USB drive", ""},
-    {Page::explore_files, Tab::explore, "explore-files", "Files", ""},
-    {Page::explore_sessions, Tab::explore, "explore-sessions", "Sessions",
+    {PageId::burn_disc, Tab::burn, "burn-disc", "Disc or floppy", ""},
+    {PageId::burn_usb, Tab::burn, "burn-usb", "USB drive", ""},
+    {PageId::explore_files, Tab::explore, "explore-files", "Files", ""},
+    {PageId::explore_sessions, Tab::explore, "explore-sessions", "Sessions",
      "See a map of the sessions and tracks of a disc and the unreadable sectors. Add a session, close a session, "
      "finalize the disc, or blank a rewritable disc. Milestone 4 of the roadmap adds this page."},
-    {Page::explore_lost, Tab::explore, "explore-lost", "Lost files",
+    {PageId::explore_lost, Tab::explore, "explore-lost", "Lost files",
      "Search free space and damaged areas for files by their headers, and recover them to another drive. Milestone 4 "
      "of the roadmap adds this page."},
-    {Page::explore_checksums, Tab::explore, "explore-checksums", "Checksums", ""},
-    {Page::explore_forensic, Tab::explore, "explore-forensic", "Forensic image", ""},
-    {Page::explore_partitions, Tab::explore, "explore-partitions", "Partitions", ""},
-    {Page::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
-    {Page::convert_audio, Tab::convert, "convert-audio", "Audio files", ""},
-    {Page::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",
+    {PageId::explore_checksums, Tab::explore, "explore-checksums", "Checksums", ""},
+    {PageId::explore_forensic, Tab::explore, "explore-forensic", "Forensic image", ""},
+    {PageId::explore_partitions, Tab::explore, "explore-partitions", "Partitions", ""},
+    {PageId::convert_disc_image, Tab::convert, "convert-disc-image", "Disc image", ""},
+    {PageId::convert_audio, Tab::convert, "convert-audio", "Audio files", ""},
+    {PageId::convert_floppy, Tab::convert, "convert-floppy", "Floppy or disk image",
      "Convert IMA, IMG, VFD, FLP, IMZ and VHD images, raw drive images, and SCP and KryoFlux flux files to sector "
      "images. Milestone 5 of the roadmap adds this page."},
-    {Page::convert_pictures, Tab::convert, "convert-pictures", "Pictures",
+    {PageId::convert_pictures, Tab::convert, "convert-pictures", "Pictures",
      "Convert Photo CD Image Pacs to PNG or TIFF at a selected size, and PNG or TIFF to Image Pacs. Milestone 10 of "
      "the roadmap adds this page."},
-    {Page::convert_video, Tab::convert, "convert-video", "Video files",
+    {PageId::convert_video, Tab::convert, "convert-video", "Video files",
      "Convert video files, also older formats (MPEG-1 and MPEG-2, AVI, Bink and Smacker, QuickTime, RealMedia, ASF "
      "and WMV, FLV and DV), to MPEG-1 for Video CD, MPEG-2 for Super Video CD and DVD-Video, and other formats. "
      "Milestones 7 and 9 of the roadmap add this page."},
@@ -140,12 +140,12 @@ const std::array<PageInfo, kPageCount>& page_infos() noexcept {
 }
 
 /// Gives the entry of the page. The table has the pages in the order of the enumeration.
-const PageInfo& info_of(Page page) noexcept {
+const PageInfo& info_of(PageId page) noexcept {
     return kPages[static_cast<usize>(page)];
 }
 
 /// Compares the key with the key of each page.
-std::optional<Page> page_from_key(std::string_view key) noexcept {
+std::optional<PageId> page_from_key(std::string_view key) noexcept {
     for (const auto& p : kPages) {
         if (p.key == key) {
             return p.page;
@@ -155,19 +155,19 @@ std::optional<Page> page_from_key(std::string_view key) noexcept {
 }
 
 /// Gives the media group of each page: the media that the page makes, copies or converts.
-MediaGroup media_group(Page page) noexcept {
+MediaGroup media_group(PageId page) noexcept {
     switch (page) {
-        case Page::create_floppy:
-        case Page::copy_floppy:
-        case Page::convert_floppy: return MediaGroup::floppy;
-        case Page::create_audio_cd:
-        case Page::create_video_cd:
-        case Page::create_photo_cd:
-        case Page::copy_photo_cd:
-        case Page::convert_pictures: return MediaGroup::cd;
-        case Page::create_dvd_menus:
-        case Page::create_dvd_program:
-        case Page::create_dvd_audio: return MediaGroup::dvd;
+        case PageId::create_floppy:
+        case PageId::copy_floppy:
+        case PageId::convert_floppy: return MediaGroup::floppy;
+        case PageId::create_audio_cd:
+        case PageId::create_video_cd:
+        case PageId::create_photo_cd:
+        case PageId::copy_photo_cd:
+        case PageId::convert_pictures: return MediaGroup::cd;
+        case PageId::create_dvd_menus:
+        case PageId::create_dvd_program:
+        case PageId::create_dvd_audio: return MediaGroup::dvd;
         default: return MediaGroup::any;
     }
 }
@@ -197,13 +197,13 @@ std::string_view tab_name(Tab tab) noexcept {
 }
 
 /// Gives the first page in the table with the tab.
-Page first_page(Tab tab) noexcept {
+PageId first_page(Tab tab) noexcept {
     for (const auto& p : kPages) {
         if (p.tab == tab) {
             return p.page;
         }
     }
-    return Page::start;
+    return PageId::start;
 }
 
 /// Makes the frame: the menu bar, the header, the sub-tab rows, the rail and the pages.
@@ -245,7 +245,7 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
                 started = true;
                 first = false;
                 auto& button = bar.emplace<ui::ToggleButton>(std::string(p.name));
-                const Page page = p.page;
+                const PageId page = p.page;
                 button.on_change([this, page](bool) { go(page); });
                 sub_tabs_[static_cast<usize>(page)] = &button;
             }
@@ -265,14 +265,7 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
     auto& devices = rail.emplace<ui::Panel>("Devices");
     devices_ = &devices.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 6.0f));
     devices_->set_padding(ui::Insets::all(8)).set_align(ui::Align::stretch);
-    auto& jobs = rail.emplace<ui::Panel>("Jobs");
-    auto& job = jobs.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 6.0f));
-    job.set_padding(ui::Insets::all(8)).set_align(ui::Align::stretch);
-    job_name_ = &job.emplace<ui::Label>("No jobs", ui::TextRole::caption);
-    job_state_ = &job.emplace<ui::Label>("", ui::TextRole::small);
-    job_bar_ = &job.emplace<ui::ProgressBar>(0.0f);
-    job_state_->set_visible(false);
-    job_bar_->set_visible(false);
+    jobs_ = &rail.emplace<dc::app::JobPanel>();
     rail.emplace<ui::Spacer>();
 
     // The pages. Only the page on the screen is visible.
@@ -286,10 +279,11 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
     build_start(show_start);
     for (const auto& p : kPages) {
         if (!p.plan.empty()) {
-            build_plan(p.page);
+            dc::app::fill_plan_page(page(p.page), std::string(tab_name(p.tab)) + " › " + std::string(p.name),
+                                    std::string(p.plan), "This page is not ready. See docs/roadmap.md for the plan.");
         }
     }
-    show(Page::start);
+    show(PageId::start);
     set_devices({});
 }
 
@@ -309,7 +303,7 @@ void Shell::build_menu(ui::Stack& frame) {
                                    command("Quit", actions_.quit, "Ctrl+Q"),
                                });
     std::vector<ui::MenuItem> view;
-    view.push_back(command("Start page", [this] { go(Page::start); }));
+    view.push_back(command("Start page", [this] { go(PageId::start); }));
     for (const Tab tab : kTabs) {
         view.push_back(command(std::string(tab_name(tab)), [this, tab] { go(first_page(tab)); }));
     }
@@ -317,13 +311,13 @@ void Shell::build_menu(ui::Stack& frame) {
     std::vector<ui::MenuItem> convert;
     for (const auto& p : kPages) {
         if (p.tab == Tab::convert) {
-            const Page page = p.page;
+            const PageId page = p.page;
             convert.push_back(command(std::string(p.name) + "...", [this, page] { go(page); }));
         }
     }
     menus.emplace_back("Convert", std::move(convert));
     std::vector<ui::MenuItem> tools{
-        command("Checksums...", [this] { go(Page::explore_checksums); }),
+        command("Checksums...", [this] { go(PageId::explore_checksums); }),
         command("File manager menus...", actions_.menus),
         command("Database...", actions_.database),
         ui::MenuItem::separator(),
@@ -346,7 +340,7 @@ void Shell::build_header(ui::Stack& frame) {
     header.emplace<ui::Spacer>(0.0f).set_fixed_size({16, 0});
     start_link_ = &header.emplace<ui::Button>("Start");
     start_link_->set_tooltip("The start page");
-    start_link_->on_click([this] { go(Page::start); });
+    start_link_->on_click([this] { go(PageId::start); });
     for (const Tab tab : kTabs) {
         auto& button = header.emplace<ui::ToggleButton>(std::string(tab_name(tab)));
         button.on_change([this, tab](bool) { go(first_page(tab)); });
@@ -391,7 +385,7 @@ void Shell::set_ask_admin(bool on) {
 
 /// Makes the start page: the three tasks, the devices with a suggestion, and the setting.
 void Shell::build_start(bool show_start) {
-    auto& page = this->page(Page::start);
+    auto& page = this->page(PageId::start);
     page.emplace<ui::Label>("What do you want to do?", ui::TextRole::display);
 
     struct Task {
@@ -418,7 +412,7 @@ void Shell::build_start(bool show_start) {
         for (const auto& p : kPages) {
             if (p.tab == task.tab) {
                 auto& sub = subs.emplace<ui::Button>(std::string(p.name));
-                const Page target = p.page;
+                const PageId target = p.page;
                 sub.on_click([this, target] { go(target); });
             }
         }
@@ -440,19 +434,8 @@ void Shell::build_start(bool show_start) {
     page.emplace<ui::Spacer>();
 }
 
-/// Makes a page with its name and the text of its plan.
-void Shell::build_plan(Page page) {
-    const auto& info = info_of(page);
-    auto& column = this->page(page);
-    column.emplace<ui::Label>(std::string(tab_name(info.tab)) + " › " + std::string(info.name), ui::TextRole::heading);
-    auto& plan = column.emplace<ui::Label>(std::string(info.plan), ui::TextRole::body);
-    plan.set_wrap(true);
-    column.emplace<ui::Label>("This page is not ready. See docs/roadmap.md for the plan.", ui::TextRole::caption);
-    column.emplace<ui::Spacer>();
-}
-
 /// Makes the page visible and the other pages hidden, and lights the tab and the sub-tab.
-void Shell::show(Page page) {
+void Shell::show(PageId page) {
     current_ = page;
     const auto& info = info_of(page);
     for (usize i = 0; i < kPageCount; ++i) {
@@ -509,7 +492,7 @@ bool Shell::update_sub_tabs(ui::Context& ctx) {
 }
 
 /// Shows the page and tells the owner.
-void Shell::go(Page page) {
+void Shell::go(PageId page) {
     show(page);
     if (actions_.page_changed) {
         actions_.page_changed(page);
@@ -525,7 +508,7 @@ void Shell::set_devices(const std::vector<DeviceRow>& devices) {
     for (const auto& d : devices) {
         auto& button = devices_->emplace<ui::Button>(d.name);
         button.set_tooltip(d.detail);
-        const Page target = d.page;
+        const PageId target = d.page;
         button.on_click([this, target] { go(target); });
         if (!d.detail.empty()) {
             devices_->emplace<ui::Label>(d.detail, ui::TextRole::small);
@@ -534,14 +517,9 @@ void Shell::set_devices(const std::vector<DeviceRow>& devices) {
     relayout();
 }
 
-/// Shows the name, the state and the bar, or "No jobs".
-void Shell::set_job(const std::string& name, const std::string& state, f32 fraction) {
-    const bool busy = !name.empty();
-    job_name_->set_text(busy ? name : std::string("No jobs"));
-    job_state_->set_text(state);
-    job_state_->set_visible(busy && !state.empty());
-    job_bar_->set_progress(std::clamp(fraction, 0.0f, 1.0f));
-    job_bar_->set_visible(busy);
+/// Shows the job in the panel of the rail.
+void Shell::show_job(const std::string& name, const std::string& state, f32 fraction) {
+    jobs_->show_job(name, state, fraction);
     relayout();
 }
 
@@ -569,8 +547,7 @@ bool Shell::handle_key(const ui::KeyEvent& event) {
 
 /// Asks the root for a new layout and a repaint.
 void Shell::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
+    dc::app::relayout(root_);
 }
 
 }  // namespace dc::dub::app

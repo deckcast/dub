@@ -85,7 +85,7 @@ std::string describe_dvd_audio_format(const dvd::DvdAudioFormat& format) {
 }
 
 /// Keeps the references, makes the widgets and shows one empty group.
-DvdAudioPage::DvdAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+DvdAudioPage::DvdAudioPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     groups_.emplace_back();
     build();
@@ -101,7 +101,7 @@ DvdAudioPage::~DvdAudioPage() {
 
 /// Lays out the page from the top: header, notices, summary, table, group format, output, progress.
 void DvdAudioPage::build() {
-    auto& page = shell_.page(Page::create_dvd_audio);
+    auto& page = shell_.page(PageId::create_dvd_audio);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -117,12 +117,7 @@ void DvdAudioPage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear");
     clear_button_->on_click([this] { clear(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     summary_label_ = &page.emplace<ui::Label>("", ui::TextRole::body);
 
@@ -366,7 +361,7 @@ void DvdAudioPage::cancel() {
 
 /// Shows the status of each track and a notice with the folder and the image, or the error.
 void DvdAudioPage::apply_report(Result<DvdAudioReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     if (!report.ok()) {
         status_.clear();
         update_rows();

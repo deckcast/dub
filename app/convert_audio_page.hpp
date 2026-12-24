@@ -49,7 +49,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    ConvertAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    ConvertAudioPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops a conversion and waits for the worker.
     ~ConvertAudioPage();
     ConvertAudioPage(const ConvertAudioPage&) = delete;

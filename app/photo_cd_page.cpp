@@ -99,7 +99,7 @@ ui::Image to_ui_image(const fs::PcdRgb& picture) {
 }
 
 /// Keeps the references, makes the widgets and shows the empty state.
-PhotoCdPage::PhotoCdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+PhotoCdPage::PhotoCdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::empty);
@@ -112,7 +112,7 @@ PhotoCdPage::~PhotoCdPage() {
 
 /// Lays out the page from the top: header, notices, disc facts, table and preview, options, output, progress.
 void PhotoCdPage::build() {
-    auto& page = shell_.page(Page::copy_photo_cd);
+    auto& page = shell_.page(PageId::copy_photo_cd);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -129,12 +129,7 @@ void PhotoCdPage::build() {
         }
     });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     disc_label_ = &page.emplace<ui::Label>("No image is open.", ui::TextRole::body);
 
@@ -333,11 +328,11 @@ void PhotoCdPage::start_copy() {
             update_rows();
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text("Picture " + std::to_string(picture) + " of " + std::to_string(count));
-            shell_.set_job("Photo CD copy", "Picture " + std::to_string(picture), static_cast<f32>(fraction));
+            shell_.show_job("Photo CD copy", "Picture " + std::to_string(picture), static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
-    shell_.set_job("Photo CD copy", "Starting", 0.0f);
+    shell_.show_job("Photo CD copy", "Starting", 0.0f);
     run_worker([this, image = image_, settings, progress] {
         auto report = copy_photo_cd_file(image, settings, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_report(std::move(report)); });
@@ -354,7 +349,7 @@ void PhotoCdPage::cancel() {
 
 /// Shows the status of each picture and a notice with the folder or the error.
 void PhotoCdPage::apply_report(Result<PhotoCdCopyReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     if (!report.ok()) {
         for (auto& s : status_) {
             if (s != "Copied") {
