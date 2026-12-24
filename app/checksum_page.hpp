@@ -47,7 +47,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    ChecksumPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    ChecksumPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops the job and waits for the worker.
     ~ChecksumPage();
     ChecksumPage(const ChecksumPage&) = delete;

@@ -25,7 +25,7 @@ constexpr dvd::Rect kNewItemRect{0.30, 0.45, 0.70, 0.53};
 
 /// Keeps the references and the texts. The page of the disc type calls build() and new content later, because they use
 /// its own functions.
-VideoProjectPage::VideoProjectPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings, Page page,
+VideoProjectPage::VideoProjectPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings, PageId page,
                                    Texts texts)
     : PageBase(root, shell, std::move(post)),
       settings_(settings),
@@ -69,12 +69,7 @@ void VideoProjectPage::build() {
     build_actions(header);
     edit_controls_.insert(edit_controls_.end(), {&new_button, &open_button});
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     build_settings(page);
 

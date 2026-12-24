@@ -113,7 +113,7 @@ std::string data_size_text(u64 bytes) {
 }
 
 /// Keeps the references, makes the widgets and shows the empty list.
-DataDiscPage::DataDiscPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+DataDiscPage::DataDiscPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
@@ -128,7 +128,7 @@ DataDiscPage::~DataDiscPage() {
 
 /// Lays out the page from the top: header, notices, summary, table, space, options, output, progress.
 void DataDiscPage::build() {
-    auto& page = shell_.page(Page::create_data);
+    auto& page = shell_.page(PageId::create_data);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -144,12 +144,7 @@ void DataDiscPage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear");
     clear_button_->on_click([this] { clear(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     summary_label_ = &page.emplace<ui::Label>("", ui::TextRole::body);
 
@@ -708,7 +703,7 @@ void DataDiscPage::cancel() {
 
 /// Shows the image and its size, or the error. With burn, gives the image to the burn page.
 void DataDiscPage::apply_report(Result<DataBuildReport> report, bool burn) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (!report.ok()) {
         to_usb_ = false;

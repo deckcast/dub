@@ -66,7 +66,7 @@ public:
 
     /// Builds the widgets in the page of the shell and lists the drives. The root, the shell and the source must live
     /// longer than the page.
-    PartitionPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source);
+    PartitionPage(ui::Root& root, Shell& shell, Post post, DiscSource& source);
     /// Stops the job and waits for the worker.
     ~PartitionPage();
     PartitionPage(const PartitionPage&) = delete;

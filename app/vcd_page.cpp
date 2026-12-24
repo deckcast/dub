@@ -13,8 +13,8 @@
 namespace dc::dub::app {
 
 /// Makes the widgets and starts a new NTSC Video CD.
-VcdPage::VcdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
-    : VideoProjectPage(root, shell, std::move(post), settings, Page::create_video_cd,
+VcdPage::VcdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
+    : VideoProjectPage(root, shell, std::move(post), settings, PageId::create_video_cd,
                        {"Video CD", "Video CD project", std::string(kVcdProjectExtension)}) {
     build();
     start_new();

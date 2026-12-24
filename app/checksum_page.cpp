@@ -57,7 +57,7 @@ std::string files_text(usize n) {
 }  // namespace
 
 /// Keeps the references, makes the widgets and shows the empty list.
-ChecksumPage::ChecksumPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+ChecksumPage::ChecksumPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
@@ -71,7 +71,7 @@ ChecksumPage::~ChecksumPage() {
 
 /// Lays out the page from the top: header, notices, table, checksum boxes, output row, progress.
 void ChecksumPage::build() {
-    auto& page = shell_.page(Page::explore_checksums);
+    auto& page = shell_.page(PageId::explore_checksums);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -86,12 +86,7 @@ void ChecksumPage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear list");
     clear_button_->on_click([this] { clear(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     table_ = &page.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::single);
     table_->set_flex(1);
@@ -304,7 +299,7 @@ void ChecksumPage::start() {
     show_notice(ui::NoticeKind::info, "", "");
     progress_->set_progress(0.0f);
     const char* job = mode_ == Mode::create ? "Checksums" : "Check checksums";
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     auto progress = [this, job](usize list, const ChecksumProgress& p) {
         post_([this, job, list, p] {
             if (state_ != State::working) {
@@ -326,7 +321,7 @@ void ChecksumPage::start() {
                      : "");
             progress_->set_progress(fraction);
             progress_text_->set_text(text);
-            shell_.set_job(job, text, fraction);
+            shell_.show_job(job, text, fraction);
             root_.context().invalidate();
         });
     };
@@ -357,7 +352,7 @@ void ChecksumPage::cancel() {
 
 /// Fills the digest column with the first selected kind, and shows the files that were written.
 void ChecksumPage::apply_run(Result<ChecksumRun> run) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (!run.ok()) {
         for (auto& r : rows_) {
@@ -395,7 +390,7 @@ void ChecksumPage::apply_run(Result<ChecksumRun> run) {
 
 /// Shows the status of each line, and a notice with the counts.
 void ChecksumPage::apply_checks(std::vector<Result<ChecksumCheck>> checks) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     rows_.clear();
     usize good = 0;

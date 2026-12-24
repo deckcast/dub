@@ -78,7 +78,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    ExploreFilesPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings);
+    ExploreFilesPage(ui::Root& root, Shell& shell, Post post, DiscSource& source, AppSettings& settings);
     /// Stops an extract and waits for the worker.
     ~ExploreFilesPage();
     ExploreFilesPage(const ExploreFilesPage&) = delete;

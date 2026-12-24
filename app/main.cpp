@@ -198,20 +198,20 @@ void open_menu_items(app::MainWindow& window, const Args& a, const std::function
     const auto items = menu_items(a);
     if (a.menu_action == "convert") {
         if (items.size() == 1 && is_disc_image_name(items.front())) {
-            window.show_page(app::Page::convert_disc_image);
+            window.show_page(app::PageId::convert_disc_image);
             window.convert_image_page().open_image(items.front());
             if (wait) {
                 window.convert_image_page().wait_for_worker();
                 wait();
             }
         } else {
-            window.show_page(app::Page::convert_audio);
+            window.show_page(app::PageId::convert_audio);
             window.convert_audio_page().add_files(items);
         }
         return;
     }
     auto& page = window.checksum_page();
-    window.show_page(app::Page::explore_checksums);
+    window.show_page(app::PageId::explore_checksums);
     page.add_items(items);
     if (wait) {
         page.wait_for_worker();
@@ -287,24 +287,24 @@ int screenshot(const Args& a) {
     drain();
     window.wait_for_cover();
     drain();
-    window.show_page(a.start_page ? app::Page::start : app::Page::copy_disc);
+    window.show_page(a.start_page ? app::PageId::start : app::PageId::copy_disc);
     if (!a.sacd_image.empty()) {
-        window.show_page(app::Page::copy_sacd);
+        window.show_page(app::PageId::copy_sacd);
         window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
         window.sacd_page().wait_for_worker();
         drain();
     } else if (!a.photo_cd_image.empty()) {
-        window.show_page(app::Page::copy_photo_cd);
+        window.show_page(app::PageId::copy_photo_cd);
         window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
         window.photo_cd_page().wait_for_worker();
         drain();
     } else if (!a.photo_cd_pictures.empty()) {
-        window.show_page(app::Page::create_photo_cd);
+        window.show_page(app::PageId::create_photo_cd);
         window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
         window.photo_cd_make_page().wait_for_worker();
         drain();
     } else if (!a.burn_cue.empty()) {
-        window.show_page(app::Page::burn_disc);
+        window.show_page(app::PageId::burn_disc);
         window.burn_page().check_disc();
         window.burn_page().wait_for_worker();
         drain();
@@ -312,24 +312,24 @@ int screenshot(const Args& a) {
         window.burn_page().wait_for_worker();
         drain();
     } else if (!a.dvd_project.empty()) {
-        window.show_page(app::Page::create_dvd_menus);
+        window.show_page(app::PageId::create_dvd_menus);
         show_video_project(window.dvd_page(), a.dvd_project, a.dvd_preview);
     } else if (!a.vcd_project.empty()) {
-        window.show_page(app::Page::create_video_cd);
+        window.show_page(app::PageId::create_video_cd);
         show_video_project(window.vcd_page(), a.vcd_project, a.vcd_preview);
     } else if (!a.cd_project.empty()) {
-        window.show_page(app::Page::create_audio_cd);
+        window.show_page(app::PageId::create_audio_cd);
         window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
         window.cd_audio_page().wait_for_worker();
         drain();
         window.cd_audio_page().view().set_cursor(75 * 10);
     } else if (!a.explore_image.empty()) {
-        window.show_page(app::Page::explore_files);
+        window.show_page(app::PageId::explore_files);
         window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
         window.explore_files_page().wait_for_worker();
         drain();
     } else if (a.partitions) {
-        window.show_page(app::Page::explore_partitions);
+        window.show_page(app::PageId::explore_partitions);
         auto& page = window.partition_page();
         page.choose_drive("demo-usb-1");
         page.start_report();
@@ -342,12 +342,12 @@ int screenshot(const Args& a) {
         const auto file = dc::path_from_utf8(a.sector_map);
         app::SectorMapPanel* panel = nullptr;
         if (dc::dub::is_floppy_image_file(file)) {
-            window.show_page(app::Page::create_floppy);
+            window.show_page(app::PageId::create_floppy);
             window.floppy_page().open_image(file);
             panel = window.floppy_page().show_sector_map();
         } else {
             auto& page = window.convert_image_page();
-            window.show_page(app::Page::convert_disc_image);
+            window.show_page(app::PageId::convert_disc_image);
             page.open_image(file);
             page.wait_for_worker();
             drain();
@@ -364,12 +364,12 @@ int screenshot(const Args& a) {
             panel->select(panel->view(panel->shown()).item_count() / 2);
         }
     } else if (!a.convert_image.empty()) {
-        window.show_page(app::Page::convert_disc_image);
+        window.show_page(app::PageId::convert_disc_image);
         window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
         window.convert_image_page().wait_for_worker();
         drain();
     } else if (!a.convert_audio.empty()) {
-        window.show_page(app::Page::convert_audio);
+        window.show_page(app::PageId::convert_audio);
         window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
     } else if (!a.menu_items.empty()) {
         open_menu_items(window, a, drain);
@@ -482,34 +482,34 @@ int main(int argc, char** argv) {
         main_window.show_no_admin(*no_admin);
     }
     if (!a.sacd_image.empty()) {
-        main_window.show_page(app::Page::copy_sacd);
+        main_window.show_page(app::PageId::copy_sacd);
         main_window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
     } else if (!a.photo_cd_image.empty()) {
-        main_window.show_page(app::Page::copy_photo_cd);
+        main_window.show_page(app::PageId::copy_photo_cd);
         main_window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
     } else if (!a.photo_cd_pictures.empty()) {
-        main_window.show_page(app::Page::create_photo_cd);
+        main_window.show_page(app::PageId::create_photo_cd);
         main_window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
     } else if (!a.burn_cue.empty()) {
-        main_window.show_page(app::Page::burn_disc);
+        main_window.show_page(app::PageId::burn_disc);
         main_window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
     } else if (!a.dvd_project.empty()) {
-        main_window.show_page(app::Page::create_dvd_menus);
+        main_window.show_page(app::PageId::create_dvd_menus);
         (void)main_window.dvd_page().open(dc::path_from_utf8(a.dvd_project));
     } else if (!a.vcd_project.empty()) {
-        main_window.show_page(app::Page::create_video_cd);
+        main_window.show_page(app::PageId::create_video_cd);
         (void)main_window.vcd_page().open(dc::path_from_utf8(a.vcd_project));
     } else if (!a.cd_project.empty()) {
-        main_window.show_page(app::Page::create_audio_cd);
+        main_window.show_page(app::PageId::create_audio_cd);
         main_window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
     } else if (!a.explore_image.empty()) {
-        main_window.show_page(app::Page::explore_files);
+        main_window.show_page(app::PageId::explore_files);
         main_window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
     } else if (!a.convert_image.empty()) {
-        main_window.show_page(app::Page::convert_disc_image);
+        main_window.show_page(app::PageId::convert_disc_image);
         main_window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
     } else if (!a.convert_audio.empty()) {
-        main_window.show_page(app::Page::convert_audio);
+        main_window.show_page(app::PageId::convert_audio);
         main_window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
     } else if (!a.menu_items.empty()) {
         open_menu_items(main_window, a, {});

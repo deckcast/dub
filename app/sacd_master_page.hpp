@@ -46,7 +46,7 @@ public:
 
     /// Builds the widgets in the page of the shell, with a new project. The root, the shell and the settings must live
     /// longer than the page.
-    SacdMasterPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    SacdMasterPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops a job and waits for the worker.
     ~SacdMasterPage();
     SacdMasterPage(const SacdMasterPage&) = delete;

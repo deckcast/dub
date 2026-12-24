@@ -34,8 +34,8 @@ set(DC_BUILD_UI ${DUB_BUILD_APP})
 # dc_db and dc_tags). Thus Dub does not need the third-party libraries of the other core libraries.
 set(DC_LIBRARIES "cd;dsp;dvd;fs;fs_jobs;mastering;media;net;library;sacd;vcd")
 if(DUB_BUILD_APP)
-  # dc_audio plays the audio preview of Explore.
-  list(APPEND DC_LIBRARIES ui audio)
+  # dc_app has the frame parts that all DeckCast programs share. dc_audio plays the audio preview of Explore.
+  list(APPEND DC_LIBRARIES app ui audio)
 endif()
 # The engine needs dc_media (FFmpeg) for the encode and dc_net (libcurl) for the online data.
 set(DC_WITH_FFMPEG ON)

@@ -103,7 +103,7 @@ std::vector<std::string> kind_names() {
 }  // namespace
 
 /// Keeps the references, makes the widgets and lists the drives.
-PartitionPage::PartitionPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source)
+PartitionPage::PartitionPage(ui::Root& root, Shell& shell, Post post, DiscSource& source)
     : PageBase(root, shell, std::move(post)),
       source_(source),
       partitions_(std::make_shared<ui::StringTableModel>()),
@@ -123,7 +123,7 @@ PartitionPage::~PartitionPage() {
 /// Lays out the page from the top, as GParted does: the device row, the toolbar, the notices, the summary line, the
 /// disk map, the partition list, the pending operations next to the findings, and the progress.
 void PartitionPage::build() {
-    auto& page = shell_.page(Page::explore_partitions);
+    auto& page = shell_.page(PageId::explore_partitions);
     page.set_gap(10.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -149,12 +149,7 @@ void PartitionPage::build() {
 
     build_toolbar(page);
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     summary_ = &page.emplace<ui::Label>("", ui::TextRole::caption);
     map_ = &page.emplace<PartitionMapView>();
@@ -625,7 +620,7 @@ void PartitionPage::run_job(
     show_notice(ui::NoticeKind::info, "", "");
     progress_->set_progress(0.0f);
     progress_text_->set_text("Starting");
-    shell_.set_job(job + " · " + chosen.value().text, "Starting", 0.0f);
+    shell_.show_job(job + " · " + chosen.value().text, "Starting", 0.0f);
     run_worker([this, t = std::move(chosen).value(), access, deep = deep_, change = std::move(change),
                 progress = progress_function(job)] {
         std::string done;
@@ -674,7 +669,7 @@ void PartitionPage::apply(Result<Snapshot> snapshot, const std::string& done,
             }
         }
     } after{std::exchange(after_job_, {})};
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     const bool cancelled = cancel_ && ((change_error && change_error->code == ErrorCode::conflict) ||
                                        (!snapshot.ok() && snapshot.error().code == ErrorCode::conflict));
@@ -731,7 +726,7 @@ std::function<void(f64)> PartitionPage::progress_function(const std::string& job
             const int percent = static_cast<int>(fraction * 100.0);
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text(std::to_string(percent) + "%");
-            shell_.set_job(job, std::to_string(percent) + "%", static_cast<f32>(fraction));
+            shell_.show_job(job, std::to_string(percent) + "%", static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };

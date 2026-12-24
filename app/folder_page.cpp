@@ -25,7 +25,7 @@ std::vector<ui::Column> fact_columns() {
 }  // namespace
 
 /// Keeps the references and makes the widgets.
-FolderPage::FolderPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+FolderPage::FolderPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_controls();
@@ -38,7 +38,7 @@ FolderPage::~FolderPage() {
 
 /// Lays out the page from the top: header, notices, kind, fact table, task buttons.
 void FolderPage::build() {
-    auto& page = shell_.page(Page::create_folder);
+    auto& page = shell_.page(PageId::create_folder);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -55,12 +55,7 @@ void FolderPage::build() {
         }
     });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     kind_label_ = &page.emplace<ui::Label>(
         "Choose a folder. Dub finds VIDEO_TS, AUDIO_TS, BDMV, a CUE sheet, audio, video or other files, and offers "

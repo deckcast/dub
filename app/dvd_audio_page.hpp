@@ -44,7 +44,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    DvdAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    DvdAudioPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops a make and waits for the worker.
     ~DvdAudioPage();
     DvdAudioPage(const DvdAudioPage&) = delete;

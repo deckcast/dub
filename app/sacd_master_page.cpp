@@ -68,7 +68,7 @@ std::optional<f32> parse_gain(const std::string& text) {
 }  // namespace
 
 /// Keeps the settings, builds the widgets and starts with a new project.
-SacdMasterPage::SacdMasterPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+SacdMasterPage::SacdMasterPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)),
       settings_(settings),
       tracks_(std::make_shared<ui::StringTableModel>()),
@@ -85,15 +85,10 @@ SacdMasterPage::~SacdMasterPage() {
 /// Lays out the page: the header, the notices, the album and area rows, the tracks, the track editor, the issues and
 /// the progress.
 void SacdMasterPage::build() {
-    auto& page = shell_.page(Page::create_sacd);
+    auto& page = shell_.page(PageId::create_sacd);
     page.set_gap(10.0f);
     build_header(page);
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
     build_album(page);
     track_table_ = &page.emplace<ui::Table>(track_columns(), tracks_, ui::SelectionMode::single);
     track_table_->set_flex(2);

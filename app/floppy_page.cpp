@@ -58,7 +58,7 @@ std::vector<ui::FileFilter> image_filters() {
 }
 
 /// Shows the track side of a drive job on the UI thread.
-fs::FloppyProgress make_drive_progress(Poster post, ui::Label* label, const char* verb) {
+fs::FloppyProgress make_drive_progress(Post post, ui::Label* label, const char* verb) {
     /// Posts the text of one track side.
     return [post = std::move(post), label, verb](u32 cylinder, u32 head) {
         /// Sets the text on the UI thread.
@@ -72,7 +72,7 @@ fs::FloppyProgress make_drive_progress(Poster post, ui::Label* label, const char
 }  // namespace
 
 /// Keeps the references and makes the widgets.
-FloppyPage::FloppyPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+FloppyPage::FloppyPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     refresh_adapters();
@@ -336,7 +336,7 @@ void FloppyPage::choose_batch_pattern() {
 
 /// Lays out the page from the top: header, notices, status, folder bar, table, action rows.
 void FloppyPage::build() {
-    auto& page = shell_.page(Page::create_floppy);
+    auto& page = shell_.page(PageId::create_floppy);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -369,12 +369,7 @@ void FloppyPage::build() {
         "the FAT volume keeps in each sector");
     sector_map_button_->on_click([this] { show_sector_map(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     status_label_ = &page.emplace<ui::Label>("Make a new floppy image or open an image file.", ui::TextRole::body);
     status_label_->set_wrap(true);

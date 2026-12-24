@@ -82,7 +82,7 @@ public:
     /// Builds the widgets into the root, and reads the disc in the first drive. No database is
     /// connected. shared_catalog opens the shared DeckCast library; when it is empty, the dialog
     /// disables that choice. With ask_database, the window shows the database dialog at once.
-    MainWindow(ui::Root& root, Poster post, std::unique_ptr<DiscSource> source, AppSettings settings,
+    MainWindow(ui::Root& root, Post post, std::unique_ptr<DiscSource> source, AppSettings settings,
                std::filesystem::path settings_path, CatalogOpener shared_catalog = {}, bool ask_database = false);
 
     /// Stops the worker and saves the settings.
@@ -101,7 +101,7 @@ public:
     void set_quit(std::function<void()> quit) { quit_ = std::move(quit); }
 
     /// Shows a page: the start page, or a sub-tab of Create, Copy or Burn.
-    void show_page(Page page);
+    void show_page(PageId page);
 
     /// Gives the frame of the window: the menus, the tabs and the rail.
     [[nodiscard]] Shell& shell() noexcept { return *shell_; }
@@ -355,7 +355,7 @@ private:
     void apply_forensic_result(bool on, const Result<void>& result, const std::string& restore_data);
 
     ui::Root& root_;
-    Poster post_;
+    Post post_;
     std::unique_ptr<DiscSource> source_;
     AppSettings settings_;
     std::filesystem::path settings_path_;
