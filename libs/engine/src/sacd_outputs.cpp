@@ -24,7 +24,7 @@
 
 #include "deckcast/dub/data_build.hpp"
 #include "deckcast/dub/dsd_project.hpp"
-#include "deckcast/dub/image_browse.hpp"
+#include "deckcast/dub/fs_jobs.hpp"
 #include "deckcast/dub/wav_writer.hpp"
 
 namespace dc::dub {

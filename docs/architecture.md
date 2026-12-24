@@ -38,7 +38,7 @@ Use these classes. Do not copy their code into a new page or reader.
 | --- | --- | --- |
 | `PageBase` | `app/page.hpp` | The base class of each page of the window. It keeps the root, the shell, the post function and the notices. It gives `show_notice`, `notice_text` and `relayout`. Override `notice_shown` to act on each notice (the Burn page adds the notice to its log) |
 | `BackgroundWorker` | `app/page.hpp` | A mixin that gives a page one worker thread and the flag `cancel_`. It gives `run_worker`, `wait_for_worker` and `stop_worker`. Call `stop_worker()` first in the destructor of the page, because the job can use the members of the page |
-| `fs::Volume` | core, `deckcast/fs/volume.hpp` | The base class of all file system readers of core. `ImageBrowser` keeps one `std::unique_ptr<fs::Volume>`. An archive is an `ArchiveVolume` in `image_browse.cpp` |
+| `fs::Volume` | core, `deckcast/fs/volume.hpp` | The base class of all file system readers of core. `ImageBrowser` keeps one `std::unique_ptr<fs::Volume>`. An archive is an `ArchiveVolume` in `browse_volumes.cpp` of `dc_fs_jobs` |
 
 ## Rules
 

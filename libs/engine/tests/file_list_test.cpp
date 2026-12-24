@@ -5,7 +5,7 @@
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/file_list.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/fat_image.hpp>
 
 #include <filesystem>

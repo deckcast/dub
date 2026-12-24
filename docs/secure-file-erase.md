@@ -12,4 +12,4 @@ Dub asks before it writes. The erase cannot be undone.
 
 **Flash memory.** A USB drive, a memory card or an SSD can keep old copies of sectors in places that no write reaches. For data that must not be found again, use **Explore › Partitions** to erase the whole drive, destroy the drive, or use encryption from the start.
 
-Both the window and the command line use `dc::dub::write_erase_plan` (`deckcast/dub/file_erase.hpp`) and the plans of `ImageBrowser` (`deckcast/dub/image_browse.hpp`). The file systems make the plans in DeckCast core: see `fs::Volume::erase_plan` in `external/core/libs/fs/include/deckcast/fs/volume.hpp`.
+Both the window and the command line use `dc::dub::write_erase_plan` (`deckcast/dub/file_erase.hpp`) and the plans of `ImageBrowser` (`deckcast/fs_jobs/image_browse.hpp` in core). The file systems make the plans in DeckCast core: see `fs::Volume::erase_plan` in `external/core/libs/fs/include/deckcast/fs/volume.hpp`.

@@ -16,7 +16,7 @@
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
-#include <deckcast/dub/image_convert.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/raw_reader.hpp>
 
 #include <atomic>
@@ -128,7 +128,7 @@ struct CdReadReport {
 
 /// Reads a CD to a container. BIN/CUE is the rip itself; another container is converted from a rip in a temporary
 /// folder next to the output, which is removed at the end. The progress gives the part ("Reading" or "Writing") and
-/// 0 to 1 of all the work. It fails with the errors of rip_image() and convert_image().
+/// 0 to 1 of all the work. It fails with the errors of rip_image() and ImageConvertJob.
 [[nodiscard]] Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc,
                                                  const AlbumMetadata& album, const CdReadSettings& settings,
                                                  const ImageConvertProgress& progress = {},

@@ -22,11 +22,10 @@
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
-#include <deckcast/dub/image_browse.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/rip_session.hpp>
-#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/net/metadata.hpp>
 #include <deckcast/net/musicbrainz.hpp>

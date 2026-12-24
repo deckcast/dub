@@ -22,7 +22,7 @@
 namespace dc::dub {
 
 /// The 2048-byte sectors of the disc in a drive as a block source, from LBA 0 to the end of the written area.
-class DriveBlockSource final : public fs::BlockSource {
+class DriveBlockSource : public fs::BlockSource {
 public:
     /// Makes a source of blocks sectors of the disc in the drive. The drive must stay open.
     DriveBlockSource(cd::Drive& drive, u64 blocks) noexcept : drive_(drive), blocks_(blocks) {}

@@ -5,8 +5,7 @@
 #include <deckcast/dub/emu_samples.hpp>
 
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/image_browse.hpp>
-#include <deckcast/dub/sample_bank_volume.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/formats/wav.hpp>
 
@@ -113,45 +112,6 @@ Result<EmuSampleReport> save_emu_samples(const std::filesystem::path& file, cons
         }
     }
     return report;
-}
-
-/// Appends the 36 bytes of the smpl header and one loop of 24 bytes (Microsoft RIFF "smpl" chunk).
-void add_wav_loop(std::vector<u8>& wav, u32 sample_rate, u32 loop_start, u32 loop_end) {
-    if (wav.size() < 12 || sample_rate == 0) {
-        return;
-    }
-    // Make the chunk in a fixed array, then append it in one step.
-    std::array<u8, 8 + 36 + 24> chunk{'s', 'm', 'p', 'l'};
-    const std::array<u32, 16> fields{
-        36 + 24,                                        // chunk size
-        0,                                              // manufacturer
-        0,                                              // product
-        static_cast<u32>(1000000000ULL / sample_rate),  // sample period in nanoseconds
-        60,                                             // MIDI unity note
-        0,                                              // pitch fraction
-        0,                                              // SMPTE format
-        0,                                              // SMPTE offset
-        1,                                              // loops
-        0,                                              // sampler data
-        0,                                              // cue point ID
-        0,                                              // type: forward
-        loop_start,
-        loop_end,
-        0,  // fraction
-        0,  // play count: forever
-    };
-    for (usize f = 0; f < fields.size(); ++f) {
-        for (usize i = 0; i < 4; ++i) {
-            chunk[4 + 4 * f + i] = static_cast<u8>(fields[f] >> (8 * i));
-        }
-    }
-    const usize at = wav.size();
-    wav.resize(at + chunk.size());
-    std::memcpy(wav.data() + at, chunk.data(), chunk.size());
-    const auto riff = static_cast<u32>(wav.size() - 8);
-    for (int i = 0; i < 4; ++i) {
-        wav[4 + static_cast<usize>(i)] = static_cast<u8>(riff >> (8 * i));
-    }
 }
 
 }  // namespace dc::dub

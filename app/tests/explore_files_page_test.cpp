@@ -3,7 +3,7 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/image_convert.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/disc_image.hpp>
@@ -315,7 +315,7 @@ TEST(ExploreFilesPage, UnlocksAnEncryptedDmg) {
     convert.output = f.dir.path() / "secret.dmg";
     convert.format = ImageOutput::dmg;
     convert.output_password = "open sesame";
-    auto written = convert_image(convert);
+    auto written = ImageConvertJob(convert).run();
     ASSERT_TRUE(written.ok()) << written.error().message;
     ASSERT_TRUE(fs::image_needs_password(convert.output));
 

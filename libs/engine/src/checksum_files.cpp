@@ -395,7 +395,7 @@ Result<ChecksumRun> make_checksums(const ChecksumPlan& plan, const ChecksumKinds
         state.file = plan.files.size();
         progress(state);
     }
-    auto written = write_checksum_files(plan.main, kinds, run.digests);
+    auto written = write_checksum_files(plan.main, kinds, run.digests, kGenerator);
     if (!written.ok()) {
         return written.error();
     }

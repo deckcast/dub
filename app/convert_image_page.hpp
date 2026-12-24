@@ -5,7 +5,7 @@
 
 /// @file
 /// The Convert › Disc image page: open a disc image, see its sessions and tracks, select an output container and
-/// checksum files, see what the output cannot keep, and convert with dc::dub::convert_image(). "Check tracks" gives
+/// checksum files, see what the output cannot keep, and convert with dc::fs_jobs::ImageConvertJob. "Check tracks" gives
 /// the CRC-32 and the SHA-1 of each track and checks the tracks against DAT files of Redump, TOSEC or No-Intro with
 /// dc::dub::check_disc_image(). The read, the check and the conversion run on a worker thread; their results come
 /// back to the UI thread through the post function.
@@ -13,7 +13,7 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/dat_verify.hpp>
-#include <deckcast/dub/image_convert.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/sector_map.hpp>
 #include <deckcast/ui/ui.hpp>
 

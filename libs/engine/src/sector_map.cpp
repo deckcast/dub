@@ -3,7 +3,7 @@
 
 #include <deckcast/dub/sector_map.hpp>
 
-#include <deckcast/dub/disc_user_source.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/fat_image.hpp>
 #include <deckcast/fs/fat_reader.hpp>

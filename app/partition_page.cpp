@@ -5,8 +5,8 @@
 #include "erase_menu.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/time_format.hpp>
-#include <deckcast/dub/usb_write.hpp>
 #include <deckcast/fs/volume_check.hpp>
 
 #include <algorithm>
