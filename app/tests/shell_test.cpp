@@ -108,8 +108,8 @@ TEST(Shell, GroupsTheSubTabsByMedia) {
     EXPECT_FALSE(shell.sub_tabs_shown());
 }
 
-/// Checks the File menu shortcuts: Ctrl+O, Ctrl+Shift+O and Ctrl+Q call their actions, and a key without an action is
-/// not used.
+/// Checks the File menu shortcuts: Ctrl+O, Ctrl+Shift+O and Ctrl+N call their actions, and Ctrl+Q closes the program. A
+/// key without an action is not used.
 TEST(Shell, CallsTheFileMenuShortcuts) {
     ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
     int open = 0;
@@ -120,28 +120,47 @@ TEST(Shell, CallsTheFileMenuShortcuts) {
     actions.new_file = [&] { ++fresh; };
     actions.open = [&] { ++open; };
     actions.open_folder = [&] { ++folder; };
-    actions.quit = [&] { ++quit; };
     Shell shell(root, std::move(actions), true);
+    shell.set_actions({.close = [&] { ++quit; }});
+    const auto press = [&](const ui::KeyEvent& event) { return shell.commands().handle_key(root, event); };
     ui::KeyEvent key;
     key.modifiers = ui::mod_control;
     key.character = 'o';
-    EXPECT_TRUE(shell.handle_key(key));
+    EXPECT_TRUE(press(key));
     key.modifiers = ui::mod_control | ui::mod_shift;
-    EXPECT_TRUE(shell.handle_key(key));
+    EXPECT_TRUE(press(key));
     key.modifiers = ui::mod_control;
     key.character = 'q';
-    EXPECT_TRUE(shell.handle_key(key));
+    EXPECT_TRUE(press(key));
     key.character = 'n';
-    EXPECT_TRUE(shell.handle_key(key));
+    EXPECT_TRUE(press(key));
     key.character = 's';
-    EXPECT_FALSE(shell.handle_key(key));
+    EXPECT_FALSE(press(key));
     key.modifiers = ui::mod_none;
     key.character = 'o';
-    EXPECT_FALSE(shell.handle_key(key));
+    EXPECT_FALSE(press(key));
     EXPECT_EQ(open, 1);
     EXPECT_EQ(folder, 1);
     EXPECT_EQ(quit, 1);
     EXPECT_EQ(fresh, 1);
+}
+
+/// Checks that the command table and the menus of the shell have no fault, and that each page has a command.
+TEST(Shell, HasACommandForEachPage) {
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    PageId changed = PageId::start;
+    ShellActions actions;
+    actions.page_changed = [&](PageId page) { changed = page; };
+    Shell shell(root, std::move(actions), true);
+    EXPECT_TRUE(shell.problems().empty());
+    for (const auto& info : page_infos()) {
+        EXPECT_TRUE(shell.commands().run("page." + std::string(info.key))) << info.key;
+        EXPECT_EQ(shell.current(), info.page);
+        EXPECT_EQ(changed, info.page);
+    }
+    EXPECT_TRUE(shell.commands().run("tab.explore"));
+    EXPECT_EQ(shell.current(), first_page(Tab::explore));
+    EXPECT_FALSE(shell.commands().enabled("tools.database"));
 }
 
 /// Checks that the jobs rail shows "No jobs" with no job, and the name of a job.

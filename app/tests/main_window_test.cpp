@@ -512,8 +512,8 @@ TEST(MainWindow, TurnsForensicModeOnAndOff) {
         window.wait_for_forensic();
         posts.drain();
         EXPECT_TRUE(window.source().forensic_mode());
-        EXPECT_TRUE(window.shell().forensic_mode());
-        EXPECT_TRUE(window.shell().menu_bar().menus()[3].items[4].checked);
+        EXPECT_TRUE(window.forensic_mode());
+        EXPECT_TRUE(window.commands().checked("tools.forensic_mode"));
         EXPECT_TRUE(window.settings().forensic_mode);
         EXPECT_EQ(window.settings().mount_block_restore, "demo");
         // The restore data is in the file at once, for a crash.
@@ -540,11 +540,35 @@ TEST(MainWindow, TurnsForensicModeOnAndOff) {
         window.wait_for_forensic();
         posts.drain();
         EXPECT_FALSE(window.source().forensic_mode());
-        EXPECT_FALSE(window.shell().menu_bar().menus()[3].items[4].checked);
+        EXPECT_FALSE(window.commands().checked("tools.forensic_mode"));
         EXPECT_FALSE(window.settings().forensic_mode);
         EXPECT_TRUE(window.source().open_usb("demo-usb-1", fs::DriveAccess::read_write).ok());
     }
     std::filesystem::remove_all(dir, ec);
+}
+
+/// Checks that the commands and the menus have no fault, and that the settings window opens over the real pages.
+TEST(MainWindow, HasTheCommandsOfTheFrame) {
+    ui::Root root(ui::Theme::make(ui::Product::dub, ui::Mode::light));
+    PostQueue posts;
+    AppSettings settings;
+    settings.online = false;
+    MainWindow window(root, posts.poster(), make_demo_source(0), settings, {});
+    window.wait_for_worker();
+    posts.drain();
+    EXPECT_TRUE(window.problems().empty());
+    EXPECT_FALSE(window.commands().enabled("file.open_folder"));
+    EXPECT_TRUE(window.commands().run("page.burn-usb"));
+    EXPECT_EQ(window.current(), PageId::burn_usb);
+    EXPECT_EQ(window.settings().last_page, "burn-usb");
+    EXPECT_TRUE(window.commands().run("file.new"));
+    EXPECT_EQ(window.current(), PageId::create_audio_cd);
+
+    int closed = 0;
+    window.set_actions({.close = [&] { ++closed; }, .save_hot_keys = [](const dc::app::HotKeys&) {}});
+    EXPECT_TRUE(window.commands().run("app.exit"));
+    EXPECT_EQ(closed, 1);
+    EXPECT_NE(window.show_settings(), nullptr);
 }
 
 /// Restore data of a crashed run is used at the start, also with forensic mode off.

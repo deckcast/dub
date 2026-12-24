@@ -13,11 +13,6 @@ namespace dc::dub::app {
 
 namespace {
 
-/// The index of the Tools menu in the menu bar (File, View, Convert, Tools, Help).
-constexpr usize kToolsMenu = 3;
-/// The index of Forensic mode in the Tools menu (after Checksums, File manager menus, Database and a separator).
-constexpr usize kForensicItem = 4;
-
 /// The facts of the pages, in the order of the sub-tabs.
 constexpr std::array<PageInfo, kPageCount> kPages{{
     {PageId::start, Tab::start, "start", "Start", ""},
@@ -75,18 +70,18 @@ usize tab_index(Tab tab) noexcept {
     return it == kTabs.end() ? 0 : static_cast<usize>(it - kTabs.begin());
 }
 
-/// The outer column of the window. It gives the keys that no widget used to the shell, for the
-/// shortcuts of the File menu.
-class Frame final : public ui::Stack {
+/// The row of the brand and the tabs. It lets the shell show and hide the sub-tabs on each frame.
+class Header final : public ui::Stack {
 public:
-    /// Makes the column. The shell must live longer than the frame.
-    explicit Frame(Shell& shell) : ui::Stack(ui::Axis::vertical, 0.0f), shell_(shell) {}
+    /// Makes the row. The shell must live longer than the row.
+    explicit Header(Shell& shell) : ui::Stack(ui::Axis::horizontal, 8.0f), shell_(shell) {}
 
 protected:
-    /// Gives the key to the shell.
-    bool on_key(ui::Context& /*ctx*/, const ui::KeyEvent& event) override { return shell_.handle_key(event); }
     /// Shows or hides the sub-tabs from the pointer.
-    bool on_tick(ui::Context& ctx) override { return shell_.update_sub_tabs(ctx); }
+    bool on_tick(ui::Context& ctx) override {
+        const bool changed = ui::Stack::on_tick(ctx);
+        return shell_.update_sub_tabs(ctx) || changed;
+    }
 
 private:
     Shell& shell_;
@@ -125,11 +120,16 @@ bool pointer_or_focus_in(const ui::Widget& w) noexcept {
     return false;
 }
 
-/// Gives a menu item that calls an action, disabled when the action is empty.
-ui::MenuItem command(std::string text, const std::function<void()>& action, std::string shortcut = {}) {
-    ui::MenuItem item(std::move(text), action, std::move(shortcut));
-    item.enabled = static_cast<bool>(action);
-    return item;
+/// Gives the id of the command that shows a page, for example "page.copy-disc".
+std::string page_command(PageId page) {
+    return "page." + std::string(info_of(page).key);
+}
+
+/// Gives the id of the command that shows the first page of a tab, for example "tab.copy".
+std::string tab_command(Tab tab) {
+    std::string name(tab_name(tab));
+    name.front() = static_cast<char>(name.front() - 'A' + 'a');
+    return "tab." + name;
 }
 
 }  // namespace
@@ -207,56 +207,19 @@ PageId first_page(Tab tab) noexcept {
 }
 
 /// Makes the frame: the menu bar, the header, the sub-tab rows, the rail and the pages.
-Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root), actions_(std::move(actions)) {
-    auto& frame = root_.set_content(std::make_unique<Frame>(*this));
-    frame.set_align(ui::Align::stretch);
-    build_menu(frame);
-    build_header(frame);
-
+Shell::Shell(ui::Root& root, ShellActions actions, bool show_start, dc::app::Post post)
+    : dc::app::MainWindow(root, std::move(post)), actions_(std::move(actions)) {
+    add_commands();
+    build_menu();
+    build_header();
     // One row of sub-tabs for each tab. Only the row of the tab on the screen shows, and only while the pointer is over
     // the tabs or the sub-tabs (see update_sub_tabs).
     for (const Tab tab : kTabs) {
-        auto& bar = frame.emplace<ui::Stack>(ui::Axis::horizontal, 6.0f);
-        bar.set_padding(ui::Insets{20, 4, 20, 8}).set_align(ui::Align::center);
-        // The pages of the tab by media group. A row with more than one group names each group, with a line
-        // between the groups.
-        usize groups = 0;
-        for (const MediaGroup g : kGroups) {
-            if (std::any_of(kPages.begin(), kPages.end(),
-                            [&](const PageInfo& p) { return p.tab == tab && media_group(p.page) == g; })) {
-                ++groups;
-            }
-        }
-        bool first = true;
-        for (const MediaGroup g : kGroups) {
-            bool started = false;
-            for (const auto& p : kPages) {
-                if (p.tab != tab || media_group(p.page) != g) {
-                    continue;
-                }
-                if (!started && groups > 1) {
-                    if (!first) {
-                        bar.emplace<ui::Spacer>(0.0f).set_fixed_size({6, 0});
-                        bar.emplace<GroupLine>();
-                        bar.emplace<ui::Spacer>(0.0f).set_fixed_size({6, 0});
-                    }
-                    bar.emplace<ui::Label>(std::string(media_group_name(g)), ui::TextRole::caption);
-                }
-                started = true;
-                first = false;
-                auto& button = bar.emplace<ui::ToggleButton>(std::string(p.name));
-                const PageId page = p.page;
-                button.on_change([this, page](bool) { go(page); });
-                sub_tabs_[static_cast<usize>(page)] = &button;
-            }
-        }
-        bar.set_visible(false);
-        sub_bars_[tab_index(tab)] = &bar;
+        build_sub_tabs(tab);
     }
 
-    auto& body = frame.emplace<ui::Stack>(ui::Axis::horizontal, 16.0f);
+    auto& body = add_body<ui::Stack>(ui::Axis::horizontal, 16.0f);
     body.set_padding(ui::Insets{20, 4, 20, 16}).set_align(ui::Align::stretch);
-    body.set_flex(1);
 
     // The rail: the devices and the jobs.
     auto& rail = body.emplace<ui::Stack>(ui::Axis::vertical, 12.0f);
@@ -269,12 +232,10 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
     rail.emplace<ui::Spacer>();
 
     // The pages. Only the page on the screen is visible.
-    for (const auto& p : kPages) {
-        auto& column = body.emplace<ui::Stack>(ui::Axis::vertical, 12.0f);
-        column.set_align(ui::Align::stretch);
-        column.set_flex(1);
-        column.set_visible(false);
-        pages_[static_cast<usize>(p.page)] = &column;
+    pages_ = &body.emplace<dc::app::PageStack>();
+    pages_->set_flex(1);
+    for (usize i = 0; i < kPageCount; ++i) {
+        pages_->add_page();
     }
     build_start(show_start);
     for (const auto& p : kPages) {
@@ -283,64 +244,126 @@ Shell::Shell(ui::Root& root, ShellActions actions, bool show_start) : root_(root
                                     std::string(p.plan), "This page is not ready. See docs/roadmap.md for the plan.");
         }
     }
+    use_pages(*pages_);
+    use_navigation(*this);
     show(PageId::start);
     set_devices({});
 }
 
-/// Makes the File, View, Convert, Tools and Help menus. The Convert menu has one item for each Convert page.
-void Shell::build_menu(ui::Stack& frame) {
-    std::vector<ui::MenuTitle> menus;
-    menus.emplace_back("File", std::vector<ui::MenuItem>{
-                                   command("New", actions_.new_file, "Ctrl+N"),
-                                   command("Open...", actions_.open, "Ctrl+O"),
-                                   command("Open folder...", actions_.open_folder, "Ctrl+Shift+O"),
-                                   ui::MenuItem::separator(),
-                                   command("Save", actions_.save, "Ctrl+S"),
-                                   command("Save as...", actions_.save_as, "Ctrl+Shift+S"),
-                                   ui::MenuItem::separator(),
-                                   command("Import CUE sheet...", actions_.import_cue),
-                                   ui::MenuItem::separator(),
-                                   command("Quit", actions_.quit, "Ctrl+Q"),
-                               });
-    std::vector<ui::MenuItem> view;
-    view.push_back(command("Start page", [this] { go(PageId::start); }));
-    for (const Tab tab : kTabs) {
-        view.push_back(command(std::string(tab_name(tab)), [this, tab] { go(first_page(tab)); }));
-    }
-    menus.emplace_back("View", std::move(view));
-    std::vector<ui::MenuItem> convert;
-    for (const auto& p : kPages) {
-        if (p.tab == Tab::convert) {
+/// Makes a button for each page of the tab. A row with more than one media group names each group, with a line between
+/// the groups.
+void Shell::build_sub_tabs(Tab tab) {
+    auto& bar = add_part<ui::Stack>(ui::Axis::horizontal, 6.0f);
+    bar.set_padding(ui::Insets{20, 4, 20, 8}).set_align(ui::Align::center);
+    const auto in_group = [tab](MediaGroup g) {
+        return [tab, g](const PageInfo& p) { return p.tab == tab && media_group(p.page) == g; };
+    };
+    const auto groups = std::count_if(kGroups.begin(), kGroups.end(), [&](MediaGroup g) {
+        return std::any_of(kPages.begin(), kPages.end(), in_group(g));
+    });
+    bool first = true;
+    for (const MediaGroup g : kGroups) {
+        bool started = false;
+        for (const auto& p : kPages) {
+            if (!in_group(g)(p)) {
+                continue;
+            }
+            if (!started && groups > 1) {
+                if (!first) {
+                    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({6, 0});
+                    bar.emplace<GroupLine>();
+                    bar.emplace<ui::Spacer>(0.0f).set_fixed_size({6, 0});
+                }
+                bar.emplace<ui::Label>(std::string(media_group_name(g)), ui::TextRole::caption);
+            }
+            started = true;
+            first = false;
+            auto& button = bar.emplace<ui::ToggleButton>(std::string(p.name));
             const PageId page = p.page;
-            convert.push_back(command(std::string(p.name) + "...", [this, page] { go(page); }));
+            button.on_change([this, page](bool) { go(page); });
+            sub_tabs_[static_cast<usize>(page)] = &button;
         }
     }
-    menus.emplace_back("Convert", std::move(convert));
-    std::vector<ui::MenuItem> tools{
-        command("Checksums...", [this] { go(PageId::explore_checksums); }),
-        command("File manager menus...", actions_.menus),
-        command("Database...", actions_.database),
-        ui::MenuItem::separator(),
-        command("Forensic mode", actions_.forensic_mode),
-    };
+    bar.set_visible(false);
+    sub_bars_[tab_index(tab)] = &bar;
+}
+
+/// Adds a command for each page and each tab, so that a hot key or a controller can show them.
+void Shell::add_commands() {
+    add_command({.id = "file.new", .label = "New", .hot_key = "Ctrl+N", .action = actions_.new_file});
+    add_command({.id = "file.open", .label = "Open...", .hot_key = "Ctrl+O", .action = actions_.open});
+    add_command({.id = "file.open_folder",
+                 .label = "Open folder...",
+                 .hot_key = "Ctrl+Shift+O",
+                 .action = actions_.open_folder});
+    add_command({.id = "file.save", .label = "Save", .hot_key = "Ctrl+S", .action = actions_.save});
+    add_command({.id = "file.save_as", .label = "Save as...", .hot_key = "Ctrl+Shift+S", .action = actions_.save_as});
+    add_command({.id = "file.import_cue", .label = "Import CUE sheet...", .action = actions_.import_cue});
+    add_app_commands("Quit", "DeckCast Dub");
+    for (const auto& p : kPages) {
+        add_command({.id = page_command(p.page),
+                     .label = p.page == PageId::start ? "Start page" : std::string(p.name) + "...",
+                     .action = [this, page = p.page] { go(page); }});
+    }
+    for (const Tab tab : kTabs) {
+        add_command({.id = tab_command(tab), .label = std::string(tab_name(tab)), .action = [this, tab] {
+                         go(first_page(tab));
+                     }});
+    }
+    add_command({.id = "tools.menus", .label = "File manager menus...", .action = actions_.menus});
+    add_command({.id = "tools.database", .label = "Database...", .action = actions_.database});
+    add_command(
+        {.id = "tools.forensic_mode", .label = "Forensic mode", .action = actions_.forensic_mode, .checked = [this] {
+             return forensic_mode_;
+         }});
 #if defined(_WIN32)
-    tools.push_back(command("Ask for administrator rights at start", actions_.ask_admin));
+    add_command({.id = "tools.ask_admin",
+                 .label = "Ask for administrator rights at start",
+                 .action = actions_.ask_admin,
+                 .checked = [this] { return ask_admin_; }});
 #endif
-    menus.emplace_back("Tools", std::move(tools));
-    menus.emplace_back("Help", std::vector<ui::MenuItem>{command("About DeckCast Dub", actions_.about)});
-    menu_bar_ = &frame.emplace<ui::MenuBar>(std::move(menus));
+}
+
+/// Makes the File, View, Convert, Tools and Help menus. The Convert menu has one item for each Convert page.
+void Shell::build_menu() {
+    std::vector<dc::app::CommandMenuItem> view{page_command(PageId::start)};
+    for (const Tab tab : kTabs) {
+        view.emplace_back(tab_command(tab));
+    }
+    view.emplace_back("-");
+    view.emplace_back("app.mode");
+    std::vector<dc::app::CommandMenuItem> convert;
+    for (const auto& p : kPages) {
+        if (p.tab == Tab::convert) {
+            convert.emplace_back(page_command(p.page));
+        }
+    }
+    std::vector<dc::app::CommandMenuItem> tools{page_command(PageId::explore_checksums), "tools.menus",
+                                                "tools.database", "-", "tools.forensic_mode"};
+#if defined(_WIN32)
+    tools.emplace_back("tools.ask_admin");
+#endif
+    add_menus({
+        {"File",
+         {"file.new", "file.open", "file.open_folder", "-", "file.save", "file.save_as", "-", "file.import_cue", "-",
+          "app.settings", "-", "app.exit"}},
+        {"View", std::move(view)},
+        {"Convert", std::move(convert)},
+        {"Tools", std::move(tools)},
+        {"Help", {"app.about"}},
+    });
 }
 
 /// Makes the header row.
-void Shell::build_header(ui::Stack& frame) {
-    auto& header = frame.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+void Shell::build_header() {
+    auto& header = add_part<Header>(*this);
     header.set_padding(ui::Insets{20, 12, 20, 4}).set_align(ui::Align::center);
     header_ = &header;
     header.emplace<ui::WordMark>("DeckCast Dub", 26.0f);
     header.emplace<ui::Spacer>(0.0f).set_fixed_size({16, 0});
-    start_link_ = &header.emplace<ui::Button>("Start");
-    start_link_->set_tooltip("The start page");
-    start_link_->on_click([this] { go(PageId::start); });
+    auto& start = header.emplace<ui::Button>("Start");
+    start.set_tooltip("The start page");
+    start.on_click([this] { go(PageId::start); });
     for (const Tab tab : kTabs) {
         auto& button = header.emplace<ui::ToggleButton>(std::string(tab_name(tab)));
         button.on_change([this, tab](bool) { go(first_page(tab)); });
@@ -351,36 +374,18 @@ void Shell::build_header(ui::Stack& frame) {
     forensic_button_->set_tooltip(
         "Dub does not write to drives, and the system does not mount new drives. Click to "
         "turn it off");
-    forensic_button_->on_click([this] {
-        if (actions_.forensic_mode) {
-            actions_.forensic_mode();
-        }
-    });
+    forensic_button_->on_click([this] { (void)commands().run("tools.forensic_mode"); });
     forensic_button_->set_visible(false);
     auto& database = header.emplace<ui::Button>("Database...");
-    database.on_click([this] {
-        if (actions_.database) {
-            actions_.database();
-        }
-    });
-    database.set_enabled(static_cast<bool>(actions_.database));
+    database.on_click([this] { (void)commands().run("tools.database"); });
+    database.set_enabled(commands().enabled("tools.database"));
 }
 
-/// Sets the check mark of Tools › Forensic mode (menu 3, item 4) and shows the header button.
-void Shell::set_forensic_mode(bool on) {
+/// Shows the header button. The menu reads the state when it opens.
+void Shell::show_forensic_mode(bool on) {
     forensic_mode_ = on;
-    (void)menu_bar_->set_item_checked(kToolsMenu, kForensicItem, on);
     forensic_button_->set_visible(on);
     relayout();
-}
-
-/// Sets the check mark of the item after Forensic mode, which only Windows has.
-void Shell::set_ask_admin(bool on) {
-#if defined(_WIN32)
-    (void)menu_bar_->set_item_checked(kToolsMenu, kForensicItem + 1, on);
-#else
-    (void)on;
-#endif
 }
 
 /// Makes the start page: the three tasks, the devices with a suggestion, and the setting.
@@ -434,21 +439,23 @@ void Shell::build_start(bool show_start) {
     page.emplace<ui::Spacer>();
 }
 
-/// Makes the page visible and the other pages hidden, and lights the tab and the sub-tab.
+/// Shows the page of the page stack. The number of a page is its place in the enumeration.
 void Shell::show(PageId page) {
-    current_ = page;
-    const auto& info = info_of(page);
+    show_page(static_cast<usize>(page));
+}
+
+/// Turns off the tabs and the sub-tabs of the other pages. The start page has no tab.
+void Shell::page_shown(usize page) {
     for (usize i = 0; i < kPageCount; ++i) {
-        pages_[i]->set_visible(i == static_cast<usize>(page));
         if (sub_tabs_[i] != nullptr) {
-            sub_tabs_[i]->set_on(i == static_cast<usize>(page));
+            sub_tabs_[i]->set_on(i == page);
         }
     }
     for (const Tab tab : kTabs) {
-        tabs_[tab_index(tab)]->set_on(tab == info.tab);
-        sub_bars_[tab_index(tab)]->set_visible(sub_tabs_open_ && tab == info.tab);
+        const bool on = tab == kPages[page].tab;
+        tabs_[tab_index(tab)]->set_on(on);
+        sub_bars_[tab_index(tab)]->set_visible(sub_tabs_open_ && on);
     }
-    relayout();
 }
 
 /// Pins the row: it shows at once and stays. Unpinned, the next frame hides it when the pointer is not over it.
@@ -456,7 +463,7 @@ void Shell::pin_sub_tabs(bool pin) {
     sub_tabs_pinned_ = pin;
     if (pin) {
         sub_tabs_open_ = true;
-        show(current_);
+        show(current());
     }
 }
 
@@ -464,7 +471,7 @@ void Shell::pin_sub_tabs(bool pin) {
 /// for a tick after the delay and then hides the row, so that the row does not flicker when the pointer moves from
 /// the tabs to the sub-tabs.
 bool Shell::update_sub_tabs(ui::Context& ctx) {
-    const Tab tab = info_of(current_).tab;
+    const Tab tab = info_of(current()).tab;
     const bool inside = sub_tabs_pinned_ || (header_ != nullptr && pointer_or_focus_in(*header_)) ||
                         pointer_or_focus_in(*sub_bars_[tab_index(tab)]);
     bool open = sub_tabs_open_;
@@ -521,33 +528,6 @@ void Shell::set_devices(const std::vector<DeviceRow>& devices) {
 void Shell::show_job(const std::string& name, const std::string& state, f32 fraction) {
     jobs_->show_job(name, state, fraction);
     relayout();
-}
-
-/// Calls the action of a File menu shortcut. The keys are the same on all systems: the backend maps
-/// Command on macOS to Control.
-bool Shell::handle_key(const ui::KeyEvent& event) {
-    if (event.type != ui::KeyType::down || (event.modifiers & ui::mod_control) == 0) {
-        return false;
-    }
-    const bool shift = (event.modifiers & ui::mod_shift) != 0;
-    const std::function<void()>* action = nullptr;
-    switch (event.character) {
-        case 'n': action = shift ? nullptr : &actions_.new_file; break;
-        case 'o': action = shift ? &actions_.open_folder : &actions_.open; break;
-        case 's': action = shift ? &actions_.save_as : &actions_.save; break;
-        case 'q': action = shift ? nullptr : &actions_.quit; break;
-        default: break;
-    }
-    if (action == nullptr || !*action) {
-        return false;
-    }
-    (*action)();
-    return true;
-}
-
-/// Asks the root for a new layout and a repaint.
-void Shell::relayout() {
-    dc::app::relayout(root_);
 }
 
 }  // namespace dc::dub::app
