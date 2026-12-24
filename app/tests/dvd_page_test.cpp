@@ -35,13 +35,13 @@ struct Fixture {
     AppSettings settings;
 
     /// Gives a post function that runs the function at once.
-    static Poster poster() {
+    static Post poster() {
         return [](std::function<void()> fn) { fn(); };
     }
 
     /// Shows the page and lays out the window.
     void show() {
-        shell.show(Page::create_dvd_menus);
+        shell.show(PageId::create_dvd_menus);
         root.layout({1400, 1000});
     }
 
@@ -206,7 +206,7 @@ TEST(DvdPage, EditsScripts) {
     page.add_video(f.dir.path() / "Beach.mp4");
     f.show();
     EXPECT_EQ(page.selected_script(), 0U);
-    EXPECT_TRUE(info_of(Page::create_dvd_program).plan.empty());
+    EXPECT_TRUE(info_of(PageId::create_dvd_program).plan.empty());
 
     page.add_script();
     ASSERT_EQ(page.project().scripts.size(), 1U);
@@ -218,7 +218,7 @@ TEST(DvdPage, EditsScripts) {
     page.rename_script("");
     EXPECT_EQ(page.project().scripts.front().name, "Pick");
 
-    f.shell.show(Page::create_dvd_program);
+    f.shell.show(PageId::create_dvd_program);
     f.root.layout({1400, 1000});
     page.script_editor().set_text_mode(true);
     page.script_editor().set_text("r0 = random 2\nif r0 == 1 go title " +
@@ -339,7 +339,7 @@ TEST(DvdPage, PreviewsLikeAPlayer) {
 class PostQueue {
 public:
     /// Gives the post function of the queue.
-    Poster poster() {
+    Post poster() {
         return [this](std::function<void()> fn) {
             const std::lock_guard lock(mutex_);
             queue_.push_back(std::move(fn));

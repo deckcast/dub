@@ -69,7 +69,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live longer than the
     /// page.
-    CdAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    CdAudioPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops the playback and the worker.
     ~CdAudioPage();
     CdAudioPage(const CdAudioPage&) = delete;

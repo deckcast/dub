@@ -34,7 +34,7 @@ s64 frame_number(s64 time) noexcept {
 }  // namespace
 
 /// Keeps the base folder, the post function and the call after a read. The thread starts at the first read.
-DvdVideoFrames::DvdVideoFrames(std::filesystem::path base, Poster post, std::function<void()> on_loaded)
+DvdVideoFrames::DvdVideoFrames(std::filesystem::path base, Post post, std::function<void()> on_loaded)
     : base_(std::move(base)),
       post_(std::move(post)),
       on_loaded_(std::move(on_loaded)),

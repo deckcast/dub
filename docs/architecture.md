@@ -25,6 +25,7 @@ The window program and the command-line program use the same engine. Thus the te
 | `dc_db` | The shared database, its profile, the schema of the Dub tables and the change log |
 | `dc_library` | The music library tracks of the ripped files |
 | `dc_formats` | WAV files and CUE sheets |
+| `dc_app` | The frame parts that all DeckCast programs share: the page class, the notices and the Jobs panel |
 | `dc_ui` | The windows and the widgets |
 | `dc_base` | `Result`, settings, paths, logs and the thread pool |
 
@@ -36,8 +37,10 @@ Use these classes. Do not copy their code into a new page or reader.
 
 | Class | Folder | Use |
 | --- | --- | --- |
-| `PageBase` | `app/page.hpp` | The base class of each page of the window. It keeps the root, the shell, the post function and the notices. It gives `show_notice`, `notice_text` and `relayout`. Override `notice_shown` to act on each notice (the Burn page adds the notice to its log) |
-| `BackgroundWorker` | `app/page.hpp` | A mixin that gives a page one worker thread and the flag `cancel_`. It gives `run_worker`, `wait_for_worker` and `stop_worker`. Call `stop_worker()` first in the destructor of the page, because the job can use the members of the page |
+| `PageBase` | `app/page.hpp` | The base class of each page of the window. It adds the shell to `dc::app::Page` |
+| `dc::app::Page` | core, `deckcast/app/page.hpp` | The base class of a page in all DeckCast programs. It keeps the root, the post function and the notices. It gives `add_notices`, `show_notice`, `notice_text`, `job_progress`, `clear_job` and `relayout`. Override `notice_shown` to act on each notice (the Burn page adds the notice to its log) |
+| `dc::app::JobPanel` | core, `deckcast/app/page.hpp` | The Jobs panel of the rail. The shell gives each job to it with `show_job` |
+| `dc::BackgroundWorker` | core, `deckcast/base/background_worker.hpp` | A mixin that gives a page one worker thread and the flag `cancel_`. It gives `run_worker`, `wait_for_worker` and `stop_worker`. Call `stop_worker()` first in the destructor of the page, because the job can use the members of the page |
 | `fs::Volume` | core, `deckcast/fs/volume.hpp` | The base class of all file system readers of core. `ImageBrowser` keeps one `std::unique_ptr<fs::Volume>`. An archive is an `ArchiveVolume` in `browse_volumes.cpp` of `dc_fs_jobs` |
 
 ## Rules

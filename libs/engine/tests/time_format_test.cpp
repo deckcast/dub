@@ -37,16 +37,6 @@ TEST(FormatSectorTime, NegativeValues) {
     EXPECT_FALSE(format_sector_time(std::numeric_limits<s64>::min()).empty());
 }
 
-/// Checks each unit and the change between units.
-TEST(FormatSize, Units) {
-    EXPECT_EQ(format_size(0), "0 B");
-    EXPECT_EQ(format_size(999), "999 B");
-    EXPECT_EQ(format_size(1000), "1.0 kB");
-    EXPECT_EQ(format_size(41'234'567), "41.2 MB");
-    EXPECT_EQ(format_size(734'003'200), "734.0 MB");
-    EXPECT_EQ(format_size(5'000'000'000'000'000ULL), "5000.0 TB");
-}
-
 /// Checks that the program name holds the version.
 TEST(Version, ProgramNameHasTheVersion) {
     EXPECT_FALSE(version().empty());

@@ -4,9 +4,9 @@
 #include "checksum_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
-#include <cstdio>
 #include <utility>
 
 namespace dc::dub::app {
@@ -20,23 +20,6 @@ enum Col : usize { kNumber, kName, kSize, kStatus, kDigest, kColumnCount };
 std::vector<ui::Column> file_columns() {
     return {table_column("#", 44, 0, true), table_column("File", 260, 2, false), table_column("Size", 96, 0, true),
             table_column("Status", 110, 0, false), table_column("Digest", 300, 2, false)};
-}
-
-/// Gives a size in bytes as a short text, for example "1.5 MB".
-std::string size_text(u64 bytes) {
-    constexpr std::array<const char*, 5> kUnits{"bytes", "KB", "MB", "GB", "TB"};
-    if (bytes < 1024) {
-        return std::to_string(bytes) + " bytes";
-    }
-    auto value = static_cast<f64>(bytes);
-    usize unit = 0;
-    while (value >= 1024.0 && unit + 1 < kUnits.size()) {
-        value /= 1024.0;
-        ++unit;
-    }
-    std::array<char, 32> text{};
-    std::snprintf(text.data(), text.size(), "%.1f %s", value, kUnits[unit]);
-    return text.data();
 }
 
 /// Gives the first selected kind, in the order of the boxes, or SHA-256.
@@ -57,7 +40,7 @@ std::string files_text(usize n) {
 }  // namespace
 
 /// Keeps the references, makes the widgets and shows the empty list.
-ChecksumPage::ChecksumPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+ChecksumPage::ChecksumPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
@@ -71,7 +54,7 @@ ChecksumPage::~ChecksumPage() {
 
 /// Lays out the page from the top: header, notices, table, checksum boxes, output row, progress.
 void ChecksumPage::build() {
-    auto& page = shell_.page(Page::explore_checksums);
+    auto& page = shell_.page(PageId::explore_checksums);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -86,12 +69,7 @@ void ChecksumPage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear list");
     clear_button_->on_click([this] { clear(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     table_ = &page.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::single);
     table_->set_flex(1);
@@ -225,14 +203,14 @@ void ChecksumPage::apply_plan(Result<ChecksumPlan> plan) {
     plan_ = std::move(plan).value();
     rows_.clear();
     for (const auto& f : plan_->files) {
-        rows_.push_back({f.name, size_text(f.size), "", ""});
+        rows_.push_back({f.name, format_size(f.size), "", ""});
     }
     if (output_.empty()) {
         output_field_->set_placeholder(path_to_utf8(plan_->main) + " (and the extensions)");
     }
     update_rows();
     set_state(State::idle);
-    show_notice(ui::NoticeKind::info, files_text(plan_->files.size()) + ", " + size_text(plan_->total_bytes()),
+    show_notice(ui::NoticeKind::info, files_text(plan_->files.size()) + ", " + format_size(plan_->total_bytes()),
                 "The checksum files go to " + path_to_utf8(plan_->main.parent_path()) + ".");
 }
 
@@ -304,7 +282,7 @@ void ChecksumPage::start() {
     show_notice(ui::NoticeKind::info, "", "");
     progress_->set_progress(0.0f);
     const char* job = mode_ == Mode::create ? "Checksums" : "Check checksums";
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     auto progress = [this, job](usize list, const ChecksumProgress& p) {
         post_([this, job, list, p] {
             if (state_ != State::working) {
@@ -326,7 +304,7 @@ void ChecksumPage::start() {
                      : "");
             progress_->set_progress(fraction);
             progress_text_->set_text(text);
-            shell_.set_job(job, text, fraction);
+            shell_.show_job(job, text, fraction);
             root_.context().invalidate();
         });
     };
@@ -357,7 +335,7 @@ void ChecksumPage::cancel() {
 
 /// Fills the digest column with the first selected kind, and shows the files that were written.
 void ChecksumPage::apply_run(Result<ChecksumRun> run) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (!run.ok()) {
         for (auto& r : rows_) {
@@ -395,7 +373,7 @@ void ChecksumPage::apply_run(Result<ChecksumRun> run) {
 
 /// Shows the status of each line, and a notice with the counts.
 void ChecksumPage::apply_checks(std::vector<Result<ChecksumCheck>> checks) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     rows_.clear();
     usize good = 0;
@@ -420,7 +398,7 @@ void ChecksumPage::apply_checks(std::vector<Result<ChecksumCheck>> checks) {
             if (e.status == EntryStatus::mismatch) {
                 digest += " (the file has " + e.actual + ")";
             }
-            rows_.push_back({prefix + e.entry.name, ec ? "" : size_text(static_cast<u64>(size)),
+            rows_.push_back({prefix + e.entry.name, ec ? "" : format_size(static_cast<u64>(size)),
                              entry_status_text(e.status), digest});
             (e.status == EntryStatus::ok ? good : bad) += 1;
         }

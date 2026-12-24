@@ -4,10 +4,9 @@
 #include "deckcast/dub/data_burn.hpp"
 #include "deckcast/dub/dvd_image.hpp"
 
-#include "deckcast/dub/time_format.hpp"
-
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/iso9660.hpp>

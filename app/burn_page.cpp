@@ -4,6 +4,7 @@
 #include "burn_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/time_format.hpp>
 
@@ -69,7 +70,7 @@ u16 burn_speed_kbps(int choice) noexcept {
 }
 
 /// Keeps the references, makes the widgets and lists the drives.
-BurnPage::BurnPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
+BurnPage::BurnPage(ui::Root& root, Shell& shell, Post post, DiscSource& source, AppSettings& settings)
     : PageBase(root, shell, std::move(post)),
       source_(source),
       settings_(settings),
@@ -87,7 +88,7 @@ BurnPage::~BurnPage() {
 
 /// Lays out the page from the top: header, notices, summary, tracks, notes, options, actions, progress.
 void BurnPage::build() {
-    auto& page = shell_.page(Page::burn_disc);
+    auto& page = shell_.page(PageId::burn_disc);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -100,12 +101,7 @@ void BurnPage::build() {
     open_button_ = &header.emplace<ui::Button>("Open CUE sheet or image...");
     open_button_->on_click([this] { choose_cue(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     copy_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     copy_row_->set_align(ui::Align::center);
@@ -459,7 +455,7 @@ void BurnPage::start_copy() {
 
 /// Shows the tracks of the image, then writes or waits for a blank disc.
 void BurnPage::apply_image(Result<CopyImage> image) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     progress_->set_progress(0.0f);
     if (!image.ok()) {
@@ -593,7 +589,7 @@ void BurnPage::burn_one() {
 
 /// Shows the result of one copy. After a good copy that is not the last, it opens the tray and waits.
 void BurnPage::apply_burn(Result<BurnReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     if (!report.ok()) {
         set_state(State::idle);
@@ -718,7 +714,7 @@ void BurnPage::burn_session() {
 
 /// Shows the session and its files, or the error.
 void BurnPage::apply_session(Result<SessionAppend> result) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     set_state(State::idle);
     if (!result.ok()) {
@@ -772,7 +768,7 @@ bool BurnPage::wait_or_finish() {
 
 /// Shows the result of one copy of the data image.
 void BurnPage::apply_data_burn(Result<DataBurnResult> result) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     if (!result.ok()) {
         set_state(State::idle);
@@ -826,7 +822,7 @@ void BurnPage::apply_data_burn(Result<DataBurnResult> result) {
 
 /// Shows the result of one copy of the disc image.
 void BurnPage::apply_image_burn(Result<ImageBurnReport> result) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     progress_text_->set_text("");
     if (!result.ok()) {
         set_state(State::idle);
@@ -895,7 +891,7 @@ void BurnPage::verify_disc() {
     run_worker([this, drive = selected_drive(), cue = cue_, settings, progress] {
         auto result = source_.verify(drive, cue, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable {
-            shell_.set_job("", "", 0.0f);
+            clear_job();
             progress_text_->set_text("");
             set_state(State::idle);
             if (!result.ok()) {
@@ -1147,12 +1143,12 @@ void BurnPage::erase(bool full) {
     show_notice(ui::NoticeKind::info, "", "");
     const std::string what = full ? "Erasing the whole disc" : "Erasing the table of contents";
     progress_text_->set_text("Erasing");
-    shell_.set_job("Erase", what, 0.0f);
+    shell_.show_job("Erase", what, 0.0f);
     run_worker([this, drive = selected_drive(), full] {
         auto erased = source_.erase(drive, full);
         auto state = source_.media_state(drive);
         post_([this, erased = std::move(erased), state = std::move(state)]() mutable {
-            shell_.set_job("", "", 0.0f);
+            clear_job();
             progress_text_->set_text("");
             set_state(State::idle);
             if (!erased.ok()) {

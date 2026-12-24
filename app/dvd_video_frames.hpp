@@ -39,7 +39,7 @@ public:
 
     /// Makes the reader. Relative paths are read from the base folder. post runs a function on the UI thread, where
     /// on_loaded is called each time the frames of a video are read.
-    DvdVideoFrames(std::filesystem::path base, Poster post, std::function<void()> on_loaded);
+    DvdVideoFrames(std::filesystem::path base, Post post, std::function<void()> on_loaded);
     /// Stops the read and waits for the thread.
     ~DvdVideoFrames();
     DvdVideoFrames(const DvdVideoFrames&) = delete;
@@ -78,7 +78,7 @@ private:
     std::vector<dvd::Title> videos_titles_;             ///< The titles when videos_of_page_ was found.
     std::vector<DvdItemVideo> videos_of_page_;          ///< The videos of the last page.
     std::map<u64, std::pair<dvd::Menu, s64>> lengths_;  ///< The play length of each menu, with the menu it is for.
-    Poster post_;                                       ///< Runs a function on the UI thread.
+    Post post_;                                         ///< Runs a function on the UI thread.
     std::function<void()> on_loaded_;                   ///< Called on the UI thread after a read.
     std::shared_ptr<bool> alive_;                       ///< Lives as long as this object; posted calls check it.
     std::mutex mutex_;                                  ///< Guards the members below.

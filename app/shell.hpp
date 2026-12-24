@@ -8,6 +8,7 @@
 /// Burn, Explore and Convert tabs, the row of sub-tabs, the Devices and Jobs rail, and one content page for each
 /// sub-tab. The start page is one of the pages. See docs/roadmap.md, "Interface plan".
 
+#include <deckcast/app/page.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include <deckcast/base/types.hpp>
@@ -25,7 +26,7 @@ namespace dc::dub::app {
 enum class Tab { start, create, copy, burn, explore, convert };
 
 /// The pages of the window: the start page and one page for each sub-tab.
-enum class Page {
+enum class PageId {
     start,               ///< The start page.
     create_audio_cd,     ///< Create › Audio CD.
     create_dvd_menus,    ///< Create › DVD-Video menus.
@@ -65,7 +66,7 @@ inline constexpr usize kTabCount = 5;
 
 /// The facts of one page.
 struct PageInfo {
-    Page page;              ///< The page.
+    PageId page;            ///< The page.
     Tab tab;                ///< The tab of the page.
     std::string_view key;   ///< The name of the page in the settings file, for example "copy-disc".
     std::string_view name;  ///< The text of the sub-tab, for example "CD or DVD".
@@ -81,7 +82,7 @@ enum class MediaGroup {
 };
 
 /// Gives the media group of a page.
-[[nodiscard]] MediaGroup media_group(Page page) noexcept;
+[[nodiscard]] MediaGroup media_group(PageId page) noexcept;
 
 /// Gives the English name of a media group, for example "Floppy".
 [[nodiscard]] std::string_view media_group_name(MediaGroup group) noexcept;
@@ -90,44 +91,44 @@ enum class MediaGroup {
 [[nodiscard]] const std::array<PageInfo, kPageCount>& page_infos() noexcept;
 
 /// Gives the facts of a page.
-[[nodiscard]] const PageInfo& info_of(Page page) noexcept;
+[[nodiscard]] const PageInfo& info_of(PageId page) noexcept;
 
 /// Finds a page from its key in the settings file. An unknown key gives no value.
-[[nodiscard]] std::optional<Page> page_from_key(std::string_view key) noexcept;
+[[nodiscard]] std::optional<PageId> page_from_key(std::string_view key) noexcept;
 
 /// Gives the text of a tab, for example "Create".
 [[nodiscard]] std::string_view tab_name(Tab tab) noexcept;
 
 /// Gives the first page of a tab.
-[[nodiscard]] Page first_page(Tab tab) noexcept;
+[[nodiscard]] PageId first_page(Tab tab) noexcept;
 
 /// The commands of the menus and of the start page. An empty function disables its menu item.
 struct ShellActions {
-    std::function<void()> new_file;           ///< File › New.
-    std::function<void()> open;               ///< File › Open...
-    std::function<void()> open_folder;        ///< File › Open folder...
-    std::function<void()> save;               ///< File › Save.
-    std::function<void()> save_as;            ///< File › Save as...
-    std::function<void()> import_cue;         ///< File › Import CUE sheet...
-    std::function<void()> quit;               ///< File › Quit.
-    std::function<void()> database;           ///< Tools › Database... and the Database button.
-    std::function<void()> menus;              ///< Tools › File manager menus...
-    std::function<void()> forensic_mode;      ///< Tools › Forensic mode, and the Forensic mode button of the header.
-    std::function<void()> ask_admin;          ///< Tools › Ask for administrator rights at start (Windows only).
-    std::function<void()> about;              ///< Help › About DeckCast Dub.
-    std::function<void(bool)> start_setting;  ///< The box "Show this page when Dub starts" changed.
-    std::function<void(Page)> page_changed;   ///< The user went to another page.
+    std::function<void()> new_file;            ///< File › New.
+    std::function<void()> open;                ///< File › Open...
+    std::function<void()> open_folder;         ///< File › Open folder...
+    std::function<void()> save;                ///< File › Save.
+    std::function<void()> save_as;             ///< File › Save as...
+    std::function<void()> import_cue;          ///< File › Import CUE sheet...
+    std::function<void()> quit;                ///< File › Quit.
+    std::function<void()> database;            ///< Tools › Database... and the Database button.
+    std::function<void()> menus;               ///< Tools › File manager menus...
+    std::function<void()> forensic_mode;       ///< Tools › Forensic mode, and the Forensic mode button of the header.
+    std::function<void()> ask_admin;           ///< Tools › Ask for administrator rights at start (Windows only).
+    std::function<void()> about;               ///< Help › About DeckCast Dub.
+    std::function<void(bool)> start_setting;   ///< The box "Show this page when Dub starts" changed.
+    std::function<void(PageId)> page_changed;  ///< The user went to another page.
 };
 
 /// One row of the Devices rail.
 struct DeviceRow {
     std::string name;    ///< The drive or the adapter, for example "E: TSSTcorp TS-L633C".
     std::string detail;  ///< The medium, for example "Audio CD · 8 tracks".
-    Page page;           ///< The page that a click on the row shows.
+    PageId page;         ///< The page that a click on the row shows.
 };
 
 /// The frame of the window. It sets the content of the root and owns no logic of the pages.
-class Shell {
+class Shell final : public dc::app::JobDisplay {
 public:
     /// Builds the frame into the root. show_start sets the box "Show this page when Dub starts".
     Shell(ui::Root& root, ShellActions actions, bool show_start);
@@ -136,20 +137,20 @@ public:
     Shell& operator=(const Shell&) = delete;
 
     /// Gives the content column of a page. The page owner puts its widgets in it.
-    [[nodiscard]] ui::Stack& page(Page page) noexcept { return *pages_[static_cast<usize>(page)]; }
+    [[nodiscard]] ui::Stack& page(PageId page) noexcept { return *pages_[static_cast<usize>(page)]; }
 
     /// Shows a page, lights its tab and its sub-tab. It does not call page_changed.
-    void show(Page page);
+    void show(PageId page);
 
     /// Gives the page on the screen.
-    [[nodiscard]] Page current() const noexcept { return current_; }
+    [[nodiscard]] PageId current() const noexcept { return current_; }
 
     /// Replaces the rows of the Devices rail.
     void set_devices(const std::vector<DeviceRow>& devices);
 
     /// Shows the job on the Jobs rail: a name, a state text and a fraction from 0 to 1. An empty
     /// name shows "No jobs".
-    void set_job(const std::string& name, const std::string& state, f32 fraction);
+    void show_job(const std::string& name, const std::string& state, f32 fraction) override;
 
     /// Shows forensic mode: the check mark of Tools › Forensic mode and the button in the header.
     void set_forensic_mode(bool on);
@@ -165,7 +166,7 @@ public:
     [[nodiscard]] ui::MenuBar& menu_bar() noexcept { return *menu_bar_; }
 
     /// Gives the text of the Jobs rail, for the tests.
-    [[nodiscard]] const std::string& job_text() const noexcept { return job_name_->text(); }
+    [[nodiscard]] const std::string& job_text() const noexcept { return jobs_->job_text(); }
 
     /// Tells if the row of sub-tabs is on the screen. It shows while the pointer is over the tabs or the sub-tabs, or
     /// while the keyboard focus is in them, and hides a short time after.
@@ -189,16 +190,14 @@ private:
     void build_header(ui::Stack& frame);
     /// Makes the start page.
     void build_start(bool show_start);
-    /// Makes the text of a page that a later milestone adds.
-    void build_plan(Page page);
     /// Goes to a page because of a click, and calls page_changed.
-    void go(Page page);
+    void go(PageId page);
     /// Asks for a layout and a repaint.
     void relayout();
 
     ui::Root& root_;
     ShellActions actions_;
-    Page current_{Page::start};
+    PageId current_{PageId::start};
     ui::MenuBar* menu_bar_{nullptr};
     ui::Button* start_link_{nullptr};
     std::array<ui::ToggleButton*, kTabCount> tabs_{};
@@ -212,9 +211,7 @@ private:
     std::array<ui::ToggleButton*, kPageCount> sub_tabs_{};
     std::array<ui::Stack*, kPageCount> pages_{};
     ui::Stack* devices_{nullptr};
-    ui::Label* job_name_{nullptr};
-    ui::Label* job_state_{nullptr};
-    ui::ProgressBar* job_bar_{nullptr};
+    dc::app::JobPanel* jobs_{nullptr};
 };
 
 }  // namespace dc::dub::app

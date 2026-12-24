@@ -4,7 +4,7 @@
 #include "usb_page.hpp"
 
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/time_format.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
 #include <utility>
@@ -35,7 +35,7 @@ std::string join(const std::vector<std::string>& texts) {
 }  // namespace
 
 /// Keeps the references, makes the widgets and lists the drives.
-UsbPage::UsbPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings)
+UsbPage::UsbPage(ui::Root& root, Shell& shell, Post post, DiscSource& source, AppSettings& settings)
     : PageBase(root, shell, std::move(post)),
       source_(source),
       settings_(settings),
@@ -52,7 +52,7 @@ UsbPage::~UsbPage() {
 
 /// Lays out the page from the top: header, notices, drive list, write row, progress.
 void UsbPage::build() {
-    auto& page = shell_.page(Page::burn_usb);
+    auto& page = shell_.page(PageId::burn_usb);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -64,12 +64,7 @@ void UsbPage::build() {
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_image(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     auto& mode_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     mode_row.set_align(ui::Align::center);
@@ -301,11 +296,11 @@ void UsbPage::start_write() {
             update_rows();
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text(step + " " + std::to_string(percent) + "%");
-            shell_.set_job("USB drive", step, static_cast<f32>(fraction));
+            shell_.show_job("USB drive", step, static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
-    shell_.set_job("USB drive", "Starting", 0.0f);
+    shell_.show_job("USB drive", "Starting", 0.0f);
     run_worker([this, image, devices = chosen_, settings, progress] {
         auto result = source_.write_usb(image, devices, settings, progress, &cancel_);
         post_([this, result = std::move(result)]() mutable { apply_result(std::move(result)); });
@@ -322,7 +317,7 @@ void UsbPage::cancel() {
 
 /// Shows the status of each drive and a notice with the result.
 void UsbPage::apply_result(Result<UsbWriteResult> result) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (!result.ok()) {
         for (auto& s : status_) {
@@ -498,11 +493,11 @@ void UsbPage::start_read(const std::filesystem::path& image) {
             const std::string step = verify && fraction >= 0.8 ? "Verifying" : "Reading";
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text(step + " " + std::to_string(static_cast<int>(fraction * 100.0)) + "%");
-            shell_.set_job("USB drive", step, static_cast<f32>(fraction));
+            shell_.show_job("USB drive", step, static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
-    shell_.set_job("USB drive", "Starting", 0.0f);
+    shell_.show_job("USB drive", "Starting", 0.0f);
     run_worker(
         /// Reads the drive, then shows the result on the UI thread.
         [this, device, image, verify, progress] {
@@ -513,7 +508,7 @@ void UsbPage::start_read(const std::filesystem::path& image) {
 
 /// Shows the size, the MD5 and the verify of the read.
 void UsbPage::apply_read(Result<DriveImageResult> result, const std::filesystem::path& image) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     for (auto& s : status_) {
         s.clear();

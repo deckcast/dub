@@ -4,9 +4,9 @@
 #include "data_disc_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
-#include <cstdio>
 #include <set>
 #include <utility>
 
@@ -97,23 +97,8 @@ DataItem measure_data_item(const std::filesystem::path& path) {
     return item;
 }
 
-/// Picks the unit from the size and writes one decimal from MB.
-std::string data_size_text(u64 bytes) {
-    char text[32];
-    if (bytes < 1000) {
-        std::snprintf(text, sizeof text, "%llu B", static_cast<unsigned long long>(bytes));
-    } else if (bytes < 1'000'000) {
-        std::snprintf(text, sizeof text, "%llu KB", static_cast<unsigned long long>((bytes + 500) / 1000));
-    } else if (bytes < 1'000'000'000) {
-        std::snprintf(text, sizeof text, "%.1f MB", static_cast<f64>(bytes) / 1e6);
-    } else {
-        std::snprintf(text, sizeof text, "%.2f GB", static_cast<f64>(bytes) / 1e9);
-    }
-    return text;
-}
-
 /// Keeps the references, makes the widgets and shows the empty list.
-DataDiscPage::DataDiscPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+DataDiscPage::DataDiscPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     update_rows();
@@ -128,7 +113,7 @@ DataDiscPage::~DataDiscPage() {
 
 /// Lays out the page from the top: header, notices, summary, table, space, options, output, progress.
 void DataDiscPage::build() {
-    auto& page = shell_.page(Page::create_data);
+    auto& page = shell_.page(PageId::create_data);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -144,12 +129,7 @@ void DataDiscPage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear");
     clear_button_->on_click([this] { clear(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     summary_label_ = &page.emplace<ui::Label>("", ui::TextRole::body);
 
@@ -708,7 +688,7 @@ void DataDiscPage::cancel() {
 
 /// Shows the image and its size, or the error. With burn, gives the image to the burn page.
 void DataDiscPage::apply_report(Result<DataBuildReport> report, bool burn) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (!report.ok()) {
         to_usb_ = false;
@@ -724,7 +704,7 @@ void DataDiscPage::apply_report(Result<DataBuildReport> report, bool burn) {
     progress_text_->set_text("Done");
     show_notice(ui::NoticeKind::success,
                 "Image \"" + report_->label + "\" built: " + std::to_string(report_->files) + " files, " +
-                    data_size_text(report_->sectors * 2048),
+                    format_size(report_->sectors * 2048),
                 path_to_utf8(report_->image));
     if (burn && burn_) {
         burn_(report_->image);
@@ -751,7 +731,7 @@ void DataDiscPage::update_rows() {
         } else {
             row[kKind] = "File";
         }
-        row[kSize] = item.error.empty() ? data_size_text(item.bytes) : "";
+        row[kSize] = item.error.empty() ? format_size(item.bytes) : "";
         row[kLocation] = path_to_utf8(item.path.parent_path());
         files += item.files;
         bytes += item.bytes;
@@ -767,7 +747,7 @@ void DataDiscPage::update_rows() {
             "name becomes the label.");
     } else {
         summary_label_->set_text(std::to_string(items_.size()) + (items_.size() == 1 ? " item, " : " items, ") +
-                                 std::to_string(files) + (files == 1 ? " file, " : " files, ") + data_size_text(bytes));
+                                 std::to_string(files) + (files == 1 ? " file, " : " files, ") + format_size(bytes));
     }
     root_.context().invalidate();
 }
@@ -784,9 +764,9 @@ std::string DataDiscPage::space_text() const {
     const u64 used = plan_->sectors * 2048;
     const u64 free = m.sectors * 2048;
     if (plan_->sectors > m.sectors) {
-        return data_size_text(used) + ": " + data_size_text(used - free) + " too large";
+        return format_size(used) + ": " + format_size(used - free) + " too large";
     }
-    return data_size_text(used) + " of " + data_size_text(free) + ", " + data_size_text(free - used) + " free";
+    return format_size(used) + " of " + format_size(free) + ", " + format_size(free - used) + " free";
 }
 
 /// Fills the space bar with the part of the disc that the plan uses.

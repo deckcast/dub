@@ -46,7 +46,7 @@ public:
 
     /// Builds the widgets in the page of the shell and lists the drives. The root, the shell, the source and the
     /// settings must live longer than the page.
-    UsbPage(ui::Root& root, Shell& shell, Poster post, DiscSource& source, AppSettings& settings);
+    UsbPage(ui::Root& root, Shell& shell, Post post, DiscSource& source, AppSettings& settings);
     /// Stops a write and waits for the worker.
     ~UsbPage();
     UsbPage(const UsbPage&) = delete;

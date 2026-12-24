@@ -5,6 +5,7 @@
 // It is for scripts, for servers without a window system, and for tests on real drives.
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/cd_copy.hpp>
@@ -1399,7 +1400,7 @@ int run_scan(const dub::cli::Options& o) {
     }
     const auto& s = scan.value();
     std::printf("Folder: %s\nKind: %s\nFiles: %zu, %s", dc::path_to_utf8(s.folder).c_str(),
-                dub::folder_kind_name(s.kind), s.files, dub::format_size(s.bytes).c_str());
+                dub::folder_kind_name(s.kind), s.files, dc::format_size(s.bytes).c_str());
     if (s.audio_files > 0 || s.video_files > 0) {
         std::printf(" (%zu audio, %zu video)", s.audio_files, s.video_files);
     }
@@ -1703,7 +1704,7 @@ int run_files(const dub::cli::Options& o) {
         for (const auto& p : info.partitions) {
             note("  Partition " + std::to_string(p.number) + ": " + p.type +
                  (p.file_system.empty() ? std::string() : ", " + p.file_system) +
-                 (p.name.empty() ? std::string() : ", " + p.name) + ", " + dub::format_size(p.bytes) +
+                 (p.name.empty() ? std::string() : ", " + p.name) + ", " + dc::format_size(p.bytes) +
                  (p.number == info.partition ? " (open)" : ""));
         }
     }
@@ -2644,7 +2645,7 @@ int run_wipe(const dub::cli::Options& o) {
     }
     const bool ntfs = b.info().file_system == dub::BrowseFileSystem::ntfs;
     const std::string question =
-        "Dub writes over " + what + " (" + dub::format_size(bytes) + ") on " + o.wipe_target + " with " +
+        "Dub writes over " + what + " (" + dc::format_size(bytes) + ") on " + o.wipe_target + " with " +
         dub::to_string(mode.value()) +
         (o.wipe_paths.empty() ? std::string(".")
          : ntfs               ? std::string(". NTFS keeps the files and folders, with the new data.")
@@ -2668,8 +2669,8 @@ int run_wipe(const dub::cli::Options& o) {
     const auto& r = report.value();
     /// Gives a count with its noun, for example "1 file" or "3 files".
     const auto count = [](dc::u64 n, const char* noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); };
-    std::printf("Wrote over %s: %s and %s%s.\n", dub::format_size(r.overwritten).c_str(),
-                count(r.files, "file").c_str(), count(r.folders, "folder").c_str(), r.removed ? ", now deleted" : "");
+    std::printf("Wrote over %s: %s and %s%s.\n", dc::format_size(r.overwritten).c_str(), count(r.files, "file").c_str(),
+                count(r.folders, "folder").c_str(), r.removed ? ", now deleted" : "");
     for (const auto& k : r.kept) {
         std::printf("Not erased: %s\n", k.c_str());
     }
@@ -2857,7 +2858,7 @@ int run_volume(const dub::cli::Options& o) {
     const auto count = [](dc::u64 n, const char* noun) { return std::to_string(n) + " " + noun + (n == 1 ? "" : "s"); };
     if (act == "add") {
         std::printf("Added %s and %s (%s).\n", count(r.files, "file").c_str(), count(r.folders, "folder").c_str(),
-                    dub::format_size(r.bytes).c_str());
+                    dc::format_size(r.bytes).c_str());
     } else if (act == "mkdir") {
         std::printf("Made %s.\n", count(r.folders, "folder").c_str());
     } else if (act == "rename") {
@@ -2866,7 +2867,7 @@ int run_volume(const dub::cli::Options& o) {
         std::printf("Deleted %s.\n",
                     (std::to_string(r.files) + (r.files == 1 ? " file or folder" : " files and folders")).c_str());
     }
-    std::printf("%s free on the %s volume.\n", dub::format_size(r.free_bytes).c_str(), r.file_system.c_str());
+    std::printf("%s free on the %s volume.\n", dc::format_size(r.free_bytes).c_str(), r.file_system.c_str());
     return 0;
 }
 

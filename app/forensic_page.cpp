@@ -4,11 +4,11 @@
 #include "forensic_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/image_formats.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <initializer_list>
 #include <system_error>
 #include <utility>
@@ -52,20 +52,8 @@ std::string verdict(const std::optional<bool>& match) {
 
 /// Gives a number of bytes with the binary unit, for example "1.5 MiB (1572864 bytes)".
 std::string bytes_text(u64 bytes) {
-    constexpr std::array<const char*, 5> kUnits{"bytes", "KiB", "MiB", "GiB", "TiB"};
-    auto value = static_cast<f64>(bytes);
-    usize unit = 0;
-    while (value >= 1024.0 && unit + 1 < kUnits.size()) {
-        value /= 1024.0;
-        ++unit;
-    }
-    if (unit == 0) {
-        return std::to_string(bytes) + " bytes";
-    }
-    std::array<char, 64> text{};
-    std::snprintf(text.data(), text.size(), "%.1f %s (%llu bytes)", value, kUnits[unit],
-                  static_cast<unsigned long long>(bytes));
-    return text.data();
+    const std::string size = format_size(bytes, SizeUnits::binary);
+    return bytes < 1024 ? size : size + " (" + std::to_string(bytes) + " bytes)";
 }
 
 /// Gives the names of the files, separated by commas.
@@ -85,7 +73,7 @@ std::string image_kind(const fs::EwfInfo& info) {
 }  // namespace
 
 /// Keeps the references, makes the widgets and shows the empty page.
-ForensicPage::ForensicPage(ui::Root& root, Shell& shell, Poster post)
+ForensicPage::ForensicPage(ui::Root& root, Shell& shell, Post post)
     : PageBase(root, shell, std::move(post)), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::idle);
@@ -99,7 +87,7 @@ ForensicPage::~ForensicPage() {
 /// Lays out the page from the top: the source, the format, the case facts, the output, the image to verify, the
 /// notices, the facts table and the progress.
 void ForensicPage::build() {
-    auto& page = shell_.page(Page::explore_forensic);
+    auto& page = shell_.page(PageId::explore_forensic);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -179,12 +167,7 @@ void ForensicPage::build() {
     verify_button_->set_tooltip("Read each chunk and compare the MD5 and SHA-1 digests with the stored ones");
     verify_button_->on_click([this] { start_verify(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     table_ = &page.emplace<ui::Table>(fact_columns(), model_, ui::SelectionMode::single);
     table_->set_flex(1);
@@ -326,7 +309,7 @@ std::function<void(f64)> ForensicPage::progress_function(const std::string& job)
             const int percent = static_cast<int>(fraction * 100.0);
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text(std::to_string(percent) + "%");
-            shell_.set_job(job, std::to_string(percent) + "%", static_cast<f32>(fraction));
+            shell_.show_job(job, std::to_string(percent) + "%", static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
@@ -351,7 +334,7 @@ void ForensicPage::start_make() {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Writing");
     const std::string job = std::string(to_string(options.format)) + " · " + path_to_utf8(source.filename());
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     run_worker([this, source, out, options, progress = progress_function(job)] {
         auto report = make_forensic_image(source, out, options, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_make(std::move(report)); });
@@ -372,7 +355,7 @@ void ForensicPage::start_verify() {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Reading");
     const std::string job = "Verify · " + path_to_utf8(image.filename());
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     run_worker([this, image, progress = progress_function(job)] {
         auto report = verify_forensic_image(image, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_verify(std::move(report)); });
@@ -389,7 +372,7 @@ void ForensicPage::cancel() {
 
 /// Clears the Jobs rail and the state, and shows the error of a failed job.
 bool ForensicPage::end_job(const Error* error, const char* failed_title, const char* cancelled_title) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (error == nullptr) {
         progress_->set_progress(1.0f);

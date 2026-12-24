@@ -101,7 +101,7 @@ bool needs_data_track(ImageOutput output) noexcept {
 }
 
 /// Keeps the references, makes the widgets and shows the empty state.
-ConvertImagePage::ConvertImagePage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+ConvertImagePage::ConvertImagePage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     build();
     set_state(State::empty);
@@ -114,7 +114,7 @@ ConvertImagePage::~ConvertImagePage() {
 
 /// Lays out the page from the top: header, notices, image facts, table, losses, output rows, progress.
 void ConvertImagePage::build() {
-    auto& page = shell_.page(Page::convert_disc_image);
+    auto& page = shell_.page(PageId::convert_disc_image);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -164,12 +164,7 @@ void ConvertImagePage::build() {
         "and the sectors that a raw image shows as unreadable or with a bad EDC");
     map_button_->on_click([this] { start_sector_map(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     facts_ = &page.emplace<ui::Label>("No image is open.", ui::TextRole::body);
 
@@ -419,11 +414,11 @@ void ConvertImagePage::start_convert() {
             const int percent = static_cast<int>(fraction * 100.0);
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text(part + " " + std::to_string(percent) + "%");
-            shell_.set_job(job, part, static_cast<f32>(fraction));
+            shell_.show_job(job, part, static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
-    shell_.set_job(job, "Starting", 0.0f);
+    shell_.show_job(job, "Starting", 0.0f);
     run_worker([this, settings, progress] {
         auto report = ImageConvertJob(settings).run(JobControl(progress, &cancel_));
         post_([this, report = std::move(report)]() mutable { apply_report(std::move(report)); });
@@ -523,7 +518,7 @@ void ConvertImagePage::start_sector_map() {
 
 /// Keeps the map and shows it, or shows why it failed.
 void ConvertImagePage::apply_sector_map(Result<LinearMap> map) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::ready);
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
@@ -542,7 +537,7 @@ void ConvertImagePage::apply_sector_map(Result<LinearMap> map) {
 
 /// Fills the checksum columns and shows the result of the check.
 void ConvertImagePage::apply_check(Result<DiscCheck> check) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::ready);
     if (!check.ok()) {
         progress_->set_progress(0.0f);
@@ -616,7 +611,7 @@ void ConvertImagePage::cancel() {
 
 /// Shows a notice with the output files or the error.
 void ConvertImagePage::apply_report(Result<ImageConvertReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::ready);
     if (!report.ok()) {
         progress_->set_progress(0.0f);

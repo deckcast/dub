@@ -59,9 +59,6 @@ struct DataItem {
 /// Measures a file, or a folder with all that it holds. Links are not followed.
 [[nodiscard]] DataItem measure_data_item(const std::filesystem::path& path);
 
-/// Gives a size in bytes as text, in B, KB, MB or GB (1000-based, one decimal from MB).
-[[nodiscard]] std::string data_size_text(u64 bytes);
-
 /// The boot settings of the page.
 struct DataBootSettings {
     std::filesystem::path bios;                            ///< The BIOS boot image. Empty: none.
@@ -88,7 +85,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live
     /// longer than the page.
-    DataDiscPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    DataDiscPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops a build and waits for the worker.
     ~DataDiscPage();
     DataDiscPage(const DataDiscPage&) = delete;

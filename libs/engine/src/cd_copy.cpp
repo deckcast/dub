@@ -4,9 +4,9 @@
 #include "deckcast/dub/cd_copy.hpp"
 
 #include <deckcast/base/cancel.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include "deckcast/dub/disc_jobs.hpp"
-#include "deckcast/dub/time_format.hpp"
 
 #include <algorithm>
 #include <fstream>

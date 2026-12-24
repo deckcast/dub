@@ -55,7 +55,7 @@ public:
 
     /// Builds the widgets in the page of the shell. The root, the shell and the settings must live
     /// longer than the page.
-    PhotoCdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    PhotoCdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops a copy and waits for the worker.
     ~PhotoCdPage();
     PhotoCdPage(const PhotoCdPage&) = delete;

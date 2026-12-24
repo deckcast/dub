@@ -29,7 +29,7 @@ class VcdPage final : public VideoProjectPage {
 public:
     /// Builds the widgets in the page of the shell with a new project. The root, the shell and the settings must
     /// live longer than the page.
-    VcdPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings);
+    VcdPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings);
     /// Stops the job and waits for the worker.
     ~VcdPage() override;
     VcdPage(const VcdPage&) = delete;

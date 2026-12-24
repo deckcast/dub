@@ -61,7 +61,7 @@ struct Fixture {
 
     /// Shows the page and lays out the window.
     void show() {
-        shell.show(Page::create_audio_cd);
+        shell.show(PageId::create_audio_cd);
         root.layout({1400, 1100});
     }
 

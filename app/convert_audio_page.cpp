@@ -70,7 +70,7 @@ bool is_audio_file_name(const std::filesystem::path& file) {
 }
 
 /// Keeps the references, finds the formats of the build, makes the widgets and shows the empty list.
-ConvertAudioPage::ConvertAudioPage(ui::Root& root, Shell& shell, Poster post, AppSettings& settings)
+ConvertAudioPage::ConvertAudioPage(ui::Root& root, Shell& shell, Post post, AppSettings& settings)
     : PageBase(root, shell, std::move(post)), settings_(settings), model_(std::make_shared<ui::StringTableModel>()) {
     for (const auto o : kAudioOutputs) {
         if (can_write(o)) {
@@ -89,7 +89,7 @@ ConvertAudioPage::~ConvertAudioPage() {
 
 /// Lays out the page from the top: header, notices, table, format row, output row, progress.
 void ConvertAudioPage::build() {
-    auto& page = shell_.page(Page::convert_audio);
+    auto& page = shell_.page(PageId::convert_audio);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -101,12 +101,7 @@ void ConvertAudioPage::build() {
     clear_button_ = &header.emplace<ui::Button>("Clear list");
     clear_button_->on_click([this] { clear_files(); });
 
-    for (const auto kind :
-         {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
-        n.set_visible(false);
-        notices_.push_back(&n);
-    }
+    add_notices(page);
 
     table_ = &page.emplace<ui::Table>(file_columns(), model_, ui::SelectionMode::single);
     table_->set_flex(1);
@@ -321,13 +316,13 @@ void ConvertAudioPage::start_convert() {
             progress_->set_progress(static_cast<f32>(fraction));
             progress_text_->set_text("File " + std::to_string(std::min(file + 1, count)) + " of " +
                                      std::to_string(count));
-            shell_.set_job("Convert audio",
-                           "File " + std::to_string(std::min(file + 1, count)) + " of " + std::to_string(count),
-                           static_cast<f32>(fraction));
+            shell_.show_job("Convert audio",
+                            "File " + std::to_string(std::min(file + 1, count)) + " of " + std::to_string(count),
+                            static_cast<f32>(fraction));
             root_.context().invalidate();
         });
     };
-    shell_.set_job("Convert audio", "Starting", 0.0f);
+    shell_.show_job("Convert audio", "Starting", 0.0f);
     run_worker([this, settings, progress] {
         auto report = convert_audio(settings, progress, &cancel_);
         post_([this, report = std::move(report)]() mutable { apply_report(std::move(report)); });
@@ -344,7 +339,7 @@ void ConvertAudioPage::cancel() {
 
 /// Shows the status of each file and a notice with the count or the error.
 void ConvertAudioPage::apply_report(Result<AudioConvertReport> report) {
-    shell_.set_job("", "", 0.0f);
+    clear_job();
     set_state(State::idle);
     if (!report.ok()) {
         for (auto& s : status_) {

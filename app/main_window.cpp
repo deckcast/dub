@@ -176,7 +176,7 @@ public:
 };
 
 /// Builds the widgets, lists the drives and reads the first disc.
-MainWindow::MainWindow(ui::Root& root, Poster post, std::unique_ptr<DiscSource> source, AppSettings settings,
+MainWindow::MainWindow(ui::Root& root, Post post, std::unique_ptr<DiscSource> source, AppSettings settings,
                        std::filesystem::path settings_path, CatalogOpener shared_catalog, bool ask_database)
     : root_(root),
       post_(std::move(post)),
@@ -190,7 +190,7 @@ MainWindow::MainWindow(ui::Root& root, Poster post, std::unique_ptr<DiscSource> 
     drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
     std::vector<DeviceRow> devices;
     for (const auto& drive : drives_) {
-        devices.push_back({drive, "CD drive", Page::copy_disc});
+        devices.push_back({drive, "CD drive", PageId::copy_disc});
     }
     shell_->set_devices(devices);
     set_state(State::idle);
@@ -238,23 +238,23 @@ void MainWindow::build() {
     // New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD, the one document of
     // Dub. They show that page first.
     actions.new_file = [this] {
-        shell_->show(Page::create_audio_cd);
+        shell_->show(PageId::create_audio_cd);
         cd_audio_page_->new_project();
     };
     actions.open = [this] {
-        shell_->show(Page::create_audio_cd);
+        shell_->show(PageId::create_audio_cd);
         cd_audio_page_->ask_open();
     };
     actions.save = [this] {
-        shell_->show(Page::create_audio_cd);
+        shell_->show(PageId::create_audio_cd);
         cd_audio_page_->save();
     };
     actions.save_as = [this] {
-        shell_->show(Page::create_audio_cd);
+        shell_->show(PageId::create_audio_cd);
         cd_audio_page_->ask_save_as();
     };
     actions.import_cue = [this] {
-        shell_->show(Page::create_audio_cd);
+        shell_->show(PageId::create_audio_cd);
         cd_audio_page_->ask_import_cue();
     };
     actions.about = [this] { show_about(); };
@@ -273,8 +273,8 @@ void MainWindow::build() {
         }
     };
     actions.start_setting = [this](bool on) { settings_.show_start_page = on; };
-    actions.page_changed = [this](Page p) {
-        if (p != Page::start) {
+    actions.page_changed = [this](PageId p) {
+        if (p != PageId::start) {
             settings_.last_page = std::string(info_of(p).key);
         }
     };
@@ -282,7 +282,7 @@ void MainWindow::build() {
     shell_->set_ask_admin(settings_.ask_admin_at_start);
     if (!settings_.show_start_page) {
         const auto last = page_from_key(settings_.last_page);
-        shell_->show(last && *last != Page::start ? *last : Page::copy_disc);
+        shell_->show(last && *last != PageId::start ? *last : PageId::copy_disc);
     }
 
     sacd_page_ = std::make_unique<SacdPage>(root_, *shell_, post_, settings_);
@@ -301,7 +301,7 @@ void MainWindow::build() {
     cd_audio_page_ = std::make_unique<CdAudioPage>(root_, *shell_, post_, settings_);
     /// Opens the Burn page with a CUE sheet.
     const auto burn_cue = [this](const std::filesystem::path& cue) {
-        shell_->show(Page::burn_disc);
+        shell_->show(PageId::burn_disc);
         burn_page_->open_cue(cue);
     };
     cd_audio_page_->set_burn_action(burn_cue);
@@ -314,7 +314,7 @@ void MainWindow::build() {
     folder_page_->set_action([this](const FolderScan& scan, FolderOffer offer) {
         if (offer == FolderOffer::open_cue) {
             if (!scan.cue_sheets.empty()) {
-                shell_->show(Page::burn_disc);
+                shell_->show(PageId::burn_disc);
                 burn_page_->open_cue(scan.cue_sheets.front());
             }
             return;
@@ -324,22 +324,22 @@ void MainWindow::build() {
                             : offer == FolderOffer::image ? After::image
                             : offer == FolderOffer::usb   ? After::usb
                                                           : After::nothing;
-        shell_->show(Page::create_data);
+        shell_->show(PageId::create_data);
         data_disc_page_->open_folder(folder_build_settings(scan), after);
     });
     data_disc_page_->set_usb_action([this](const std::filesystem::path& image) {
-        shell_->show(Page::burn_usb);
+        shell_->show(PageId::burn_usb);
         usb_page_->set_image(image);
     });
     data_disc_page_->set_burn_action([this](const std::filesystem::path& image) {
-        shell_->show(Page::burn_disc);
+        shell_->show(PageId::burn_disc);
         if (data_disc_page_->mp3()) {
             burn_page_->set_keep_open(false);  // MP3 players read one closed session.
         }
         burn_page_->open_cue(image);
     });
     data_disc_page_->set_session_action([this](DataBuildSettings build) {
-        shell_->show(Page::burn_disc);
+        shell_->show(PageId::burn_disc);
         burn_page_->set_keep_open(true);
         burn_page_->open_session(std::move(build));
     });
@@ -349,7 +349,7 @@ void MainWindow::build() {
         }
     });
 
-    auto& page = shell_->page(Page::copy_disc);
+    auto& page = shell_->page(PageId::copy_disc);
     page.set_gap(12.0f);
 
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -363,7 +363,7 @@ void MainWindow::build() {
     copy_button_->on_click([this] {
         burn_page_->set_copy_mode(true);
         burn_page_->set_copy_source(drive_list_->selected());
-        shell_->show(Page::burn_disc);
+        shell_->show(PageId::burn_disc);
     });
     eject_button_ = &header.emplace<ui::Button>("Eject");
     eject_button_->on_click([this] {
@@ -1101,11 +1101,11 @@ void MainWindow::set_state(State state) {
     }
     library_box_->set_enabled(state == State::ready && !database_name_.empty() && !connecting_);
     if (state == State::ripping) {
-        shell_->set_job(job_name(), "Starting", 0.0f);
+        shell_->show_job(job_name(), "Starting", 0.0f);
     } else if (state == State::reading) {
-        shell_->set_job("Read the disc", "", 0.0f);
+        shell_->show_job("Read the disc", "", 0.0f);
     } else {
-        shell_->set_job("", "", 0.0f);
+        shell_->show_job("", "", 0.0f);
     }
     update_rip_controls();
     update_lookup_controls();
@@ -1196,8 +1196,8 @@ MainWindow::ReadProgress MainWindow::read_progress(std::string verb, f64 before,
                                                      : 0.0f;
             progress_->set_progress(overall);
             progress_text_->set_text(verb + " track " + std::to_string(track));
-            shell_->set_job(job_name(), "Track " + std::to_string(track) + " of " + std::to_string(rip_track_count_),
-                            overall);
+            shell_->show_job(job_name(), "Track " + std::to_string(track) + " of " + std::to_string(rip_track_count_),
+                             overall);
             update_rows();
         });
     };
@@ -1830,7 +1830,7 @@ void MainWindow::show_sample_progress() {
     update_rows();
     progress_->set_progress(0.42f);
     progress_text_->set_text("Ripping track 4");
-    shell_->set_job(job_name(), "Track 4 of 8", 0.42f);
+    shell_->show_job(job_name(), "Track 4 of 8", 0.42f);
     disc_facts_ = "AccurateRip: the disc is in the database   CTDB: in the database   C2: yes";
     update_status_right();
 }
@@ -1846,7 +1846,7 @@ std::string MainWindow::job_name() const {
 }
 
 /// Shows a page of the shell.
-void MainWindow::show_page(Page page) {
+void MainWindow::show_page(PageId page) {
     shell_->show(page);
 }
 
