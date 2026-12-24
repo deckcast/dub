@@ -10,10 +10,9 @@
 
 #include <deckcast/base/about.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/album.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
-#include <deckcast/dub/rip_session.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include <atomic>

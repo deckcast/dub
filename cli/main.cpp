@@ -7,23 +7,19 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
-#include <deckcast/dub/accuraterip_db.hpp>
-#include <deckcast/dub/album.hpp>
 #include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_project.hpp>
 #include <deckcast/dub/checksum_files.hpp>
-#include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_session.hpp>
-#include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disk_maker.hpp>
 #include <deckcast/dub/drive_browse.hpp>
 #include <deckcast/dub/drive_image.hpp>
-#include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/dvd_author.hpp>
 #include <deckcast/dub/dvd_encode.hpp>
@@ -47,7 +43,6 @@
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
 #include <deckcast/dub/rip_catalog.hpp>
-#include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 #include <deckcast/dub/time_format.hpp>
 #include <deckcast/dub/user_dirs.hpp>
@@ -288,7 +283,7 @@ int rip_disc_image(dc::cd::Drive& drive, const dub::DiscInfo& disc, const dub::A
     image.min_equal_reads = o.settings.rip.min_reads;
     image.max_reads = o.settings.rip.max_reads;
     image.overwrite = o.settings.overwrite;
-    dub::DriveRawReader reader(drive);
+    dc::cd::DriveReader reader(drive);
     std::function<void(f64)> progress;
     if (!o.quiet) {
         note("Ripping a disc image (" + disc.kind() + ") to " + bin.value().string());
@@ -342,7 +337,7 @@ std::optional<s32> listed_offset(dc::net::HttpClient& http, const dc::cd::DriveI
 /// Finds the read offset of the drive: the drive offset list, then the frame 450 search with the
 /// disc in the drive. The votes of each disc go into a file, so that more discs give a decision.
 int run_offset(dc::cd::Drive& drive, const dub::DiscInfo& disc, dc::net::HttpClient& http) {
-    dc::cd::DriveSectorReader reader(drive, false);
+    dc::cd::DriveReader reader(drive, false);
     const auto found = dub::find_read_offset(http, reader, disc, dub::drive_offsets_file(), dub::offset_votes_file());
     for (const auto& line : dub::offset_search_lines(found)) {
         std::printf("%s\n", line.c_str());
@@ -564,7 +559,7 @@ int run(const dub::cli::Options& options) {
     if (settings.rip.use_c2 && !c2 && !o.quiet) {
         note("The drive gives no C2 error pointers. The rip uses repeated reads only.");
     }
-    dc::cd::DriveSectorReader reader(drive, c2);
+    dc::cd::DriveReader reader(drive, c2);
 
     std::mutex print_mutex;
     dub::RipEvents events;
@@ -620,14 +615,13 @@ int run(const dub::cli::Options& options) {
     }
     bool cdg_ok = true;
     if (disc.value().cdg && settings.write_cdg) {
-        dub::DriveRawReader raw(drive);
         std::function<void(int, f64)> cdg_progress;
         if (!o.quiet) {
             cdg_progress = [](int track, f64 p) {
                 std::fprintf(stderr, "\rSub-channel track %2d: %3.0f%%", track, p * 100.0);
             };
         }
-        auto cdg = dub::rip_cdg_files(raw, disc.value(), report.value(), settings, cdg_progress, &g_cancel);
+        auto cdg = dub::rip_cdg_files(reader, disc.value(), report.value(), settings, cdg_progress, &g_cancel);
         if (!cdg.ok()) {
             note("\n" + disc.value().cdg->kind() + ": " + cdg.error().message);
             cdg_ok = false;
@@ -1536,7 +1530,7 @@ int run_read(const dub::cli::Options& o) {
                  std::to_string(sectors.value()) + " sectors) to " + dc::path_to_utf8(output));
             progress = [](f64 p) { std::fprintf(stderr, "\rReading %3.0f%%", p * 100.0); };
         }
-        dub::DriveDataReader reader(drive);
+        dc::cd::DriveReader reader(drive);
         auto report = dub::read_data_image(reader, sectors.value(), settings, progress, &g_cancel);
         restore();
         if (!o.quiet) {
@@ -1596,7 +1590,7 @@ int run_read(const dub::cli::Options& o) {
             std::fprintf(stderr, "\r%-10s %3.0f%%", std::string(part).c_str(), f * 100.0);
         };
     }
-    dub::DriveRawReader reader(drive);
+    dc::cd::DriveReader reader(drive);
     const auto album = dub::choose_album(disc.value(), {}, -1);
     auto report = dub::read_cd_image(reader, disc.value(), album, settings, progress, &g_cancel);
     restore();

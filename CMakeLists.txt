@@ -32,7 +32,7 @@ set(DC_BUILD_EXAMPLES OFF)
 set(DC_BUILD_UI ${DUB_BUILD_APP})
 # Only the core libraries that Dub uses. CMake adds the libraries that they need (dc_library adds
 # dc_db and dc_tags). Thus Dub does not need the third-party libraries of the other core libraries.
-set(DC_LIBRARIES "cd;dsp;dvd;fs;fs_jobs;mastering;media;net;library;sacd;vcd")
+set(DC_LIBRARIES "cd;disc_jobs;dsp;dvd;fs;fs_jobs;mastering;media;net;library;sacd;vcd")
 if(DUB_BUILD_APP)
   # dc_audio plays the audio preview of Explore.
   list(APPEND DC_LIBRARIES ui audio)

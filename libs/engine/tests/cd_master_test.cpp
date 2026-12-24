@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "deckcast/dub/cd_master.hpp"
-#include "deckcast/dub/hdcd_scan.hpp"
+#include "deckcast/dub/disc_jobs.hpp"
 #include "test_dir.hpp"
 
 namespace dc::dub {

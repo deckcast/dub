@@ -12,9 +12,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/album.hpp>
-#include <deckcast/dub/disc.hpp>
-#include <deckcast/dub/raw_reader.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -104,7 +102,7 @@ struct ImageReport {
 /// angles comes after the image files: a failure or a cancel there keeps the image and sets dpm_problem. It fails with
 /// conflict when a file exists and overwrite is false, and with io when it cannot write a file. A
 /// sector that no read gives does not stop the rip: it is zero in the image and the report names it.
-[[nodiscard]] Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
+[[nodiscard]] Result<ImageReport> rip_image(cd::DiscReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
                                             const ImageSettings& settings,
                                             const std::function<void(f64)>& progress = {},
                                             const std::atomic<bool>* cancel = nullptr);

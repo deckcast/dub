@@ -6,6 +6,7 @@
 #include "options.hpp"
 
 #include <deckcast/dub/partition_plan.hpp>
+#include <deckcast/dub/version.hpp>
 
 #include <algorithm>
 #include <array>
@@ -527,6 +528,7 @@ std::string usage() {
 Result<Options> parse_options(const std::vector<std::string>& args) {
     Options o;
     o.settings.output_dir = ".";
+    o.settings.program = std::string(program_name());
     usize i = 0;
     if (!args.empty() && !args[0].starts_with("-")) {
         const auto& c = args[0];

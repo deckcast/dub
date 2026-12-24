@@ -14,11 +14,11 @@
 #include <memory>
 #include <vector>
 
+#include "core_discs.hpp"
 #include "deckcast/dub/cd_copy.hpp"
 #include "deckcast/dub/cue_burn.hpp"
 #include "emulated_burner.hpp"
 #include "emulated_disc.hpp"
-#include "raw_disc.hpp"
 #include "reading_burner.hpp"
 #include "test_dir.hpp"
 

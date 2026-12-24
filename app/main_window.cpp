@@ -1149,6 +1149,7 @@ void MainWindow::show_notice(ui::NoticeKind kind, const std::string& title, cons
 /// Reads the controls into rip settings.
 Result<RipSettings> MainWindow::rip_settings() {
     RipSettings s;
+    s.program = std::string(program_name());
     const std::string& offset_text = offset_->text();
     int offset = 0;
     const auto* end = offset_text.data() + offset_text.size();
