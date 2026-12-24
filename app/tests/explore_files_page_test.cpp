@@ -617,15 +617,6 @@ TEST(ExploreFilesPage, ShowsAnErrorForABadImage) {
     EXPECT_EQ(page.file_model().row_count(), 0U);
 }
 
-/// Sizes use bytes, then KB, MB and GB.
-TEST(ExploreFilesPage, FormatsSizes) {
-    EXPECT_EQ(format_size(0), "0 bytes");
-    EXPECT_EQ(format_size(1), "1 byte");
-    EXPECT_EQ(format_size(999), "999 bytes");
-    EXPECT_EQ(format_size(70300), "70.3 KB");
-    EXPECT_EQ(format_size(4200000000ULL), "4.2 GB");
-}
-
 /// Opens the disc in the demo drive: first blank, then with a data disc that the demo wrote.
 TEST(ExploreFilesPage, OpensTheDiscInADrive) {
     Fixture f;

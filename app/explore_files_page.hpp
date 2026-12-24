@@ -50,9 +50,6 @@ namespace dc::dub::app {
 /// Gives the facts of an open file system in one line, for example "ISO · session 2 of 2 · Rock Ridge · LINUX_2026".
 [[nodiscard]] std::string describe_browse(const BrowseInfo& info);
 
-/// Gives a size in bytes as text for people, for example "512 bytes", "70.3 KB" or "4.2 GB" (1000-based units).
-[[nodiscard]] std::string format_size(u64 bytes);
-
 /// The widgets and the logic of the Explore › Files page.
 class ExploreFilesPage : public PageBase, public BackgroundWorker {
 public:

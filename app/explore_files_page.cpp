@@ -8,6 +8,7 @@
 #include <deckcast/audio/file_reader.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/text.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/formats/emu_bank.hpp>
@@ -18,9 +19,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <fstream>
-#include <iterator>
 #include <random>
 #include <system_error>
 #include <utility>
@@ -137,23 +136,6 @@ std::string describe_browse(const BrowseInfo& info) {
     if (info.estimated) {
         text += " · track layout estimated from the sectors";
     }
-    return text;
-}
-
-/// Uses bytes below 1000, else KB, MB, GB or TB with one decimal.
-std::string format_size(u64 bytes) {
-    if (bytes < 1000) {
-        return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
-    }
-    constexpr const char* kUnits[] = {"KB", "MB", "GB", "TB"};
-    auto value = static_cast<f64>(bytes) / 1000.0;
-    usize unit = 0;
-    while (value >= 1000.0 && unit + 1 < std::size(kUnits)) {
-        value /= 1000.0;
-        ++unit;
-    }
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.1f %s", value, kUnits[unit]);
     return text;
 }
 
@@ -1135,11 +1117,7 @@ void ExploreFilesPage::apply_preview(std::shared_ptr<PreviewResult> result) {
             player_ = std::make_unique<audio::Player>(config);
         }
         if (const auto frames = result->reader->length(); frames) {
-            const s64 seconds = *frames / kPreviewRate;
-            char time[32];
-            std::snprintf(time, sizeof time, " · %lld:%02lld", static_cast<long long>(seconds / 60),
-                          static_cast<long long>(seconds % 60));
-            facts += time;
+            facts += " · " + format_duration(static_cast<s64>(*frames) * 1000 / kPreviewRate);
         }
         if (auto loaded = player_->load(std::move(result->reader)); !loaded.ok()) {
             show_notice(ui::NoticeKind::error, "The audio cannot be played", loaded.error().message);

@@ -72,10 +72,6 @@ TEST(DataDiscPage, MeasuresItems) {
     EXPECT_FALSE(file.folder);
     EXPECT_EQ(file.bytes, 1500U);
     EXPECT_FALSE(measure_data_item(dir.path() / "missing").error.empty());
-    EXPECT_EQ(data_size_text(999), "999 B");
-    EXPECT_EQ(data_size_text(1500), "2 KB");
-    EXPECT_EQ(data_size_text(4'700'000), "4.7 MB");
-    EXPECT_EQ(data_size_text(4'700'000'000), "4.70 GB");
 }
 
 /// Adds a folder, shows the planned space, builds the image and gives it to the burn action.

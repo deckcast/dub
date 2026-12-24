@@ -3,6 +3,7 @@
 
 #include "deckcast/dub/media_state.hpp"
 
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/cd/burn.hpp>
 
 #include "deckcast/dub/time_format.hpp"

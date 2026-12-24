@@ -6,6 +6,7 @@
 #include <deckcast/dvd/dvd_audio_channels.hpp>
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
 #include <array>
@@ -380,7 +381,6 @@ void DvdAudioPage::apply_report(Result<DvdAudioReport> report) {
     progress_->set_progress(1.0f);
     progress_text_->set_text("Done");
     set_state(State::idle);
-    const u64 mb = report_->folder.sectors * 2048 / 1'000'000;
     std::string detail = path_to_utf8(report_->audio_ts);
     if (report_->iso) {
         detail = path_to_utf8(*report_->iso) +
@@ -392,7 +392,7 @@ void DvdAudioPage::apply_report(Result<DvdAudioReport> report) {
     }
     show_notice(ui::NoticeKind::success,
                 "DVD-Audio disc made: " + std::to_string(groups_.size()) +
-                    (groups_.size() == 1 ? " group, " : " groups, ") + std::to_string(mb) + " MB",
+                    (groups_.size() == 1 ? " group, " : " groups, ") + format_size(report_->folder.sectors * 2048),
                 detail);
 }
 

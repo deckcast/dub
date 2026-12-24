@@ -4,9 +4,9 @@
 #include "data_disc_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
-#include <cstdio>
 #include <set>
 #include <utility>
 
@@ -95,21 +95,6 @@ DataItem measure_data_item(const std::filesystem::path& path) {
         }
     }
     return item;
-}
-
-/// Picks the unit from the size and writes one decimal from MB.
-std::string data_size_text(u64 bytes) {
-    char text[32];
-    if (bytes < 1000) {
-        std::snprintf(text, sizeof text, "%llu B", static_cast<unsigned long long>(bytes));
-    } else if (bytes < 1'000'000) {
-        std::snprintf(text, sizeof text, "%llu KB", static_cast<unsigned long long>((bytes + 500) / 1000));
-    } else if (bytes < 1'000'000'000) {
-        std::snprintf(text, sizeof text, "%.1f MB", static_cast<f64>(bytes) / 1e6);
-    } else {
-        std::snprintf(text, sizeof text, "%.2f GB", static_cast<f64>(bytes) / 1e9);
-    }
-    return text;
 }
 
 /// Keeps the references, makes the widgets and shows the empty list.
@@ -719,7 +704,7 @@ void DataDiscPage::apply_report(Result<DataBuildReport> report, bool burn) {
     progress_text_->set_text("Done");
     show_notice(ui::NoticeKind::success,
                 "Image \"" + report_->label + "\" built: " + std::to_string(report_->files) + " files, " +
-                    data_size_text(report_->sectors * 2048),
+                    format_size(report_->sectors * 2048),
                 path_to_utf8(report_->image));
     if (burn && burn_) {
         burn_(report_->image);
@@ -746,7 +731,7 @@ void DataDiscPage::update_rows() {
         } else {
             row[kKind] = "File";
         }
-        row[kSize] = item.error.empty() ? data_size_text(item.bytes) : "";
+        row[kSize] = item.error.empty() ? format_size(item.bytes) : "";
         row[kLocation] = path_to_utf8(item.path.parent_path());
         files += item.files;
         bytes += item.bytes;
@@ -762,7 +747,7 @@ void DataDiscPage::update_rows() {
             "name becomes the label.");
     } else {
         summary_label_->set_text(std::to_string(items_.size()) + (items_.size() == 1 ? " item, " : " items, ") +
-                                 std::to_string(files) + (files == 1 ? " file, " : " files, ") + data_size_text(bytes));
+                                 std::to_string(files) + (files == 1 ? " file, " : " files, ") + format_size(bytes));
     }
     root_.context().invalidate();
 }
@@ -779,9 +764,9 @@ std::string DataDiscPage::space_text() const {
     const u64 used = plan_->sectors * 2048;
     const u64 free = m.sectors * 2048;
     if (plan_->sectors > m.sectors) {
-        return data_size_text(used) + ": " + data_size_text(used - free) + " too large";
+        return format_size(used) + ": " + format_size(used - free) + " too large";
     }
-    return data_size_text(used) + " of " + data_size_text(free) + ", " + data_size_text(free - used) + " free";
+    return format_size(used) + " of " + format_size(free) + ", " + format_size(free - used) + " free";
 }
 
 /// Fills the space bar with the part of the disc that the plan uses.

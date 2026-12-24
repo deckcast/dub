@@ -4,6 +4,7 @@
 #include "photo_cd_make_page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
 
@@ -411,10 +412,9 @@ void PhotoCdMakePage::apply_report(Result<PhotoCdMakeReport> report) {
     progress_->set_progress(1.0f);
     progress_text_->set_text("Done");
     set_state(State::idle);
-    const u64 mb = report_->sectors * 2352 / 1'000'000;
     show_notice(ui::NoticeKind::success,
                 "Photo CD " + report_->serial + " made: " + std::to_string(report_->pictures) + " pictures, " +
-                    std::to_string(mb) + " MB",
+                    format_size(report_->sectors * 2352),
                 path_to_utf8(report_->cue) + ". Burn it as a CD-ROM XA disc. A CD-i player cannot show it.");
 }
 

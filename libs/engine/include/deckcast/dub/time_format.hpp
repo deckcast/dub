@@ -18,9 +18,6 @@ inline constexpr s64 kSectorsPerSecond = 75;
 /// A negative value gets a minus sign, for example "-0:02.00" for a position before LBA 0.
 [[nodiscard]] std::string format_sector_time(s64 sectors);
 
-/// Formats a size in bytes for people, for example "41.2 MB". It uses units of 1000 bytes.
-[[nodiscard]] std::string format_size(u64 bytes);
-
 /// Formats a time in milliseconds since 1970 as the UTC date "YYYY-MM-DD", for example the date of a
 /// recorded rip.
 [[nodiscard]] std::string format_date_utc(s64 ms_since_1970);

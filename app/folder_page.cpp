@@ -4,7 +4,7 @@
 #include "folder_page.hpp"
 
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/time_format.hpp>
+#include <deckcast/base/text_format.hpp>
 
 #include <algorithm>
 #include <utility>
