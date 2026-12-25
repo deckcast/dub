@@ -33,7 +33,7 @@ The version of a nightly build is the version of `CMakeLists.txt`, then `-nightl
 The workflow is `.github/workflows/nightly.yml`.
 
 1. The nightly run of the CI workflow (`ci.yml`) builds and tests all the code of `main` on all the platforms.
-2. When all the jobs of the CI run pass, its last job calls the nightly workflow for the same commit. If the `nightly` tag already points at that commit, the workflow stops: `main` did not change.
+2. When all the jobs of the CI run pass, its last job calls the nightly workflow for the same commit. If the `nightly` tag already points at that commit, the workflow stops: `main` did not change. If the release has an older macOS file, the workflow does not stop.
 3. The workflow builds each platform with its `*-release` preset (Release, no tests and no benchmarks) and makes the archive with `cpack`.
 4. The workflow unpacks each archive and runs `deckcast-dub-cli --version` to make sure that the program starts.
 5. The workflow moves the `nightly` tag to the commit and replaces the files of the `nightly` pre-release.
@@ -43,6 +43,16 @@ To publish a nightly build immediately, start the **Nightly** workflow manually 
 The workflow always builds the commit of its own event (`github.sha`). It never checks out a commit that another workflow gives it. Thus a run that saves caches for `main` builds only the code of `main`.
 
 A pull request that changes the packaging (the nightly workflow, `CMakePresets.json` or `cmake/DubPackaging.cmake`) also builds the packages. It keeps them as workflow artifacts and does not publish them.
+
+### When no macOS runner is free
+
+GitHub cancels a macOS job that gets no runner. This does not stop the release. Linux and Windows get new files, and the release keeps its older macOS file. The release notes tell you when this occurs. The next nightly run tries again.
+
+A job that ran and failed stops the release, on all the platforms.
+
+### Run the failed jobs again
+
+The page of a run shows only the artifacts of its newest attempt. If you run only the failed jobs again, the **Keep** jobs upload the packages of the earlier attempts again. Thus the page always shows the packages of all the platforms.
 
 ## Make a package on your computer
 
