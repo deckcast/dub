@@ -3,9 +3,11 @@
 
 // deckcast-dub: the window program of DeckCast Dub.
 //
-// Options:
+// dc::app::Application reads the common options: --version, --licenses, --screenshot FILE, --dark and --light. With
+// --screenshot, the program draws the window with the demo disc during a rip into a PNG file, and stops.
+//
+// Options of Dub:
 //   --demo              Use the demo disc in place of the CD drives.
-//   --screenshot FILE   Draw the window with the demo disc during a rip into a PNG file, and stop.
 //   --database-dialog   With --screenshot: draw the dialog "Connect to a database?" in place of the rip.
 //   --start-page        With --screenshot: draw the start page in place of the rip.
 //   --sacd-image FILE   Open an SACD image on the page Copy › SACD image.
@@ -36,24 +38,23 @@
 //                       one process for each selected item. The first process collects the items of the others; the
 //                       others stop at once.
 //   --no-elevate        Windows: do not start again with the UAC prompt (the elevated restart adds it).
-//   --dark              Use the dark theme.
-//   --version           Write the version, the repository, the licence and the components, and stop.
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <deckcast/app/application.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/process.hpp>
 #include <deckcast/db/profile.hpp>
@@ -61,8 +62,6 @@
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/version.hpp>
-#include <deckcast/ui/image.hpp>
-#include <deckcast/ui/surface.hpp>
 #include <deckcast/ui/ui.hpp>
 #include <deckcast/ui/window.hpp>
 
@@ -81,9 +80,6 @@ namespace app = dc::dub::app;
 /// The command-line options.
 struct Args {
     bool demo{false};
-    bool dark{false};
-    bool version{false};
-    std::string screenshot;
     bool database_dialog{false};
     bool start_page{false};
     std::string sacd_image;
@@ -107,74 +103,81 @@ struct Args {
     std::vector<std::string> menu_items;  ///< The items of --checksums, --convert or --gather.
     bool gather{false};                   ///< --gather: collect the items of other processes first.
     bool no_elevate{false};               ///< --no-elevate: no UAC prompt at the start.
-    std::vector<std::string> raw;         ///< All the arguments after the program name.
 };
 
-/// Reads the options. Unknown options are ignored, so that system options do not stop the program.
-Args parse_args(int argc, char** argv) {
-    Args a;
-    for (int i = 1; i < argc; ++i) {
-        a.raw.emplace_back(argv[i]);
+/// An option that turns something on.
+struct Flag {
+    std::string_view option;
+    bool Args::*value;
+};
+
+/// An option with a text after it.
+struct TextOption {
+    std::string_view option;
+    std::string Args::*value;
+};
+
+/// An option with a number after it.
+struct NumberOption {
+    std::string_view option;
+    int Args::*value;
+};
+
+constexpr Flag kFlags[] = {{"--no-elevate", &Args::no_elevate},          {"--demo", &Args::demo},
+                           {"--partitions", &Args::partitions},          {"--start-page", &Args::start_page},
+                           {"--dvd-preview", &Args::dvd_preview},        {"--vcd-preview", &Args::vcd_preview},
+                           {"--database-dialog", &Args::database_dialog}};
+
+constexpr TextOption kTexts[] = {{"--sacd-image", &Args::sacd_image},
+                                 {"--photo-cd-image", &Args::photo_cd_image},
+                                 {"--photo-cd-pictures", &Args::photo_cd_pictures},
+                                 {"--burn-cue", &Args::burn_cue},
+                                 {"--cd-project", &Args::cd_project},
+                                 {"--dvd-project", &Args::dvd_project},
+                                 {"--vcd-project", &Args::vcd_project},
+                                 {"--convert-image", &Args::convert_image},
+                                 {"--explore-image", &Args::explore_image},
+                                 {"--sector-map", &Args::sector_map},
+                                 {"--convert-audio", &Args::convert_audio}};
+
+constexpr NumberOption kNumbers[] = {{"--sector-view", &Args::sector_view},
+                                     {"--sector-layer", &Args::sector_layer},
+                                     {"--sector-angle", &Args::sector_angle}};
+
+/// Reads an option of Dub, and its value from rest. Gives false when Dub does not know the option, or when it has no
+/// value.
+bool read_option(Args& a, const std::string& option, dc::app::Arguments& rest) {
+    const auto is_option = [&option](const auto& entry) { return entry.option == option; };
+    if (const auto flag = std::ranges::find_if(kFlags, is_option); flag != std::end(kFlags)) {
+        a.*(flag->value) = true;
+        return true;
     }
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--no-elevate") == 0) {
-            a.no_elevate = true;
-        } else if (std::strcmp(argv[i], "--demo") == 0) {
-            a.demo = true;
-        } else if (std::strcmp(argv[i], "--dark") == 0) {
-            a.dark = true;
-        } else if (std::strcmp(argv[i], "--version") == 0) {
-            a.version = true;
-        } else if (std::strcmp(argv[i], "--partitions") == 0) {
-            a.partitions = true;
-        } else if (std::strcmp(argv[i], "--start-page") == 0) {
-            a.start_page = true;
-        } else if (std::strcmp(argv[i], "--database-dialog") == 0) {
-            a.database_dialog = true;
-        } else if (std::strcmp(argv[i], "--sacd-image") == 0 && i + 1 < argc) {
-            a.sacd_image = argv[++i];
-        } else if (std::strcmp(argv[i], "--photo-cd-image") == 0 && i + 1 < argc) {
-            a.photo_cd_image = argv[++i];
-        } else if (std::strcmp(argv[i], "--photo-cd-pictures") == 0 && i + 1 < argc) {
-            a.photo_cd_pictures = argv[++i];
-        } else if (std::strcmp(argv[i], "--burn-cue") == 0 && i + 1 < argc) {
-            a.burn_cue = argv[++i];
-        } else if (std::strcmp(argv[i], "--cd-project") == 0 && i + 1 < argc) {
-            a.cd_project = argv[++i];
-        } else if (std::strcmp(argv[i], "--dvd-project") == 0 && i + 1 < argc) {
-            a.dvd_project = argv[++i];
-        } else if (std::strcmp(argv[i], "--dvd-preview") == 0) {
-            a.dvd_preview = true;
-        } else if (std::strcmp(argv[i], "--vcd-project") == 0 && i + 1 < argc) {
-            a.vcd_project = argv[++i];
-        } else if (std::strcmp(argv[i], "--vcd-preview") == 0) {
-            a.vcd_preview = true;
-        } else if (std::strcmp(argv[i], "--convert-image") == 0 && i + 1 < argc) {
-            a.convert_image = argv[++i];
-        } else if (std::strcmp(argv[i], "--explore-image") == 0 && i + 1 < argc) {
-            a.explore_image = argv[++i];
-        } else if (std::strcmp(argv[i], "--sector-map") == 0 && i + 1 < argc) {
-            a.sector_map = argv[++i];
-        } else if (std::strcmp(argv[i], "--sector-view") == 0 && i + 1 < argc) {
-            a.sector_view = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--sector-layer") == 0 && i + 1 < argc) {
-            a.sector_layer = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--sector-angle") == 0 && i + 1 < argc) {
-            a.sector_angle = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--convert-audio") == 0 && i + 1 < argc) {
-            a.convert_audio = argv[++i];
-        } else if (std::strcmp(argv[i], "--checksums") == 0 || std::strcmp(argv[i], "--convert") == 0 ||
-                   (std::strcmp(argv[i], "--gather") == 0 && i + 1 < argc)) {
-            a.gather = std::strcmp(argv[i], "--gather") == 0;
-            a.menu_action = a.gather ? std::string(argv[++i]) : std::string(argv[i] + 2);
-            for (++i; i < argc; ++i) {
-                a.menu_items.emplace_back(argv[i]);
-            }
-        } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
-            a.screenshot = argv[++i];
+    if (option == "--checksums" || option == "--convert") {
+        a.menu_action = option.substr(2);
+    } else {
+        const auto text = std::ranges::find_if(kTexts, is_option);
+        const auto number = std::ranges::find_if(kNumbers, is_option);
+        const bool known = option == "--gather" || text != std::end(kTexts) || number != std::end(kNumbers);
+        const auto value = known ? rest.next() : std::nullopt;
+        if (!value) {
+            return false;
         }
+        if (text != std::end(kTexts)) {
+            a.*(text->value) = *value;
+            return true;
+        }
+        if (number != std::end(kNumbers)) {
+            a.*(number->value) = std::atoi(value->c_str());
+            return true;
+        }
+        a.gather = true;
+        a.menu_action = *value;
     }
-    return a;
+    // These options take all the arguments after them.
+    while (auto item = rest.next()) {
+        a.menu_items.push_back(std::move(*item));
+    }
+    return true;
 }
 
 /// Gives the paths of the menu items.
@@ -198,20 +201,20 @@ void open_menu_items(app::MainWindow& window, const Args& a, const std::function
     const auto items = menu_items(a);
     if (a.menu_action == "convert") {
         if (items.size() == 1 && is_disc_image_name(items.front())) {
-            window.show_page(app::PageId::convert_disc_image);
+            window.show(app::PageId::convert_disc_image);
             window.convert_image_page().open_image(items.front());
             if (wait) {
                 window.convert_image_page().wait_for_worker();
                 wait();
             }
         } else {
-            window.show_page(app::PageId::convert_audio);
+            window.show(app::PageId::convert_audio);
             window.convert_audio_page().add_files(items);
         }
         return;
     }
     auto& page = window.checksum_page();
-    window.show_page(app::PageId::explore_checksums);
+    window.show(app::PageId::explore_checksums);
     page.add_items(items);
     if (wait) {
         page.wait_for_worker();
@@ -257,262 +260,292 @@ app::CatalogOpener shared_opener() {
     return dc::dub::RipCatalog::open_shared;
 }
 
-/// Draws the window with the demo disc, without a window system, into a PNG file.
-int screenshot(const Args& a) {
-    ui::Root root(ui::Theme::make(ui::Product::dub, a.dark ? ui::Mode::dark : ui::Mode::light));
-    std::mutex mutex;
-    std::deque<std::function<void()>> posted;
-    auto post = [&](std::function<void()> fn) {
-        const std::lock_guard lock(mutex);
-        posted.push_back(std::move(fn));
-    };
-    auto drain = [&] {
-        for (;;) {
-            std::function<void()> fn;
-            {
-                const std::lock_guard lock(mutex);
-                if (posted.empty()) {
-                    return;
-                }
-                fn = std::move(posted.front());
-                posted.pop_front();
-            }
-            fn();
-        }
-    };
-    app::AppSettings settings;
-    settings.output_dir = "~/Music";
-    app::MainWindow window(root, post, app::make_demo_source(0), settings, {}, demo_catalog);
-    window.wait_for_worker();
-    drain();
-    window.wait_for_cover();
-    drain();
-    window.show_page(a.start_page ? app::PageId::start : app::PageId::copy_disc);
-    if (!a.sacd_image.empty()) {
-        window.show_page(app::PageId::copy_sacd);
-        window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
-        window.sacd_page().wait_for_worker();
-        drain();
-    } else if (!a.photo_cd_image.empty()) {
-        window.show_page(app::PageId::copy_photo_cd);
-        window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
-        window.photo_cd_page().wait_for_worker();
-        drain();
-    } else if (!a.photo_cd_pictures.empty()) {
-        window.show_page(app::PageId::create_photo_cd);
-        window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
-        window.photo_cd_make_page().wait_for_worker();
-        drain();
-    } else if (!a.burn_cue.empty()) {
-        window.show_page(app::PageId::burn_disc);
-        window.burn_page().check_disc();
-        window.burn_page().wait_for_worker();
-        drain();
-        window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
-        window.burn_page().wait_for_worker();
-        drain();
-    } else if (!a.dvd_project.empty()) {
-        window.show_page(app::PageId::create_dvd_menus);
-        show_video_project(window.dvd_page(), a.dvd_project, a.dvd_preview);
-    } else if (!a.vcd_project.empty()) {
-        window.show_page(app::PageId::create_video_cd);
-        show_video_project(window.vcd_page(), a.vcd_project, a.vcd_preview);
-    } else if (!a.cd_project.empty()) {
-        window.show_page(app::PageId::create_audio_cd);
-        window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
-        window.cd_audio_page().wait_for_worker();
-        drain();
-        window.cd_audio_page().view().set_cursor(75 * 10);
-    } else if (!a.explore_image.empty()) {
-        window.show_page(app::PageId::explore_files);
-        window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
-        window.explore_files_page().wait_for_worker();
-        drain();
-    } else if (a.partitions) {
-        window.show_page(app::PageId::explore_partitions);
-        auto& page = window.partition_page();
-        page.choose_drive("demo-usb-1");
-        page.start_report();
-        page.wait_for_worker();
-        drain();
-        (void)page.resize_partition(1, "48M");
-        (void)page.add_partition("ntfs", "");
-        page.select_partition(1);
-    } else if (!a.sector_map.empty()) {
-        const auto file = dc::path_from_utf8(a.sector_map);
-        app::SectorMapPanel* panel = nullptr;
-        if (dc::dub::is_floppy_image_file(file)) {
-            window.show_page(app::PageId::create_floppy);
-            window.floppy_page().open_image(file);
-            panel = window.floppy_page().show_sector_map();
-        } else {
-            auto& page = window.convert_image_page();
-            window.show_page(app::PageId::convert_disc_image);
-            page.open_image(file);
-            page.wait_for_worker();
-            drain();
-            page.start_sector_map();
-            page.wait_for_worker();
-            drain();
-            panel = page.sector_map_panel();
-        }
-        if (panel != nullptr) {
-            panel->show_view(static_cast<dc::usize>(std::max(a.sector_view, 0)));
-            panel->show_layer(static_cast<dc::usize>(std::max(a.sector_layer, 0)));
-            panel->show_choice(dc::dub::app::SectorMapView::Setting::angle,
-                               static_cast<dc::usize>(std::max(a.sector_angle, 0)));
-            panel->select(panel->view(panel->shown()).item_count() / 2);
-        }
-    } else if (!a.convert_image.empty()) {
-        window.show_page(app::PageId::convert_disc_image);
-        window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
-        window.convert_image_page().wait_for_worker();
-        drain();
-    } else if (!a.convert_audio.empty()) {
-        window.show_page(app::PageId::convert_audio);
-        window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
-    } else if (!a.menu_items.empty()) {
-        open_menu_items(window, a, drain);
-    } else if (a.database_dialog) {
-        window.show_database_dialog();
+/// Shows the sector map of an image: a floppy image on Create › Floppy, or a disc image on Convert › Disc image. It
+/// uses the view, the layer and the angle of the options.
+void show_sector_map(app::MainWindow& window, const Args& a, const std::function<void()>& wait) {
+    const auto file = dc::path_from_utf8(a.sector_map);
+    app::SectorMapPanel* panel = nullptr;
+    if (dc::dub::is_floppy_image_file(file)) {
+        window.show(app::PageId::create_floppy);
+        window.floppy_page().open_image(file);
+        panel = window.floppy_page().show_sector_map();
     } else {
-        window.connect_database(demo_catalog);
-        window.wait_for_database();
-        drain();
-        window.show_sample_progress();
+        auto& page = window.convert_image_page();
+        window.show(app::PageId::convert_disc_image);
+        page.open_image(file);
+        page.wait_for_worker();
+        wait();
+        page.start_sector_map();
+        page.wait_for_worker();
+        wait();
+        panel = page.sector_map_panel();
     }
-    window.shell().pin_sub_tabs(true);  // The pictures of the docs show the sub-tabs.
-    const ui::Size size{1280, 800};
-    root.layout(size);
-    root.tick(0.0);
-    root.layout(size);
-    ui::SoftwareSurface surface(size, 2.0f);
-    root.paint(surface.begin());
-    surface.end();
-    if (auto ok = ui::write_png(surface.to_image(), a.screenshot); !ok.ok()) {
-        std::fprintf(stderr, "deckcast-dub: %s\n", ok.error().message.c_str());
-        return 1;
+    if (panel != nullptr) {
+        panel->show_view(static_cast<dc::usize>(std::max(a.sector_view, 0)));
+        panel->show_layer(static_cast<dc::usize>(std::max(a.sector_layer, 0)));
+        panel->show_choice(app::SectorMapView::Setting::angle, static_cast<dc::usize>(std::max(a.sector_angle, 0)));
+        panel->select(panel->view(panel->shown()).item_count() / 2);
     }
-    return 0;
 }
 
-}  // namespace
+/// Shows Explore › Partitions with the demo USB stick and a pending resize.
+void show_demo_partitions(app::MainWindow& window, const std::function<void()>& wait) {
+    window.show(app::PageId::explore_partitions);
+    auto& page = window.partition_page();
+    page.choose_drive("demo-usb-1");
+    page.start_report();
+    page.wait_for_worker();
+    wait();
+    (void)page.resize_partition(1, "48M");
+    (void)page.add_partition("ntfs", "");
+    page.select_partition(1);
+}
 
-/// Gives the arguments of the elevated restart: the same arguments (after --gather, the collected items with
-/// --checksums or --convert), and --no-elevate, so that a second prompt never comes.
-std::vector<std::string> elevated_args(const Args& a) {
-    std::vector<std::string> out;
+/// Opens the file or the folder of the options on its page. Gives false when the options have none. With wait, the
+/// function waits for the worker of the page and runs the posted results (the screenshot mode).
+bool open_input(app::MainWindow& window, const Args& a, const std::function<void()>& wait) {
+    /// Waits for the worker of a page in the screenshot mode.
+    const auto settle = [&wait](auto& page) {
+        if (wait) {
+            page.wait_for_worker();
+            wait();
+        }
+    };
+    if (!a.sacd_image.empty()) {
+        window.show(app::PageId::copy_sacd);
+        window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
+        settle(window.sacd_page());
+    } else if (!a.photo_cd_image.empty()) {
+        window.show(app::PageId::copy_photo_cd);
+        window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
+        settle(window.photo_cd_page());
+    } else if (!a.photo_cd_pictures.empty()) {
+        window.show(app::PageId::create_photo_cd);
+        window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
+        settle(window.photo_cd_make_page());
+    } else if (!a.burn_cue.empty()) {
+        window.show(app::PageId::burn_disc);
+        if (wait) {
+            window.burn_page().check_disc();  // The picture shows the disc of the demo burner.
+            settle(window.burn_page());
+        }
+        window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
+        settle(window.burn_page());
+    } else if (!a.dvd_project.empty()) {
+        window.show(app::PageId::create_dvd_menus);
+        show_video_project(window.dvd_page(), a.dvd_project, a.dvd_preview);
+    } else if (!a.vcd_project.empty()) {
+        window.show(app::PageId::create_video_cd);
+        show_video_project(window.vcd_page(), a.vcd_project, a.vcd_preview);
+    } else if (!a.cd_project.empty()) {
+        window.show(app::PageId::create_audio_cd);
+        window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
+        settle(window.cd_audio_page());
+    } else if (!a.explore_image.empty()) {
+        window.show(app::PageId::explore_files);
+        window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
+        settle(window.explore_files_page());
+    } else if (!a.convert_image.empty()) {
+        window.show(app::PageId::convert_disc_image);
+        window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
+        settle(window.convert_image_page());
+    } else if (!a.convert_audio.empty()) {
+        window.show(app::PageId::convert_audio);
+        window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
+    } else if (!a.menu_items.empty()) {
+        open_menu_items(window, a, wait);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/// Gives the arguments of the elevated restart: --no-elevate, so that a second prompt never comes, and the same
+/// arguments (after --gather, the collected items with --checksums or --convert). --no-elevate is the first, because
+/// --checksums and --convert take all the arguments after them as items.
+std::vector<std::string> elevated_args(const Args& a, const std::vector<std::string>& raw) {
+    std::vector<std::string> out{"--no-elevate"};
     if (a.gather) {
         out.push_back("--" + a.menu_action);
-        out.insert(out.end(), a.menu_items.begin(), a.menu_items.end());
-    } else {
-        out = a.raw;
     }
-    out.emplace_back("--no-elevate");
+    const auto& rest = a.gather ? a.menu_items : raw;
+    out.insert(out.end(), rest.begin(), rest.end());
     return out;
 }
 
-/// Writes the version, draws a screenshot, or opens the main window and runs the event loop.
-int main(int argc, char** argv) {
-    Args a = parse_args(argc, argv);
-    if (a.version) {
-        std::printf("%s", dc::format_about(dc::dub::about_info()).c_str());
-        return 0;
-    }
-    if (!a.screenshot.empty()) {
-        return screenshot(a);
+/// Runs the posted functions when the caller asks. The screenshot mode uses it, because it has no event loop.
+class PostQueue {
+public:
+    /// Adds a function. Any thread can call it.
+    void post(std::function<void()> task) {
+        const std::lock_guard lock{mutex_};
+        tasks_.push_back(std::move(task));
     }
 
-    if (a.gather) {
-        if (dc::dub::find_menu_action(a.menu_action) == nullptr) {
-            std::fprintf(stderr, "deckcast-dub: unknown menu item %s\n", a.menu_action.c_str());
-            return 1;
+    /// Runs the functions until none is left. A function can post another one.
+    void drain() {
+        while (auto task = take()) {
+            task();
         }
-        auto gathered = dc::dub::gather_items(dc::dub::default_gather_spool() / a.menu_action, menu_items(a));
+    }
+
+private:
+    /// Takes the oldest function, or gives an empty one.
+    std::function<void()> take() {
+        const std::lock_guard lock{mutex_};
+        std::function<void()> task;
+        if (!tasks_.empty()) {
+            task = std::move(tasks_.front());
+            tasks_.pop_front();
+        }
+        return task;
+    }
+
+    std::mutex mutex_;
+    std::deque<std::function<void()>> tasks_;
+};
+
+/// Gives the fixed data of the program.
+dc::app::ApplicationInfo program_info() {
+    return {.program = "deckcast-dub",
+            .title = std::string(dc::dub::program_name()),
+            .product = ui::Product::dub,
+            .size = {1280, 800},
+            .min_size = {900, 560},
+            .mode = ui::Mode::light,
+            .about = dc::dub::about_info};
+}
+
+/// The Dub program: one window with the pages.
+class Program final : public dc::app::Application {
+public:
+    /// Makes the program. raw has all the arguments after the program name, for the elevated restart.
+    explicit Program(std::vector<std::string> raw) : Application(program_info()), raw_(std::move(raw)) {}
+
+    /// Keeps the settings of the frame in the folder with the settings of Dub.
+    [[nodiscard]] std::filesystem::path settings_folder() const override { return app::settings_file().parent_path(); }
+
+protected:
+    /// Reads the options of Dub.
+    bool on_option(const std::string& option, dc::app::Arguments& rest) override {
+        return read_option(args_, option, rest);
+    }
+
+    /// Collects the items of the file manager, then asks Windows for administrator rights.
+    std::optional<int> before_window() override {
+        if (args_.gather) {
+            if (const auto code = gather()) {
+                return code;
+            }
+        }
+        return elevate();
+    }
+
+    /// Makes the main window and opens the files of the options.
+    dc::Result<void> start(ui::Window& window) override {
+        const auto file = app::settings_file();
+        auto& main_window = window_.emplace(
+            window.root(), [this](std::function<void()> task) { post(std::move(task)); },
+            args_.demo ? app::make_demo_source(150) : app::make_drive_source(), app::load_settings(file), file,
+            args_.demo ? app::CatalogOpener(demo_catalog) : shared_opener(), true);
+        attach(main_window);
+        if (no_admin_) {
+            main_window.show_no_admin(*no_admin_);
+        }
+        (void)open_input(main_window, args_, {});
+        return {};
+    }
+
+    /// Builds the window with the demo disc and the page of the options.
+    dc::Result<void> start_screenshot(ui::Root& root) override {
+        const auto drain = [this] { posts_.drain(); };
+        app::AppSettings settings;
+        settings.output_dir = "~/Music";
+        auto& window = window_.emplace(
+            root, [this](std::function<void()> task) { posts_.post(std::move(task)); }, app::make_demo_source(0),
+            settings, std::filesystem::path{}, demo_catalog);
+        window.wait_for_worker();
+        drain();
+        window.wait_for_cover();
+        drain();
+        window.show(args_.start_page ? app::PageId::start : app::PageId::copy_disc);
+        if (args_.partitions) {
+            show_demo_partitions(window, drain);
+        } else if (!args_.sector_map.empty()) {
+            show_sector_map(window, args_, drain);
+        } else if (open_input(window, args_, drain)) {
+            if (!args_.cd_project.empty()) {
+                window.cd_audio_page().view().set_cursor(75 * 10);
+            }
+        } else if (args_.database_dialog) {
+            window.show_database_dialog();
+        } else {
+            window.connect_database(demo_catalog);
+            window.wait_for_database();
+            drain();
+            window.show_sample_progress();
+        }
+        window.pin_sub_tabs(true);  // The pictures of the docs show the sub-tabs.
+        return {};
+    }
+
+    /// Stops the jobs and saves the settings.
+    void stop() override { window_.reset(); }
+
+private:
+    /// Collects the items of the other processes that the file manager started. A value ends this process: another
+    /// process shows the items, or there was an error.
+    std::optional<int> gather() {
+        if (dc::dub::find_menu_action(args_.menu_action) == nullptr) {
+            return fail_start("unknown menu item " + args_.menu_action);
+        }
+        auto gathered = dc::dub::gather_items(dc::dub::default_gather_spool() / args_.menu_action, menu_items(args_));
         if (!gathered.ok()) {
-            std::fprintf(stderr, "deckcast-dub: %s\n", gathered.error().message.c_str());
-            return 1;
+            return fail_start(gathered.error().message);
         }
         if (!gathered.value()) {
             return 0;  // Another process shows these items.
         }
-        a.menu_items.clear();
+        args_.menu_items.clear();
         for (const auto& p : *gathered.value()) {
-            a.menu_items.push_back(dc::path_to_utf8(p));
+            args_.menu_items.push_back(dc::path_to_utf8(p));
         }
+        return std::nullopt;
     }
 
-    // Windows: the drive tools need administrator rights, so ask for them with the UAC prompt at the start. A no
-    // goes on without them, with a notice.
-    std::optional<std::string> no_admin;
-    if (!a.demo && !a.no_elevate && !dc::process_is_elevated() &&
-        app::load_settings(app::settings_file()).ask_admin_at_start) {
-        auto restarted = dc::restart_elevated(elevated_args(a));
+    /// Windows: the drive tools need administrator rights, so asks for them with the UAC prompt at the start. A no goes
+    /// on without them, with a notice. A value ends this process, because the elevated one started.
+    std::optional<int> elevate() {
+        if (args_.demo || args_.no_elevate || dc::process_is_elevated() ||
+            !app::load_settings(app::settings_file()).ask_admin_at_start) {
+            return std::nullopt;
+        }
+        const auto restarted = dc::restart_elevated(elevated_args(args_, raw_));
         if (restarted.ok() && restarted.value() == dc::ElevatedStart::started) {
             return 0;
         }
         if (restarted.ok() || restarted.error().code != dc::ErrorCode::unsupported) {
-            no_admin = restarted.ok() ? std::string() : restarted.error().message;
+            no_admin_ = restarted.ok() ? std::string() : restarted.error().message;
         }
+        return std::nullopt;
     }
 
-    auto created = ui::App::create();
-    if (!created.ok()) {
-        std::fprintf(stderr, "deckcast-dub: %s\n", created.error().message.c_str());
+    /// Writes an error and gives the exit code.
+    [[nodiscard]] int fail_start(const std::string& message) const {
+        std::fprintf(stderr, "%s: %s\n", info().program.c_str(), message.c_str());
         return 1;
     }
-    auto application = std::move(created).value();
-    auto opened =
-        application->open_window({std::string(dc::dub::program_name()), {1280, 800}, {900, 560}},
-                                 ui::Theme::make(ui::Product::dub, a.dark ? ui::Mode::dark : ui::Mode::light));
-    if (!opened.ok()) {
-        std::fprintf(stderr, "deckcast-dub: %s\n", opened.error().message.c_str());
-        return 1;
-    }
-    ui::Window& window = *opened.value();
-    const auto file = app::settings_file();
-    auto source = a.demo ? app::make_demo_source(150) : app::make_drive_source();
-    app::MainWindow main_window(
-        window.root(), [&application](std::function<void()> fn) { application->post(std::move(fn)); },
-        std::move(source), app::load_settings(file), file, a.demo ? app::CatalogOpener(demo_catalog) : shared_opener(),
-        true);
-    main_window.set_about(dc::dub::about_info());
-    main_window.set_quit([&application] { application->quit(); });
-    if (no_admin) {
-        main_window.show_no_admin(*no_admin);
-    }
-    if (!a.sacd_image.empty()) {
-        main_window.show_page(app::PageId::copy_sacd);
-        main_window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
-    } else if (!a.photo_cd_image.empty()) {
-        main_window.show_page(app::PageId::copy_photo_cd);
-        main_window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));
-    } else if (!a.photo_cd_pictures.empty()) {
-        main_window.show_page(app::PageId::create_photo_cd);
-        main_window.photo_cd_make_page().add_pictures({dc::path_from_utf8(a.photo_cd_pictures)});
-    } else if (!a.burn_cue.empty()) {
-        main_window.show_page(app::PageId::burn_disc);
-        main_window.burn_page().open_cue(dc::path_from_utf8(a.burn_cue));
-    } else if (!a.dvd_project.empty()) {
-        main_window.show_page(app::PageId::create_dvd_menus);
-        (void)main_window.dvd_page().open(dc::path_from_utf8(a.dvd_project));
-    } else if (!a.vcd_project.empty()) {
-        main_window.show_page(app::PageId::create_video_cd);
-        (void)main_window.vcd_page().open(dc::path_from_utf8(a.vcd_project));
-    } else if (!a.cd_project.empty()) {
-        main_window.show_page(app::PageId::create_audio_cd);
-        main_window.cd_audio_page().open_path(dc::path_from_utf8(a.cd_project));
-    } else if (!a.explore_image.empty()) {
-        main_window.show_page(app::PageId::explore_files);
-        main_window.explore_files_page().open_image(dc::path_from_utf8(a.explore_image));
-    } else if (!a.convert_image.empty()) {
-        main_window.show_page(app::PageId::convert_disc_image);
-        main_window.convert_image_page().open_image(dc::path_from_utf8(a.convert_image));
-    } else if (!a.convert_audio.empty()) {
-        main_window.show_page(app::PageId::convert_audio);
-        main_window.convert_audio_page().add_files({dc::path_from_utf8(a.convert_audio)});
-    } else if (!a.menu_items.empty()) {
-        open_menu_items(main_window, a, {});
-    }
-    return application->run();
+
+    std::vector<std::string> raw_;
+    Args args_;
+    std::optional<std::string> no_admin_;    ///< Dub has no administrator rights: the error, or empty for a no.
+    PostQueue posts_;                        ///< The posted functions of the screenshot mode.
+    std::optional<app::MainWindow> window_;  ///< The last member, because its threads use the others.
+};
+
+}  // namespace
+
+/// Runs Dub and gives the exit code.
+int main(int argc, char** argv) {
+    return Program(std::vector<std::string>(argv + std::min(argc, 1), argv + argc)).run(argc, argv);
 }
