@@ -166,10 +166,14 @@ jobs:
           case "${{ runner.os }}" in
             macOS)
               test -x "check/$PACKAGE/deckcast-dub.app/Contents/MacOS/deckcast-dub"
-              test -f "check/$PACKAGE/deckcast-dub.app/Contents/Resources/deckcast-dub.icns" ;;
+              test -f "check/$PACKAGE/deckcast-dub.app/Contents/Resources/deckcast-dub.icns"
+              # The file types of docs/file-types.md.
+              plutil -lint "check/$PACKAGE/deckcast-dub.app/Contents/Info.plist"
+              grep -q dubcd "check/$PACKAGE/deckcast-dub.app/Contents/Info.plist" ;;
             Linux)
               test -f "check/$PACKAGE/bin/deckcast-dub"
-              test -f "check/$PACKAGE/share/applications/deckcast-dub.desktop"
+              grep -q '^MimeType=.*cd-project' "check/$PACKAGE/share/applications/deckcast-dub.desktop"
+              test -f "check/$PACKAGE/share/mime/packages/deckcast-dub.xml"
               test -f "check/$PACKAGE/share/icons/hicolor/256x256/apps/deckcast-dub.png" ;;
             *)
               test -f "check/$PACKAGE/bin/deckcast-dub$EXE" ;;

@@ -723,12 +723,25 @@ TEST(Options, Menus) {
     auto o = parse_options({"menus"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_EQ(o.value().command, Command::menus);
-    EXPECT_EQ(o.value().menus_action, "status");
+    EXPECT_EQ(o.value().system_action, "status");
     o = parse_options({"menus", "install", "--program", "/opt/dub/deckcast-dub"});
     ASSERT_TRUE(o.ok()) << o.error().message;
-    EXPECT_EQ(o.value().menus_action, "install");
-    EXPECT_EQ(o.value().menus_program, "/opt/dub/deckcast-dub");
+    EXPECT_EQ(o.value().system_action, "install");
+    EXPECT_EQ(o.value().window_program, "/opt/dub/deckcast-dub");
     EXPECT_FALSE(parse_options({"menus", "add"}).ok());
+}
+
+/// Checks the file-types command, which has the same actions and option as menus.
+TEST(Options, FileTypes) {
+    auto o = parse_options({"file-types"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().command, Command::file_types);
+    EXPECT_EQ(o.value().system_action, "status");
+    o = parse_options({"file-types", "install", "--program", "/opt/dub/deckcast-dub"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().system_action, "install");
+    EXPECT_EQ(o.value().window_program, "/opt/dub/deckcast-dub");
+    EXPECT_FALSE(parse_options({"file-types", "add"}).ok());
 }
 
 /// Checks the forensic-mode command: the default action, on, off and a bad action.

@@ -98,5 +98,20 @@ if(DUB_BUILD_APP)
     COMPONENT dub)
 endif()
 
+# The files that Dub opens from the file manager. See docs/file-types.md.
+set(DUB_FILE_TYPES
+  FILE ${PROJECT_SOURCE_DIR}/app/file_types.json
+  FUNCTION dc::dub::file_types
+  PRODUCT dub
+  COMMENT "Rip, burn, image and master floppies, CDs and DVDs"
+  CATEGORIES AudioVideo DiscBurning)
+dc_add_file_types(deckcast-dub-cli ${DUB_FILE_TYPES} CONSOLE)
+if(DUB_BUILD_APP)
+  dc_add_file_types(deckcast-dub ${DUB_FILE_TYPES} COMPONENT dub)
+  if(DUB_BUILD_TESTS)
+    dc_add_file_types(dub_app_tests ${DUB_FILE_TYPES} CONSOLE)
+  endif()
+endif()
+
 # The install rules and the archives of the programs. See cmake/DubPackaging.cmake.
 include(DubPackaging)

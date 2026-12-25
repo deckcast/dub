@@ -276,6 +276,8 @@ std::string usage() {
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
            "                 \"Checksums with DeckCast Dub\" of the file manager menus of this user\n"
+           "  file-types [ACTION]  Show (status, the default), add (install) or remove (remove) the\n"
+           "                 connection of the Dub projects and the disc images to the window program\n"
            "  forensic-mode [ACTION]  Stop the system from mounting USB drives and memory cards that you\n"
            "                 connect (on), permit it again (off), or show the state (status, the default).\n"
            "                 Windows: SAN policy, automount and USB write protection (as an administrator).\n"
@@ -447,8 +449,8 @@ std::string usage() {
            "                       FOLDER/FOLDER.sha256 for one folder, and checksums.sha256 in the common\n"
            "                       folder of more than one item\n"
            "\n"
-           "Options of menus:\n"
-           "  --program PATH       The window program that the item starts (default: deckcast-dub next to\n"
+           "Options of menus and file-types:\n"
+           "  --program PATH       The window program that opens the files (default: deckcast-dub next to\n"
            "                       this program)\n"
            "\n"
            "Options of convert-audio (with --out, --overwrite and --quiet):\n"
@@ -746,13 +748,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.volume_target = args[2];
         } else if (c == "checksum") {
             o.command = Command::checksum;
-        } else if (c == "menus") {
-            o.command = Command::menus;
+        } else if (c == "menus" || c == "file-types") {
+            o.command = c == "menus" ? Command::menus : Command::file_types;
             if (args.size() >= 2 && !args[1].starts_with("-")) {
                 if (args[1] != "status" && args[1] != "install" && args[1] != "remove") {
-                    return fail(ErrorCode::invalid_argument, "menus takes status, install or remove");
+                    return fail(ErrorCode::invalid_argument, c + " takes status, install or remove");
                 }
-                o.menus_action = args[1];
+                o.system_action = args[1];
             }
         } else if (c == "forensic-mode") {
             o.command = Command::forensic_mode;
@@ -796,8 +798,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "files takes one path in the image");
             }
         }
-        if ((o.command == Command::menus || o.command == Command::forensic_mode) && args.size() >= 2 &&
-            !args[1].starts_with("-")) {
+        if ((o.command == Command::menus || o.command == Command::file_types || o.command == Command::forensic_mode) &&
+            args.size() >= 2 && !args[1].starts_with("-")) {
             i = 2;
         }
         if (o.command == Command::dvd || o.command == Command::vcd) {
@@ -1188,12 +1190,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                            : o.command == Command::check_image ? o.check_kinds
                                                                : o.checksum_kinds;
             target.mask |= kinds.value().mask;
-        } else if (a == "--program" && o.command == Command::menus) {
+        } else if (a == "--program" && (o.command == Command::menus || o.command == Command::file_types)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
             }
-            o.menus_program = v.value();
+            o.window_program = v.value();
         } else if (a == "--check" && o.command == Command::checksum) {
             o.checksum_check = true;
         } else if (a == "--output" && o.command == Command::checksum) {

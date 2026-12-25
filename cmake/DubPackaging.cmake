@@ -4,7 +4,8 @@
 #
 # The archive holds bin/ (the programs and, on Windows, the DLLs of the vcpkg packages and the MSVC run-time
 # DLLs), LICENSE and README.md. On macOS the window program is deckcast-dub.app at the top. On Linux the archive
-# also holds share/applications and share/icons, the menu entry and the app icon (see dc_add_app_icon). The vcpkg toolchain copies the DLLs when X_VCPKG_APPLOCAL_DEPS_INSTALL is ON
+# also holds share/applications, share/icons and share/mime, the menu entry, the app icon and the file types (see
+# dc_add_app_icon and dc_add_file_types). The vcpkg toolchain copies the DLLs when X_VCPKG_APPLOCAL_DEPS_INSTALL is ON
 # (the windows-release preset sets it). On Linux and macOS the vcpkg triplets are static, thus the programs
 # need only the system libraries.
 #
