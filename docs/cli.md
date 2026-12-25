@@ -221,7 +221,7 @@ For a disc for MP3 players: `deckcast-dub-cli build ~/Music/Car --preset mp3`. T
 
 ### Convert a disc image
 
-`deckcast-dub-cli convert IMAGE OUTPUT` reads a disc image and writes it as another container. The input can be each image that core reads: ISO, BIN/CUE, CloneCD (CCD), Alcohol 120% (MDS), Nero (NRG), DiscJuggler (CDI), Toast, CDR, DMG (with raw, zlib, bzip2, LZFSE or LZMA chunks), the compressed ISOs (CSO, ZSO, JSO, DAX, ISZ, GZ, BZ2, ZIP), the virtual disks (VHD, VHDX, VMDK, VDI, QCOW and QCOW2), and the IsoBuster images (IBP and IBQ) and debug dumps (IBDAT and IBADR). A sector that is missing from an IsoBuster image reads as zeros. The extension of OUTPUT selects the container. The conversion does not change the input files. It uses `--overwrite` and `--quiet`, and these options:
+`deckcast-dub-cli convert IMAGE OUTPUT` reads a disc image and writes it as another container. The input can be each image that core reads: ISO, BIN/CUE, CloneCD (CCD), Alcohol 120% (MDS), Nero (NRG), DiscJuggler (CDI), Toast, CDR, DMG (with raw, zlib, bzip2, LZFSE or LZMA chunks), the compressed ISOs (CSO, ZSO, JSO, DAX, ISZ, GZ, BZ2, ZIP), the virtual disks (VHD, VHDX, VMDK, VDI, QCOW and QCOW2), the scrambled CD dumps of redumper (SCRAM and SCRAP) and DiscImageCreator (SCM), and the IsoBuster images (IBP and IBQ) and debug dumps (IBDAT and IBADR). Keep the companion files of a scrambled dump next to it (`.fulltoc`, `.toc` and `.subcode`, or `.ccd` and `.sub`): they give the tracks. A sector that is missing from an IsoBuster image reads as zeros. The extension of OUTPUT selects the container. The conversion does not change the input files. It uses `--overwrite` and `--quiet`, and these options:
 
 | Option | Effect |
 | --- | --- |
