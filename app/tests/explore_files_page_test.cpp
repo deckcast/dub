@@ -35,6 +35,7 @@
 #include "disc_source.hpp"
 #include "emu_bank_writer.hpp"
 #include "explore_files_page.hpp"
+#include "iso_builder.hpp"
 #include "post_queue.hpp"
 #include "shell.hpp"
 #include "test_dir.hpp"
@@ -167,6 +168,50 @@ TEST(ExploreFilesPage, OpensThePartitionsOfAHardDisk) {
     f.finish(page);
     ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
     EXPECT_EQ(page.info()->label, "ONE");
+}
+
+/// Lists all file systems of a disc image with ISO 9660, two Joliet descriptors and ISO 9660:1999, and shows the files
+/// of the selected one.
+TEST(ExploreFilesPage, ShowsEachFileSystemOfADisc) {
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    const auto image = f.dir.path() / "disc.iso";
+    {
+        const auto bytes = fs::test::build_iso_with_four_trees();
+        std::ofstream(image, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    EXPECT_FALSE(page.shows_volumes());
+    f.open(page, image);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_TRUE(page.shows_volumes());
+    EXPECT_FALSE(page.shows_partitions());
+    ASSERT_EQ(page.volumes().size(), 4U);
+    EXPECT_EQ(page.info()->volume, 2);
+    EXPECT_EQ(page.destination(), f.dir.path() / "disc");
+
+    const std::array<std::string, 4> names{"README.TXT", "A long name of the file.txt", "Readme.txt", "README.TXT"};
+    for (const int number : {1, 3, 4, 2}) {
+        SCOPED_TRACE(number);
+        page.open_volume(number);
+        f.finish(page);
+        ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+        EXPECT_EQ(page.info()->volume, number);
+        ASSERT_EQ(page.file_model().row_count(), 1U);
+        EXPECT_EQ(page.file_model().cell(0, 0), names[static_cast<usize>(number) - 1]);
+    }
+    page.open_volume(1);
+    f.finish(page);
+    EXPECT_EQ(page.destination(), f.dir.path() / "disc ISO 9660 1");
+
+    // The list stays when a file system does not open.
+    page.open_volume(9);
+    f.finish(page);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::empty);
+    EXPECT_TRUE(page.shows_volumes());
+    page.open_volume(3);
+    f.finish(page);
+    EXPECT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
 }
 
 /// Opens an ISO file, goes into a folder and back, and shows the rows.
