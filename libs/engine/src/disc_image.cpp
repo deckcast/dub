@@ -3,7 +3,7 @@
 
 #include "deckcast/dub/disc_image.hpp"
 
-#include "deckcast/dub/cue_sheet.hpp"
+#include "deckcast/dub/disc_jobs.hpp"
 
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/types.hpp>
@@ -286,10 +286,10 @@ namespace {
 
 /// Measures the angles of the sectors of the image after the rip, at a constant angular velocity, and writes the DPM
 /// file. A failure or a cancel keeps the image: it clears report.dpm and tells why in report.dpm_problem.
-void measure_image_dpm(RawSectorReader& reader, s32 end, const ImageSettings& settings, ImageReport& report,
+void measure_image_dpm(cd::DiscReader& reader, s32 end, const ImageSettings& settings, ImageReport& report,
                        const std::function<void(f64)>& progress, f64 rip_part, const std::atomic<bool>* cancel) {
     reader.set_dpm_speed(true);
-    ReaderDpmProbe probe(reader);
+    cd::ReaderDpmProbe probe(reader);
     cd::DpmSettings dpm;
     dpm.samples = settings.dpm_samples;
     auto m = cd::measure_dpm(
@@ -318,7 +318,7 @@ void measure_image_dpm(RawSectorReader& reader, s32 end, const ImageSettings& se
 
 /// Reads each session with re-reads, writes the raw bytes of each sector to the BIN file and its sub-channel, in
 /// channel form, to the SUB file, writes the CDT and CUE files, then measures the DPM data when asked.
-Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
+Result<ImageReport> rip_image(cd::DiscReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
                               const ImageSettings& settings, const std::function<void(f64)>& progress,
                               const std::atomic<bool>* cancel) {
     const auto& toc = disc.toc;
@@ -346,9 +346,9 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
     // The sub-channel when the drive gives it: a drive that cannot read it gives the sectors without it.
     bool with_sub = settings.write_sub;
     if (with_sub) {
-        std::vector<u8> probe(raw_sector_size(cd::SubchannelMode::raw));
+        std::vector<u8> probe(cd::raw_read_size(cd::SubchannelMode::raw));
         if (!reader.read_raw(report.first, 1, cd::SubchannelMode::raw, probe).ok()) {
-            std::vector<u8> plain(raw_sector_size(cd::SubchannelMode::none));
+            std::vector<u8> plain(cd::raw_read_size(cd::SubchannelMode::none));
             if (reader.read_raw(report.first, 1, cd::SubchannelMode::none, plain).ok()) {
                 with_sub = false;
                 report.no_subchannel = true;
@@ -398,13 +398,13 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
 
     report.modes.resize(toc.tracks.size(), ImageTrackMode::audio);
     const auto mode = with_sub ? cd::SubchannelMode::raw : cd::SubchannelMode::none;
-    const usize raw_bytes = raw_sector_size(mode);
+    const usize raw_bytes = cd::raw_read_size(mode);
     const int min_reads = std::max(settings.min_equal_reads, 1);
     const int max_reads = std::max(settings.max_reads, min_reads);
     const u32 block = std::max<u32>(settings.block_sectors, 1);
     std::vector<u8> buffer(usize{block} * raw_bytes);
     std::vector<u8> zeros(raw_bytes, 0);
-    std::vector<u8> channels(kSubchannelBytes);
+    std::vector<u8> channels(cd::subchannel_bytes);
 
     s64 done = 0;
     for (const SessionRange& session : sessions) {
@@ -468,7 +468,8 @@ Result<ImageReport> rip_image(RawSectorReader& reader, const DiscInfo& disc, con
                 const u8* raw = best != nullptr ? best->data() : zeros.data();
                 bin.write(reinterpret_cast<const char*>(raw), static_cast<std::streamsize>(cd::sector_bytes));
                 if (sub.is_open()) {
-                    cd::symbols_to_channels(std::span<const u8>(raw + cd::sector_bytes, kSubchannelBytes), channels);
+                    cd::symbols_to_channels(std::span<const u8>(raw + cd::sector_bytes, cd::subchannel_bytes),
+                                            channels);
                     sub.write(reinterpret_cast<const char*>(channels.data()),
                               static_cast<std::streamsize>(channels.size()));
                 }

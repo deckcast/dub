@@ -6,7 +6,7 @@
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/text_format.hpp>
 
-#include "deckcast/dub/karaoke.hpp"
+#include "deckcast/dub/disc_jobs.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -281,7 +281,7 @@ Result<CopyReport> write_copies(cd::Drive& target, CopyImage image, const CopySe
             if (!again) {
                 return fail(ErrorCode::io, "Cannot read the image file " + image.bin.string());
             }
-            cd::DriveSectorReader reader(target, false);
+            cd::DriveReader reader(target, false);
             auto checked =
                 verify_against(reader, image.layout, image_stream(again), settings.verify_with, on_verify, cancel);
             if (!checked.ok()) {
@@ -315,10 +315,9 @@ Result<CopyImage> read_drive_image(cd::Drive& drive, const CopySettings& setting
     CopySource from;
     from.toc = std::move(toc.value());
     from.q = cd::drive_q_source(drive);
-    cd::DriveSectorReader reader(drive, settings.rip.use_c2);
+    cd::DriveReader reader(drive, settings.rip.use_c2);
     from.reader = &reader;
-    DriveRawReader raw(drive);
-    from.raw = &raw;
+    from.raw = &reader;
     if (settings.cd_text) {
         if (auto text = drive.read_cd_text(); text.ok()) {
             from.cd_text = std::move(text.value());

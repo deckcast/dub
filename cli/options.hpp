@@ -15,13 +15,13 @@
 #include <deckcast/dub/dat_verify.hpp>
 #include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_burn.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/drive_image.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/photo_cd_copy.hpp>
 #include <deckcast/dub/photo_cd_make.hpp>
-#include <deckcast/dub/rip_session.hpp>
 #include <deckcast/dub/sacd_copy.hpp>
 
 #include <optional>

@@ -21,8 +21,8 @@
 #include <deckcast/formats/cue.hpp>
 
 #include "deckcast/dub/cue_burn.hpp"
+#include "deckcast/dub/disc_jobs.hpp"
 #include "deckcast/dub/disc_verify.hpp"
-#include "deckcast/dub/raw_reader.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -38,8 +38,8 @@ namespace dc::dub {
 struct CopySource {
     cd::Toc toc;                        ///< The TOC of the disc.
     cd::QSource q;                      ///< Reads the Q sub-channel of a sector.
-    cd::SectorReader* reader{nullptr};  ///< Reads the audio. It must live until the read ends.
-    RawSectorReader* raw{nullptr};      ///< Reads the R-W data (CD+G). nullptr: the copy has no R-W data.
+    cd::DiscReader* reader{nullptr};    ///< Reads the audio. It must live until the read ends.
+    cd::DiscReader* raw{nullptr};       ///< Reads the R-W data (CD+G). nullptr: the copy has no R-W data.
     std::optional<cd::CdText> cd_text;  ///< The CD-TEXT of the disc, if it has one.
 };
 

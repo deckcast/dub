@@ -41,7 +41,7 @@ Dub makes a submission only when the rip has all tracks, all tracks are secure, 
 
 ## Read offsets
 
-A rip is accurate only with the correct read offset correction of the drive. Dub has two methods. `deckcast/dub/drive_offset.hpp` has both.
+A rip is accurate only with the correct read offset correction of the drive. Dub has two methods. `deckcast/disc_jobs/drive_offset.hpp` in core has both.
 
 1. The AccurateRip drive offset list. `load_drive_offsets()` gets the list and keeps it in the settings folder (`DriveOffsets.bin`) for 7 days. When the server does not answer, an old file is used. `drive_offset_of()` finds the drive by its INQUIRY vendor and product. The command-line program uses this offset when `--offset` is not given. The window uses it until the user types an offset.
 2. Key discs. `detect_offset_with_disc()` reads frame 450 of each track with no offset correction and compares it with the AccurateRip entries at each shift from -3000 to 3000 samples. Use two or more discs that AccurateRip has. `add_key_disc()` keeps the votes of each disc in the settings folder (`offset-votes.txt`), so that discs of different runs count together. The offset is certain when it matches 3 or more tracks on 2 or more discs, and no other offset matches as many tracks.

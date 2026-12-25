@@ -9,7 +9,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/album.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/sacd.hpp>
 
