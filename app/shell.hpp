@@ -4,10 +4,11 @@
 #pragma once
 
 /// @file
-/// The frame of the Dub window: the menu bar, the header with the Start link and the Create, Copy,
-/// Burn, Explore and Convert tabs, the row of sub-tabs, the Devices and Jobs rail, and one content page for each
-/// sub-tab. The start page is one of the pages. See docs/roadmap.md, "Interface plan".
+/// The frame of the Dub window, on the main window of dc_app: the menu bar, the header with the Start link and the
+/// Create, Copy, Burn, Explore and Convert tabs, the row of sub-tabs, the Devices and Jobs rail, and one content page
+/// for each sub-tab. The start page is one of the pages. See docs/roadmap.md, "Interface plan".
 
+#include <deckcast/app/main_window.hpp>
 #include <deckcast/app/page.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -102,7 +103,7 @@ enum class MediaGroup {
 /// Gives the first page of a tab.
 [[nodiscard]] PageId first_page(Tab tab) noexcept;
 
-/// The commands of the menus and of the start page. An empty function disables its menu item.
+/// The program functions of the menus and of the start page. An empty function disables its command.
 struct ShellActions {
     std::function<void()> new_file;            ///< File › New.
     std::function<void()> open;                ///< File › Open...
@@ -110,12 +111,10 @@ struct ShellActions {
     std::function<void()> save;                ///< File › Save.
     std::function<void()> save_as;             ///< File › Save as...
     std::function<void()> import_cue;          ///< File › Import CUE sheet...
-    std::function<void()> quit;                ///< File › Quit.
     std::function<void()> database;            ///< Tools › Database... and the Database button.
     std::function<void()> menus;               ///< Tools › File manager menus...
     std::function<void()> forensic_mode;       ///< Tools › Forensic mode, and the Forensic mode button of the header.
     std::function<void()> ask_admin;           ///< Tools › Ask for administrator rights at start (Windows only).
-    std::function<void()> about;               ///< Help › About DeckCast Dub.
     std::function<void(bool)> start_setting;   ///< The box "Show this page when Dub starts" changed.
     std::function<void(PageId)> page_changed;  ///< The user went to another page.
 };
@@ -127,23 +126,21 @@ struct DeviceRow {
     PageId page;         ///< The page that a click on the row shows.
 };
 
-/// The frame of the window. It sets the content of the root and owns no logic of the pages.
-class Shell final : public dc::app::JobDisplay {
+/// The frame of the window: the commands, the menus, the tabs, the rail and the empty pages. It owns no logic of the
+/// pages. MainWindow derives from it, and the tests of a page use it alone.
+class Shell : public dc::app::MainWindow, public dc::app::JobDisplay, private dc::app::Navigation {
 public:
     /// Builds the frame into the root. show_start sets the box "Show this page when Dub starts".
-    Shell(ui::Root& root, ShellActions actions, bool show_start);
-
-    Shell(const Shell&) = delete;
-    Shell& operator=(const Shell&) = delete;
+    Shell(ui::Root& root, ShellActions actions, bool show_start, dc::app::Post post = {});
 
     /// Gives the content column of a page. The page owner puts its widgets in it.
-    [[nodiscard]] ui::Stack& page(PageId page) noexcept { return *pages_[static_cast<usize>(page)]; }
+    [[nodiscard]] ui::Stack& page(PageId page) { return pages_->page(static_cast<usize>(page)); }
 
     /// Shows a page, lights its tab and its sub-tab. It does not call page_changed.
     void show(PageId page);
 
     /// Gives the page on the screen.
-    [[nodiscard]] PageId current() const noexcept { return current_; }
+    [[nodiscard]] PageId current() const noexcept { return static_cast<PageId>(current_page()); }
 
     /// Replaces the rows of the Devices rail.
     void set_devices(const std::vector<DeviceRow>& devices);
@@ -153,17 +150,13 @@ public:
     void show_job(const std::string& name, const std::string& state, f32 fraction) override;
 
     /// Shows forensic mode: the check mark of Tools › Forensic mode and the button in the header.
-    void set_forensic_mode(bool on);
+    void show_forensic_mode(bool on);
 
-    /// Sets the check mark of Tools › Ask for administrator rights at start. The item is on Windows only; on the
-    /// other systems the call does nothing.
-    void set_ask_admin(bool on);
+    /// Sets the check mark of Tools › Ask for administrator rights at start. Only Windows has the item.
+    void set_ask_admin(bool on) noexcept { ask_admin_ = on; }
 
     /// Tells if the shell shows forensic mode.
     [[nodiscard]] bool forensic_mode() const noexcept { return forensic_mode_; }
-
-    /// Gives the menu bar.
-    [[nodiscard]] ui::MenuBar& menu_bar() noexcept { return *menu_bar_; }
 
     /// Gives the text of the Jobs rail, for the tests.
     [[nodiscard]] const std::string& job_text() const noexcept { return jobs_->job_text(); }
@@ -179,37 +172,34 @@ public:
     /// when the row changed.
     bool update_sub_tabs(ui::Context& ctx);
 
-    /// Handles the shortcuts of the File menu (Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Q).
-    /// Gives true when the key is a shortcut.
-    bool handle_key(const ui::KeyEvent& event);
-
 private:
-    /// Makes the menu bar: File, View, Convert, Tools and Help.
-    void build_menu(ui::Stack& frame);
-    /// Makes the header: the brand, the Start link, the tabs and the Database and Settings buttons.
-    void build_header(ui::Stack& frame);
+    /// Adds the commands of the File, View, Convert, Tools and Help menus.
+    void add_commands();
+    /// Makes the menu bar.
+    void build_menu();
+    /// Makes the header: the brand, the Start link, the tabs and the Database button.
+    void build_header();
+    /// Makes the row of sub-tabs of a tab, with the name of each media group.
+    void build_sub_tabs(Tab tab);
     /// Makes the start page.
     void build_start(bool show_start);
     /// Goes to a page because of a click, and calls page_changed.
     void go(PageId page);
-    /// Asks for a layout and a repaint.
-    void relayout();
+    /// Lights the tab and the sub-tab of the page.
+    void page_shown(usize page) override;
 
-    ui::Root& root_;
     ShellActions actions_;
-    PageId current_{PageId::start};
-    ui::MenuBar* menu_bar_{nullptr};
-    ui::Button* start_link_{nullptr};
     std::array<ui::ToggleButton*, kTabCount> tabs_{};
     std::array<ui::Stack*, kTabCount> sub_bars_{};
     ui::Stack* header_{nullptr};            ///< The row of the brand and the tabs.
     ui::Button* forensic_button_{nullptr};  ///< "Forensic mode" in the header, visible while it is on.
     bool forensic_mode_{false};             ///< Forensic mode is on.
+    bool ask_admin_{false};                 ///< Dub asks for administrator rights at the start.
     bool sub_tabs_open_{false};             ///< The row of sub-tabs is on the screen.
     bool sub_tabs_pinned_{false};           ///< The row of sub-tabs stays without the pointer.
     f64 hide_at_{-1.0};                     ///< The time to hide the row of sub-tabs, or -1.
     std::array<ui::ToggleButton*, kPageCount> sub_tabs_{};
-    std::array<ui::Stack*, kPageCount> pages_{};
+    dc::app::PageStack* pages_{nullptr};
     ui::Stack* devices_{nullptr};
     dc::app::JobPanel* jobs_{nullptr};
 };

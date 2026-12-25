@@ -12,11 +12,13 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page and the tabs), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode and, on Windows, Ask for administrator rights at start) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S and Ctrl+Q are the shortcuts. The menu items without a function at this time are disabled |
+| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Settings, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page, the tabs, and **Theme**: Same as the system, Dark, Light, and Swap dark and light), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode and, on Windows, Ask for administrator rights at start) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Shift+D (swap dark and light) and Ctrl+Q are the default hot keys. You can change the hot keys in the settings window. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, **Forensic mode** (only while it is on; click it to turn it off) and **Database...** |
 | Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, SACD master, DVD-Audio, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
+
+Dub starts in the dark or light mode of the system, and changes when the system changes. To always use one mode, select **View › Theme › Dark** or **Light**.
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
@@ -369,7 +371,7 @@ Click **Tools › File manager menus...** to add the items **Checksums** and **C
 
 ## About
 
-Click **About** in the header to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
+Click **Help › About DeckCast Dub** to show the About box. The About box shows the version, the source code URL, the full licence text and the third-party components with their versions, licences and notices. **Copy all notices** puts all the texts on the clipboard. See `external/core/docs/about.md`.
 
 ## Status of a track
 
@@ -383,6 +385,10 @@ Click **About** in the header to show the About box. The About box shows the ver
 | ..., HDCD decode failed | The decoded 24-bit file of an HDCD track failed. Read the log |
 
 ## Settings
+
+Click **File › Settings...** to open the settings window. On the page **Appearance**, select the mode, the accent color and the size of the text and the controls. On the page **Hot keys**, click a hot key and press the new key. Backspace removes the hot key. Each page of Dub has a command in the list, so you can give it a hot key. The program keeps these choices in `frame.json`, in the same folder as `settings.json`.
+
+You can also change the colors with a theme file. Read "Custom theme colors" in the [dc_ui documentation](https://github.com/deckcast/core/blob/main/docs/modules/ui.md) of core.
 
 The program keeps the output folder, the format, the gap mode, the read offset, **Disc image** and its container, **Decode HDCD**, **Test and copy**, **Repair with CTDB**, **Send to CTDB**, **Add to library**, the SACD format, area and FLAC rate, the Photo CD format, size, colours and **Turn upright**, the size and the colours of a new Photo CD, the write speed, the write offset and **CD-TEXT** of a burn, the output, the checksum files and the DAT files of Convert › Disc image, the format, rate, bits, dither, DSD rate, tags and folder of Convert › Audio files, **Show this page when Dub starts** and the last page in `settings.json`:
 
@@ -414,7 +420,8 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--convert PATH...` | Opens one disc image on **Convert › Disc image**, or adds audio files and folders on **Convert › Audio files**: all the arguments after it |
 | `--gather ID PATH...` | The same as `--checksums` (ID `checksums`) or `--convert` (ID `convert`), for Windows Explorer. See [file-manager.md](file-manager.md#windows-explorer) |
 | `--database-dialog` | With `--screenshot`: draws the database dialog in place of the rip |
-| `--dark` | Uses the dark theme |
+| `--dark`, `--light` | Uses the dark or the light mode, and not the saved choice |
+| `--licenses` | Writes the licences and the notices of the third-party components, and stops |
 | `--screenshot FILE` | Draws the window with the demo disc during a rip into a PNG file, and stops. It needs no window system |
 | `--version` | Writes the version, the source code URL, the licence and the third-party components, and stops |
 
@@ -422,9 +429,9 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 
 | File | Contents |
 | --- | --- |
-| `app/main.cpp` | The options, the native window and the screenshot mode |
-| `app/shell.cpp` | The frame: the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
-| `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread |
+| `app/main.cpp` | The program class, on `dc::app::Application`: the options, the items of the file managers, the administrator rights and the screenshot mode |
+| `app/shell.cpp` | The frame, on `dc::app::MainWindow`: the commands, the menu bar, the tabs, the sub-tabs, the rail, the start page and the pages that are not ready |
+| `app/main_window.cpp` | The rip widgets on Copy › CD or DVD, the states (no disc, reading, ready, ripping) and the worker thread. It derives from the frame |
 | `app/cd_audio_page.cpp` | The page Create › Audio CD: the project, the edit rows, the transport (an audio output with the timeline player) and the worker thread for decode, clip check and export |
 | `app/dvd_page.cpp` | The pages Create › DVD-Video menus and Create › DVD programming: the project file, the part list, the page and item rows, the start script, the script list, the rules check, the preview and the encode |
 | `app/dvd_script_editor.cpp` | The script editor: the command blocks with their fields, and the text view |

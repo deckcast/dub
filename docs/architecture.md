@@ -37,6 +37,8 @@ Use these classes. Do not copy their code into a new page or reader.
 
 | Class | Folder | Use |
 | --- | --- | --- |
+| `dc::app::Application` | core, `deckcast/app/application.hpp` | The base class of the program. It reads the common options, keeps the look, opens the window and runs the event loop |
+| `Shell` | `app/shell.hpp` | The frame of the window, on `dc::app::MainWindow`. Each menu item, hot key and page is a command with a fixed id, such as `file.open` or `page.copy-disc`. `MainWindow` derives from it |
 | `PageBase` | `app/page.hpp` | The base class of each page of the window. It adds the shell to `dc::app::Page` |
 | `dc::app::Page` | core, `deckcast/app/page.hpp` | The base class of a page in all DeckCast programs. It keeps the root, the post function and the notices. It gives `add_notices`, `show_notice`, `notice_text`, `job_progress`, `clear_job` and `relayout`. Override `notice_shown` to act on each notice (the Burn page adds the notice to its log) |
 | `dc::app::JobPanel` | core, `deckcast/app/page.hpp` | The Jobs panel of the rail. The shell gives each job to it with `show_job` |

@@ -178,13 +178,13 @@ public:
 /// Builds the widgets, lists the drives and reads the first disc.
 MainWindow::MainWindow(ui::Root& root, Post post, std::unique_ptr<DiscSource> source, AppSettings settings,
                        std::filesystem::path settings_path, CatalogOpener shared_catalog, bool ask_database)
-    : root_(root),
-      post_(std::move(post)),
+    : Shell(root, make_actions(*this), settings.show_start_page, std::move(post)),
       source_(std::move(source)),
       settings_(std::move(settings)),
       settings_path_(std::move(settings_path)),
       shared_catalog_(std::move(shared_catalog)),
       model_(std::make_shared<TrackModel>()) {
+    build_pages();
     build();
     drives_ = source_->drives();
     drive_list_->set_options(drives_.empty() ? std::vector<std::string>{"No CD drive"} : drives_);
@@ -192,7 +192,7 @@ MainWindow::MainWindow(ui::Root& root, Post post, std::unique_ptr<DiscSource> so
     for (const auto& drive : drives_) {
         devices.push_back({drive, "CD drive", PageId::copy_disc});
     }
-    shell_->set_devices(devices);
+    set_devices(devices);
     set_state(State::idle);
     if (drives_.empty()) {
         show_notice(ui::NoticeKind::warning, "No CD drive found",
@@ -212,8 +212,7 @@ MainWindow::MainWindow(ui::Root& root, Post post, std::unique_ptr<DiscSource> so
 
 /// Stops the rip, waits for the worker and the database thread, and saves the settings.
 MainWindow::~MainWindow() {
-    cancel_ = true;
-    wait_for_worker();
+    stop_worker();
     wait_for_database();
     wait_for_cover();
     wait_for_forensic();
@@ -226,95 +225,83 @@ MainWindow::~MainWindow() {
     }
 }
 
-/// Lays out the window from the top: header, notices, album fields, table, track fields, rip row, progress, status.
-void MainWindow::build() {
-    namespace ui = dc::ui;
+/// Gives a function to each command of the shell. New, Open, Save, Save as and Import CUE sheet work on the CD project
+/// of Create › Audio CD, the one document of Dub. They show that page first.
+ShellActions MainWindow::make_actions(MainWindow& window) {
+    MainWindow* const w = &window;
+    const auto on_project = [w](void (CdAudioPage::*action)()) {
+        return [w, action] {
+            w->show(PageId::create_audio_cd);
+            (w->cd_audio_page_.get()->*action)();
+        };
+    };
     ShellActions actions;
-    actions.database = [this] {
-        if (state_ != State::ripping && !connecting_) {
-            show_database_dialog();
+    actions.new_file = on_project(&CdAudioPage::new_project);
+    actions.open = on_project(&CdAudioPage::ask_open);
+    actions.save = on_project(&CdAudioPage::save);
+    actions.save_as = on_project(&CdAudioPage::ask_save_as);
+    actions.import_cue = on_project(&CdAudioPage::ask_import_cue);
+    actions.database = [w] {
+        if (w->state_ != State::ripping && !w->connecting_) {
+            w->show_database_dialog();
         }
     };
-    // New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD, the one document of
-    // Dub. They show that page first.
-    actions.new_file = [this] {
-        shell_->show(PageId::create_audio_cd);
-        cd_audio_page_->new_project();
-    };
-    actions.open = [this] {
-        shell_->show(PageId::create_audio_cd);
-        cd_audio_page_->ask_open();
-    };
-    actions.save = [this] {
-        shell_->show(PageId::create_audio_cd);
-        cd_audio_page_->save();
-    };
-    actions.save_as = [this] {
-        shell_->show(PageId::create_audio_cd);
-        cd_audio_page_->ask_save_as();
-    };
-    actions.import_cue = [this] {
-        shell_->show(PageId::create_audio_cd);
-        cd_audio_page_->ask_import_cue();
-    };
-    actions.about = [this] { show_about(); };
-    actions.menus = [this] { show_menus_dialog(); };
-    actions.forensic_mode = [this] { set_forensic_mode(!source_->forensic_mode()); };
-    actions.ask_admin = [this] {
-        settings_.ask_admin_at_start = !settings_.ask_admin_at_start;
-        shell_->set_ask_admin(settings_.ask_admin_at_start);
-        if (!settings_path_.empty()) {
-            save_settings(settings_, settings_path_);
+    actions.menus = [w] { w->show_menus_dialog(); };
+    actions.forensic_mode = [w] { w->set_forensic_mode(!w->source_->forensic_mode()); };
+    actions.ask_admin = [w] {
+        w->settings_.ask_admin_at_start = !w->settings_.ask_admin_at_start;
+        w->set_ask_admin(w->settings_.ask_admin_at_start);
+        if (!w->settings_path_.empty()) {
+            save_settings(w->settings_, w->settings_path_);
         }
     };
-    actions.quit = [this] {
-        if (quit_) {
-            quit_();
-        }
-    };
-    actions.start_setting = [this](bool on) { settings_.show_start_page = on; };
-    actions.page_changed = [this](PageId p) {
+    actions.start_setting = [w](bool on) { w->settings_.show_start_page = on; };
+    actions.page_changed = [w](PageId p) {
         if (p != PageId::start) {
-            settings_.last_page = std::string(info_of(p).key);
+            w->settings_.last_page = std::string(info_of(p).key);
         }
     };
-    shell_ = std::make_unique<Shell>(root_, std::move(actions), settings_.show_start_page);
-    shell_->set_ask_admin(settings_.ask_admin_at_start);
+    return actions;
+}
+
+/// Shows the first page, makes the pages, and gives the pages the functions that open another page.
+void MainWindow::build_pages() {
+    set_ask_admin(settings_.ask_admin_at_start);
     if (!settings_.show_start_page) {
         const auto last = page_from_key(settings_.last_page);
-        shell_->show(last && *last != PageId::start ? *last : PageId::copy_disc);
+        show(last && *last != PageId::start ? *last : PageId::copy_disc);
     }
 
-    sacd_page_ = std::make_unique<SacdPage>(root_, *shell_, post_, settings_);
-    convert_image_page_ = std::make_unique<ConvertImagePage>(root_, *shell_, post_, settings_);
-    convert_audio_page_ = std::make_unique<ConvertAudioPage>(root_, *shell_, post_, settings_);
-    checksum_page_ = std::make_unique<ChecksumPage>(root_, *shell_, post_, settings_);
-    explore_files_page_ = std::make_unique<ExploreFilesPage>(root_, *shell_, post_, *source_, settings_);
-    forensic_page_ = std::make_unique<ForensicPage>(root_, *shell_, post_);
-    partition_page_ = std::make_unique<PartitionPage>(root_, *shell_, post_, *source_);
-    floppy_page_ = std::make_unique<FloppyPage>(root_, *shell_, post_, settings_);
-    photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *shell_, post_, settings_);
-    photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *shell_, post_, settings_);
-    data_disc_page_ = std::make_unique<DataDiscPage>(root_, *shell_, post_, settings_);
-    burn_page_ = std::make_unique<BurnPage>(root_, *shell_, post_, *source_, settings_);
-    usb_page_ = std::make_unique<UsbPage>(root_, *shell_, post_, *source_, settings_);
-    cd_audio_page_ = std::make_unique<CdAudioPage>(root_, *shell_, post_, settings_);
+    sacd_page_ = std::make_unique<SacdPage>(root_, *this, post_, settings_);
+    convert_image_page_ = std::make_unique<ConvertImagePage>(root_, *this, post_, settings_);
+    convert_audio_page_ = std::make_unique<ConvertAudioPage>(root_, *this, post_, settings_);
+    checksum_page_ = std::make_unique<ChecksumPage>(root_, *this, post_, settings_);
+    explore_files_page_ = std::make_unique<ExploreFilesPage>(root_, *this, post_, *source_, settings_);
+    forensic_page_ = std::make_unique<ForensicPage>(root_, *this, post_);
+    partition_page_ = std::make_unique<PartitionPage>(root_, *this, post_, *source_);
+    floppy_page_ = std::make_unique<FloppyPage>(root_, *this, post_, settings_);
+    photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *this, post_, settings_);
+    photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *this, post_, settings_);
+    data_disc_page_ = std::make_unique<DataDiscPage>(root_, *this, post_, settings_);
+    burn_page_ = std::make_unique<BurnPage>(root_, *this, post_, *source_, settings_);
+    usb_page_ = std::make_unique<UsbPage>(root_, *this, post_, *source_, settings_);
+    cd_audio_page_ = std::make_unique<CdAudioPage>(root_, *this, post_, settings_);
     /// Opens the Burn page with a CUE sheet.
     const auto burn_cue = [this](const std::filesystem::path& cue) {
-        shell_->show(PageId::burn_disc);
+        show(PageId::burn_disc);
         burn_page_->open_cue(cue);
     };
     cd_audio_page_->set_burn_action(burn_cue);
-    vcd_page_ = std::make_unique<VcdPage>(root_, *shell_, post_, settings_);
+    vcd_page_ = std::make_unique<VcdPage>(root_, *this, post_, settings_);
     vcd_page_->set_burn_action(burn_cue);
-    dvd_page_ = std::make_unique<DvdPage>(root_, *shell_, post_, settings_);
-    sacd_master_page_ = std::make_unique<SacdMasterPage>(root_, *shell_, post_, settings_);
-    dvd_audio_page_ = std::make_unique<DvdAudioPage>(root_, *shell_, post_, settings_);
-    folder_page_ = std::make_unique<FolderPage>(root_, *shell_, post_, settings_);
+    dvd_page_ = std::make_unique<DvdPage>(root_, *this, post_, settings_);
+    sacd_master_page_ = std::make_unique<SacdMasterPage>(root_, *this, post_, settings_);
+    dvd_audio_page_ = std::make_unique<DvdAudioPage>(root_, *this, post_, settings_);
+    folder_page_ = std::make_unique<FolderPage>(root_, *this, post_, settings_);
     folder_page_->set_action([this](const FolderScan& scan, FolderOffer offer) {
         if (offer == FolderOffer::open_cue) {
             if (!scan.cue_sheets.empty()) {
-                shell_->show(PageId::burn_disc);
+                show(PageId::burn_disc);
                 burn_page_->open_cue(scan.cue_sheets.front());
             }
             return;
@@ -324,35 +311,35 @@ void MainWindow::build() {
                             : offer == FolderOffer::image ? After::image
                             : offer == FolderOffer::usb   ? After::usb
                                                           : After::nothing;
-        shell_->show(PageId::create_data);
+        show(PageId::create_data);
         data_disc_page_->open_folder(folder_build_settings(scan), after);
     });
     data_disc_page_->set_usb_action([this](const std::filesystem::path& image) {
-        shell_->show(PageId::burn_usb);
+        show(PageId::burn_usb);
         usb_page_->set_image(image);
     });
     data_disc_page_->set_burn_action([this](const std::filesystem::path& image) {
-        shell_->show(PageId::burn_disc);
+        show(PageId::burn_disc);
         if (data_disc_page_->mp3()) {
             burn_page_->set_keep_open(false);  // MP3 players read one closed session.
         }
         burn_page_->open_cue(image);
     });
     data_disc_page_->set_session_action([this](DataBuildSettings build) {
-        shell_->show(PageId::burn_disc);
+        show(PageId::burn_disc);
         burn_page_->set_keep_open(true);
         burn_page_->open_session(std::move(build));
     });
-    burn_page_->set_close_action([this] {
-        if (quit_) {
-            quit_();
-        }
-    });
+    burn_page_->set_close_action([this] { quit(); });
+}
 
-    auto& page = shell_->page(PageId::copy_disc);
-    page.set_gap(12.0f);
+/// Lays out the page Copy › CD or DVD from the top: notices, album fields, table, track fields, rip row, progress,
+/// status.
+void MainWindow::build() {
+    auto& column = page(PageId::copy_disc);
+    column.set_gap(12.0f);
 
-    auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    auto& header = column.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Copy a CD", ui::TextRole::heading).set_flex(1);
     drive_list_ = &header.emplace<ui::Dropdown>(std::vector<std::string>{"No CD drive"});
@@ -363,7 +350,7 @@ void MainWindow::build() {
     copy_button_->on_click([this] {
         burn_page_->set_copy_mode(true);
         burn_page_->set_copy_source(drive_list_->selected());
-        shell_->show(PageId::burn_disc);
+        show(PageId::burn_disc);
     });
     eject_button_ = &header.emplace<ui::Button>("Eject");
     eject_button_->on_click([this] {
@@ -374,12 +361,12 @@ void MainWindow::build() {
 
     for (const auto kind :
          {ui::NoticeKind::info, ui::NoticeKind::success, ui::NoticeKind::warning, ui::NoticeKind::error}) {
-        auto& n = page.emplace<ui::Notice>(kind, "");
+        auto& n = column.emplace<ui::Notice>(kind, "");
         n.set_visible(false);
         notices_.push_back(&n);
     }
 
-    auto& album_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    auto& album_row = column.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     album_row.set_align(ui::Align::center);
     artist_ = &album_row.emplace<ui::TextField>("", "Album artist");
     artist_->set_flex(2);
@@ -404,7 +391,7 @@ void MainWindow::build() {
     cd_text_button_->on_click([this] { use_cd_text(); });
 
     // The track table, with the cover of the album on its right.
-    auto& table_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 16.0f);
+    auto& table_row = column.emplace<ui::Stack>(ui::Axis::horizontal, 16.0f);
     table_row.set_flex(1);
     table_row.set_align(ui::Align::start);
     table_ = &table_row.emplace<ui::Table>(track_columns(), model_, ui::SelectionMode::single);
@@ -415,7 +402,7 @@ void MainWindow::build() {
     table_->set_grid_lines(ui::GridLines::both);
     table_->on_selection_change([this] { show_selected_track(); });
 
-    auto& track_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    auto& track_row = column.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     track_row.set_align(ui::Align::center);
     track_row.emplace<ui::Label>("Track", ui::TextRole::caption);
     track_title_ = &track_row.emplace<ui::TextField>("", "Track title");
@@ -476,7 +463,7 @@ void MainWindow::build() {
     dpm_box_->on_change([this](bool on) { settings_.measure_dpm = on; });
 
     // How the rip checks the audio, and what it adds to the files.
-    auto& option_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 18.0f);
+    auto& option_row = column.emplace<ui::Stack>(ui::Axis::horizontal, 18.0f);
     option_row.set_align(ui::Align::center);
     test_box_ = &option_row.emplace<ui::CheckBox>("Test and copy", settings_.test_and_copy);
     test_box_->set_tooltip("Read each track two times and compare the CRCs. The rip takes twice as long.");
@@ -502,7 +489,7 @@ void MainWindow::build() {
     offset_button_->set_tooltip("Find the read offset of the drive with the disc in it and the AccurateRip drive list");
     offset_button_->on_click([this] { find_read_offset(); });
 
-    auto& rip_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    auto& rip_row = column.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     rip_row.set_align(ui::Align::center);
     format_ = &rip_row.emplace<ui::SegmentedControl>(std::vector<std::string>{"FLAC", "WAV", "MP3", "Opus"},
                                                      static_cast<int>(settings_.format));
@@ -522,27 +509,20 @@ void MainWindow::build() {
     rip_button_ = &rip_row.emplace<ui::Button>("Start ripping", ui::ButtonKind::primary);
     rip_button_->on_click([this] { start_rip(); });
 
-    auto& progress_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
+    auto& progress_row = column.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
     progress_row.set_align(ui::Align::center);
     progress_ = &progress_row.emplace<ui::ProgressBar>(0.0f);
     progress_->set_flex(1);
     progress_text_ = &progress_row.emplace<ui::Label>("", ui::TextRole::value);
     progress_text_->set_fixed_size({220, 0});
 
-    status_ = &page.emplace<ui::StatusBar>("", "");
+    status_ = &column.emplace<ui::StatusBar>("", "");
 }
 
 /// Gives the drive in the drive list.
 std::string MainWindow::selected_drive() const {
     const auto i = drive_list_->selected();
     return i < drives_.size() ? drives_[i] : std::string{};
-}
-
-/// Starts a job on a new worker thread, after the previous one ended.
-void MainWindow::run_worker(std::function<void()> job) {
-    wait_for_worker();
-    cancel_ = false;
-    worker_ = std::thread(std::move(job));
 }
 
 /// Runs the restore of a crashed run (when the settings have restore data), then the change, on the forensic
@@ -597,7 +577,7 @@ void MainWindow::apply_forensic_result(bool on, const Result<void>& result, cons
     if (!settings_path_.empty()) {
         save_settings(settings_, settings_path_);
     }
-    shell_->set_forensic_mode(settings_.forensic_mode);
+    show_forensic_mode(settings_.forensic_mode);
     explore_files_page_->refresh_write_actions();
     partition_page_->refresh_write_actions();
     if (!on) {
@@ -619,13 +599,6 @@ void MainWindow::apply_forensic_result(bool on, const Result<void>& result, cons
         show_notice(ui::NoticeKind::warning, "Forensic mode is on, but the system can still mount drives",
                     "Dub does not write to drives. The mount block did not start: " + result.error().message +
                         ". On Windows, start Dub as administrator.");
-    }
-}
-
-/// Joins the worker thread.
-void MainWindow::wait_for_worker() {
-    if (worker_.joinable()) {
-        worker_.join();
     }
 }
 
@@ -1101,11 +1074,11 @@ void MainWindow::set_state(State state) {
     }
     library_box_->set_enabled(state == State::ready && !database_name_.empty() && !connecting_);
     if (state == State::ripping) {
-        shell_->show_job(job_name(), "Starting", 0.0f);
+        show_job(job_name(), "Starting", 0.0f);
     } else if (state == State::reading) {
-        shell_->show_job("Read the disc", "", 0.0f);
+        show_job("Read the disc", "", 0.0f);
     } else {
-        shell_->show_job("", "", 0.0f);
+        show_job("", "", 0.0f);
     }
     update_rip_controls();
     update_lookup_controls();
@@ -1196,8 +1169,7 @@ MainWindow::ReadProgress MainWindow::read_progress(std::string verb, f64 before,
                                                      : 0.0f;
             progress_->set_progress(overall);
             progress_text_->set_text(verb + " track " + std::to_string(track));
-            shell_->show_job(job_name(), "Track " + std::to_string(track) + " of " + std::to_string(rip_track_count_),
-                             overall);
+            show_job(job_name(), "Track " + std::to_string(track) + " of " + std::to_string(rip_track_count_), overall);
             update_rows();
         });
     };
@@ -1459,7 +1431,7 @@ void MainWindow::apply_data_read(Result<DataReadReport> report) {
 /// Asks the worker to stop the rip.
 void MainWindow::cancel() {
     if (state_ == State::ripping) {
-        cancel_ = true;
+        cancel_job();
         progress_text_->set_text("Stopping...");
         root_.context().invalidate();
     }
@@ -1488,16 +1460,6 @@ Result<std::unique_ptr<RipCatalog>> file_catalog(const std::filesystem::path& fi
         catalog.value()->set_name(path_to_utf8(file.filename()));
     }
     return catalog;
-}
-
-/// Shows the About box with the data of set_about.
-void MainWindow::show_about() {
-    dc::AboutInfo info = about_;
-    if (info.product.empty()) {
-        info.product = "DeckCast Dub";
-        info.version = std::string(version());
-    }
-    ui::show_about(root_.context(), std::move(info));
 }
 
 /// Shows the items that are installed, with a button to add them and a button to remove them. The result of a button
@@ -1830,7 +1792,7 @@ void MainWindow::show_sample_progress() {
     update_rows();
     progress_->set_progress(0.42f);
     progress_text_->set_text("Ripping track 4");
-    shell_->show_job(job_name(), "Track 4 of 8", 0.42f);
+    show_job(job_name(), "Track 4 of 8", 0.42f);
     disc_facts_ = "AccurateRip: the disc is in the database   CTDB: in the database   C2: yes";
     update_status_right();
 }
@@ -1843,17 +1805,6 @@ const ui::TableModel& MainWindow::track_model() const noexcept {
 /// Gives "Copy · " and the album title, or "Copy · Audio CD" when the album has no title.
 std::string MainWindow::job_name() const {
     return "Copy · " + (album_.title.empty() ? std::string("Audio CD") : album_.title);
-}
-
-/// Shows a page of the shell.
-void MainWindow::show_page(PageId page) {
-    shell_->show(page);
-}
-
-/// Asks the root for a new layout.
-void MainWindow::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::dub::app

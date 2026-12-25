@@ -42,7 +42,7 @@ To publish a nightly build immediately, start the **Nightly** workflow manually 
 
 The workflow always builds the commit of its own event (`github.sha`). It never checks out a commit that another workflow gives it. Thus a run that saves caches for `main` builds only the code of `main`.
 
-A pull request that changes the packaging (the nightly workflow, `CMakePresets.json` or `cmake/DubPackaging.cmake`) also builds the packages. It keeps them as workflow artifacts and does not publish them.
+A pull request that changes the packaging (the nightly workflow, `CMakePresets.json` or `cmake/DubPackaging.cmake`) also builds the packages. It keeps them as workflow artifacts and does not publish them. An artifact is the same file as in the release, so you unpack it one time.
 
 ### When no macOS runner is free
 
