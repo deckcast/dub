@@ -368,6 +368,8 @@ The page does not change the source. The command-line program does the same with
 
 Click **Tools › Forensic mode** to stop all writes to drives and to stop the system from mounting the drives that you connect. See [forensic-mode.md](forensic-mode.md).
 
+To open Dub projects and disc images with a double click or with **Open with**, select **File › Settings...** and the page **File types**. See [file-types.md](file-types.md).
+
 Click **Tools › File manager menus...** to add the items **Checksums** and **Convert** to the right-click menu of your file manager. Click **Add menus**. Click **Remove menus** to remove them. The items are for your user only. See [file-manager.md](file-manager.md).
 
 ## About

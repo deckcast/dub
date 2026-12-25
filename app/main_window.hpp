@@ -67,6 +67,10 @@ struct LibraryOutcome {
     std::string text;  ///< One line for the notice, for example "Library: 8 new tracks in deckcast.sqlite."
 };
 
+/// Gives the page that opens a file from the file manager: the page of its project, Create › Floppy for a floppy disk
+/// image, and Explore › Files for the other files.
+[[nodiscard]] PageId page_of_file(const std::filesystem::path& file);
+
 /// The widgets and the logic of the main window.
 class MainWindow final : public Shell, public BackgroundWorker {
 public:
@@ -129,6 +133,10 @@ public:
     [[nodiscard]] DataDiscPage& data_disc_page() noexcept { return *data_disc_page_; }
     /// Gives the Create › Photo CD page.
     [[nodiscard]] PhotoCdMakePage& photo_cd_make_page() noexcept { return *photo_cd_make_page_; }
+
+    /// Opens a file that the user gave to the program, on the page of page_of_file(). When the page has work that is
+    /// not saved, it asks first.
+    void open_file(const std::filesystem::path& file);
 
     /// Reads the disc in the selected drive again.
     void read_disc();
@@ -259,6 +267,8 @@ private:
     /// Makes the functions for the menus. They keep the window and use it only when the user picks a command, so the
     /// constructor can give them to the shell before the window is complete.
     [[nodiscard]] static ShellActions make_actions(MainWindow& window);
+    /// Tells if a page of page_of_file() has work that is not saved, so that open_file() must ask.
+    [[nodiscard]] bool has_unsaved_work(PageId page) const;
     /// Makes the pages and connects them.
     void build_pages();
     /// Makes the widgets of Copy › CD or DVD.

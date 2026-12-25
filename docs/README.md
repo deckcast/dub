@@ -11,6 +11,7 @@
 | [discs.md](discs.md) | CTDB (check, repair and submission), read offsets, CD+G, CD+EG and CD+MIDI discs, and disc images of CD-i and data discs |
 | [photo-cd-viewer.md](photo-cd-viewer.md) | The CD-i viewer program on new Photo CDs |
 | [vcd-cdi-player.md](vcd-cdi-player.md) | The CD-i player program for Video CDs, its play index and its tests |
+| [file-types.md](file-types.md) | The files that a double click or **Open with** opens in Dub: projects and disc images |
 | [file-manager.md](file-manager.md) | The right-click menu items of the file managers: what they do, where they are, and how to add and remove them |
 | [mp3-discs.md](mp3-discs.md) | Discs for MP3 players: the rules, the preset, the play numbers and the warnings |
 | [partitions.md](partitions.md) | The partition editor: table types, changes, erase, format and the forensic report |
