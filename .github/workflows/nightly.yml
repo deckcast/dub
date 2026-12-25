@@ -17,6 +17,10 @@
 # macOS runners. GitHub cancels a job that gets no macOS runner. Such a job does not stop the release: Linux and
 # Windows get new files, and the release keeps its older macOS file. A job that ran and failed stops the release.
 #
+# Artifacts. A package is already an archive, so the workflow uploads it with "archive: false" and a download is not
+# zipped two times. The name of such an artifact is the file name. "skip-decompress" keeps the packages packed when
+# a job downloads them.
+#
 # Conditions. GitHub skips a job when a job before it did not pass, also a job of the calling workflow. Thus the
 # jobs below have a condition with always() or cancelled(), which stops this rule, and check the results.
 #
@@ -173,8 +177,8 @@ jobs:
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.PACKAGE }}
           path: build/${{ matrix.preset }}/${{ env.PACKAGE }}.${{ matrix.ext }}
+          archive: false
           if-no-files-found: error
 
       - name: Show ccache statistics
@@ -190,16 +194,16 @@ jobs:
   # The page of a run shows only the artifacts of its newest attempt. When someone runs only the failed jobs again,
   # the packages of the jobs that passed before are not on the page. This job uploads those packages again.
   keep:
-    name: Keep ${{ matrix.platform }}
+    name: Keep ${{ matrix.file }}
     needs: [plan, package]
     if: ${{ always() && github.run_attempt > 1 && needs.plan.outputs.build == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux-x64, macos-arm64, windows-x64]
+        file: [linux-x64.tar.gz, macos-arm64.zip, windows-x64.zip]
     runs-on: ubuntu-24.04
     env:
-      PACKAGE: deckcast-dub-nightly-${{ matrix.platform }}
+      PACKAGE: deckcast-dub-nightly-${{ matrix.file }}
     steps:
       - name: Find a package of an earlier attempt
         id: find
@@ -220,14 +224,17 @@ jobs:
         with:
           name: ${{ env.PACKAGE }}
           path: package
+          skip-decompress: true
           run-id: ${{ github.run_id }}
           github-token: ${{ github.token }}
       - name: Upload the package again
         if: steps.find.outputs.earlier == 'true'
         uses: actions/upload-artifact@v7
         with:
+          # The action uses this name only to find the older artifact that it deletes ("overwrite").
           name: ${{ env.PACKAGE }}
-          path: package/*
+          path: package/${{ env.PACKAGE }}
+          archive: false
           if-no-files-found: error
           overwrite: true
 
@@ -260,6 +267,7 @@ jobs:
           pattern: deckcast-dub-nightly-*
           path: packages
           merge-multiple: true
+          skip-decompress: true
           run-id: ${{ github.run_id }}
           github-token: ${{ github.token }}
       - name: Make the checksums
@@ -270,6 +278,9 @@ jobs:
           MACOS_FILE: deckcast-dub-nightly-macos-arm64.zip
         run: |
           set -euo pipefail
+          # Stop before the release changes when a file is missing or has a different name.
+          test -f deckcast-dub-nightly-linux-x64.tar.gz
+          test -f deckcast-dub-nightly-windows-x64.zip
           sha256sum deckcast-dub-nightly-* > SHA256SUMS.txt
           # Without a new macOS package, the release keeps its older macOS file. Keep the checksum of that file too.
           if [ ! -f "$MACOS_FILE" ]; then
