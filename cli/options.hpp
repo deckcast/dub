@@ -58,6 +58,7 @@ enum class Command {
     convert_audio,  ///< Convert audio files to another format (Convert › Audio files).
     check_image,    ///< Give the checksums of each track of a disc image, and check them against DAT files.
     checksum,       ///< Write checksum files of files and folders, or check the files of checksum files.
+    file_types,     ///< Show, add or remove the connection of the files of Dub to the window program.
     menus,          ///< Show, add or remove the "Checksums with DeckCast Dub" item of the file manager menus.
     files,          ///< List the files of a disc image (the image browser).
     extract,        ///< Extract files and folders of a disc image (the image browser).
@@ -195,9 +196,10 @@ struct Options {
     std::vector<std::filesystem::path> checksum_items;  ///< The files and folders, or the checksum files, of checksum.
     ChecksumKinds checksum_kinds;                       ///< The kinds of checksum (--checksum). Empty: SHA-256.
     bool checksum_check{false};                         ///< checksum --check: check the checksum files.
-    std::string menus_action{"status"};                 ///< menus: "status", "install" or "remove".
+    std::string system_action{"status"};                ///< menus and file-types: "status", "install" or "remove".
     std::string forensic_action{"status"};              ///< forensic-mode: "status", "on" or "off".
-    std::filesystem::path menus_program;    ///< menus --program: the window program. Empty: the one next to the CLI.
+    std::filesystem::path
+        window_program;  ///< menus and file-types --program: the window program. Empty: the one next to the CLI.
     std::filesystem::path checksum_output;  ///< checksum --output: the path of the checksum files, without extension.
     bool convert_format_given{false};       ///< True when --format sets the container of the convert command.
     /// The read command: the software retries of a data sector (DVD, BD and data CD to ISO) after the first read.

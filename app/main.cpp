@@ -59,6 +59,7 @@
 #include <deckcast/base/process.hpp>
 #include <deckcast/db/profile.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/file_types.hpp>
 #include <deckcast/dub/floppy_image.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/version.hpp>
@@ -413,7 +414,8 @@ dc::app::ApplicationInfo program_info() {
             .size = {1280, 800},
             .min_size = {900, 560},
             .mode = ui::Mode::light,
-            .about = dc::dub::about_info};
+            .about = dc::dub::about_info,
+            .file_types = dc::dub::file_types};
 }
 
 /// The Dub program: one window with the pages.
@@ -455,6 +457,9 @@ protected:
         (void)open_input(main_window, args_, {});
         return {};
     }
+
+    /// Opens the first file. The file manager starts one Dub for each file, because a page shows one project or image.
+    void open_files(const std::vector<std::filesystem::path>& files) override { window_->open_file(files.front()); }
 
     /// Builds the window with the demo disc and the page of the options.
     dc::Result<void> start_screenshot(ui::Root& root) override {

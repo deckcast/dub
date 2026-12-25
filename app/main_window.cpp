@@ -6,9 +6,15 @@
 #include "page.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/process.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/dub/cd_project.hpp>
+#include <deckcast/dub/dsd_project.hpp>
+#include <deckcast/dub/dvd_project.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/time_format.hpp>
+#include <deckcast/dub/vcd_project.hpp>
 #include <deckcast/dub/version.hpp>
 
 #include <algorithm>
@@ -1509,6 +1515,64 @@ void MainWindow::show_menus_dialog() {
             result("The menus are added", install_file_manager_menus(current_program(), default_menu_place()));
         },
         ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Compares the extension with the projects, then with the image lists.
+PageId page_of_file(const std::filesystem::path& file) {
+    const std::string extension = lower_extension(file);
+    const std::array<std::pair<std::string_view, PageId>, 4> projects{{{kCdProjectExtension, PageId::create_audio_cd},
+                                                                       {kDvdProjectExtension, PageId::create_dvd_menus},
+                                                                       {kVcdProjectExtension, PageId::create_video_cd},
+                                                                       {kDsdProjectExtension, PageId::create_sacd}}};
+    for (const auto& [project, page] : projects) {
+        if (extension == project) {
+            return page;
+        }
+    }
+    // Explore opens the types that are in the two lists, such as ".img".
+    return is_floppy_image_file(file) && !is_disc_image_file(file) ? PageId::create_floppy : PageId::explore_files;
+}
+
+/// Tells if the page of a file has work that an open would lose. The SACD page does not know if its project is saved,
+/// so each project with audio counts.
+bool MainWindow::has_unsaved_work(PageId page) const {
+    switch (page) {
+        case PageId::create_audio_cd: return cd_audio_page_->project().timeline().can_undo();
+        case PageId::create_dvd_menus: return dvd_page_->dirty();
+        case PageId::create_video_cd: return vcd_page_->dirty();
+        case PageId::create_sacd: return sacd_master_page_->can_make_image();
+        case PageId::create_floppy: return floppy_page_->image() && floppy_page_->image()->changed();
+        default: return false;
+    }
+}
+
+/// Shows the page, then opens the file at once or after the question.
+void MainWindow::open_file(const std::filesystem::path& file) {
+    const PageId page = page_of_file(file);
+    show(page);
+    auto open = [this, page, file] {
+        // The pages show their errors in a notice.
+        switch (page) {
+            case PageId::create_audio_cd: cd_audio_page_->open_path(file); break;
+            case PageId::create_dvd_menus: (void)dvd_page_->open(file); break;
+            case PageId::create_video_cd: (void)vcd_page_->open(file); break;
+            case PageId::create_sacd: (void)sacd_master_page_->open(file); break;
+            case PageId::create_floppy: floppy_page_->open_image(file); break;
+            default: explore_files_page_->open_image(file); break;
+        }
+    };
+    if (!has_unsaved_work(page)) {
+        open();
+        return;
+    }
+    auto dialog = std::make_unique<ui::Dialog>("Open " + path_to_utf8(file.filename()) + "?", 520.0F);
+    dialog
+        ->set_body(std::make_unique<ui::Label>("This page has open work. Changes that you did not save will be lost.",
+                                               ui::TextRole::body))
+        .set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button("Open", std::move(open), ui::DialogButton::accept);
     ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
