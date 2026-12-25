@@ -15,7 +15,7 @@ if(MSVC)
 endif()
 
 if(DUB_BUILD_TESTS)
-  add_executable(dub_app_tests tests/burn_page_test.cpp tests/cd_audio_page_test.cpp tests/checksum_page_test.cpp tests/convert_audio_page_test.cpp tests/convert_image_page_test.cpp tests/data_disc_page_test.cpp tests/dvd_audio_page_test.cpp tests/dvd_page_test.cpp tests/dvd_script_editor_test.cpp tests/explore_files_page_test.cpp tests/floppy_page_test.cpp tests/folder_page_test.cpp tests/forensic_page_test.cpp tests/partition_page_test.cpp tests/main_window_test.cpp tests/photo_cd_make_page_test.cpp tests/photo_cd_page_test.cpp tests/sacd_master_page_test.cpp tests/sacd_page_test.cpp tests/sector_map_view_test.cpp tests/shell_test.cpp tests/usb_page_test.cpp tests/vcd_page_test.cpp)
+  add_executable(dub_app_tests tests/burn_page_test.cpp tests/cd_audio_page_test.cpp tests/checksum_page_test.cpp tests/convert_audio_page_test.cpp tests/convert_image_page_test.cpp tests/data_disc_page_test.cpp tests/dvd_audio_page_test.cpp tests/dvd_page_test.cpp tests/dvd_script_editor_test.cpp tests/explore_files_page_test.cpp tests/file_types_test.cpp tests/floppy_page_test.cpp tests/folder_page_test.cpp tests/forensic_page_test.cpp tests/partition_page_test.cpp tests/main_window_test.cpp tests/photo_cd_make_page_test.cpp tests/photo_cd_page_test.cpp tests/sacd_master_page_test.cpp tests/sacd_page_test.cpp tests/sector_map_view_test.cpp tests/shell_test.cpp tests/usb_page_test.cpp tests/vcd_page_test.cpp)
   target_link_libraries(dub_app_tests PRIVATE dub_app dub_test_support GTest::gtest_main)
   dc_set_warnings(dub_app_tests)
   # The Photo CD page test reads the clean-room Photo CD vectors of core.

@@ -1,0 +1,265 @@
+{
+  "types": [
+    {
+      "id": "cd-project",
+      "name": "Dub audio CD project",
+      "extensions": ["dubcd"],
+      "mime": ["application/vnd.deckcast.dub.cd-project+json"],
+      "declare": true,
+      "parent": "application/json",
+      "role": "owner"
+    },
+    {
+      "id": "dvd-project",
+      "name": "Dub DVD-Video project",
+      "extensions": ["dubdvd"],
+      "mime": ["application/vnd.deckcast.dub.dvd-project+json"],
+      "declare": true,
+      "parent": "application/json",
+      "role": "owner"
+    },
+    {
+      "id": "vcd-project",
+      "name": "Dub Video CD project",
+      "extensions": ["dubvcd"],
+      "mime": ["application/vnd.deckcast.dub.vcd-project+json"],
+      "declare": true,
+      "parent": "application/json",
+      "role": "owner"
+    },
+    {
+      "id": "sacd-project",
+      "name": "Dub SACD project",
+      "extensions": ["dubsacd"],
+      "mime": ["application/vnd.deckcast.dub.sacd-project+json"],
+      "declare": true,
+      "parent": "application/json",
+      "role": "owner"
+    },
+    {
+      "id": "cue-sheet",
+      "name": "CUE sheet",
+      "extensions": ["cue"],
+      "mime": ["application/x-cue"],
+      "role": "preferred"
+    },
+    {
+      "id": "clonecd-image",
+      "name": "CloneCD disc image",
+      "extensions": ["ccd"],
+      "mime": ["application/x-clonecd-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "alcohol-image",
+      "name": "Alcohol 120% disc image",
+      "extensions": ["mds"],
+      "mime": ["application/x-alcohol-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "nero-image",
+      "name": "Nero disc image",
+      "extensions": ["nrg"],
+      "mime": ["application/x-nero-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "discjuggler-image",
+      "name": "DiscJuggler disc image",
+      "extensions": ["cdi"],
+      "mime": ["application/x-discjuggler-cd-image"],
+      "role": "preferred"
+    },
+    {
+      "id": "gdrom-image",
+      "name": "GD-ROM disc image",
+      "extensions": ["gdi"],
+      "mime": ["application/x-gd-rom-cue"],
+      "role": "preferred"
+    },
+    {
+      "id": "toast-image",
+      "name": "Toast disc image",
+      "extensions": ["toast"],
+      "mime": ["application/x-toast-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "raw-sector-image",
+      "name": "Raw CD sector image",
+      "extensions": ["tao", "dao", "2352", "2448"],
+      "mime": ["application/x-raw-cd-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "scrambled-image",
+      "name": "Scrambled CD dump",
+      "extensions": ["scram", "scrap"],
+      "mime": ["application/x-scrambled-cd-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "blindwrite-image",
+      "name": "BlindWrite disc image",
+      "extensions": ["b5t", "b5i", "b6t", "b6i"],
+      "mime": ["application/x-blindwrite-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "pinnacle-image",
+      "name": "Pinnacle InstantCopy disc image",
+      "extensions": ["pdi"],
+      "mime": ["application/x-instantcopy-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "winoncd-image",
+      "name": "WinOnCD disc image",
+      "extensions": ["c2d"],
+      "mime": ["application/x-winoncd-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "virtualcd-image",
+      "name": "Virtual CD disc image",
+      "extensions": ["vc4"],
+      "mime": ["application/x-virtualcd-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "plextools-image",
+      "name": "PlexTools disc image",
+      "extensions": ["pxi"],
+      "mime": ["application/x-plextools-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "ultraiso-image",
+      "name": "UltraISO disc image",
+      "extensions": ["isz"],
+      "mime": ["application/x-isz-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "cso-image",
+      "name": "CSO disc image",
+      "extensions": ["cso"],
+      "mime": ["application/x-compressed-iso"],
+      "role": "preferred"
+    },
+    {
+      "id": "compressed-iso-image",
+      "name": "Compressed ISO disc image",
+      "extensions": ["zso", "jso", "dax"],
+      "mime": ["application/x-compressed-disc-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "isobuster-image",
+      "name": "IsoBuster disc image",
+      "extensions": ["ibp", "ibq", "ibdat", "ibadr"],
+      "mime": ["application/x-isobuster-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "floppy-image",
+      "name": "Floppy disk image",
+      "extensions": ["ima", "vfd", "flp", "msa", "imz", "d88", "d77", "88d", "d98", "98d"],
+      "mime": ["application/x-floppy-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "forensic-image",
+      "name": "Forensic image",
+      "extensions": ["e01", "ex01", "l01", "lx01"],
+      "mime": ["application/x-ewf-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "iso-image",
+      "name": "ISO disc image",
+      "extensions": ["iso"],
+      "mime": ["application/vnd.efi.iso", "application/x-cd-image", "application/x-iso9660-image"],
+      "role": "alternate"
+    },
+    {
+      "id": "udf-image",
+      "name": "UDF disc image",
+      "extensions": ["udf"],
+      "mime": ["application/x-udf-image"],
+      "declare": true,
+      "role": "alternate"
+    },
+    {
+      "id": "disk-image",
+      "name": "Disk image",
+      "extensions": ["img"],
+      "mime": ["application/vnd.efi.img", "application/x-raw-disk-image"],
+      "role": "alternate"
+    },
+    {
+      "id": "apple-image",
+      "name": "Apple disk image",
+      "extensions": ["dmg"],
+      "mime": ["application/x-apple-diskimage"],
+      "role": "alternate"
+    },
+    {
+      "id": "vhd-image",
+      "name": "Virtual hard disk",
+      "extensions": ["vhd", "vhdx"],
+      "mime": ["application/x-vhd-disk", "application/x-vhdx-disk"],
+      "role": "alternate"
+    },
+    {
+      "id": "vmdk-image",
+      "name": "VMware disk image",
+      "extensions": ["vmdk"],
+      "mime": ["application/x-vmdk-disk"],
+      "role": "alternate"
+    },
+    {
+      "id": "vdi-image",
+      "name": "VirtualBox disk image",
+      "extensions": ["vdi"],
+      "mime": ["application/x-vdi-disk"],
+      "role": "alternate"
+    },
+    {
+      "id": "qcow-image",
+      "name": "QEMU disk image",
+      "extensions": ["qcow", "qcow2"],
+      "mime": ["application/x-qemu-disk"],
+      "role": "alternate"
+    },
+    {
+      "id": "other-disc-image",
+      "name": "Disc image",
+      "extensions": ["bin", "raw", "cdr", "mdf", "cif", "gi", "p01", "fcd", "gcd", "rmg", "scm"],
+      "role": "alternate"
+    },
+    {
+      "id": "other-floppy-image",
+      "name": "Floppy disk image",
+      "extensions": ["dsk", "st", "scp", "fdi"],
+      "role": "alternate"
+    }
+  ]
+}

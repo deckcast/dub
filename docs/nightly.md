@@ -19,7 +19,7 @@ Each archive has one folder. The folder contains:
 - `bin/deckcast-dub` (`bin/deckcast-dub.exe` on Windows): the window program. On macOS the window program is `deckcast-dub.app`, an app bundle with the app icon.
 - `bin/deckcast-dub-cli`: the command-line program.
 - On Windows, the DLLs that the programs use, and the MSVC run-time DLLs.
-- On Linux, `share/applications/deckcast-dub.desktop` and `share/icons/hicolor`: the menu entry and the app icon. To add DeckCast Dub to the menu, copy `share` into `~/.local/share` and add `bin` to `PATH`.
+- On Linux, `share/applications/deckcast-dub.desktop` and `share/icons/hicolor`: the menu entry and the app icon. `share/mime` has the file types. To add DeckCast Dub to the menu and to your files, use the page **File types** of the settings, or type `bin/deckcast-dub-cli file-types install`. See [file-types.md](file-types.md).
 - `LICENSE` and `README.md`.
 
 The programs are not signed. On macOS, run `xattr -dr com.apple.quarantine <folder>` on the unpacked folder before you open the programs. On Windows, SmartScreen can show a warning. Select **More info**, then **Run anyway**.

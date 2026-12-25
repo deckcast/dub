@@ -11,6 +11,7 @@
 /// The items are for the user only. They need no administrator rights. The module writes only its own files, and in
 /// the Thunar file "uca.xml" only its own action.
 
+#include <deckcast/base/registry.hpp>
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
@@ -93,13 +94,6 @@ struct MenuFile {
 /// --args"; else it starts the program.
 [[nodiscard]] std::vector<MenuFile> finder_menu_files(const std::filesystem::path& program, const MenuPlace& place);
 
-/// One value in the registry of the user (HKEY_CURRENT_USER).
-struct RegistryValue {
-    std::string key;   ///< The key, for example "Software\Classes\*\shell\DeckCastDub.Checksums".
-    std::string name;  ///< The name of the value. Empty is the default value.
-    std::string data;  ///< The text (REG_SZ).
-};
-
 /// Gives the registry values of the Explorer submenu "DeckCast Dub", for all files ("*"), for folders ("Directory")
 /// and for the background of a folder ("Directory\Background"): a cascade verb with one sub-verb for each item. The
 /// commands use kGatherOption.
@@ -121,11 +115,8 @@ struct RegistryValue {
 /// Gives one line for each menu item of this system that is installed now.
 [[nodiscard]] std::vector<std::string> installed_file_manager_menus(const MenuPlace& place);
 
-/// Gives the path of the program that runs now, or an empty path.
-[[nodiscard]] std::filesystem::path current_program();
-
-/// Gives the window program for the menus: "deckcast-dub" (".exe" on Windows) in the folder of the program that runs
-/// now. Gives an empty path when it is not there.
+/// Gives the window program for the menus and the file types: "deckcast-dub" (".exe" on Windows) in the folder of the
+/// program that runs now, or on macOS in the app bundle of the package. Gives an empty path when it is not there.
 [[nodiscard]] std::filesystem::path window_program();
 
 /// Collects the items of processes that start at almost the same time, as Windows Explorer starts one process for

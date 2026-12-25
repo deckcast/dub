@@ -6,6 +6,9 @@
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/process.hpp>
+#include <deckcast/base/registry.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 
 #include <algorithm>
@@ -27,9 +30,6 @@
 #else
 #include <unistd.h>
 #endif
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 namespace dc::dub {
 
@@ -41,53 +41,10 @@ constexpr std::string_view kIdPrefix = "deckcast-dub-";
 /// The name of the cascade verb key in the registry.
 constexpr std::string_view kVerb = "DeckCastDub";
 
-/// Gives a text in single quotes for a POSIX shell.
-std::string sh_quote(std::string_view text) {
-    std::string out = "'";
-    for (const char c : text) {
-        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    }
-    return out + "'";
-}
-
-/// Gives a program path for the Exec key of a desktop entry: in double quotes, with the escapes of the Desktop Entry
-/// Specification, then with each backslash doubled, as a string value needs.
-std::string desktop_quote(std::string_view text) {
-    std::string quoted = "\"";
-    for (const char c : text) {
-        if (c == '"' || c == '`' || c == '$' || c == '\\') {
-            quoted += '\\';
-        }
-        quoted += c;
-    }
-    quoted += '"';
-    std::string out;
-    for (const char c : quoted) {
-        out += c == '\\' ? std::string("\\\\") : std::string(1, c);
-    }
-    return out;
-}
-
-/// Gives a text with the XML escapes.
-std::string xml_escape(std::string_view text) {
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-            case '&': out += "&amp;"; break;
-            case '<': out += "&lt;"; break;
-            case '>': out += "&gt;"; break;
-            case '"': out += "&quot;"; break;
-            case '\'': out += "&apos;"; break;
-            default: out += c;
-        }
-    }
-    return out;
-}
-
 /// Gives the shell script of an item for Nautilus and Caja: the selected items are the arguments.
 std::string script_text(const std::filesystem::path& program, const MenuAction& action) {
     return "#!/bin/sh\n# DeckCast Dub: " + std::string(action.description) + ".\nexec " +
-           sh_quote(path_to_utf8(program)) + " " + std::string(action.option) + " \"$@\"\n";
+           shell_quote(path_to_utf8(program)) + " " + std::string(action.option) + " \"$@\"\n";
 }
 
 /// Gives the XML of the Thunar action of an item, in the submenu "DeckCast Dub".
@@ -95,19 +52,19 @@ std::string thunar_action(const std::filesystem::path& program, const MenuAction
     return "<action>\n"
            "\t<icon>deckcast-dub</icon>\n"
            "\t<name>" +
-           xml_escape(action.name) +
+           text::xml_escape(action.name) +
            "</name>\n"
            "\t<submenu>" +
-           xml_escape(kMenuName) +
+           text::xml_escape(kMenuName) +
            "</submenu>\n"
            "\t<unique-id>" +
            std::string(kIdPrefix) + std::string(action.id) +
            "</unique-id>\n"
            "\t<command>" +
-           xml_escape(sh_quote(path_to_utf8(program)) + " " + std::string(action.option) + " %F") +
+           text::xml_escape(shell_quote(path_to_utf8(program)) + " " + std::string(action.option) + " %F") +
            "</command>\n"
            "\t<description>" +
-           xml_escape(action.description) +
+           text::xml_escape(action.description) +
            "</description>\n"
            "\t<range></range>\n"
            "\t<patterns>*</patterns>\n"
@@ -224,9 +181,9 @@ std::string finder_command(const std::filesystem::path& program, const MenuActio
     const std::string args = std::string(action.option) + " \"$@\"";
     const auto at = p.find(".app/Contents/MacOS/");
     if (at != std::string::npos) {
-        return "open -n -a " + sh_quote(p.substr(0, at + 4)) + " --args " + args;
+        return "open -n -a " + shell_quote(p.substr(0, at + 4)) + " --args " + args;
     }
-    return sh_quote(p) + " " + args + " >/dev/null 2>&1 &";
+    return shell_quote(p) + " " + args + " >/dev/null 2>&1 &";
 }
 
 /// Gives the Info.plist of the Quick Action: a service of the Finder for files and folders.
@@ -246,7 +203,7 @@ std::string finder_info_plist(const MenuAction& action) {
 			<dict>
 				<key>default</key>
 				<string>)" +
-           xml_escape(action.long_name) + R"(</string>
+           text::xml_escape(action.long_name) + R"(</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runWorkflowAsService</string>
@@ -330,7 +287,7 @@ std::string finder_document(const std::filesystem::path& program, const MenuActi
 				<dict>
 					<key>COMMAND_STRING</key>
 					<string>)" +
-           xml_escape(finder_command(program, action)) + R"(</string>
+           text::xml_escape(finder_command(program, action)) + R"(</string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>
 					<key>inputMethod</key>
@@ -444,13 +401,6 @@ std::vector<std::filesystem::path> spool_files(const std::filesystem::path& spoo
     return files;
 }
 
-#ifdef _WIN32
-/// Gives the UTF-16 form of a UTF-8 text.
-std::wstring wide(std::string_view text) {
-    return path_from_utf8(text).wstring();
-}
-#endif
-
 }  // namespace
 
 /// Compares the id with each item.
@@ -484,7 +434,7 @@ MenuPlace default_menu_place() {
 /// the folders of Dolphin 6 and Dolphin 5.
 std::vector<MenuFile> linux_menu_files(const std::filesystem::path& program, const MenuPlace& place) {
     const std::string menu(kMenuName);
-    const std::string quoted = desktop_quote(path_to_utf8(program));
+    const std::string quoted = desktop_exec_quote(path_to_utf8(program));
     std::vector<MenuFile> files;
     for (const auto& a : kMenuActions) {
         files.push_back({"GNOME Files", place.data_home / "nautilus" / "scripts" / menu / std::string(a.name),
@@ -606,14 +556,8 @@ Result<std::vector<std::string>> install_file_manager_menus(const std::filesyste
     std::vector<std::string> lines;
 #if defined(_WIN32)
     (void)place;
-    for (const auto& v : explorer_registry_values(program)) {
-        const auto data = wide(v.data);
-        const auto status =
-            RegSetKeyValueW(HKEY_CURRENT_USER, wide(v.key).c_str(), v.name.empty() ? nullptr : wide(v.name).c_str(),
-                            REG_SZ, data.c_str(), static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t)));
-        if (status != ERROR_SUCCESS) {
-            return Error{ErrorCode::io, "Cannot write HKEY_CURRENT_USER\\" + v.key};
-        }
+    if (auto ok = write_user_registry(explorer_registry_values(program)); !ok.ok()) {
+        return ok.error();
     }
     for (const auto& key : explorer_registry_keys()) {
         lines.push_back("Explorer: HKEY_CURRENT_USER\\" + key);
@@ -657,11 +601,12 @@ Result<std::vector<std::string>> remove_file_manager_menus(const MenuPlace& plac
     (void)place;
     (void)ec;
     for (const auto& key : explorer_registry_keys()) {
-        const auto status = RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).c_str());
-        if (status == ERROR_SUCCESS) {
+        const auto removed = remove_user_registry_key(key);
+        if (!removed.ok()) {
+            return removed.error();
+        }
+        if (removed.value()) {
             lines.push_back("Explorer: HKEY_CURRENT_USER\\" + key);
-        } else if (status != ERROR_FILE_NOT_FOUND) {
-            return Error{ErrorCode::io, "Cannot remove HKEY_CURRENT_USER\\" + key};
         }
     }
 #elif defined(__APPLE__)
@@ -703,9 +648,7 @@ std::vector<std::string> installed_file_manager_menus(const MenuPlace& place) {
     (void)place;
     (void)ec;
     for (const auto& key : explorer_registry_keys()) {
-        HKEY handle = nullptr;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, wide(key).c_str(), 0, KEY_READ, &handle) == ERROR_SUCCESS) {
-            RegCloseKey(handle);
+        if (user_registry_key_exists(key)) {
             lines.push_back("Explorer: HKEY_CURRENT_USER\\" + key);
         }
     }
@@ -729,42 +672,20 @@ std::vector<std::string> installed_file_manager_menus(const MenuPlace& place) {
     return lines;
 }
 
-/// Asks the system for the path of the program file.
-std::filesystem::path current_program() {
-#if defined(_WIN32)
-    std::wstring buffer(32768, L'\0');
-    const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    if (n == 0 || n >= buffer.size()) {
-        return {};
-    }
-    buffer.resize(n);
-    return std::filesystem::path(buffer);
-#elif defined(__APPLE__)
-    uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    std::string buffer(size, '\0');
-    if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
-        return {};
-    }
-    buffer.resize(std::char_traits<char>::length(buffer.c_str()));
-    std::error_code ec;
-    auto real = std::filesystem::canonical(buffer, ec);
-    return ec ? std::filesystem::path(buffer) : real;
-#else
-    std::error_code ec;
-    auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
-    return ec ? std::filesystem::path{} : self;
-#endif
-}
-
 /// Looks next to the program that runs now.
 std::filesystem::path window_program() {
     const auto self = current_program();
     if (self.empty()) {
         return {};
     }
-#ifdef _WIN32
+#if defined(_WIN32)
     const auto window = self.parent_path() / "deckcast-dub.exe";
+#elif defined(__APPLE__)
+    // In the package, the app bundle is next to the folder "bin".
+    auto window = self.parent_path() / "deckcast-dub";
+    if (!std::filesystem::exists(window)) {
+        window = self.parent_path().parent_path() / "deckcast-dub.app" / "Contents" / "MacOS" / "deckcast-dub";
+    }
 #else
     const auto window = self.parent_path() / "deckcast-dub";
 #endif

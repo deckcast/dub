@@ -31,6 +31,7 @@
 #include <deckcast/dub/file_erase.hpp>
 #include <deckcast/dub/file_list.hpp>
 #include <deckcast/dub/file_manager_menus.hpp>
+#include <deckcast/dub/file_types.hpp>
 #include <deckcast/dub/floppy_batch.hpp>
 #include <deckcast/dub/floppy_drive.hpp>
 #include <deckcast/dub/floppy_image.hpp>
@@ -1707,6 +1708,12 @@ int run_files(const dub::cli::Options& o) {
                  (p.name.empty() ? std::string() : ", " + p.name) + ", " + dc::format_size(p.bytes) +
                  (p.number == info.partition ? " (open)" : ""));
         }
+        // One file system alone is in the first line already.
+        for (dc::usize i = 0; info.volumes.size() > 1 && i < info.volumes.size(); ++i) {
+            const auto& v = info.volumes[i];
+            note("  File system " + std::to_string(v.number) + ": " + dc::fs_jobs::describe_volume(v) +
+                 (v.number == info.volume ? " (open)" : ""));
+        }
     }
     const auto path = o.browse_paths.empty() ? std::string("/") : o.browse_paths.front();
     if (!o.browse_list.empty()) {
@@ -1982,10 +1989,33 @@ int run_checksum(const dub::cli::Options& o) {
     return status;
 }
 
+/// Writes the lines of a change of the system (menus or file types), or its error. nothing is the note when there is no
+/// line. Gives the exit code.
+int report_system_change(const dub::cli::Options& o, const dc::Result<std::vector<std::string>>& lines,
+                         const char* nothing) {
+    if (!lines.ok()) {
+        const bool no_program = o.system_action == "install" && lines.error().code == dc::ErrorCode::not_found;
+        note("deckcast-dub-cli: " + lines.error().message + (no_program ? ". Give it with --program." : ""));
+        return 1;
+    }
+    for (const auto& line : lines.value()) {
+        std::printf("%s\n", line.c_str());
+    }
+    if (lines.value().empty()) {
+        note(nothing);
+    }
+    return 0;
+}
+
+/// Gives the window program of the options, or the one next to this program.
+std::filesystem::path chosen_window_program(const dub::cli::Options& o) {
+    return o.window_program.empty() ? dub::window_program() : std::filesystem::absolute(o.window_program);
+}
+
 /// Shows, adds or removes the file manager menu items of this user. Writes one line for each item.
 int run_menus(const dub::cli::Options& o) {
     const auto place = dub::default_menu_place();
-    if (o.menus_action == "status") {
+    if (o.system_action == "status") {
         const auto lines = dub::installed_file_manager_menus(place);
         if (lines.empty()) {
             std::printf("No file manager menu items. Add them with: deckcast-dub-cli menus install\n");
@@ -1995,19 +2025,33 @@ int run_menus(const dub::cli::Options& o) {
         }
         return 0;
     }
-    auto program = o.menus_program.empty() ? dub::window_program() : std::filesystem::absolute(o.menus_program);
-    auto lines = o.menus_action == "install" ? dub::install_file_manager_menus(program, place)
-                                             : dub::remove_file_manager_menus(place);
-    if (!lines.ok()) {
-        note("deckcast-dub-cli: " + lines.error().message +
-             (program.empty() && o.menus_action == "install" ? ". Give it with --program." : ""));
-        return 1;
+    if (o.system_action == "install") {
+        return report_system_change(o, dub::install_file_manager_menus(chosen_window_program(o), place),
+                                    "No file manager found");
     }
-    for (const auto& line : lines.value()) {
-        std::printf("%s\n", line.c_str());
+    return report_system_change(o, dub::remove_file_manager_menus(place), "No items to remove");
+}
+
+/// Shows, adds or removes the connection of the files of Dub to the window program, for this user.
+int run_file_types(const dub::cli::Options& o) {
+    const auto set = dub::file_types();
+    if (o.system_action == "install") {
+        return report_system_change(o, dc::install_file_types(set, chosen_window_program(o)), "No types to add");
     }
-    if (lines.value().empty()) {
-        note(o.menus_action == "install" ? "No file manager found" : "No items to remove");
+    if (o.system_action == "remove") {
+        return report_system_change(o, dc::remove_file_types(set), "No types to remove");
+    }
+    const bool installed = dc::file_types_installed(set, chosen_window_program(o));
+    std::printf("%s\n", installed
+                            ? "The files open with this Dub:"
+                            : "The files are not connected. Connect them with: deckcast-dub-cli file-types install");
+    for (const auto& type : set.types) {
+        std::string extensions;
+        for (const auto& e : type.extensions) {
+            extensions += " " + e;
+        }
+        std::printf("  %-34s%s%s\n", type.name.c_str(),
+                    type.role == dc::FileTypeRole::owner ? "[double click]" : "[open with]   ", extensions.c_str());
     }
     return 0;
 }
@@ -3281,6 +3325,7 @@ int main(int argc, char** argv) {
         case dub::cli::Command::forensic_mode: return run_forensic_mode(options.value());
         case dub::cli::Command::samples: return run_samples(options.value());
         case dub::cli::Command::menus: return run_menus(options.value());
+        case dub::cli::Command::file_types: return run_file_types(options.value());
         case dub::cli::Command::convert_audio: return run_convert_audio(options.value());
         case dub::cli::Command::media:
         case dub::cli::Command::erase: return run_media(options.value());

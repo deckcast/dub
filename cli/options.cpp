@@ -156,7 +156,8 @@ std::string usage() {
            "                 close-disc, region, set-region N, format-bd, format-bd-no-spare, sector LBA\n"
            "                 or raw-sector LBA\n"
            "  convert IMAGE OUTPUT  Convert a disc image (ISO, BIN/CUE, CloneCD, Alcohol, Nero, Toast, CDR,\n"
-           "                 DMG, GDI, raw TAO/DAO/2352/2448, BlindWrite, PDI, GI, C2D, CIF, VC4, P01 or PXI)\n"
+           "                 DMG, GDI, raw TAO/DAO/2352/2448, SCRAM, SCM, BlindWrite, PDI, GI, C2D, CIF, VC4,\n"
+           "                 P01 or PXI)\n"
            "                 to another format. The extension of OUTPUT selects the format. IMAGE can also\n"
            "                 be a compressed ISO (CSO, ZSO, JSO, DAX, ISZ, GZ, BZ2, ZIP) or a virtual\n"
            "                 disk (VHD, VHDX, VMDK, VDI, QCOW2)\n"
@@ -276,6 +277,8 @@ std::string usage() {
            "                 PATHs are checksum files, and the program checks the files that they name\n"
            "  menus [ACTION]  Show (status, the default), add (install) or remove (remove) the item\n"
            "                 \"Checksums with DeckCast Dub\" of the file manager menus of this user\n"
+           "  file-types [ACTION]  Show (status, the default), add (install) or remove (remove) the\n"
+           "                 connection of the Dub projects and the disc images to the window program\n"
            "  forensic-mode [ACTION]  Stop the system from mounting USB drives and memory cards that you\n"
            "                 connect (on), permit it again (off), or show the state (status, the default).\n"
            "                 Windows: SAN policy, automount and USB write protection (as an administrator).\n"
@@ -395,6 +398,8 @@ std::string usage() {
            "  --session N          Open the file system of session N (default: the last data session)\n"
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
            "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
+           "  --file-system N      Open file system N of a disc that has more than one, for example ISO 9660 and\n"
+           "                       Joliet. files names each file system with its number\n"
            "  --partition N        Open partition N of a hard disk image (default: the first partition with\n"
            "                       FAT, NTFS, exFAT or HFS)\n"
            "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
@@ -445,8 +450,8 @@ std::string usage() {
            "                       FOLDER/FOLDER.sha256 for one folder, and checksums.sha256 in the common\n"
            "                       folder of more than one item\n"
            "\n"
-           "Options of menus:\n"
-           "  --program PATH       The window program that the item starts (default: deckcast-dub next to\n"
+           "Options of menus and file-types:\n"
+           "  --program PATH       The window program that opens the files (default: deckcast-dub next to\n"
            "                       this program)\n"
            "\n"
            "Options of convert-audio (with --out, --overwrite and --quiet):\n"
@@ -745,13 +750,13 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.volume_target = args[2];
         } else if (c == "checksum") {
             o.command = Command::checksum;
-        } else if (c == "menus") {
-            o.command = Command::menus;
+        } else if (c == "menus" || c == "file-types") {
+            o.command = c == "menus" ? Command::menus : Command::file_types;
             if (args.size() >= 2 && !args[1].starts_with("-")) {
                 if (args[1] != "status" && args[1] != "install" && args[1] != "remove") {
-                    return fail(ErrorCode::invalid_argument, "menus takes status, install or remove");
+                    return fail(ErrorCode::invalid_argument, c + " takes status, install or remove");
                 }
-                o.menus_action = args[1];
+                o.system_action = args[1];
             }
         } else if (c == "forensic-mode") {
             o.command = Command::forensic_mode;
@@ -795,8 +800,8 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "files takes one path in the image");
             }
         }
-        if ((o.command == Command::menus || o.command == Command::forensic_mode) && args.size() >= 2 &&
-            !args[1].starts_with("-")) {
+        if ((o.command == Command::menus || o.command == Command::file_types || o.command == Command::forensic_mode) &&
+            args.size() >= 2 && !args[1].starts_with("-")) {
             i = 2;
         }
         if (o.command == Command::dvd || o.command == Command::vcd) {
@@ -1187,12 +1192,12 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                            : o.command == Command::check_image ? o.check_kinds
                                                                : o.checksum_kinds;
             target.mask |= kinds.value().mask;
-        } else if (a == "--program" && o.command == Command::menus) {
+        } else if (a == "--program" && (o.command == Command::menus || o.command == Command::file_types)) {
             auto v = value(a);
             if (!v.ok()) {
                 return v.error();
             }
-            o.menus_program = v.value();
+            o.window_program = v.value();
         } else if (a == "--check" && o.command == Command::checksum) {
             o.checksum_check = true;
         } else if (a == "--output" && o.command == Command::checksum) {
@@ -1843,6 +1848,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
+        } else if (a == "--file-system" && (o.command == Command::files || o.command == Command::extract)) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 1, 99);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--file-system needs a number from 1 to 99");
+            }
+            o.browse.volume = *n;
         } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract ||
                                           o.command == Command::wipe || o.command == Command::volume)) {
             auto v = value(a);
