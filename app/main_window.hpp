@@ -8,7 +8,7 @@
 /// the drive, the album fields, the track table, the rip settings, the Rip button and the progress. The disc reads and
 /// the rip run on a worker thread; their results come back to the UI thread through the post function.
 
-#include <deckcast/base/about.hpp>
+#include <deckcast/base/background_worker.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/dub/album.hpp>
 #include <deckcast/dub/disc_read.hpp>
@@ -16,7 +16,6 @@
 #include <deckcast/dub/rip_session.hpp>
 #include <deckcast/ui/ui.hpp>
 
-#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -69,7 +68,7 @@ struct LibraryOutcome {
 };
 
 /// The widgets and the logic of the main window.
-class MainWindow {
+class MainWindow final : public Shell, public BackgroundWorker {
 public:
     /// The states of the window.
     enum class State {
@@ -86,25 +85,8 @@ public:
                std::filesystem::path settings_path, CatalogOpener shared_catalog = {}, bool ask_database = false);
 
     /// Stops the worker and saves the settings.
-    ~MainWindow();
+    ~MainWindow() override;
 
-    MainWindow(const MainWindow&) = delete;
-    MainWindow& operator=(const MainWindow&) = delete;
-
-    /// Sets the data of the About box. The "About" button of the header shows it.
-    void set_about(dc::AboutInfo about) { about_ = std::move(about); }
-
-    /// Shows the About box: the version, the repository, the licence and the third-party components.
-    void show_about();
-
-    /// Sets the function that File › Quit and Ctrl+Q call. Without it, Quit does nothing.
-    void set_quit(std::function<void()> quit) { quit_ = std::move(quit); }
-
-    /// Shows a page: the start page, or a sub-tab of Create, Copy or Burn.
-    void show_page(PageId page);
-
-    /// Gives the frame of the window: the menus, the tabs and the rail.
-    [[nodiscard]] Shell& shell() noexcept { return *shell_; }
     /// Gives the settings of the window.
     [[nodiscard]] const AppSettings& settings() const noexcept { return settings_; }
     /// Gives the disc source.
@@ -156,9 +138,6 @@ public:
 
     /// Stops the rip at the next block.
     void cancel();
-
-    /// Waits until the worker stops. The screenshot mode and the tests use it.
-    void wait_for_worker();
 
     /// Shows the dialog "Connect to a database?": the shared DeckCast library, a database file, no
     /// database, and Disconnect when a database is connected.
@@ -277,10 +256,13 @@ public:
 private:
     class TrackModel;
 
-    /// Makes the widgets.
+    /// Makes the functions for the menus. They keep the window and use it only when the user picks a command, so the
+    /// constructor can give them to the shell before the window is complete.
+    [[nodiscard]] static ShellActions make_actions(MainWindow& window);
+    /// Makes the pages and connects them.
+    void build_pages();
+    /// Makes the widgets of Copy › CD or DVD.
     void build();
-    /// Runs a job on the worker thread. The previous job must be finished.
-    void run_worker(std::function<void()> job);
     /// Shows the disc that the worker read, or the error.
     void apply_loaded(Result<LoadedDisc> loaded);
     /// Keeps the releases and their small covers of a lookup or a search, and opens the release list. A lookup
@@ -346,16 +328,12 @@ private:
     [[nodiscard]] Result<RipSettings> rip_settings();
     /// Gives the selected drive, or an empty string.
     [[nodiscard]] std::string selected_drive() const;
-    /// Asks for a layout and a repaint.
-    void relayout();
     /// Gives the name of the rip job on the Jobs rail.
     [[nodiscard]] std::string job_name() const;
     /// Shows the result of a change of forensic mode, and saves the restore data in the settings file at once, so
     /// that a crash does not lose it.
     void apply_forensic_result(bool on, const Result<void>& result, const std::string& restore_data);
 
-    ui::Root& root_;
-    Post post_;
     std::unique_ptr<DiscSource> source_;
     AppSettings settings_;
     std::filesystem::path settings_path_;
@@ -373,8 +351,6 @@ private:
     std::string disc_facts_;  ///< The disc facts on the right of the status bar.
 
     State state_{State::idle};
-    std::thread worker_;
-    std::atomic<bool> cancel_{false};
     std::vector<std::string> drives_;
     std::optional<LoadedDisc> loaded_;
     AlbumMetadata album_;
@@ -394,41 +370,31 @@ private:
     std::optional<DataReadReport> data_report_;  ///< The result of the last read of a DVD or a BD.
     int rip_track_count_{0};
 
-    std::unique_ptr<Shell> shell_;         ///< The frame. The rip widgets are in its Copy › CD or DVD page.
-    std::unique_ptr<SacdPage> sacd_page_;  ///< The Copy › SACD image page. It is destroyed before the shell.
-    std::unique_ptr<ConvertImagePage> convert_image_page_;  ///< The Convert › Disc image page. It is destroyed before
-                                                            ///< the shell.
-    std::unique_ptr<ConvertAudioPage> convert_audio_page_;  ///< The Convert › Audio files page. It is destroyed before
-                                                            ///< the shell.
-    std::unique_ptr<ExploreFilesPage>
-        explore_files_page_;                   ///< The Explore › Files page. It is destroyed before the shell.
-    std::unique_ptr<FloppyPage> floppy_page_;  ///< The Create › Floppy page. It is destroyed before the shell.
-    std::unique_ptr<ForensicPage>
-        forensic_page_;  ///< The Explore › Forensic image page. It is destroyed before the shell.
-    std::unique_ptr<PartitionPage>
-        partition_page_;  ///< The Explore › Partitions page. It is destroyed before the shell.
-    std::unique_ptr<ChecksumPage> checksum_page_;  ///< The Explore › Checksums page. It is destroyed before the shell.
-    std::unique_ptr<PhotoCdPage> photo_cd_page_;   ///< The Copy › Photo CD page. It is destroyed before the shell.
-    std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;  ///< The Create › Photo CD page. It is destroyed before
-                                                           ///< the shell.
-    std::unique_ptr<DataDiscPage> data_disc_page_;  ///< The Create › Data disc page. It is destroyed before the shell.
-    std::unique_ptr<BurnPage> burn_page_;      ///< The Burn › Disc or floppy page. It is destroyed before the shell.
-    std::unique_ptr<UsbPage> usb_page_;        ///< The Burn › USB drive page. It is destroyed before the shell.
-    std::unique_ptr<FolderPage> folder_page_;  ///< The Create › Folder page. It is destroyed before the shell.
-    std::unique_ptr<DvdPage> dvd_page_;  ///< The Create › DVD-Video menus page. It is destroyed before the shell.
-    std::unique_ptr<VcdPage> vcd_page_;  ///< The Create › Video CD page. It is destroyed before the shell.
-    std::unique_ptr<SacdMasterPage>
-        sacd_master_page_;  ///< The Create › SACD master page. It is destroyed before the shell.
-    std::unique_ptr<DvdAudioPage> dvd_audio_page_;  ///< The Create › DVD-Audio page. It is destroyed before the shell.
-    std::unique_ptr<CdAudioPage> cd_audio_page_;    ///< The Create › Audio CD page. It is destroyed before the shell
-                                                    ///< and the Burn page.
-    std::function<void()> quit_;                    ///< The action of File › Quit.
+    // The pages. They are destroyed before the shell. The Create › Audio CD page is destroyed before the Burn page.
+    std::unique_ptr<SacdPage> sacd_page_;                   ///< The Copy › SACD image page.
+    std::unique_ptr<ConvertImagePage> convert_image_page_;  ///< The Convert › Disc image page.
+    std::unique_ptr<ConvertAudioPage> convert_audio_page_;  ///< The Convert › Audio files page.
+    std::unique_ptr<ExploreFilesPage> explore_files_page_;  ///< The Explore › Files page.
+    std::unique_ptr<FloppyPage> floppy_page_;               ///< The Create › Floppy page.
+    std::unique_ptr<ForensicPage> forensic_page_;           ///< The Explore › Forensic image page.
+    std::unique_ptr<PartitionPage> partition_page_;         ///< The Explore › Partitions page.
+    std::unique_ptr<ChecksumPage> checksum_page_;           ///< The Explore › Checksums page.
+    std::unique_ptr<PhotoCdPage> photo_cd_page_;            ///< The Copy › Photo CD page.
+    std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;   ///< The Create › Photo CD page.
+    std::unique_ptr<DataDiscPage> data_disc_page_;          ///< The Create › Data disc page.
+    std::unique_ptr<BurnPage> burn_page_;                   ///< The Burn › Disc or floppy page.
+    std::unique_ptr<UsbPage> usb_page_;                     ///< The Burn › USB drive page.
+    std::unique_ptr<FolderPage> folder_page_;               ///< The Create › Folder page.
+    std::unique_ptr<DvdPage> dvd_page_;                     ///< The Create › DVD-Video menus page.
+    std::unique_ptr<VcdPage> vcd_page_;                     ///< The Create › Video CD page.
+    std::unique_ptr<SacdMasterPage> sacd_master_page_;      ///< The Create › SACD master page.
+    std::unique_ptr<DvdAudioPage> dvd_audio_page_;          ///< The Create › DVD-Audio page.
+    std::unique_ptr<CdAudioPage> cd_audio_page_;            ///< The Create › Audio CD page.
     std::shared_ptr<TrackModel> model_;
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* read_button_{nullptr};
     ui::Button* copy_button_{nullptr};  ///< Opens Burn › Disc or floppy in the copy mode with this drive.
     ui::Button* eject_button_{nullptr};
-    dc::AboutInfo about_;
     std::vector<ui::Notice*> notices_;
     ui::TextField* artist_{nullptr};
     ui::TextField* title_{nullptr};
