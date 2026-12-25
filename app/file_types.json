@@ -98,6 +98,14 @@
       "role": "preferred"
     },
     {
+      "id": "scrambled-image",
+      "name": "Scrambled CD dump",
+      "extensions": ["scram", "scrap"],
+      "mime": ["application/x-scrambled-cd-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
       "id": "blindwrite-image",
       "name": "BlindWrite disc image",
       "extensions": ["b5t", "b5i", "b6t", "b6i"],
@@ -244,7 +252,7 @@
     {
       "id": "other-disc-image",
       "name": "Disc image",
-      "extensions": ["bin", "raw", "cdr", "mdf", "cif", "gi", "p01", "fcd", "gcd", "rmg"],
+      "extensions": ["bin", "raw", "cdr", "mdf", "cif", "gi", "p01", "fcd", "gcd", "rmg", "scm"],
       "role": "alternate"
     },
     {

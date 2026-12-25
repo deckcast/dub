@@ -7,11 +7,13 @@
 #include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/fs/block_sink.hpp>
+#include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,7 @@ TEST(ImageFormats, KnowsTheExtensions) {
     EXPECT_TRUE(is_disc_image_file("disc.GDI"));
     EXPECT_TRUE(is_disc_image_file("disc.b6t"));
     EXPECT_TRUE(is_disc_image_file("disc.2448"));
+    EXPECT_TRUE(is_disc_image_file("disc.scram"));
     EXPECT_TRUE(is_disc_image_file("disc.cue"));
     EXPECT_TRUE(is_disc_image_file("disc.CSO"));
     EXPECT_TRUE(is_disc_image_file("disk.qcow2"));
@@ -126,6 +129,38 @@ TEST(ImageFormats, BrowsesAndConvertsARawTaoFile) {
     ASSERT_TRUE(again.ok()) << again.error().message;
     ASSERT_TRUE(again.value()->extract("/", dir.path() / "again").ok());
     EXPECT_EQ(read_file(dir.path() / "again" / "DATA" / "TRACKS.BIN"), data);
+}
+
+/// A scrambled dump without its TOC opens in Explore and converts to CloneCD without the scrambler.
+TEST(ImageFormats, OpensAScrambledDump) {
+    TestDir dir;
+    const auto data = pattern(500000);
+    write_iso(dir.path() / "disc.iso", data);
+    ImageConvertSettings to_bin;
+    to_bin.input = dir.path() / "disc.iso";
+    to_bin.output = dir.path() / "disc.cue";
+    to_bin.format = ImageOutput::bin_cue;
+    ASSERT_TRUE(ImageConvertJob(to_bin).run().ok());
+    auto bytes = read_file(dir.path() / "disc.bin");
+    for (usize at = 0; at + fs::kRawSectorBytes <= bytes.size(); at += fs::kRawSectorBytes) {
+        fs::scramble_cd_sector(std::span<u8, fs::kRawSectorBytes>(&bytes[at], fs::kRawSectorBytes));
+    }
+    write_file(dir.path() / "dump.scram", bytes);
+
+    ImageConvertSettings to_ccd;
+    to_ccd.input = dir.path() / "dump.scram";
+    to_ccd.output = dir.path() / "copy.ccd";
+    to_ccd.format = ImageOutput::clonecd;
+    auto converted = ImageConvertJob(to_ccd).run();
+    ASSERT_TRUE(converted.ok()) << converted.error().message;
+    EXPECT_EQ(converted.value().plan.input_format, fs::ImageFormat::scrambled);
+    for (const char* name : {"dump.scram", "copy.ccd"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << browser.error().message;
+        const auto out = dir.path() / "out" / name;
+        ASSERT_TRUE(browser.value()->extract("/", out).ok());
+        EXPECT_EQ(read_file(out / "DATA" / "TRACKS.BIN"), data);
+    }
 }
 
 /// A BlindWrite descriptor opens its .b6i data file; the convert plan has the estimated layout.

@@ -16,11 +16,12 @@ namespace {
 
 /// The extensions: the containers with a descriptor, the plain and raw sector files, then the containers that dc_fs
 /// reads from their sectors.
-constexpr std::array<const char*, 50> kExtensions{
-    ".cue", ".ccd", ".mds",  ".nrg",  ".cdi", ".gdi",   ".iso",  ".toast", ".cdr", ".dmg",   ".img",   ".bin", ".tao",
-    ".dao", ".raw", ".2352", ".2448", ".b5t", ".b5i",   ".b6t",  ".b6i",   ".pdi", ".gi",    ".c2d",   ".cif", ".vc4",
-    ".p01", ".pxi", ".fcd",  ".gcd",  ".rmg", ".mdf",   ".cso",  ".zso",   ".jso", ".dax",   ".isz",   ".gz",  ".bz2",
-    ".zip", ".vhd", ".vhdx", ".vmdk", ".vdi", ".qcow2", ".qcow", ".ibp",   ".ibq", ".ibdat", ".ibadr",
+constexpr std::array<const char*, 53> kExtensions{
+    ".cue",   ".ccd",  ".mds", ".nrg", ".cdi",   ".gdi",   ".iso",   ".toast", ".cdr",  ".dmg",  ".img",
+    ".bin",   ".tao",  ".dao", ".raw", ".2352",  ".2448",  ".b5t",   ".b5i",   ".b6t",  ".b6i",  ".pdi",
+    ".gi",    ".c2d",  ".cif", ".vc4", ".p01",   ".pxi",   ".fcd",   ".gcd",   ".rmg",  ".mdf",  ".cso",
+    ".zso",   ".jso",  ".dax", ".isz", ".gz",    ".bz2",   ".zip",   ".vhd",   ".vhdx", ".vmdk", ".vdi",
+    ".qcow2", ".qcow", ".ibp", ".ibq", ".ibdat", ".ibadr", ".scram", ".scrap", ".scm",
 };
 
 }  // namespace
