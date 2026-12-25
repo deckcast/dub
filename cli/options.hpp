@@ -213,7 +213,7 @@ struct Options {
     std::filesystem::path browse_image;     ///< files and extract: the disc image.
     bool browse_disc{false};                ///< files and extract --disc: the disc in the drive, not an image.
     std::vector<std::string> browse_paths;  ///< files and extract: the paths in the image. Empty: the root folder.
-    BrowseOptions browse;                   ///< files and extract: --session and --iso.
+    BrowseOptions browse;                   ///< files and extract: --session, --iso, --hfs and --file-system.
     bool browse_recursive{false};           ///< files --recursive: list the folders below too.
     std::filesystem::path browse_list;      ///< files --list: write the list of all files to this file.
     std::filesystem::path forensic_source;  ///< forensic: the disc image, folder or file to write.

@@ -1714,6 +1714,12 @@ int run_files(const dub::cli::Options& o) {
                  (p.name.empty() ? std::string() : ", " + p.name) + ", " + dc::format_size(p.bytes) +
                  (p.number == info.partition ? " (open)" : ""));
         }
+        // One file system alone is in the first line already.
+        for (dc::usize i = 0; info.volumes.size() > 1 && i < info.volumes.size(); ++i) {
+            const auto& v = info.volumes[i];
+            note("  File system " + std::to_string(v.number) + ": " + dc::fs_jobs::describe_volume(v) +
+                 (v.number == info.volume ? " (open)" : ""));
+        }
     }
     const auto path = o.browse_paths.empty() ? std::string("/") : o.browse_paths.front();
     if (!o.browse_list.empty()) {

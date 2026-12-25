@@ -608,6 +608,12 @@ TEST(Options, FilesAndExtract) {
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_TRUE(o.value().browse.prefer_hfs);
     EXPECT_FALSE(o.value().browse.partition.has_value());
+    EXPECT_FALSE(o.value().browse.volume.has_value());
+    o = parse_options({"files", "disc.cue", "--file-system", "2"});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    EXPECT_EQ(o.value().browse.volume, 2);
+    EXPECT_FALSE(parse_options({"files", "disc.cue", "--file-system", "0"}).ok());
+    EXPECT_FALSE(parse_options({"convert", "disc.cue", "out.iso", "--file-system", "1"}).ok());
     o = parse_options({"extract", "disk.E01", "--partition", "3"});
     ASSERT_TRUE(o.ok()) << o.error().message;
     EXPECT_EQ(o.value().browse.partition, 3);
