@@ -331,7 +331,7 @@ void Shell::build_menu() {
         view.emplace_back(tab_command(tab));
     }
     view.emplace_back("-");
-    view.emplace_back("app.mode");
+    view.push_back(mode_menu());
     std::vector<dc::app::CommandMenuItem> convert;
     for (const auto& p : kPages) {
         if (p.tab == Tab::convert) {

@@ -12,11 +12,13 @@ The window has these parts. See the interface plan in [roadmap.md](roadmap.md#in
 
 | Part | Contents |
 | --- | --- |
-| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Settings, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page, the tabs, and the change between the dark and the light mode), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode and, on Windows, Ask for administrator rights at start) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Shift+D (dark or light mode) and Ctrl+Q are the default hot keys. You can change the hot keys in the settings window. The menu items without a function at this time are disabled |
+| Menu bar | **File** (New, Open, Open folder, Save, Save as, Import CUE sheet, Settings, Quit; New, Open, Save, Save as and Import CUE sheet work on the CD project of Create › Audio CD), **View** (the start page, the tabs, and **Theme**: Same as the system, Dark, Light, and Swap dark and light), **Convert** (Disc image, Audio files, Floppy or disk image, Pictures and Video files), **Tools** (Checksums..., File manager menus..., Database..., Forensic mode and, on Windows, Ask for administrator rights at start) and **Help** (About DeckCast Dub). Ctrl+N, Ctrl+O, Ctrl+Shift+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Shift+D (swap dark and light) and Ctrl+Q are the default hot keys. You can change the hot keys in the settings window. The menu items without a function at this time are disabled |
 | Header | **Start** (the start page), the tabs **Create**, **Copy**, **Burn**, **Explore** and **Convert**, **Forensic mode** (only while it is on; click it to turn it off) and **Database...** |
 | Sub-tabs | The pages of the tab, grouped by media: Floppy, CD, DVD and Any, with a line between the groups. The row shows while the pointer is over the tabs or the sub-tabs, or while the keyboard focus is in them, and hides 0.4 s after the pointer leaves. Screenshots keep the row on the screen. Create: Audio CD, DVD-Video menus, DVD programming, SACD master, DVD-Audio, Data disc, Photo CD, Floppy, Image file, Folder. Copy: CD or DVD, SACD image, Photo CD, Floppy. Burn: Disc or floppy, USB drive. Explore: Files, Sessions, Lost files, Checksums, Forensic image, Partitions. Convert: Disc image, Audio files, Floppy or disk image, Pictures, Video files |
 | Devices | The drives. Click a drive to show its page |
 | Jobs | The job that runs, with its progress |
+
+Dub starts in the dark or light mode of the system, and changes when the system changes. To always use one mode, select **View › Theme › Dark** or **Light**.
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
