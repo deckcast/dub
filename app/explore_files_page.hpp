@@ -88,6 +88,8 @@ public:
     void open_image(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
     /// Opens another partition (BrowsePartition::number) of the hard disk image that is open.
     void open_partition(int number);
+    /// Opens another file system (BrowseVolume::number) of the disc or disc image that is open.
+    void open_volume(int number);
     /// Opens the image of the image field again with the password.
     void unlock(const std::string& password);
     /// Opens the disc in a drive (CD, DVD or BD), or a USB drive or memory card of DiscSource::usb_drives(), on the
@@ -206,6 +208,10 @@ public:
     [[nodiscard]] const std::vector<BrowsePartition>& partitions() const noexcept { return partitions_; }
     /// Tells if the page shows the partition list.
     [[nodiscard]] bool shows_partitions() const noexcept { return partition_row_->visible(); }
+    /// Gives the file systems of the disc in the file system list, or an empty list.
+    [[nodiscard]] const std::vector<BrowseVolume>& volumes() const noexcept { return volumes_; }
+    /// Tells if the page shows the file system list: the disc has more than one.
+    [[nodiscard]] bool shows_volumes() const noexcept { return volume_row_->visible(); }
     /// Gives the facts of the open file system, if an image is open.
     [[nodiscard]] std::optional<BrowseInfo> info() const;
     /// Gives the report of the last extract, if there is one.
@@ -226,20 +232,32 @@ public:
 private:
     /// Makes the widgets.
     void build();
+    /// The part of an image or a drive to open. An empty number opens the default part.
+    struct BrowsePart {
+        std::optional<int> partition;  ///< The partition of a hard disk (BrowsePartition::number).
+        std::optional<int> volume;     ///< The file system of a disc (BrowseVolume::number).
+
+        /// Tells if the caller asked for a specific part.
+        [[nodiscard]] bool chosen() const noexcept { return partition.has_value() || volume.has_value(); }
+        /// Gives the browser options that open the part.
+        [[nodiscard]] BrowseOptions options() const;
+    };
     /// The archive or image that holds the one on the screen, to show it again (go_back()).
     struct Level {
         std::filesystem::path image;        ///< The image file, or empty for the disc in a drive.
         std::string drive;                  ///< The drive of a disc.
         std::string password;               ///< The password that opened the image.
+        BrowsePart part;                    ///< The part of the image that is open.
         std::string folder;                 ///< The folder on the screen.
         std::filesystem::path destination;  ///< The destination folder of the extract.
     };
 
     /// Opens an image as open_image() does, but keeps the archives and images that hold it.
-    void open_path(const std::filesystem::path& image, std::string password = {}, std::optional<int> partition = {});
-    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it. On a USB drive, the
-    /// partition selects the partition to open.
-    void open_disc_path(const std::string& drive, std::optional<int> partition = {});
+    void open_path(const std::filesystem::path& image, std::string password, BrowsePart part);
+    /// Opens the disc as open_disc() does, but keeps the archives and images that hold it.
+    void open_disc_path(const std::string& drive, BrowsePart part);
+    /// Opens another part of the disc, drive or image that is open.
+    void open_part(BrowsePart part);
     /// Tells if a device is a USB drive or a memory card of the drive list, not a CD, DVD or BD drive.
     [[nodiscard]] bool removable_device(const std::string& device) const;
     /// Extracts a file of the open image to a temporary folder on the worker thread and opens it.
@@ -251,6 +269,8 @@ private:
     void apply_open(std::filesystem::path image, std::string drive, Result<std::unique_ptr<ImageBrowser>> browser);
     /// Fills the partition list from the open browser, or hides it when the image has no partitions.
     void update_partitions();
+    /// Fills the file system list from the open browser, or hides it when the disc has only one.
+    void update_volumes();
     /// Closes the image, shows the password row and tells if the given password was wrong.
     void ask_password(const std::filesystem::path& image, bool wrong);
     /// Gives the name of the open image or disc for the job line: the file name, or the label of the disc.
@@ -322,8 +342,11 @@ private:
     std::vector<DriveChoice> drives_;
     std::unique_ptr<ImageBrowser> browser_;
     std::string password_;                     // The password that opened the image, for another partition.
-    bool partition_open_{false};               // The open job is for another partition of the same disk.
+    std::filesystem::path job_image_;          // The image of the last open job, also when it failed, or empty.
+    std::string job_drive_;                    // The drive of the last open job, also when it failed, or empty.
+    BrowsePart part_;                          // The part that the last open job asked for.
     std::vector<BrowsePartition> partitions_;  // The partitions of the partition list.
+    std::vector<BrowseVolume> volumes_;        // The file systems of the file system list.
     std::string folder_{"/"};
     std::vector<BrowseEntry> entries_;
     std::optional<ExtractReport> report_;
@@ -362,6 +385,8 @@ private:
     ui::Button* unlock_button_{nullptr};
     ui::Stack* partition_row_{nullptr};
     ui::Dropdown* partition_list_{nullptr};
+    ui::Stack* volume_row_{nullptr};
+    ui::Dropdown* volume_list_{nullptr};
     ui::Dropdown* drive_list_{nullptr};
     ui::Button* refresh_button_{nullptr};
     ui::Button* open_disc_button_{nullptr};

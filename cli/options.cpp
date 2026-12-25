@@ -394,6 +394,8 @@ std::string usage() {
            "  --session N          Open the file system of session N (default: the last data session)\n"
            "  --iso                Open ISO 9660 (Joliet or Rock Ridge) when the volume also has UDF\n"
            "  --hfs                Open HFS when the volume also has ISO 9660 or UDF (a hybrid Mac disc)\n"
+           "  --file-system N      Open file system N of a disc that has more than one, for example ISO 9660 and\n"
+           "                       Joliet. files names each file system with its number\n"
            "  --partition N        Open partition N of a hard disk image (default: the first partition with\n"
            "                       FAT, NTFS, exFAT or HFS)\n"
            "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
@@ -1841,6 +1843,16 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
             o.browse.prefer_iso = true;
         } else if (a == "--hfs" && (o.command == Command::files || o.command == Command::extract)) {
             o.browse.prefer_hfs = true;
+        } else if (a == "--file-system" && (o.command == Command::files || o.command == Command::extract)) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            const auto n = to_int(v.value(), 1, 99);
+            if (!n) {
+                return fail(ErrorCode::invalid_argument, "--file-system needs a number from 1 to 99");
+            }
+            o.browse.volume = *n;
         } else if (a == "--partition" && (o.command == Command::files || o.command == Command::extract ||
                                           o.command == Command::wipe || o.command == Command::volume)) {
             auto v = value(a);
