@@ -5,8 +5,8 @@ Dub can open its projects and disc images from your file manager.
 | Files | Double click | **Open with** |
 | --- | --- | --- |
 | Dub projects: `.dubcd`, `.dubdvd`, `.dubvcd` and `.dubsacd` | Opens Dub | Yes |
-| Disc images of CD programs, such as `.cue`, `.ccd`, `.mds`, `.nrg`, `.cdi`, `.gdi`, `.toast`, `.isz` and `.cso`; floppy images, such as `.ima`, `.vfd`, `.imz` and `.d88`; forensic images (`.e01`, `.ex01`, `.l01` and `.lx01`) | Opens Dub when no other program has the type | Yes |
-| Files that other programs also use: `.iso`, `.udf`, `.img`, `.bin`, `.raw`, `.cdr`, `.mdf`, `.dmg`, `.dsk`, `.st`, and the disks of virtual machines (`.vhd`, `.vhdx`, `.vmdk`, `.vdi`, `.qcow` and `.qcow2`) | Does not change | Yes |
+| Disc images of CD programs, such as `.cue`, `.ccd`, `.mds`, `.nrg`, `.cdi`, `.gdi`, `.toast`, `.scram`, `.isz` and `.cso`; floppy images, such as `.ima`, `.vfd`, `.imz` and `.d88`; forensic images (`.e01`, `.ex01`, `.l01` and `.lx01`) | Opens Dub when no other program has the type | Yes |
+| Files that other programs also use: `.iso`, `.udf`, `.img`, `.bin`, `.raw`, `.cdr`, `.mdf`, `.scm`, `.dmg`, `.dsk`, `.st`, and the disks of virtual machines (`.vhd`, `.vhdx`, `.vmdk`, `.vdi`, `.qcow` and `.qcow2`) | Does not change | Yes |
 
 Dub does not take a type from another program. To use Dub for `.iso` files, for example, select Dub as the default program in your system.
 
@@ -36,7 +36,7 @@ If you move Dub to another folder, connect the files again.
 
 On Windows and Linux, each file opens in its own Dub window. On macOS, the file opens in the Dub window that runs. When that page has unsaved work, Dub asks before it opens the file.
 
-On Linux, the types with no special MIME type (`.bin`, `.raw`, `.cdr`, `.mdf`, `.cif`, `.gi`, `.p01`, `.fcd`, `.gcd`, `.rmg`, `.dsk`, `.st`, `.scp` and `.fdi`) are not connected.
+On Linux, the types with no special MIME type (`.bin`, `.raw`, `.cdr`, `.mdf`, `.cif`, `.gi`, `.p01`, `.fcd`, `.gcd`, `.rmg`, `.scm`, `.dsk`, `.st`, `.scp` and `.fdi`) are not connected.
 
 ## Code
 
