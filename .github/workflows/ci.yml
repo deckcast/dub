@@ -134,11 +134,13 @@ jobs:
         run: ~/viewer-venv/bin/python -I player/vcd/smoke_test.py
 
   # The nightly run (schedule) publishes the "nightly" pre-release when all the jobs above pass.
+  # always() starts it also when a macOS job got no runner. Its first job checks the results and stops when a test failed.
   # nightly.yml builds the same commit (github.sha). See docs/nightly.md.
   nightly:
     name: Nightly
     needs: [ci, cdi-programs]
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/nightly.yml
