@@ -209,6 +209,20 @@ void ExploreFilesPage::build() {
     });
     partition_row_->set_visible(false);
 
+    // The file systems of a disc (ISO 9660, Joliet, UDF and others). The row shows when the disc has more than one.
+    volume_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    volume_row_->set_align(ui::Align::center);
+    volume_row_->emplace<ui::Label>("File system", ui::TextRole::caption);
+    volume_list_ = &volume_row_->emplace<ui::Dropdown>(std::vector<std::string>{});
+    volume_list_->set_fixed_size({480, 0});
+    volume_list_->set_tooltip("Show the files of another file system of the disc");
+    volume_list_->on_change([this](usize i) {
+        if (i < volumes_.size()) {
+            open_volume(volumes_[i].number);
+        }
+    });
+    volume_row_->set_visible(false);
+
     auto& drive_row = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
     drive_row.set_align(ui::Align::center);
     drive_row.emplace<ui::Label>("Or the drive", ui::TextRole::caption);
@@ -342,7 +356,7 @@ void ExploreFilesPage::open_image(const std::filesystem::path& image, std::strin
         return;
     }
     clear_nesting();
-    open_path(image, std::move(password), partition);
+    open_path(image, std::move(password), {partition, {}});
 }
 
 /// Closes the image and removes the temporary folder.
@@ -358,13 +372,22 @@ void ExploreFilesPage::clear_nesting() {
     }
 }
 
+/// Sets the partition and the file system.
+BrowseOptions ExploreFilesPage::BrowsePart::options() const {
+    BrowseOptions out;
+    out.partition = partition;
+    out.volume = volume;
+    return out;
+}
+
 /// Opens the image on the worker thread. An extract in progress keeps the image.
-void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password,
-                                 std::optional<int> partition) {
+void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string password, BrowsePart part) {
     if (busy()) {
         return;
     }
-    partition_open_ = partition.has_value();
+    part_ = part;
+    job_image_ = image;
+    job_drive_.clear();
     password_ = password;
     image_field_->set_text(path_to_utf8(image));
     // The worker gets a new browser; the old one closes on the UI thread first.
@@ -373,10 +396,9 @@ void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string
     update_rows();
     set_state(State::opening);
     show_notice(ui::NoticeKind::info, "Opening the image", "The sessions, the tracks and the file system");
-    run_worker([this, image, password = std::move(password), partition] {
-        BrowseOptions options;
+    run_worker([this, image, password = std::move(password), part] {
+        auto options = part.options();
         options.password = password;
-        options.partition = partition;
         // The post function keeps copies, so the browser goes through a shared pointer.
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image, options));
         // Ask for a password only when the image or archive needs one: a wrong password and a missing one look the
@@ -393,15 +415,28 @@ void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string
     });
 }
 
-/// Opens the USB drive, or the image of the field, again with the same password and another partition.
+/// Opens the partition when it is not the open one.
 void ExploreFilesPage::open_partition(int number) {
     if (browser_ && browser_->info().partition == number) {
         return;
     }
-    if (image_.empty() && removable_device(drive_)) {
-        open_disc_path(drive_, number);
-    } else if (!image_field_->text().empty()) {
-        open_path(path_from_utf8(image_field_->text()), password_, number);
+    open_part({number, {}});
+}
+
+/// Opens the file system when it is not the open one.
+void ExploreFilesPage::open_volume(int number) {
+    if (browser_ && browser_->info().volume == number) {
+        return;
+    }
+    open_part({{}, number});
+}
+
+/// Opens the drive or the image of the last open job again, with the same password.
+void ExploreFilesPage::open_part(BrowsePart part) {
+    if (!job_drive_.empty()) {
+        open_disc_path(std::string(job_drive_), part);
+    } else if (!job_image_.empty()) {
+        open_path(std::filesystem::path(job_image_), password_, part);
     }
 }
 
@@ -410,7 +445,7 @@ void ExploreFilesPage::open_partition(int number) {
 void ExploreFilesPage::update_partitions() {
     if (browser_) {
         partitions_ = browser_->info().partitions;
-    } else if (!partition_open_) {
+    } else if (!part_.chosen()) {
         partitions_.clear();
     }
     std::vector<std::string> options;
@@ -440,10 +475,34 @@ void ExploreFilesPage::update_partitions() {
     partition_row_->set_visible(!partitions_.empty());
 }
 
+/// Shows the file systems of the open disc. When the selected one does not open, the list stays, so that the user can
+/// select another one.
+void ExploreFilesPage::update_volumes() {
+    if (browser_) {
+        volumes_ = browser_->info().volumes;
+    } else if (!part_.chosen()) {
+        volumes_.clear();
+    }
+    const int open = browser_ ? browser_->info().volume : part_.volume.value_or(0);
+    std::vector<std::string> options;
+    usize selected = 0;
+    for (usize i = 0; i < volumes_.size(); ++i) {
+        options.push_back(std::to_string(volumes_[i].number) + " · " + fs_jobs::describe_volume(volumes_[i]));
+        if (volumes_[i].number == open) {
+            selected = i;
+        }
+    }
+    volume_list_->set_options(std::move(options));
+    if (!volumes_.empty()) {
+        volume_list_->set_selected(selected);
+    }
+    volume_row_->set_visible(volumes_.size() > 1);
+}
+
 /// Opens the image of the field with the password.
 void ExploreFilesPage::unlock(const std::string& password) {
     if (!image_field_->text().empty() && !password.empty()) {
-        open_path(path_from_utf8(image_field_->text()), password);
+        open_path(path_from_utf8(image_field_->text()), password, {});
     }
 }
 
@@ -464,16 +523,18 @@ void ExploreFilesPage::open_disc(const std::string& drive) {
         return;
     }
     clear_nesting();
-    open_disc_path(drive);
+    open_disc_path(drive, {});
 }
 
 /// Opens the disc or the USB drive on the worker thread, as open_path() does for an image.
-void ExploreFilesPage::open_disc_path(const std::string& drive, std::optional<int> partition) {
+void ExploreFilesPage::open_disc_path(const std::string& drive, BrowsePart part) {
     if (busy()) {
         return;
     }
     const bool usb = removable_device(drive);
-    partition_open_ = partition.has_value();
+    part_ = part;
+    job_image_.clear();
+    job_drive_ = drive;
     password_.clear();
     browser_.reset();
     entries_.clear();
@@ -484,9 +545,8 @@ void ExploreFilesPage::open_disc_path(const std::string& drive, std::optional<in
     } else {
         show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
     }
-    run_worker([this, drive, usb, partition] {
-        BrowseOptions options;
-        options.partition = partition;
+    run_worker([this, drive, usb, part] {
+        const auto options = part.options();
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(
             usb ? source_.browse_usb(drive, options) : source_.browse_disc(drive, options));
         post_([this, drive, browser] { apply_open({}, drive, std::move(*browser)); });
@@ -552,6 +612,7 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         drive_.clear();
         facts_->set_text("No image is open.");
         update_partitions();
+        update_volumes();
         set_state(State::empty);
         const auto code = browser.error().code;
         const bool usb = disc && removable_device(drive);
@@ -572,11 +633,17 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
     browser_ = std::move(browser).value();
     facts_->set_text(describe_browse(browser_->info()));
     update_partitions();
+    update_volumes();
     auto destination =
         disc ? settings_.output_dir / safe_file_name(source_name()) : image_.parent_path() / image_.stem();
     if (const int partition = browser_->info().partition; partition != 0) {
         // Each partition gets its own folder, so the files of two partitions do not mix.
         destination += path_from_utf8(" partition " + std::to_string(partition));
+    }
+    if (part_.volume) {
+        // The names of two file systems of a disc are different, so each selected one gets its own folder.
+        destination += path_from_utf8(" " + safe_file_name(to_string(browser_->info().file_system)) + " " +
+                                      std::to_string(browser_->info().volume));
     }
     if (next_destination_) {
         destination = *next_destination_;
@@ -692,8 +759,11 @@ void ExploreFilesPage::open_inner(const std::string& path) {
                 show_notice(ui::NoticeKind::error, "The file could not be opened", result->error().message);
                 return;
             }
-            parents_.push_back({image_, drive_, password_, folder_, destination()});
+            parents_.push_back({image_, drive_, password_, part_, folder_, destination()});
             next_destination_ = destination() / file.stem();
+            part_ = {};
+            job_image_ = file;
+            job_drive_.clear();
             if (locked) {
                 ask_password(file, false);
                 back_button_->set_visible(true);
@@ -719,9 +789,9 @@ void ExploreFilesPage::go_back() {
     restore_folder_ = outer.folder;
     next_destination_ = outer.destination;
     if (outer.image.empty()) {
-        open_disc_path(outer.drive);
+        open_disc_path(outer.drive, outer.part);
     } else {
-        open_path(outer.image, outer.password);
+        open_path(outer.image, outer.password, outer.part);
     }
 }
 
@@ -1542,7 +1612,10 @@ std::function<void(f64)> ExploreFilesPage::worker_progress(State state, std::str
 void ExploreFilesPage::reopen_after_write(bool usb, const std::filesystem::path& image, const std::string& drive,
                                           int partition) {
     set_state(State::ready);
-    const std::optional<int> part = partition != 0 ? std::optional<int>(partition) : std::nullopt;
+    BrowsePart part;
+    if (partition != 0) {
+        part.partition = partition;
+    }
     if (usb) {
         open_disc_path(drive, part);
     } else {
