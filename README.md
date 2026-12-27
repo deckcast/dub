@@ -1,13 +1,19 @@
 # DeckCast Dub
 
-DeckCast Dub is the disc program of the DeckCast suite. It will rip, burn, image and master floppies, CDs and DVDs. Before, its name was DeckCast Ripper.
+DeckCast Dub is the disc program of the DeckCast suite. It copies, makes, burns and examines discs: audio CDs, DVDs, floppies and many older formats.
 
-At this time, Dub is a secure audio CD ripper. It reads each sector until the reads agree, corrects the read offset of the drive, and checks the result against AccurateRip and the CUETools database (CTDB). It writes tagged FLAC files with the cover art, a CUE sheet and a rip log, and can add the tracks to the shared DeckCast library. It keeps the graphics of CD+G and CD+EG karaoke discs as `.cdg` files and the MIDI data of CD+MIDI discs as `.mid` files, copies the pictures of Photo CD images to PNG or TIFF files, makes new Photo CD images from pictures, makes Video CDs and Super Video CDs with menus, and rips CD-i and data discs as disc images (BIN, CUE and SUB). The database is optional: without one, Dub works with the files only. It runs on Windows, Linux and macOS, and it uses the shared DeckCast core libraries and the `dc_ui` toolkit.
+- **Copy.** Rip audio CDs to tagged files and check each track against the databases of other rips. Copy Photo CDs, SACD images and floppies.
+- **Create.** Master an audio CD, make DVD-Video menus, and make DVD-Audio discs, Video CDs, Photo CDs, data discs and floppies.
+- **Burn.** Write CDs, DVDs, BDs and USB drives.
+- **Explore.** Open discs, drives and image files, and find deleted and lost files.
+- **Convert.** Change disc images and audio files from one format to another.
+
+Dub is new. Its automatic tests use simulated drives, and it still needs tests on real ones. Keep a copy of your data, and do not use it for discs that you need.
+
+Dub runs on Windows, Linux and macOS. To try it, download the newest [nightly build](https://github.com/deckcast/dub/releases/tag/nightly). Nightly builds are for tests only. See [docs/nightly.md](docs/nightly.md).
 
 Dub is free software under the [GNU GPL, version 3 or later](LICENSE).
 
 ![The main window](docs/images/main-window-light.png)
 
-To try the newest build, download a [nightly build](https://github.com/deckcast/dub/releases/tag/nightly). Nightly builds are for tests only. See [docs/nightly.md](docs/nightly.md).
-
-For the details, read [docs/](docs/README.md). For the plan of burning, imaging and mastering, read [docs/roadmap.md](docs/roadmap.md).
+For the details, read [docs/](docs/README.md). For the plan, read [docs/roadmap.md](docs/roadmap.md).
