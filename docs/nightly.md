@@ -46,7 +46,7 @@ A pull request that changes the packaging (the nightly workflow, `CMakePresets.j
 
 ### When no macOS runner is free
 
-GitHub cancels a macOS job that gets no runner. This does not stop the release. Linux and Windows get new files, and the release keeps its older macOS file. The release notes tell you when this occurs. The next nightly run tries again.
+GitHub cancels a macOS job that gets no runner. This does not stop the release. Linux and Windows get new files, and the release keeps its older macOS file. The release notes tell you when this occurs. The workflow `retry-lost-jobs.yml` runs the macOS jobs again, at most 4 times. If they still get no runner, the next nightly run tries again.
 
 A job that ran and failed stops the release, on all the platforms.
 
