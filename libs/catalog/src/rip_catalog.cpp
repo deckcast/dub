@@ -6,8 +6,7 @@
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/db/profile.hpp>
-#include <deckcast/dub/gap_plan.hpp>
-#include <deckcast/dub/hdcd_scan.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 
 #include <algorithm>
 #include <chrono>

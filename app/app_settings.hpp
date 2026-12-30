@@ -7,7 +7,7 @@
 /// The settings of the window program that stay between runs.
 
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/gap_plan.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 
 #include <filesystem>
 #include <string>

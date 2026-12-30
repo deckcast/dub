@@ -12,6 +12,7 @@
 
 #include <deckcast/base/types.hpp>
 #include "deckcast/dub/user_dirs.hpp"
+#include "test_dir.hpp"
 
 namespace dc::dub {
 namespace {
@@ -107,6 +108,17 @@ TEST_F(UserDirsTest, KeepsAnExistingDubFolder) {
 
     EXPECT_EQ(config_dir(), dub);
     EXPECT_TRUE(std::filesystem::exists(legacy));
+}
+
+/// Checks that the CTDB identifier is made once and then read from its file.
+TEST(UserDirs, CtdbUserId) {
+    test::TestDir dir;
+    const auto file = dir.path() / "sub" / "ctdb-user-id";
+    const auto id = ctdb_user_id(file);
+    EXPECT_EQ(id.size(), 32U);
+    EXPECT_EQ(ctdb_user_id(file), id);
+    EXPECT_EQ(drive_offsets_file().filename(), "DriveOffsets.bin");
+    EXPECT_EQ(drive_offsets_file().parent_path(), config_dir());
 }
 
 }  // namespace

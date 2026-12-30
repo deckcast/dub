@@ -11,8 +11,7 @@
 #include <deckcast/cd/crc.hpp>
 #include <deckcast/cd/data_burn.hpp>
 #include <deckcast/cd/drive.hpp>
-#include <deckcast/dub/cover_art.hpp>
-#include <deckcast/dub/demo_disc.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/user_dirs.hpp>
 #include <deckcast/dub/version.hpp>
 #include <deckcast/fs/fat32.hpp>
@@ -44,7 +43,7 @@ namespace {
 
 /// Rips the album, then the .cdg files of a CD+G disc. A failure of the .cdg files does not fail
 /// the rip: the report keeps the error.
-Result<RipReport> rip_album_and_cdg(cd::SectorReader& reader, RawSectorReader& raw, const LoadedDisc& disc,
+Result<RipReport> rip_album_and_cdg(cd::DiscReader& reader, cd::DiscReader& raw, const LoadedDisc& disc,
                                     const AlbumMetadata& album, const RipSettings& settings, const RipEvents& events,
                                     const std::atomic<bool>* cancel) {
     auto report = rip_album(reader, disc.disc, album, settings, disc.accuraterip, events, cancel, disc.ctdb);
@@ -91,7 +90,7 @@ LoadedDisc data_disc(u16 profile, s32 sectors) {
 }
 
 /// Reads the demo DVD-ROM: each byte of a sector is the low byte of its LBA, and some sectors fail.
-class DemoDataReader final : public DataSectorReader {
+class DemoDataReader final : public cd::DiscReader {
 public:
     /// Keeps the sectors that fail and the delay of each read.
     DemoDataReader(std::vector<s32> unreadable, int delay_us)
@@ -183,9 +182,8 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        cd::DriveSectorReader reader(opened.value(), disc.c2 && settings.rip.use_c2);
-        DriveRawReader raw(opened.value());
-        return rip_album_and_cdg(reader, raw, disc, album, settings, events, cancel);
+        cd::DriveReader reader(opened.value(), disc.c2 && settings.rip.use_c2);
+        return rip_album_and_cdg(reader, reader, disc, album, settings, events, cancel);
     }
 
     /// Downloads the rows from CTDB.
@@ -209,7 +207,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        cd::DriveSectorReader reader(opened.value(), false);
+        cd::DriveReader reader(opened.value(), false);
         auto http = make_http();
         return find_read_offset(*http, reader, disc, drive_offsets_file(), offset_votes_file());
     }
@@ -222,7 +220,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        DriveRawReader raw(opened.value());
+        cd::DriveReader raw(opened.value());
         return read_cd_image(raw, disc.disc, album, settings, progress, cancel);
     }
 
@@ -234,7 +232,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        DriveDataReader reader(opened.value());
+        cd::DriveReader reader(opened.value());
         return read_data_image(reader, sectors, settings, progress, cancel);
     }
 
@@ -471,7 +469,7 @@ private:
 
 /// Reads the sectors of the audio in memory: the demo "disc" after a demo write. Sectors after the
 /// end fail.
-class MemoryReader final : public cd::SectorReader {
+class MemoryReader final : public cd::DiscReader {
 public:
     /// Keeps the audio, from LBA 0.
     explicit MemoryReader(const std::vector<u8>& audio) : audio_(audio) {}
@@ -536,7 +534,7 @@ std::vector<net::ReleaseInfo> demo_releases(bool tracks) {
 }
 
 /// Reads the demo disc with damaged sectors: each read of such a sector gives the same wrong audio.
-class DamagedReader final : public cd::SectorReader {
+class DamagedReader final : public cd::DiscReader {
 public:
     /// Keeps the damaged sectors and the delay of each read.
     DamagedReader(const std::vector<s32>& damaged, int delay_us) : damaged_(damaged), reader_(delay_us) {}
@@ -557,7 +555,7 @@ public:
 
 private:
     const std::vector<s32>& damaged_;
-    DemoSectorReader reader_;
+    DemoDiscReader reader_;
 };
 
 /// The demo disc in a demo drive.
@@ -644,7 +642,7 @@ public:
                           const RipSettings& settings, const RipEvents& events,
                           const std::atomic<bool>* cancel) override {
         DamagedReader reader(damaged_, delay_us_);
-        DemoSectorReader raw(delay_us_);
+        DemoDiscReader raw(delay_us_);
         return rip_album_and_cdg(reader, raw, disc, album, settings, events, cancel);
     }
 
@@ -652,7 +650,7 @@ public:
     Result<CdReadReport> read_image(const std::string& /*drive*/, const LoadedDisc& disc, const AlbumMetadata& album,
                                     const CdReadSettings& settings, const ImageConvertProgress& progress,
                                     const std::atomic<bool>* cancel) override {
-        DemoSectorReader reader(delay_us_);
+        DemoDiscReader reader(delay_us_);
         return read_cd_image(reader, disc.disc, album, settings, progress, cancel);
     }
 
@@ -944,7 +942,7 @@ public:
     Result<CopyImage> read_copy(const std::string& /*drive*/, const CopySettings& settings,
                                 const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
         const DiscInfo info = demo_disc_info();
-        DemoSectorReader reader(delay_us_);
+        DemoDiscReader reader(delay_us_);
         CopySource from;
         from.toc = info.toc;
         from.reader = &reader;
@@ -1304,7 +1302,7 @@ private:
         const s32 first = toc.tracks[toc.audio_tracks().front()].lba;
         const auto sectors = static_cast<u32>(toc.audio_leadout() - first);
         std::vector<u8> audio(usize{sectors} * cd::sector_bytes);
-        DemoSectorReader reader(0);
+        DemoDiscReader reader(0);
         if (auto ok = reader.read(first, sectors, audio, {}); !ok.ok()) {
             return ok.error();
         }

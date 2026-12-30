@@ -7,8 +7,8 @@
 #include <deckcast/cd/cdtext.hpp>
 #include <deckcast/cd/dpm.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include "core_discs.hpp"
 #include "deckcast/dub/disc_image.hpp"
-#include "raw_disc.hpp"
 #include "test_dir.hpp"
 
 #include <atomic>

@@ -6,8 +6,8 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/dpm.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include "core_discs.hpp"
 #include "deckcast/dub/disc_read.hpp"
-#include "raw_disc.hpp"
 #include "test_dir.hpp"
 
 #include <atomic>
@@ -26,7 +26,7 @@ u8 data_byte(s32 lba, usize i) {
 }
 
 /// A disc of 2048-byte sectors. Some sectors fail a number of times, some fail always.
-class DataDisc final : public DataSectorReader {
+class DataDisc final : public cd::DiscReader {
 public:
     /// Makes a disc of a number of sectors.
     explicit DataDisc(s32 sectors) : sectors_(sectors) {}
@@ -53,8 +53,8 @@ public:
             }
         }
         for (u32 s = 0; s < count; ++s) {
-            for (usize i = 0; i < kDataSectorSize; ++i) {
-                out[s * kDataSectorSize + i] = data_byte(lba + static_cast<s32>(s), i);
+            for (usize i = 0; i < cd::data_sector_bytes; ++i) {
+                out[s * cd::data_sector_bytes + i] = data_byte(lba + static_cast<s32>(s), i);
             }
         }
         return {};
@@ -86,11 +86,11 @@ TEST(DiscRead, ReadsDataWithRetries) {
     // Block 32 to 47: 16 sector reads, sector 40 three times. Block 64 to 79: 16 reads, sector 77 four times.
     EXPECT_EQ(r.retries, 15 + 3 + 15 + 4);
     const auto bytes = test::read_file(r.iso);
-    ASSERT_EQ(bytes.size(), 100U * kDataSectorSize);
+    ASSERT_EQ(bytes.size(), 100U * cd::data_sector_bytes);
     for (s32 s = 0; s < 100; ++s) {
-        for (usize i = 0; i < kDataSectorSize; i += 97) {
+        for (usize i = 0; i < cd::data_sector_bytes; i += 97) {
             const u8 expected = s == 77 ? u8{0} : data_byte(s, i);
-            ASSERT_EQ(bytes[static_cast<usize>(s) * kDataSectorSize + i], expected) << "sector " << s;
+            ASSERT_EQ(bytes[static_cast<usize>(s) * cd::data_sector_bytes + i], expected) << "sector " << s;
         }
     }
     ASSERT_FALSE(steps.empty());
@@ -208,7 +208,7 @@ TEST(DiscRead, ReadsACdToEachContainer) {
     auto user = read_cd_image(raw, data_cd(kSectors), {}, iso);
     ASSERT_TRUE(user.ok()) << user.error().message;
     const auto bytes = test::read_file(dir.path() / "copy.iso");
-    ASSERT_EQ(bytes.size(), static_cast<usize>(kSectors) * kDataSectorSize);
+    ASSERT_EQ(bytes.size(), static_cast<usize>(kSectors) * cd::data_sector_bytes);
     const auto sector = raw.sector(5);
     EXPECT_TRUE(std::equal(bytes.begin() + 5 * 2048, bytes.begin() + 6 * 2048, sector.begin() + 16));
 }

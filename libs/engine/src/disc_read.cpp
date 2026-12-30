@@ -19,9 +19,6 @@ namespace dc::dub {
 
 namespace {
 
-/// The most sectors of one READ (10) command.
-constexpr u32 kDriveReadSectors = 32;
-
 /// The part of the progress that the rip takes when a conversion follows it.
 constexpr f64 kRipShare = 0.7;
 
@@ -46,7 +43,7 @@ Result<void> write_text(const std::filesystem::path& file, const std::string& te
 }
 
 /// Reads one sector up to max_reads times. Gives true when a read gave it.
-bool read_one(DataSectorReader& reader, s32 lba, int max_reads, std::span<u8> out, s64& retries) {
+bool read_one(cd::DiscReader& reader, s32 lba, int max_reads, std::span<u8> out, s64& retries) {
     for (int attempt = 0; attempt < max_reads; ++attempt) {
         ++retries;
         if (reader.read_data(lba, 1, out).ok()) {
@@ -67,25 +64,8 @@ cd::Cdb read_capacity_cdb() noexcept {
 
 }  // namespace
 
-/// Reads in parts of 32 sectors, the most that one READ (10) of the drive class takes here.
-Result<void> DriveDataReader::read_data(s32 lba, u32 count, std::span<u8> out) {
-    if (out.size() < usize{count} * kDataSectorSize) {
-        return Error{ErrorCode::invalid_argument, "The buffer is too small for the sectors"};
-    }
-    for (u32 done = 0; done < count;) {
-        const u32 n = std::min(kDriveReadSectors, count - done);
-        auto ok = drive_.read_data(lba + static_cast<s32>(done), static_cast<u16>(n),
-                                   out.subspan(usize{done} * kDataSectorSize, usize{n} * kDataSectorSize));
-        if (!ok.ok()) {
-            return ok;
-        }
-        done += n;
-    }
-    return {};
-}
-
 /// Reads block after block; a failed block is read again one sector at a time.
-Result<DataReadReport> read_data_image(DataSectorReader& reader, s32 sectors, const DataReadSettings& settings,
+Result<DataReadReport> read_data_image(cd::DiscReader& reader, s32 sectors, const DataReadSettings& settings,
                                        const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) {
     if (sectors <= 0) {
         return Error{ErrorCode::invalid_argument, "The disc has no data sectors"};
@@ -117,18 +97,18 @@ Result<DataReadReport> read_data_image(DataSectorReader& reader, s32 sectors, co
     };
     const u32 block = std::max<u32>(1, settings.block_sectors);
     const int max_reads = std::max(1, settings.max_reads);
-    std::vector<u8> buffer(usize{block} * kDataSectorSize);
+    std::vector<u8> buffer(usize{block} * cd::data_sector_bytes);
     for (s32 lba = 0; lba < sectors;) {
         if (is_cancelled(cancel)) {
             return abandon(Error{ErrorCode::conflict, "The read was cancelled"});
         }
         const auto n = static_cast<u32>(std::min<s64>(block, sectors - lba));
-        const std::span<u8> part(buffer.data(), usize{n} * kDataSectorSize);
+        const std::span<u8> part(buffer.data(), usize{n} * cd::data_sector_bytes);
         if (!reader.read_data(lba, n, part).ok()) {
             for (u32 i = 0; i < n; ++i) {
                 const s32 at = lba + static_cast<s32>(i);
-                if (!read_one(reader, at, max_reads, part.subspan(usize{i} * kDataSectorSize, kDataSectorSize),
-                              report.retries)) {
+                if (!read_one(reader, at, max_reads,
+                              part.subspan(usize{i} * cd::data_sector_bytes, cd::data_sector_bytes), report.retries)) {
                     report.unreadable.push_back(at);
                 }
             }
@@ -248,7 +228,7 @@ std::string read_log_text(std::string_view title, const std::vector<ReadLogFact>
 }
 
 /// Rips to BIN/CUE; converts from a temporary rip for the other containers.
-Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
+Result<CdReadReport> read_cd_image(cd::DiscReader& reader, const DiscInfo& disc, const AlbumMetadata& album,
                                    const CdReadSettings& settings, const ImageConvertProgress& progress,
                                    const std::atomic<bool>* cancel) {
     if (settings.output.empty()) {

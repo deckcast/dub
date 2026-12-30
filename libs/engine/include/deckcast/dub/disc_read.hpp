@@ -13,11 +13,9 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
-#include <deckcast/dub/album.hpp>
-#include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
-#include <deckcast/dub/raw_reader.hpp>
 
 #include <atomic>
 #include <filesystem>
@@ -28,32 +26,6 @@
 #include <vector>
 
 namespace dc::dub {
-
-/// The bytes of one data sector of a DVD, a BD or a Mode 1 CD track.
-inline constexpr usize kDataSectorSize = 2048;
-
-/// Reads 2048-byte data sectors from a disc.
-class DataSectorReader {
-public:
-    /// Releases the reader.
-    virtual ~DataSectorReader() = default;
-
-    /// Reads count sectors from lba into out (count * 2048 bytes). It fails with io for a read error.
-    [[nodiscard]] virtual Result<void> read_data(s32 lba, u32 count, std::span<u8> out) = 0;
-};
-
-/// Reads data sectors from a drive with READ (10), in parts of 32 sectors.
-class DriveDataReader final : public DataSectorReader {
-public:
-    /// Makes a reader for a drive. The drive must stay open while the reader is used.
-    explicit DriveDataReader(cd::Drive& drive) : drive_(drive) {}
-
-    /// Reads sectors with Drive::read_data().
-    [[nodiscard]] Result<void> read_data(s32 lba, u32 count, std::span<u8> out) override;
-
-private:
-    cd::Drive& drive_;
-};
 
 /// The settings of a data read (DVD, BD or a data CD to an ISO file).
 struct DataReadSettings {
@@ -80,7 +52,7 @@ struct DataReadReport {
 /// name and renamed at the end. The progress is 0 to 1. It fails with invalid_argument for no sectors, with conflict
 /// when the file exists and overwrite is false or when cancel becomes true (the files are removed), and with io when it
 /// cannot write. An unreadable sector does not stop the read: it is zero in the image and the report names it.
-[[nodiscard]] Result<DataReadReport> read_data_image(DataSectorReader& reader, s32 sectors,
+[[nodiscard]] Result<DataReadReport> read_data_image(cd::DiscReader& reader, s32 sectors,
                                                      const DataReadSettings& settings,
                                                      const std::function<void(f64)>& progress = {},
                                                      const std::atomic<bool>* cancel = nullptr);
@@ -129,7 +101,7 @@ struct CdReadReport {
 /// Reads a CD to a container. BIN/CUE is the rip itself; another container is converted from a rip in a temporary
 /// folder next to the output, which is removed at the end. The progress gives the part ("Reading" or "Writing") and
 /// 0 to 1 of all the work. It fails with the errors of rip_image() and ImageConvertJob.
-[[nodiscard]] Result<CdReadReport> read_cd_image(RawSectorReader& reader, const DiscInfo& disc,
+[[nodiscard]] Result<CdReadReport> read_cd_image(cd::DiscReader& reader, const DiscInfo& disc,
                                                  const AlbumMetadata& album, const CdReadSettings& settings,
                                                  const ImageConvertProgress& progress = {},
                                                  const std::atomic<bool>* cancel = nullptr);

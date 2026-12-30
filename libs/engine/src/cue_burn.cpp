@@ -836,7 +836,7 @@ Result<BurnReport> burn_cue(cd::Drive& drive, const std::filesystem::path& cue, 
                        : cd::write_disc(drive, layout, burn_stream(plan.value(), cancel), options, on_write);
         },
         [&](int, const std::function<void(f64)>& on_verify) -> Result<void> {
-            cd::DriveSectorReader reader(drive, false);
+            cd::DriveReader reader(drive, false);
             auto checked = verify_against(reader, layout, burn_stream(plan.value(), cancel), settings.verify_with,
                                           on_verify, cancel);
             if (!checked.ok()) {
@@ -879,7 +879,7 @@ Result<DiscVerify> verify_cue(cd::Drive& drive, const std::filesystem::path& cue
     if (auto ready = drive.ready(); !ready.ok()) {
         return ready.error();
     }
-    cd::DriveSectorReader reader(drive, false);
+    cd::DriveReader reader(drive, false);
     return verify_against(
         reader, plan.value().layout, burn_stream(plan.value(), cancel), settings,
         [&](f64 p) {

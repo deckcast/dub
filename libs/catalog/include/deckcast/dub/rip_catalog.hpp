@@ -17,9 +17,7 @@
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
-#include <deckcast/dub/album.hpp>
-#include <deckcast/dub/disc.hpp>
-#include <deckcast/dub/rip_session.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/library/library.hpp>
 
 #include <cstdint>

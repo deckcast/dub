@@ -4,15 +4,11 @@
 
 dub_add_library(engine
   SOURCES
-    src/accuraterip_db.cpp
-    src/album.cpp
     src/cd_copy.cpp
     src/disc_verify.cpp
     src/dat_verify.cpp
     src/cd_master.cpp
     src/cd_project.cpp
-    src/cover_art.cpp
-    src/ctdb.cpp
     src/cue_burn.cpp
     src/data_build.cpp
     src/host_tree.cpp
@@ -45,28 +41,19 @@ dub_add_library(engine
     src/file_erase.cpp
     src/volume_change.cpp
     src/partition_tools.cpp
-    src/cue_sheet.cpp
-    src/demo_disc.cpp
-    src/disc.cpp
     src/checksum_files.cpp
     src/file_manager_menus.cpp
     src/disc_image.cpp
     src/disc_read.cpp
-    src/drive_offset.cpp
     src/dsd_input.cpp
     src/dsd_project.cpp
     src/sacd_outputs.cpp
-    src/gap_plan.cpp
-    src/hdcd_scan.cpp
     src/audio_convert.cpp
-    src/karaoke.cpp
     src/media_state.cpp
     src/photo_cd_cdi.cpp
     src/photo_cd_copy.cpp
     src/photo_cd_make.cpp
-    src/raw_reader.cpp
     src/sacd_copy.cpp
-    src/rip_session.cpp
     src/time_format.cpp
     src/user_dirs.cpp
     src/vcd_author.cpp
@@ -74,10 +61,10 @@ dub_add_library(engine
     src/vcd_player.cpp
     src/vcd_project.cpp
     src/version.cpp
-    src/wav_writer.cpp
   DEPS
     deckcast::base
     deckcast::cd
+    deckcast::disc_jobs
     deckcast::dsp
     deckcast::dvd
     deckcast::formats
@@ -92,7 +79,6 @@ dub_add_library(engine
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
   TESTS
-    tests/album_test.cpp
     tests/audio_convert_test.cpp
     tests/checksum_files_test.cpp
     tests/file_manager_menus_test.cpp
@@ -101,8 +87,6 @@ dub_add_library(engine
     tests/disc_verify_test.cpp
     tests/cd_master_test.cpp
     tests/cd_project_test.cpp
-    tests/cover_art_test.cpp
-    tests/ctdb_test.cpp
     tests/cue_burn_test.cpp
     tests/data_build_test.cpp
     tests/mp3_disc_test.cpp
@@ -136,20 +120,13 @@ dub_add_library(engine
     tests/file_erase_test.cpp
     tests/volume_change_test.cpp
     tests/partition_tools_test.cpp
-    tests/cue_sheet_test.cpp
-    tests/disc_test.cpp
     tests/disc_image_test.cpp
     tests/disc_read_test.cpp
-    tests/drive_offset_test.cpp
     tests/dsd_input_test.cpp
-    tests/gap_plan_test.cpp
-    tests/hdcd_scan_test.cpp
-    tests/karaoke_test.cpp
     tests/media_state_test.cpp
     tests/photo_cd_cdi_test.cpp
     tests/photo_cd_copy_test.cpp
     tests/photo_cd_make_test.cpp
-    tests/rip_session_test.cpp
     tests/sacd_copy_test.cpp
     tests/time_format_test.cpp
     tests/user_dirs_test.cpp
@@ -157,7 +134,6 @@ dub_add_library(engine
     tests/vcd_cdi_test.cpp
     tests/vcd_player_test.cpp
     tests/vcd_project_test.cpp
-    tests/wav_writer_test.cpp
   TEST_DEPS
     dub_test_support
   BENCHMARKS
@@ -180,8 +156,10 @@ endif()
 target_link_libraries(dub_engine PRIVATE deckcast::zlib)
 # A new Photo CD reads its pictures with stb_image.
 target_link_libraries(dub_engine PRIVATE deckcast::stb)
+# The tests and benchmarks also use the emulated raw disc and the HDCD audio of dc_disc_jobs.
 foreach(target dub_engine_tests dub_engine_bench)
   if(TARGET ${target})
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/external/core/libs/disc_jobs/tests")
     target_compile_definitions(${target} PRIVATE DUB_PCD_VECTORS="${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests/photo_cd")
     target_link_libraries(${target} PRIVATE deckcast::zlib)
   endif()

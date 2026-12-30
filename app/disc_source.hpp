@@ -9,23 +9,19 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/accuraterip_db.hpp>
 #include <deckcast/dub/cd_copy.hpp>
-#include <deckcast/dub/ctdb.hpp>
 #include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/data_burn.hpp>
 #include <deckcast/dub/data_session.hpp>
-#include <deckcast/dub/disc.hpp>
 #include <deckcast/dub/disc_image.hpp>
+#include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/disc_read.hpp>
 #include <deckcast/dub/disc_verify.hpp>
 #include <deckcast/dub/drive_image.hpp>
-#include <deckcast/dub/drive_offset.hpp>
 #include <deckcast/dub/drive_tools.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/media_state.hpp>
-#include <deckcast/dub/rip_session.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/net/metadata.hpp>
 #include <deckcast/net/musicbrainz.hpp>

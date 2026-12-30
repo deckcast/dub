@@ -49,7 +49,7 @@ struct DiscVerify {
 ///
 /// It fails like dc::cd::verify_disc(), with invalid_argument for a bad setting, and with conflict
 /// when cancel becomes true.
-[[nodiscard]] Result<DiscVerify> verify_against(cd::SectorReader& reader, const cd::DiscLayout& layout,
+[[nodiscard]] Result<DiscVerify> verify_against(cd::DiscReader& reader, const cd::DiscLayout& layout,
                                                 const cd::BurnSource& source, const VerifySettings& settings = {},
                                                 const std::function<void(f64)>& progress = {},
                                                 const std::atomic<bool>* cancel = nullptr);

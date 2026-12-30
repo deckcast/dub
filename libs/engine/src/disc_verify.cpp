@@ -33,10 +33,10 @@ void add_zeros(cd::Md5& md5, s64 count) {
 /// A reader that passes each read to another reader and adds the samples of the disc, with the read
 /// offset correction, to an MD5 in order. A read that does not continue the MD5 (a repeated read, or
 /// a read of the sectors before) is passed on and not added.
-class HashingReader final : public cd::SectorReader {
+class HashingReader final : public cd::DiscReader {
 public:
     /// Makes the reader for a disc of total sectors. It adds the zero samples before the first sector.
-    HashingReader(cd::SectorReader& inner, s32 total, int read_offset)
+    HashingReader(cd::DiscReader& inner, s32 total, int read_offset)
         : inner_(inner), total_(s64{total} * kSectorSamples), read_offset_(read_offset) {
         // Corrected sample p is the raw sample p + read_offset. Raw samples before 0 are zero.
         add_zeros(md5_, std::clamp<s64>(-s64{read_offset}, 0, total_));
@@ -88,7 +88,7 @@ public:
     }
 
 private:
-    cd::SectorReader& inner_;
+    cd::DiscReader& inner_;
     s64 total_;        ///< The samples from LBA 0 to the lead-out.
     int read_offset_;  ///< The read offset correction.
     s64 next_{0};      ///< The next raw sample to add.
@@ -151,7 +151,7 @@ usize DiscVerify::different_sectors() const noexcept {
 }
 
 /// Compares the disc with the image and calculates the two MD5 values.
-Result<DiscVerify> verify_against(cd::SectorReader& reader, const cd::DiscLayout& layout, const cd::BurnSource& source,
+Result<DiscVerify> verify_against(cd::DiscReader& reader, const cd::DiscLayout& layout, const cd::BurnSource& source,
                                   const VerifySettings& settings, const std::function<void(f64)>& progress,
                                   const std::atomic<bool>* cancel) {
     if (settings.read_offset < -cd::max_write_offset || settings.read_offset > cd::max_write_offset) {
