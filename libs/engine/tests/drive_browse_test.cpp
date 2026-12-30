@@ -39,11 +39,11 @@ TEST(DriveBrowser, OpensTheDiscInADrive) {
     first.output = dir.path() / "one.iso";
     first.label = "DRIVE_TEST";
     first.systems = FileSystems::iso9660_joliet;
-    ASSERT_TRUE(build_data_image(first).ok());
+    ASSERT_TRUE(DataBuildJob(first).run().ok());
     DataBurnSettings keep;
     keep.keep_appendable = true;
     auto burn_drive = cd::test::make_drive(state);
-    auto burned = burn_data_image(burn_drive, first.output, keep);
+    auto burned = DataBurnJob(burn_drive, first.output, keep).run();
     ASSERT_TRUE(burned.ok()) << burned.error().message;
     state->appendable = burned.value().discs.at(0).appendable;
 

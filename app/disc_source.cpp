@@ -273,13 +273,14 @@ public:
     }
 
     /// Opens the drive and writes the CUE sheet.
-    Result<BurnReport> burn(const std::string& drive, const std::filesystem::path& cue, const BurnSettings& settings,
-                            const std::function<void(f64)>& progress, const std::atomic<bool>* cancel) override {
+    Result<CueBurnReport> burn(const std::string& drive, const std::filesystem::path& cue,
+                               const CueBurnSettings& settings, const std::function<void(f64)>& progress,
+                               const std::atomic<bool>* cancel) override {
         auto opened = cd::Drive::open(drive);
         if (!opened.ok()) {
             return opened.error();
         }
-        return burn_cue(opened.value(), cue, settings, progress, {}, cancel);
+        return CueBurnJob(opened.value(), cue, settings).run(fraction_control(progress, cancel));
     }
 
     /// Opens the drive and writes the data image to its disc.
@@ -290,7 +291,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        return burn_data_image(opened.value(), image, settings, progress, {}, cancel);
+        return DataBurnJob(opened.value(), image, settings).run(fraction_control(progress, cancel));
     }
 
     /// Opens the drive and writes the disc image to its CD.
@@ -301,7 +302,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        return burn_image(opened.value(), image, settings, progress, {}, cancel);
+        return ImageBurnJob(opened.value(), image, settings).run(fraction_control(progress, cancel));
     }
 
     /// Opens the drive and adds the session.
@@ -322,7 +323,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        return read_drive_image(opened.value(), settings, progress, cancel);
+        return read_drive_image(opened.value(), settings, fraction_control(progress, cancel));
     }
 
     /// Opens the drive and compares its disc with the CUE sheet.
@@ -333,7 +334,7 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        return verify_cue(opened.value(), cue, settings, CueBurnPlanOptions{}, progress, cancel);
+        return verify_cue(opened.value(), cue, settings, CueBurnPlanOptions{}, fraction_control(progress, cancel));
     }
 
     /// Opens the drive and the file system of its disc. The browser keeps the drive.
@@ -702,10 +703,10 @@ public:
 
     /// Plans the CUE sheet as a real burn does, then reads its audio stream as a drive would and
     /// writes nothing. Each part of 75 sectors waits delay_us microseconds.
-    Result<BurnReport> burn(const std::string& /*drive*/, const std::filesystem::path& cue,
-                            const BurnSettings& settings, const std::function<void(f64)>& progress,
-                            const std::atomic<bool>* cancel) override {
-        auto plan = read_cue_burn(cue, settings.plan, {}, cancel);
+    Result<CueBurnReport> burn(const std::string& /*drive*/, const std::filesystem::path& cue,
+                               const CueBurnSettings& settings, const std::function<void(f64)>& progress,
+                               const std::atomic<bool>* cancel) override {
+        auto plan = read_cue_burn(cue, settings.plan, JobControl({}, cancel));
         if (!plan.ok()) {
             return plan.error();
         }
@@ -736,7 +737,7 @@ public:
             media_.used = sectors;
             media_.free = 0;
         }
-        BurnReport report;
+        CueBurnReport report;
         report.copies = 1;
         report.tracks = static_cast<int>(plan.value().layout.tracks.size());
         report.sectors = sectors;
@@ -746,7 +747,7 @@ public:
         if (verify) {
             MemoryReader reader(written_);
             auto checked = verify_against(reader, plan.value().layout, burn_stream(plan.value(), cancel),
-                                          settings.verify_with, {}, cancel);
+                                          settings.verify_with, JobControl({}, cancel));
             if (!checked.ok()) {
                 return checked.error();
             }
@@ -829,7 +830,7 @@ public:
     Result<DataBurnResult> burn_data(const std::string& /*drive*/, const std::filesystem::path& image,
                                      const DataBurnSettings& settings, const std::function<void(f64)>& progress,
                                      const std::atomic<bool>* cancel) override {
-        auto opened = read_data_image(image);
+        auto opened = disc_jobs::read_data_image(image);
         if (!opened.ok()) {
             return opened.error();
         }
@@ -915,7 +916,7 @@ public:
         DataBuildSettings session = build;
         session.previous = &volume.value();
         session.session_start = static_cast<u64>(media_.used);
-        auto built = build_data_image(session, progress, cancel);
+        auto built = DataBuildJob(session).run(fraction_control(progress, cancel));
         if (!built.ok()) {
             return built.error();
         }
@@ -966,7 +967,7 @@ public:
             q.relative = lba < tracks[t].lba ? tracks[t].lba - lba : lba - tracks[t].lba;
             return q;
         };
-        return read_copy_image(from, settings, progress, cancel);
+        return read_copy_image(from, settings, fraction_control(progress, cancel));
     }
 
     /// Compares the audio of the last demo write with the CUE sheet. Before a write with verify,
@@ -974,7 +975,7 @@ public:
     Result<DiscVerify> verify(const std::string& /*drive*/, const std::filesystem::path& cue,
                               const VerifySettings& settings, const std::function<void(f64)>& progress,
                               const std::atomic<bool>* cancel) override {
-        auto plan = read_cue_burn(cue, CueBurnPlanOptions{}, {}, cancel);
+        auto plan = read_cue_burn(cue, CueBurnPlanOptions{}, JobControl({}, cancel));
         if (!plan.ok()) {
             return plan.error();
         }
@@ -982,8 +983,8 @@ public:
             return fail(ErrorCode::not_found, "The demo disc has no audio. Write it with Verify on first");
         }
         MemoryReader reader(written_);
-        return verify_against(reader, plan.value().layout, burn_stream(plan.value(), cancel), settings, progress,
-                              cancel);
+        return verify_against(reader, plan.value().layout, burn_stream(plan.value(), cancel), settings,
+                              fraction_control(progress, cancel));
     }
 
     /// Gives the state of the demo disc: a blank CD-RW at first, closed after a burn.

@@ -5,13 +5,13 @@
 
 /// @file
 /// The Create › Data disc page: collect files and folders, see the space that they use on a CD, DVD
-/// or BD, and build an ISO 9660, Joliet and UDF image with dc::dub::build_data_image(). The page can
+/// or BD, and build an ISO 9660, Joliet and UDF image with dc::fs_jobs::DataBuildJob. The page can
 /// give the image to Burn › Disc or floppy. The measure, the plan and the build run on a worker
 /// thread; their results come back to the UI thread through the post function.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
-#include <deckcast/dub/data_build.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/ui/ui.hpp>
 

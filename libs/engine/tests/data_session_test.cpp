@@ -72,10 +72,10 @@ TEST(DataSession, AddsASession) {
         first.label = "BACKUP";
         first.systems = FileSystems::iso9660_joliet;
         EXPECT_EQ(read_session_target(drive).error().code, ErrorCode::invalid_argument);
-        ASSERT_TRUE(build_data_image(first).ok());
+        ASSERT_TRUE(DataBuildJob(first).run().ok());
         DataBurnSettings keep;
         keep.keep_appendable = true;
-        auto burned = burn_data_image(drive, first.output, keep);
+        auto burned = DataBurnJob(drive, first.output, keep).run();
         ASSERT_TRUE(burned.ok()) << burned.error().message;
         // The emulated writer gives the state of the disc that the test sets.
         state->appendable = burned.value().discs.at(0).appendable;
@@ -134,10 +134,10 @@ TEST(DataSession, Refusals) {
     first.sources = {dir.path() / "one"};
     first.output = dir.path() / "one.iso";
     first.systems = FileSystems::iso9660;
-    ASSERT_TRUE(build_data_image(first).ok());
+    ASSERT_TRUE(DataBuildJob(first).run().ok());
     DataBurnSettings keep;
     keep.keep_appendable = true;
-    ASSERT_TRUE(burn_data_image(drive, first.output, keep).ok());
+    ASSERT_TRUE(DataBurnJob(drive, first.output, keep).run().ok());
     state->appendable = true;  // The emulated writer gives the state of the disc that the test sets.
 
     DataBuildSettings udf = first;

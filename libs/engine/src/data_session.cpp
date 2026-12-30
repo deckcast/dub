@@ -150,20 +150,14 @@ Result<SessionAppend> append_data_session(cd::Drive& drive, DataBuildSettings bu
     if (auto plan = plan_with(build, *volume, target.value()); !plan.ok()) {
         return plan.error();
     }
-    const auto part = [&progress](f64 from, f64 size) {
-        return [&progress, from, size](f64 p) {
-            if (progress) {
-                progress(from + p * size);
-            }
-        };
-    };
-    auto built = build_data_image(build, part(0.0, 0.3), cancel);
+    const JobControl control = fraction_control(progress, cancel);
+    auto built = DataBuildJob(build).run(control.part(0.0, 0.3));
     if (!built.ok()) {
         return built.error();
     }
     burn.copies = 1;
     burn.verify = burn.verify && !burn.test_write;
-    auto written = burn_data_image(drive, built.value().image, burn, part(0.3, 0.7), {}, cancel);
+    auto written = DataBurnJob(drive, built.value().image, burn).run(control.part(0.3, 1.0));
     if (!written.ok()) {
         return written.error();
     }

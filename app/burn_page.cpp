@@ -228,7 +228,7 @@ void BurnPage::open_cue(const std::filesystem::path& cue) {
         set_state(State::reading);
         show_notice(ui::NoticeKind::info, "", "");
         run_worker([this, cue] {
-            auto image = read_data_image(cue);
+            auto image = disc_jobs::read_data_image(cue);
             post_([this, cue, image = std::move(image)]() mutable { apply_data(cue, std::move(image)); });
         });
         return;
@@ -248,15 +248,15 @@ void BurnPage::open_cue(const std::filesystem::path& cue) {
     progress_->set_progress(0.0f);
     progress_text_->set_text("Checking");
     run_worker([this, cue] {
-        auto plan = read_cue_burn(
-            cue, CueBurnPlanOptions{},
-            [this](f64 p) {
-                post_([this, p] {
-                    progress_->set_progress(static_cast<f32>(p));
-                    root_.context().invalidate();
-                });
-            },
-            &cancel_);
+        auto plan = read_cue_burn(cue, CueBurnPlanOptions{},
+                                  fraction_control(
+                                      [this](f64 p) {
+                                          post_([this, p] {
+                                              progress_->set_progress(static_cast<f32>(p));
+                                              root_.context().invalidate();
+                                          });
+                                      },
+                                      &cancel_));
         post_([this, cue, plan = std::move(plan)]() mutable { apply_plan(cue, std::move(plan)); });
     });
 }
@@ -505,8 +505,8 @@ void BurnPage::finish_copy() {
 }
 
 /// Reads the controls into the settings of one copy.
-Result<BurnSettings> BurnPage::burn_settings() const {
-    BurnSettings settings;
+Result<CueBurnSettings> BurnPage::burn_settings() const {
+    CueBurnSettings settings;
     settings.write_kbps = burn_speed_kbps(static_cast<int>(speed_->selected()));
     settings.test_write = test_box_->checked();
     settings.plan.cd_text = cd_text_box_->checked();
@@ -588,7 +588,7 @@ void BurnPage::burn_one() {
 }
 
 /// Shows the result of one copy. After a good copy that is not the last, it opens the tray and waits.
-void BurnPage::apply_burn(Result<BurnReport> report) {
+void BurnPage::apply_burn(Result<CueBurnReport> report) {
     clear_job();
     progress_text_->set_text("");
     if (!report.ok()) {

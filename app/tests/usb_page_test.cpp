@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include <deckcast/dub/data_build.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
@@ -167,7 +167,7 @@ TEST(UsbPage, MakesUefiDrive) {
     build.output = f.dir.path() / "live.iso";
     build.label = "LIVE";
     build.systems = FileSystems::iso9660_joliet;
-    ASSERT_TRUE(build_data_image(build).ok());
+    ASSERT_TRUE(DataBuildJob(build).run().ok());
 
     UsbPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
     page.set_image(build.output);

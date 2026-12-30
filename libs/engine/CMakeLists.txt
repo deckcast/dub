@@ -4,20 +4,12 @@
 
 dub_add_library(engine
   SOURCES
-    src/cd_copy.cpp
-    src/disc_verify.cpp
     src/dat_verify.cpp
     src/cd_master.cpp
     src/cd_project.cpp
-    src/cue_burn.cpp
-    src/data_build.cpp
-    src/host_tree.cpp
-    src/data_burn.cpp
-    src/mp3_disc.cpp
     src/file_preview.cpp
     src/disc_surface.cpp
     src/image_formats.cpp
-    src/image_burn.cpp
     src/data_session.cpp
     src/drive_tools.cpp
     src/folder_scan.cpp
@@ -83,14 +75,8 @@ dub_add_library(engine
     tests/checksum_files_test.cpp
     tests/file_manager_menus_test.cpp
     tests/dat_verify_test.cpp
-    tests/cd_copy_test.cpp
-    tests/disc_verify_test.cpp
     tests/cd_master_test.cpp
     tests/cd_project_test.cpp
-    tests/cue_burn_test.cpp
-    tests/data_build_test.cpp
-    tests/mp3_disc_test.cpp
-    tests/data_burn_test.cpp
     tests/file_preview_test.cpp
     tests/emu_samples_test.cpp
     tests/file_list_test.cpp
@@ -110,7 +96,6 @@ dub_add_library(engine
     tests/sector_map_test.cpp
     tests/forensic_image_test.cpp
     tests/image_formats_test.cpp
-    tests/image_burn_test.cpp
     tests/data_session_test.cpp
     tests/drive_tools_test.cpp
     tests/folder_scan_test.cpp

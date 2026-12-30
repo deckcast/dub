@@ -8,12 +8,9 @@
 #include <deckcast/base/text_format.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/cd/drive.hpp>
-#include <deckcast/dub/cd_copy.hpp>
 #include <deckcast/dub/cd_project.hpp>
 #include <deckcast/dub/checksum_files.hpp>
-#include <deckcast/dub/cue_burn.hpp>
 #include <deckcast/dub/dat_verify.hpp>
-#include <deckcast/dub/data_build.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_jobs.hpp>
@@ -38,7 +35,6 @@
 #include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
-#include <deckcast/dub/image_burn.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/partition_tools.hpp>
@@ -212,9 +208,9 @@ void print_info(const dub::DiscInfo& disc, const dub::AlbumMetadata& album,
     for (usize k = 0; k < audio.size(); ++k) {
         const auto& t = disc.toc.tracks[audio[k]];
         const auto* meta = album.track(t.number);
-        std::printf("%5d  %-9s  %-9s  %-9s  %-12s  %s\n", t.number, dub::format_sector_time(t.lba).c_str(),
-                    dub::format_sector_time(disc.toc.track_sectors(audio[k])).c_str(),
-                    dub::format_sector_time(k < disc.pregaps.size() ? disc.pregaps[k] : 0).c_str(),
+        std::printf("%5d  %-9s  %-9s  %-9s  %-12s  %s\n", t.number, dc::cd::format_sector_time(t.lba).c_str(),
+                    dc::cd::format_sector_time(disc.toc.track_sectors(audio[k])).c_str(),
+                    dc::cd::format_sector_time(k < disc.pregaps.size() ? disc.pregaps[k] : 0).c_str(),
                     k < disc.isrcs.size() && !disc.isrcs[k].empty() ? disc.isrcs[k].c_str() : "-",
                     meta != nullptr ? meta->title.c_str() : "");
     }
@@ -416,7 +412,8 @@ int run_copy(dc::cd::Drive& drive, const dub::cli::Options& o) {
         note("Reading the disc to " + dc::path_to_utf8(o.copy.temp_dir / "copy.bin") + "...");
     }
     std::signal(SIGINT, on_interrupt);
-    auto report = dub::copy_cd(drive, target ? &*target : nullptr, o.copy, progress, ask_copy_disc, &g_cancel);
+    auto report = dub::CdCopyJob(drive, target ? &*target : nullptr, o.copy, ask_copy_disc)
+                      .run(dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -438,7 +435,8 @@ int run_copy(dc::cd::Drive& drive, const dub::cli::Options& o) {
     }
     note(std::string(o.copy.test_write ? "Simulated " : "Wrote ") + std::to_string(r.copies) + " of " +
          std::to_string(o.copy.copies) + " disc(s): " + std::to_string(r.image.layout.tracks.size()) + " tracks, " +
-         dub::format_sector_time(dc::cd::layout_sectors(r.image.layout)) + (r.image.layout.cd_text ? ", CD-TEXT" : ""));
+         dc::cd::format_sector_time(dc::cd::layout_sectors(r.image.layout)) +
+         (r.image.layout.cd_text ? ", CD-TEXT" : ""));
     const bool verified = print_verifies(r.verified);
     return r.stopped || suspicious > 0 || !verified ? 2 : 0;
 }
@@ -975,7 +973,8 @@ int run_burn_data(const dub::cli::Options& o, dc::cd::Drive& drive) {
         progress = [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto result = dub::burn_data_image(drive, o.burn_cue, settings, progress, ask_next_disc, &g_cancel);
+    auto result =
+        dub::DataBurnJob(drive, o.burn_cue, settings, ask_next_disc).run(dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1016,7 +1015,8 @@ int run_burn_image(const dub::cli::Options& o, dc::cd::Drive& drive) {
         progress = [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto result = dub::burn_image(drive, o.burn_cue, settings, progress, ask_next_disc, &g_cancel);
+    auto result =
+        dub::ImageBurnJob(drive, o.burn_cue, settings, ask_next_disc).run(dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1116,7 +1116,8 @@ int run_burn(const dub::cli::Options& o) {
         progress = [verb](f64 p) { std::fprintf(stderr, "\r%s: %3.0f%%", verb, p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto report = dub::burn_cue(opened.value(), o.burn_cue, o.burn, progress, ask_next_disc, &g_cancel);
+    auto report = dub::CueBurnJob(opened.value(), o.burn_cue, o.burn, ask_next_disc)
+                      .run(dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1131,7 +1132,7 @@ int run_burn(const dub::cli::Options& o) {
     std::array<char, 160> line{};
     std::snprintf(line.data(), line.size(), "%s %d of %d disc(s): %d tracks, %s%s%s",
                   o.burn.test_write ? "Simulated" : "Wrote", r.copies, o.burn.copies, r.tracks,
-                  dub::format_sector_time(r.sectors).c_str(), r.cd_text ? ", CD-TEXT" : "", r.cdg ? ", CD+G" : "");
+                  dc::cd::format_sector_time(r.sectors).c_str(), r.cd_text ? ", CD-TEXT" : "", r.cdg ? ", CD+G" : "");
     note(line.data());
     const bool verified = print_verifies(r.verified);
     return r.stopped || !verified ? 2 : 0;
@@ -1154,7 +1155,8 @@ int run_verify(const dub::cli::Options& o) {
         progress = [](f64 p) { std::fprintf(stderr, "\rVerifying: %3.0f%%", p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto result = dub::verify_cue(opened.value(), o.burn_cue, o.burn.verify_with, o.burn.plan, progress, &g_cancel);
+    auto result = dub::verify_cue(opened.value(), o.burn_cue, o.burn.verify_with, o.burn.plan,
+                                  dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1290,7 +1292,7 @@ int run_usb_read(const dub::cli::Options& o, const std::vector<dc::fs::Removable
     const auto format = o.usb_format.value_or(dub::drive_image_format_of(o.usb_image));
     std::signal(SIGINT, on_interrupt);
     auto result = dub::read_drive_device(o.usb_from, {o.usb_image, format, o.usb_verify},
-                                         dub::fraction_control(drive_job_progress(o, "Reading"), &g_cancel));
+                                         dc::fraction_control(drive_job_progress(o, "Reading"), &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -1367,7 +1369,7 @@ int run_usb(const dub::cli::Options& o) {
     }
     std::signal(SIGINT, on_interrupt);
     auto result =
-        dub::write_usb_devices(o.usb_image, o.usb_targets, settings, dub::fraction_control(progress, &g_cancel));
+        dub::write_usb_devices(o.usb_image, o.usb_targets, settings, dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }
@@ -2099,7 +2101,7 @@ int run_build(const dub::cli::Options& o) {
         progress = [](f64 p) { std::fprintf(stderr, "\rBuilding: %3.0f%%", p * 100.0); };
     }
     std::signal(SIGINT, on_interrupt);
-    auto report = dub::build_data_image(settings, progress, &g_cancel);
+    auto report = dub::DataBuildJob(settings).run(dc::fraction_control(progress, &g_cancel));
     if (!o.quiet) {
         std::fprintf(stderr, "\n");
     }

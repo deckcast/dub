@@ -70,26 +70,6 @@ Result<std::vector<u8>> read_file(const std::filesystem::path& file) {
     return std::vector<u8>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-/// Gives the break points of all title sets as disc sectors, from the first block of each VTS IFO file on the disc
-/// and its bytes.
-Result<std::vector<dvd::BreakPoint>> disc_points(const std::vector<std::pair<u64, std::vector<u8>>>& title_sets) {
-    std::vector<dvd::BreakPoint> points;
-    for (const auto& [block, ifo] : title_sets) {
-        auto vobs = dvd::title_vobs_sector(ifo);
-        if (!vobs.ok()) {
-            return vobs.error();
-        }
-        auto set_points = dvd::title_break_points(ifo);
-        if (!set_points.ok()) {
-            return set_points.error();
-        }
-        for (const auto& p : set_points.value()) {
-            points.push_back({block + vobs.value() + p.sector, p.cell_start});
-        }
-    }
-    return points;
-}
-
 /// Adds the files and AUDIO_TS to a builder, and plans the image with the layer break.
 struct Prepared {
     fs::IsoBuilder builder;     ///< The tree of the image.
@@ -166,7 +146,7 @@ Result<std::unique_ptr<Prepared>> prepare(const std::filesystem::path& folder, c
     }
     p.report.sectors = sectors;
     if (sectors > dvd::disc_sectors(dvd::DiscSize::dvd5)) {
-        std::vector<std::pair<u64, std::vector<u8>>> sets;
+        std::vector<dvd::TitleSetFile> sets;
         for (usize i = 0; i < p.report.files.size(); ++i) {
             const std::string n = upper(path_to_utf8(p.report.files[i].filename()));
             if (n.starts_with("VTS_") && n.ends_with("_0.IFO")) {
@@ -174,10 +154,10 @@ Result<std::unique_ptr<Prepared>> prepare(const std::filesystem::path& folder, c
                 if (!bytes.ok()) {
                     return bytes.error();
                 }
-                sets.emplace_back(plan.value().file_blocks[i].block, std::move(bytes).value());
+                sets.push_back({plan.value().file_blocks[i].block, std::move(bytes).value()});
             }
         }
-        auto points = disc_points(sets);
+        auto points = dvd::disc_break_points(sets);
         if (!points.ok()) {
             return points.error();
         }
@@ -270,46 +250,6 @@ Result<DvdImageReport> make_dvd_image(const std::filesystem::path& folder, const
     p.report.image = image;
     p.report.sectors = built.value().blocks;
     return p.report;
-}
-
-/// Reads each VTS IFO of /VIDEO_TS, finds the VOBU starts on an ECC block, and lets core choose among them.
-u64 dvd_video_layer_break(fs::Volume& volume, u64 sectors) {
-    if (sectors <= dvd::disc_sectors(dvd::DiscSize::dvd5)) {
-        return 0;
-    }
-    auto folder = volume.find("/VIDEO_TS");
-    if (!folder.ok()) {
-        return 0;
-    }
-    auto entries = volume.list(folder.value());
-    if (!entries.ok()) {
-        return 0;
-    }
-    std::vector<std::pair<u64, std::vector<u8>>> sets;
-    for (const auto& e : entries.value()) {
-        const std::string n = upper(e.name);
-        if (e.folder || !n.starts_with("VTS_") || !n.ends_with("_0.IFO") || e.extents.empty() || e.size > (1U << 24)) {
-            continue;
-        }
-        std::vector<u8> bytes(static_cast<usize>(e.size));
-        auto read = volume.read(e, 0, bytes);
-        if (!read.ok() || read.value() != bytes.size()) {
-            continue;
-        }
-        sets.emplace_back(e.extents.front().block, std::move(bytes));
-    }
-    auto points = disc_points(sets);
-    if (!points.ok()) {
-        return 0;
-    }
-    std::vector<dvd::BreakPoint> aligned;
-    for (const auto& p : points.value()) {
-        if (p.sector % dvd::kEccSectors == 0) {
-            aligned.push_back(p);
-        }
-    }
-    auto chosen = dvd::choose_layer_break(aligned, sectors, static_cast<u64>(cd::dvd_plus_r_dl_layer0));
-    return chosen.ok() ? chosen.value().layer0_sectors : 0;
 }
 
 }  // namespace dc::dub

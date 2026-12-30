@@ -4,7 +4,7 @@
 #include <deckcast/base/cancel.hpp>
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
-#include <deckcast/dub/host_tree.hpp>
+#include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/vcd_author.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/vcd/still_stream.hpp>
