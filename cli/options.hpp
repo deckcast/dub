@@ -80,6 +80,7 @@ enum class Command {
     vcd,
     /// Make a DVD-Audio disc: the AUDIO_TS folder of LPCM groups and a disc image.
     dvda,
+    capture,
 };
 
 /// The value of Options::database for the shared DeckCast library.
@@ -242,6 +243,7 @@ struct Options {
     std::filesystem::path dvd_project;          ///< dvd and vcd: the project file. vcd make: the BIN file.
     std::vector<std::string> dvd_args;          ///< dvd and vcd: the other arguments of the action.
     std::vector<std::string> dsd_args;          ///< dsd: all arguments after "dsd" (dsd_command.cpp reads them).
+    std::vector<std::string> capture_args;      ///< capture: all arguments after "capture" (capture_command.cpp).
     std::vector<std::string> dvda_args;         ///< dvda: all arguments after "dvda" (dvda_command.cpp reads them).
     std::string dvd_name;                       ///< dvd --name: the name of the project, title or chapter.
     std::string dvd_standard{"ntsc"};           ///< dvd new --standard: ntsc or pal.

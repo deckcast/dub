@@ -19,6 +19,7 @@ The window program and the command-line program use the same engine. Thus the te
 | Library | Use |
 | --- | --- |
 | `dc_cd` | Drives, TOC, CD-TEXT, disc IDs, secure rip, AccurateRip checksums, rip log, gap scan, disc writing |
+| `dc_analog` | LaserDisc and tape captures: the file sets, the colour, the digital track and the exports |
 | `dc_net` | MusicBrainz, the Cover Art Archive and the AccurateRip database files |
 | `dc_media` | The encode queue (FLAC and other formats) |
 | `dc_tags` | The tags of the encoded files |

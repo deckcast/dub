@@ -233,6 +233,13 @@ std::string usage() {
            "(the\n"
            "                 SA-CD audio DVD: a DSF file for each track; --iso FILE, --overwrite). --multichannel\n"
            "                 and --disc N select the area and the disc; times are MMM:SS:FF (75 frames each second)\n"
+           "  capture ACTION CAPTURE [FILE]  Open a LaserDisc or tape capture that ld-decode or vhs-decode made\n"
+           "                 (.tbc or .cvbs). ACTION is one of: info, chapters, or export FILE. The extension\n"
+           "                 of FILE selects the export: .mkv (FFV1) or .mov (ProRes) for the video with its\n"
+           "                 sound, .png or .tiff for one frame, .wav or .flac for the sound, and .cue for a disc\n"
+           "                 image of the digital track. Options: --first N and --count N (frames, from 1),\n"
+           "                 --picture N (start at a picture number of the disc), --sound N (an analogue sound,\n"
+           "                 from 1), --digital (the digital sound), --no-colour, --no-sound, --overwrite, --quiet\n"
            "  dvda FOLDER FILE... [--group FILE...]  Make a DVD-Audio disc in FOLDER: an AUDIO_TS folder of LPCM\n"
            "                 audio and an empty VIDEO_TS. Each group is one title of gapless tracks (1 to 9 groups,\n"
            "                 99 tracks in all). --rate N, --bits 16|24 and --channels 1|2 set the format of the\n"
@@ -687,6 +694,10 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
         } else if (c == "dsd") {
             o.command = Command::dsd;
             o.dsd_args.assign(args.begin() + 1, args.end());
+            return o;
+        } else if (c == "capture") {
+            o.command = Command::capture;
+            o.capture_args.assign(args.begin() + 1, args.end());
             return o;
         } else if (c == "dvda") {
             o.command = Command::dvda;

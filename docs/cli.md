@@ -13,6 +13,7 @@
 | `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
 | `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
 | `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
+| `capture ACTION CAPTURE [FILE]` | Shows a LaserDisc or tape capture of ld-decode or vhs-decode, and exports its video, sound, frames and digital track. See [LaserDisc and tape captures](#laserdisc-and-tape-captures) |
 | `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
@@ -110,6 +111,36 @@ IMAGE is a CUE sheet, a raw BIN file (2352-byte sectors) or an ISO file. A file 
 | `--no-cdi` | Leave out the CD-i viewer. A CD-i player then cannot show the disc |
 
 For example: `deckcast-dub-cli photocd-make ~/Pictures/Trip --out ~/Discs --name TRIP.BIN`. The program writes the paths of the BIN and CUE files.
+
+### LaserDisc and tape captures
+
+`deckcast-dub-cli capture` opens the files that ld-decode or vhs-decode made. CAPTURE is a `.tbc` or `.cvbs` file. See [captures.md](captures.md).
+
+| Action | Function |
+| --- | --- |
+| `info CAPTURE` | Shows the system, the length, the sounds and the digital track |
+| `chapters CAPTURE` | Shows the first frame of each chapter of a LaserDisc |
+| `export CAPTURE FILE` | Writes FILE. Its extension selects the export |
+
+| Extension of FILE | Export |
+| --- | --- |
+| `.mkv` | The video in FFV1 (lossless) with all the sounds |
+| `.mov` | The video in ProRes 422 HQ with all the sounds |
+| `.png`, `.tiff` | One frame |
+| `.wav`, `.flac` | One sound |
+| `.cue` | The digital track of a LaserDisc as a CUE sheet with a BIN file |
+
+| Option | Function |
+| --- | --- |
+| `--first N`, `--count N` | The first frame (from 1) and the number of frames. The default is the full capture |
+| `--picture N` | Starts at a picture number of a CAV disc |
+| `--sound N` | The analogue sound to write, from 1 |
+| `--digital` | Writes the digital sound in place of an analogue sound |
+| `--no-colour` | Writes a grey picture |
+| `--no-sound` | Leaves the sounds out of a video |
+| `--overwrite`, `--quiet` | As for a rip |
+
+For example: `deckcast-dub-cli capture export disc.tbc disc.mkv`. The exit status is 2 when the export is complete but has a warning, for example for damaged sectors.
 
 ### CD masters
 

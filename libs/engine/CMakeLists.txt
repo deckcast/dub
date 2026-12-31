@@ -5,6 +5,7 @@
 dub_add_library(engine
   SOURCES
     src/dat_verify.cpp
+    src/capture_copy.cpp
     src/cd_master.cpp
     src/cd_project.cpp
     src/file_preview.cpp
@@ -54,6 +55,7 @@ dub_add_library(engine
     src/vcd_project.cpp
     src/version.cpp
   DEPS
+    deckcast::analog
     deckcast::base
     deckcast::cd
     deckcast::disc_jobs
@@ -75,6 +77,7 @@ dub_add_library(engine
     tests/checksum_files_test.cpp
     tests/file_manager_menus_test.cpp
     tests/dat_verify_test.cpp
+    tests/capture_copy_test.cpp
     tests/cd_master_test.cpp
     tests/cd_project_test.cpp
     tests/file_preview_test.cpp

@@ -379,15 +379,15 @@ Result<fs::PcdRgb> decode_picture(std::span<const u8> pac, fs::PcdLevel level, f
     return upright ? fs::rotate_rgb(rgb, info.value().rotation) : rgb;
 }
 
-namespace {
-
-/// Encodes a picture in the format of the settings.
+/// Uses the encoder of the format.
 Result<std::vector<u8>> encode_picture(const fs::PcdRgb& rgb, PictureFormat format) {
     if (format == PictureFormat::tiff) {
         return encode_tiff(rgb);
     }
     return encode_png(rgb);
 }
+
+namespace {
 
 /// Decodes one Image Pac and writes its file.
 Result<PhotoCdPictureResult> write_picture(std::span<const u8> pac, const std::filesystem::path& output,
