@@ -8,6 +8,8 @@
 #include <deckcast/dub/drive_browse.hpp>
 
 #include "emulated_burner.hpp"
+#include "game_disc_images.hpp"
+#include "game_drive.hpp"
 #include "test_dir.hpp"
 
 #include <memory>
@@ -84,6 +86,26 @@ TEST(DriveBrowser, OpensTheDiscInADrive) {
     BrowseOptions earlier;
     earlier.session = 1;
     EXPECT_EQ(open(earlier).error().code, ErrorCode::unsupported);
+}
+
+/// Shows the files of an Xbox disc in a drive with the Kreon firmware, and locks the drive when the browser closes.
+TEST(DriveBrowser, OpensAnXboxDisc) {
+    test::GameDriveState state;
+    state.image = fs::test::make_xdvdfs_disc({{"default.xbe", std::vector<u8>(5000, 7)}});
+    auto browser = open_drive_browser(test::make_game_drive(state), {});
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    EXPECT_TRUE(browser.value()->info().disc);
+    EXPECT_EQ(browser.value()->info().file_system, BrowseFileSystem::xdvdfs);
+    auto list = browser.value()->list("/");
+    ASSERT_TRUE(list.ok()) << list.error().message;
+    ASSERT_EQ(list.value().size(), 1U);
+    EXPECT_EQ(list.value()[0].name, "default.xbe");
+    std::vector<u8> bytes(5000);
+    ASSERT_TRUE(browser.value()->read("/default.xbe", 0, bytes).ok());
+    EXPECT_EQ(bytes, std::vector<u8>(5000, 7));
+    EXPECT_EQ(state.lock, 2);
+    browser.value().reset();
+    EXPECT_EQ(state.lock, 0);
 }
 
 }  // namespace

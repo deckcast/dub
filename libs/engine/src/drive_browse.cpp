@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/cd/game_disc.hpp>
 #include <deckcast/dub/data_session.hpp>
 #include <deckcast/dub/drive_browse.hpp>
 #include <deckcast/dub/media_state.hpp>
@@ -26,6 +27,27 @@ public:
         : DriveHolder{std::move(owned)}, DriveBlockSource(*drive, blocks) {}
 };
 
+/// A game disc in a drive, with the reader that the disc needs. The members close in the opposite order: the reader
+/// uses the drive until its end.
+class GameDiscSource final : public fs::BlockSource {
+public:
+    /// Takes the drive and the open disc.
+    GameDiscSource(std::unique_ptr<cd::Drive> drive, cd::GameDisc disc)
+        : drive_(std::move(drive)), disc_(std::move(disc)), sectors_(*disc_.reader, static_cast<u64>(disc_.sectors)) {}
+
+    /// Gives 2048.
+    [[nodiscard]] u32 block_size() const noexcept override { return sectors_.block_size(); }
+    /// Gives the sectors of the disc.
+    [[nodiscard]] u64 block_count() const noexcept override { return sectors_.block_count(); }
+    /// Reads sectors of the disc.
+    Result<void> read(u64 first, u32 count, std::span<u8> out) override { return sectors_.read(first, count, out); }
+
+private:
+    std::unique_ptr<cd::Drive> drive_;
+    cd::GameDisc disc_;
+    DiscBlockSource sectors_;
+};
+
 }  // namespace
 
 /// Finds the data track in the TOC (full TOC first, then the session information) and opens it.
@@ -33,6 +55,15 @@ Result<std::unique_ptr<ImageBrowser>> open_drive_browser(std::unique_ptr<cd::Dri
                                                          const BrowseOptions& options) {
     if (!drive) {
         return fail(ErrorCode::invalid_argument, "No drive");
+    }
+    // A drive that needs special commands for a game disc can give wrong facts for it, so this test is first.
+    if (auto game = cd::open_game_disc(*drive); game.ok() && game.value()) {
+        BrowseTrack whole;
+        whole.end = static_cast<u64>(game.value()->sectors);
+        whole.session_starts = {0};
+        whole.disc = true;
+        return open_source_browser(std::make_unique<GameDiscSource>(std::move(drive), std::move(*game.value())), whole,
+                                   options);
     }
     auto state = read_media_state(*drive);
     if (!state.ok()) {

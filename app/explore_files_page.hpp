@@ -28,6 +28,7 @@
 #include <deckcast/dub/file_preview.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/dub/volume_change.hpp>
+#include <deckcast/fs/disc_keys.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include "app_settings.hpp"
@@ -92,6 +93,10 @@ public:
     void open_volume(int number);
     /// Opens the image of the image field again with the password.
     void unlock(const std::string& password);
+    /// Reads the keys of an encrypted game disc from a file, and opens the image or the disc again. The page keeps the
+    /// keys in memory until it closes, and uses them for each image that needs them.
+    /// @param file  The key file of the user (fs::read_disc_keys()).
+    void use_key_file(const std::filesystem::path& file);
     /// Opens the disc in a drive (CD, DVD or BD), or a USB drive or memory card of DiscSource::usb_drives(), on the
     /// worker thread, then shows its root folder.
     void open_disc(const std::string& drive);
@@ -188,6 +193,8 @@ public:
     [[nodiscard]] State state() const noexcept { return state_; }
     /// Tells if the page asks for the password of the image.
     [[nodiscard]] bool asks_password() const noexcept { return password_row_->visible(); }
+    /// Tells if the page asks for the keys of a game disc.
+    [[nodiscard]] bool asks_keys() const noexcept { return keys_row_->visible(); }
     /// Gives the path of the folder on the screen.
     [[nodiscard]] const std::string& folder() const noexcept { return folder_; }
     /// Gives the entries of the folder on the screen, in the order of the rows.
@@ -323,6 +330,8 @@ private:
     void set_state(State state);
     /// Asks for an image with the file dialog, then opens it.
     void choose_image();
+    /// Asks for a key file with the file dialog, then uses it.
+    void choose_keys();
     /// Asks for the list file with the save dialog, then writes the list.
     void choose_list_file();
     /// Asks for the destination folder with the folder dialog.
@@ -342,6 +351,7 @@ private:
     std::vector<DriveChoice> drives_;
     std::unique_ptr<ImageBrowser> browser_;
     std::string password_;                     // The password that opened the image, for another partition.
+    std::vector<fs::DiscKey> keys_;            // The keys of the user for game discs. They are never written.
     std::filesystem::path job_image_;          // The image of the last open job, also when it failed, or empty.
     std::string job_drive_;                    // The drive of the last open job, also when it failed, or empty.
     BrowsePart part_;                          // The part that the last open job asked for.
@@ -381,8 +391,10 @@ private:
     ui::Button* browse_button_{nullptr};
     ui::Button* open_button_{nullptr};
     ui::Stack* password_row_{nullptr};
+    ui::Stack* keys_row_{nullptr};
     ui::TextField* password_field_{nullptr};
     ui::Button* unlock_button_{nullptr};
+    ui::Button* keys_button_{nullptr};
     ui::Stack* partition_row_{nullptr};
     ui::Dropdown* partition_list_{nullptr};
     ui::Stack* volume_row_{nullptr};

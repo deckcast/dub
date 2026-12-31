@@ -658,12 +658,14 @@ void MainWindow::apply_loaded(Result<LoadedDisc> loaded) {
     use_listed_offset();
 
     const auto& d = loaded_->disc;
+    // A game disc has its own name. Its profile can be wrong.
+    const std::string kind = loaded_->name.empty() ? d.kind() : loaded_->name;
     if (d.audio_track_count() > 0) {
-        status_->set_left(std::string(d.drive.vendor + " " + d.drive.product) + "   " + d.kind() + ", " +
+        status_->set_left(std::string(d.drive.vendor + " " + d.drive.product) + "   " + kind + ", " +
                           std::to_string(d.audio_track_count()) + " tracks, " +
                           format_sector_time(d.toc.audio_leadout()) + "   " + d.accuraterip.file_name());
     } else {
-        status_->set_left(std::string(d.drive.vendor + " " + d.drive.product) + "   " + d.kind() + ", " +
+        status_->set_left(std::string(d.drive.vendor + " " + d.drive.product) + "   " + kind + ", " +
                           std::to_string(d.toc.tracks.size()) + " data tracks, " + format_sector_time(d.toc.leadout));
     }
     std::string ar = "AccurateRip: not checked";

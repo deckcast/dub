@@ -183,5 +183,27 @@ TEST(ImageFormats, PlansTheConversionOfABlindWriteImage) {
     ASSERT_TRUE(plan.value().data_track.has_value());
 }
 
+/// The list has the images of the game consoles.
+TEST(ImageFormats, KnowsTheGameDiscImages) {
+    for (const char* name : {"a.gcm", "a.gcz", "a.WBFS", "a.ciso", "a.wia", "a.rvz", "a.wud", "a.wux", "a.chd"}) {
+        EXPECT_TRUE(is_disc_image_file(name)) << name;
+    }
+}
+
+/// Joins the facts of a game disc, and names the keys that each console needs.
+TEST(ImageFormats, DescribesAConsoleDisc) {
+    fs::ConsoleDiscInfo console;
+    EXPECT_EQ(describe_console(console), "");
+    console.system = fs::ConsoleSystem::playstation;
+    console.product = "SLUS-00001";
+    EXPECT_EQ(describe_console(console), "PlayStation · SLUS-00001");
+    console.title = "GAME";
+    console.region = "USA";
+    EXPECT_EQ(describe_console(console), "PlayStation · GAME · SLUS-00001 · USA");
+    EXPECT_NE(missing_keys_text(fs::ConsoleSystem::wii).find("common key of the Wii."), std::string::npos);
+    EXPECT_NE(missing_keys_text(fs::ConsoleSystem::wii_u).find("this disc"), std::string::npos);
+    EXPECT_NE(missing_keys_text(fs::ConsoleSystem::playstation3).find("key of this disc"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace dc::dub

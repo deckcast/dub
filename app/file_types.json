@@ -208,6 +208,30 @@
       "role": "alternate"
     },
     {
+      "id": "nintendo-disc-image",
+      "name": "GameCube or Wii disc image",
+      "extensions": ["gcm", "gcz", "wbfs", "ciso", "wia", "rvz"],
+      "mime": ["application/x-wii-rom"],
+      "declare": true,
+      "role": "alternate"
+    },
+    {
+      "id": "wii-u-disc-image",
+      "name": "Wii U disc image",
+      "extensions": ["wud", "wux"],
+      "mime": ["application/x-wii-u-rom"],
+      "declare": true,
+      "role": "alternate"
+    },
+    {
+      "id": "chd-image",
+      "name": "CHD disc image",
+      "extensions": ["chd"],
+      "mime": ["application/x-mame-chd"],
+      "declare": true,
+      "role": "alternate"
+    },
+    {
       "id": "disk-image",
       "name": "Disk image",
       "extensions": ["img"],

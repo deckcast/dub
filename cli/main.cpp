@@ -35,6 +35,7 @@
 #include <deckcast/dub/folder_scan.hpp>
 #include <deckcast/dub/forensic_image.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
+#include <deckcast/dub/image_formats.hpp>
 #include <deckcast/dub/media_state.hpp>
 #include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/partition_tools.hpp>
@@ -1507,20 +1508,19 @@ int run_read(const dub::cli::Options& o) {
             (void)dub::set_read_retries(drive, *old_retries);
         }
     };
-    auto profile = drive.current_profile();
-    const auto family = profile.ok() ? dc::cd::media_family(profile.value()) : dc::cd::MediaFamily::cd;
     std::signal(SIGINT, on_interrupt);
     const auto& output = o.convert.output;
-    if (family == dc::cd::MediaFamily::dvd || family == dc::cd::MediaFamily::bd) {
+    auto data = dub::open_data_disc(drive);
+    if (!data.ok()) {
+        restore();
+        note("deckcast-dub-cli: " + data.error().message);
+        return 1;
+    }
+    if (data.value()) {
+        const auto& disc = *data.value();
         if (o.convert.format != dub::ImageOutput::iso) {
             restore();
-            note("deckcast-dub-cli: A DVD or a BD gives an ISO file only");
-            return 1;
-        }
-        auto sectors = dub::read_capacity(drive);
-        if (!sectors.ok()) {
-            restore();
-            note("deckcast-dub-cli: " + sectors.error().message);
+            note("deckcast-dub-cli: A DVD, a BD or a game disc gives an ISO file only");
             return 1;
         }
         dub::DataReadSettings settings;
@@ -1528,14 +1528,20 @@ int run_read(const dub::cli::Options& o) {
         settings.max_reads = o.read_retries + 1;
         settings.write_log = o.settings.write_log;
         settings.overwrite = o.settings.overwrite;
+        settings.facts = disc.facts();
         std::function<void(f64)> progress;
         if (!o.quiet) {
-            note(std::string("Reading the ") + dc::cd::profile_name(profile.value()) + " (" +
-                 std::to_string(sectors.value()) + " sectors) to " + dc::path_to_utf8(output));
+            note("Reading the " + disc.name + " (" + std::to_string(disc.sectors) + " sectors) to " +
+                 dc::path_to_utf8(output));
+            if (disc.blank > 0) {
+                note(std::to_string(disc.blank) + " protected sectors are zeros in the image");
+            }
+            if (!disc.note.empty()) {
+                note(disc.note);
+            }
             progress = [](f64 p) { std::fprintf(stderr, "\rReading %3.0f%%", p * 100.0); };
         }
-        dc::cd::DriveReader reader(drive);
-        auto report = dub::read_data_image(reader, sectors.value(), settings, progress, &g_cancel);
+        auto report = dub::read_data_image(*disc.reader, disc.sectors, settings, progress, &g_cancel);
         restore();
         if (!o.quiet) {
             std::fprintf(stderr, "\n");
@@ -1687,6 +1693,13 @@ dc::Result<std::unique_ptr<dub::ImageBrowser>> open_browser(const dub::cli::Opti
     return dub::open_drive_browser(std::make_unique<dc::cd::Drive>(std::move(opened.value())), o.browse);
 }
 
+/// Tells the user that a console disc has encrypted parts that no key opened.
+void note_missing_keys(const dub::BrowseInfo& info) {
+    if (info.needs_keys) {
+        note("  Encrypted: " + dub::missing_keys_text(info.console.system) + " Use --keys FILE.");
+    }
+}
+
 /// Lists a folder of a disc image: the facts of the file system, then the entries.
 int run_files(const dub::cli::Options& o) {
     auto browser = open_browser(o);
@@ -1704,6 +1717,10 @@ int run_files(const dub::cli::Options& o) {
                                   : std::string()) +
              ", " + dc::fs_jobs::to_string(info.file_system) +
              (info.label.empty() ? std::string() : ", label " + info.label));
+        if (const auto text = dub::describe_console(info.console); !text.empty()) {
+            note("  " + text);
+        }
+        note_missing_keys(info);
         for (const auto& p : info.partitions) {
             note("  Partition " + std::to_string(p.number) + ": " + p.type +
                  (p.file_system.empty() ? std::string() : ", " + p.file_system) +
@@ -1741,6 +1758,9 @@ int run_extract(const dub::cli::Options& o) {
     if (!browser.ok()) {
         note("deckcast-dub-cli: " + browser.error().message);
         return 1;
+    }
+    if (!o.quiet) {
+        note_missing_keys(browser.value()->info());
     }
     const auto to = o.out_given ? o.settings.output_dir : std::filesystem::current_path();
     const auto paths = o.browse_paths.empty() ? std::vector<std::string>{"/"} : o.browse_paths;

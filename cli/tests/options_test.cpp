@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/path.hpp>
+
 #include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
 
 #include "options.hpp"
 
@@ -1111,6 +1116,25 @@ TEST(Options, ParsesPartition) {
     EXPECT_TRUE(check.value().partition_json);
     EXPECT_TRUE(parse_options({"partition", "repair", "disk.img", "1", "--yes"}).ok());
     EXPECT_FALSE(parse_options({"partition", "repair", "disk.img"}).ok());
+}
+
+/// Reads the keys of --keys, adds the keys of a second file, and refuses a file without a key and other commands.
+TEST(Options, KeyFiles) {
+    const auto folder = std::filesystem::path(testing::TempDir());
+    const auto file = folder / "dub_options_keys.txt";
+    const auto empty = folder / "dub_options_no_keys.txt";
+    std::ofstream(file) << "# test\nname = 000102030405060708090a0b0c0d0e0f\n";
+    std::ofstream(empty) << "no key\n";
+    auto o = parse_options({"files", "a.iso", "--keys", dc::path_to_utf8(file), "--keys", dc::path_to_utf8(file)});
+    ASSERT_TRUE(o.ok()) << o.error().message;
+    ASSERT_EQ(o.value().browse.keys.size(), 2U);
+    EXPECT_EQ(o.value().browse.keys[0][15], 0x0F);
+    EXPECT_TRUE(parse_options({"extract", "a.iso", "--keys", dc::path_to_utf8(file)}).ok());
+    EXPECT_FALSE(parse_options({"files", "a.iso", "--keys", dc::path_to_utf8(empty)}).ok());
+    EXPECT_FALSE(parse_options({"files", "a.iso", "--keys"}).ok());
+    EXPECT_FALSE(parse_options({"rip", "--keys", dc::path_to_utf8(file)}).ok());
+    std::filesystem::remove(file);
+    std::filesystem::remove(empty);
 }
 
 }  // namespace dc::dub::cli

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 
 #include "options.hpp"
 
 #include <deckcast/dub/partition_plan.hpp>
 #include <deckcast/dub/version.hpp>
+#include <deckcast/fs/disc_keys.hpp>
 
 #include <algorithm>
 #include <array>
@@ -159,10 +161,13 @@ std::string usage() {
            "                 DMG, GDI, raw TAO/DAO/2352/2448, SCRAM, SCM, BlindWrite, PDI, GI, C2D, CIF, VC4,\n"
            "                 P01 or PXI)\n"
            "                 to another format. The extension of OUTPUT selects the format. IMAGE can also\n"
-           "                 be a compressed ISO (CSO, ZSO, JSO, DAX, ISZ, GZ, BZ2, ZIP) or a virtual\n"
+           "                 be a compressed ISO (CSO, ZSO, JSO, DAX, ISZ, GZ, BZ2, ZIP), a game disc image\n"
+           "                 (CHD, GCZ, WBFS, CISO, WIA, RVZ, WUX) or a virtual\n"
            "                 disk (VHD, VHDX, VMDK, VDI, QCOW2)\n"
            "  read OUTPUT    Read the disc in the drive to an image file (Read mode). A CD gives BIN/CUE,\n"
            "                 CloneCD, Alcohol, Nero, ISO, Toast, CDR or DMG; a DVD or a BD gives an ISO file.\n"
+           "                 An Xbox or Xbox 360 disc needs a drive with the Kreon firmware, and a\n"
+           "                 GameCube or Wii disc needs an LG GDR-8161B to GDR-8164B drive\n"
            "                 The extension of OUTPUT selects the format. A log file is written next to it\n"
            "  files IMAGE [PATH]  List a folder of a disc image (default: the root folder): UDF, ISO 9660,\n"
            "                 Joliet, Rock Ridge or HFS, from the last data session, or the files of an\n"
@@ -404,6 +409,8 @@ std::string usage() {
            "                       FAT, NTFS, exFAT or HFS)\n"
            "  --password PW        The password of an encrypted DMG image (also for convert and check-image).\n"
            "                       Without it, Dub asks for the password when the image needs one\n"
+           "  --keys FILE          Your keys for an encrypted Wii, Wii U or PlayStation 3 image: 16 bytes, or text\n"
+           "                       with one key of 32 hexadecimal digits on each line. Dub has no keys\n"
            "  --recursive, -r      files: also list the folders below\n"
            "  --list FILE          files: write the list of all files below PATH to FILE: text (.txt), HTML\n"
            "                       (.htm or .html) or XML (.xml). --overwrite replaces the file\n"
@@ -1869,6 +1876,17 @@ Result<Options> parse_options(const std::vector<std::string>& args) {
                 return fail(ErrorCode::invalid_argument, "--partition needs a number from 1 to 256");
             }
             o.browse.partition = *n;
+        } else if (a == "--keys" && (o.command == Command::files || o.command == Command::extract)) {
+            auto v = value(a);
+            if (!v.ok()) {
+                return v.error();
+            }
+            auto keys = fs::read_disc_keys(path_from_utf8(v.value()));
+            if (!keys.ok()) {
+                return keys.error();
+            }
+            // A second --keys adds its keys.
+            o.browse.keys.insert(o.browse.keys.end(), keys.value().begin(), keys.value().end());
         } else if (a == "--password" && (o.command == Command::files || o.command == Command::extract ||
                                          o.command == Command::convert || o.command == Command::check_image)) {
             auto v = value(a);
