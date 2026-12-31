@@ -259,7 +259,7 @@
     },
     {
       "id": "raw-capture",
-      "name": "Raw LaserDisc capture",
+      "name": "Raw LaserDisc or tape capture",
       "extensions": ["ldf", "lds"],
       "mime": ["application/x-raw-rf-capture"],
       "declare": true,

@@ -13,7 +13,7 @@
 | `version` | Shows the version, the source code URL, the licence and the third-party components. `--version` does the same |
 | `licenses` | Shows the full licence text and the notice of each third-party component. `--licenses` does the same |
 | `sacd IMAGE` | Copies the tracks of an SACD image (ISO) to DSF, DSDIFF or FLAC files. See [discs.md](discs.md#sacd-images) |
-| `capture ACTION CAPTURE [FILE]` | Decodes the raw capture of a LaserDisc. Shows a decoded LaserDisc or tape capture, and exports its video, sound, frames and digital track. See [LaserDisc and tape captures](#laserdisc-and-tape-captures) |
+| `capture ACTION CAPTURE [FILE]` | Decodes the raw capture of a LaserDisc or a VHS tape. Shows a decoded LaserDisc or tape capture, and exports its video, sound, frames and digital track. See [LaserDisc and tape captures](#laserdisc-and-tape-captures) |
 | `photocd-make PICTURE...` | Makes a Photo CD disc image (BIN and CUE) from pictures and folders of pictures. See [Photo CDs](#photo-cds) |
 | `photocd IMAGE` | Copies the pictures of a Photo CD image (CUE, BIN or ISO), or one Image Pac file (`IMGnnnn.PCD`), to PNG or TIFF files. See [Photo CDs](#photo-cds) |
 | `master FILE...` | Masters audio files to an audio CD master: 16-bit WAV files and a CUE sheet, with dither or HDCD, and a DDP fileset if asked. See [CD masters](#cd-masters) |
@@ -114,7 +114,7 @@ For example: `deckcast-dub-cli photocd-make ~/Pictures/Trip --out ~/Discs --name
 
 ### LaserDisc and tape captures
 
-`deckcast-dub-cli capture` opens decoded captures of Dub, ld-decode and vhs-decode, and decodes the raw capture of a LaserDisc. CAPTURE is a `.tbc` or `.cvbs` file. RAW is an `.ldf`, `.lds`, `.flac`, `.s16`, `.u16`, `.s8` or `.u8` file. See [captures.md](captures.md).
+`deckcast-dub-cli capture` opens decoded captures of Dub, ld-decode and vhs-decode, and decodes the raw capture of a LaserDisc, a VHS tape or an S-VHS tape. CAPTURE is a `.tbc` or `.cvbs` file. RAW is an `.ldf`, `.lds`, `.flac`, `.s16`, `.u16`, `.s8` or `.u8` file. See [captures.md](captures.md).
 
 | Action | Function |
 | --- | --- |
@@ -146,8 +146,10 @@ For example: `deckcast-dub-cli capture export disc.tbc disc.mkv`. The exit statu
 | Option of `decode` | Function |
 | --- | --- |
 | `--start S`, `--length S` | The seconds of the capture to go over, and the seconds to decode. The default is the full capture |
-| `--system ntsc`, `--system pal` | The system of the disc. The default is to find it |
-| `--rate N` | The sample rate in MHz, from 20 to 200. The default is the rate of the file, or 40 |
+| `--medium laserdisc`, `--medium vhs`, `--medium svhs` | The medium. The default is to find it |
+| `--system ntsc`, `--system pal`, `--system pal-m` | The television system. The default is to find it |
+| `--long-play` | For an NTSC tape with the speed LP: gives the colours their correct strength |
+| `--rate N` | The sample rate in MHz, from 16 to 200. The default is the rate of the file, or 40 |
 | `--no-sound` | Does not write the analogue sound |
 | `--no-digital` | Does not write the digital track |
 | `--threads N` | The number of threads. The default is the number of the processor |

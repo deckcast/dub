@@ -99,7 +99,7 @@ void CapturePage::build_header(ui::Stack& page) {
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Copy a LaserDisc or tape", ui::TextRole::heading);
     file_field_ =
-        &header.emplace<ui::TextField>("", "Decoded capture (.tbc or .cvbs) or raw LaserDisc capture (.ldf or .lds)");
+        &header.emplace<ui::TextField>("", "Decoded capture (.tbc or .cvbs) or raw capture (.ldf, .lds or .flac)");
     file_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_file(); });
@@ -299,7 +299,7 @@ void CapturePage::apply_capture(const std::filesystem::path& file, Result<Opened
     show_frame(0);
 }
 
-/// The times start as the full capture. The controls stay off when the capture has no LaserDisc signal.
+/// The times start as the full capture. The controls stay off when the capture has no known signal.
 void CapturePage::show_raw_capture() {
     set_state(State::raw);
     set_range(0, static_cast<u64>(std::ceil(raw_->seconds)));
@@ -311,9 +311,9 @@ void CapturePage::show_raw_capture() {
             "For a quick look, decode only a few seconds.");
     } else {
         show_notice(
-            ui::NoticeKind::warning, "This raw capture has no LaserDisc signal",
-            "Dub cannot decode the raw capture of a tape at this time. Decode it with vhs-decode, then open the "
-            ".tbc file.");
+            ui::NoticeKind::warning, "Dub does not know the signal of this raw capture",
+            "Dub decodes the raw captures of LaserDiscs, VHS tapes and S-VHS tapes. For other tapes, use vhs-decode, "
+            "then open the .tbc file.");
     }
 }
 
@@ -459,7 +459,7 @@ void CapturePage::start_decode() {
     show_notice(ui::NoticeKind::info, "");
     progress_text_->set_text("Decoding");
     auto progress =
-        job_progress(*progress_, "Decode a capture", "LaserDisc", [this] { return state_ == State::decoding; });
+        job_progress(*progress_, "Decode a capture", "LaserDisc or tape", [this] { return state_ == State::decoding; });
     run_worker([this, raw = file_, settings, progress] {
         std::error_code ec;
         std::filesystem::create_directories(settings.video.parent_path(), ec);

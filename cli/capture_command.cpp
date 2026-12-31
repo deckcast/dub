@@ -8,6 +8,7 @@
 #include <deckcast/dub/raw_capture.hpp>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -172,6 +173,26 @@ struct DecodeArgs {
     bool quiet{false};              ///< --quiet: no progress.
 };
 
+/// The names of the systems and of the media, for the options of capture decode.
+constexpr std::array<std::pair<std::string_view, analog::VideoSystem>, 3> kSystems{
+    {{"ntsc", analog::VideoSystem::ntsc}, {"pal", analog::VideoSystem::pal}, {"pal-m", analog::VideoSystem::pal_m}}};
+constexpr std::array<std::pair<std::string_view, analog::RfMedium>, 3> kMedia{
+    {{"laserdisc", analog::RfMedium::laserdisc}, {"vhs", analog::RfMedium::vhs}, {"svhs", analog::RfMedium::svhs}}};
+
+/// Finds the value of a name.
+/// @param table  The names and the values.
+/// @param name   The name.
+/// @return The value, or null when the table does not have the name.
+template <class Value, usize count>
+const Value* find_name(const std::array<std::pair<std::string_view, Value>, count>& table, std::string_view name) {
+    for (const auto& [text, value] : table) {
+        if (text == name) {
+            return &value;
+        }
+    }
+    return nullptr;
+}
+
 /// Reads the arguments of capture decode.
 /// @param args  All the arguments after "capture".
 Result<DecodeArgs> read_decode_args(const std::vector<std::string>& args) {
@@ -193,11 +214,21 @@ Result<DecodeArgs> read_decode_args(const std::vector<std::string>& args) {
             disc.sound = false;
         } else if (a == "--no-digital") {
             disc.digital = false;
+        } else if (a == "--long-play") {
+            disc.long_play = true;
         } else if (a == "--system") {
-            if (value != "ntsc" && value != "pal") {
-                return fail(ErrorCode::invalid_argument, "--system needs ntsc or pal");
+            const auto* const system = find_name(kSystems, value);
+            if (system == nullptr) {
+                return fail(ErrorCode::invalid_argument, "--system needs ntsc, pal or pal-m");
             }
-            disc.system = value == "pal" ? analog::VideoSystem::pal : analog::VideoSystem::ntsc;
+            disc.system = *system;
+            ++at;
+        } else if (a == "--medium") {
+            const auto* const medium = find_name(kMedia, value);
+            if (medium == nullptr) {
+                return fail(ErrorCode::invalid_argument, "--medium needs laserdisc, vhs or svhs");
+            }
+            disc.medium = *medium;
             ++at;
         } else if (a == "--threads") {
             const auto threads = to_number<usize>(value);

@@ -77,6 +77,7 @@ TEST(CaptureCommand, DecodesARawCapture) {
                                                                                        {"--rate", "inf"},
                                                                                        {"--rate", "1"},
                                                                                        {"--system", "secam"},
+                                                                                       {"--medium", "video8"},
                                                                                        {"--threads", "0"},
                                                                                        {"--first", "1"}}) {
         std::vector<std::string> args{"decode", raw, video.string(), "--quiet"};
@@ -92,6 +93,19 @@ TEST(CaptureCommand, DecodesARawCapture) {
     EXPECT_EQ(run_capture({"decode", raw, video.string(), "--quiet"}), 1);  // The file exists.
     EXPECT_EQ(run_capture({"decode", raw, video.string(), "--quiet", "--overwrite"}), 0);
     EXPECT_TRUE(std::filesystem::exists(folder / "disc.pcm"));
+    EXPECT_EQ(run_capture({"info", video.string()}), 0);
+}
+
+/// Decodes the raw capture of a tape with a selected medium.
+TEST(CaptureCommand, DecodesARawTape) {
+    analog::test::ScratchFolder folder;
+    const std::string raw = test::write_raw_tape(folder).string();
+    const auto video = folder / "tape.tbc";
+    EXPECT_EQ(
+        run_capture({"decode", raw, video.string(), "--quiet", "--medium", "vhs", "--system", "ntsc", "--long-play"}),
+        0);
+    EXPECT_TRUE(std::filesystem::exists(folder / "tape_chroma.tbc"));
+    EXPECT_FALSE(std::filesystem::exists(folder / "tape.pcm"));
     EXPECT_EQ(run_capture({"info", video.string()}), 0);
 }
 

@@ -49,7 +49,7 @@ TEST(RawCapture, DecodesADisc) {
     ASSERT_TRUE(report.ok()) << report.error().message;
     EXPECT_EQ(last, 1.0);
     EXPECT_EQ(report.value().video, settings.video);
-    EXPECT_TRUE(report.value().summary.starts_with("PAL, ")) << report.value().summary;
+    EXPECT_TRUE(report.value().summary.starts_with("LaserDisc PAL, ")) << report.value().summary;
     EXPECT_TRUE(report.value().warnings.empty());
 
     auto capture = CaptureViewer::open(report.value().video);
@@ -58,6 +58,29 @@ TEST(RawCapture, DecodesADisc) {
     EXPECT_EQ(describe_capture(*capture.value()).back().second, "DeckCast Dub");
     EXPECT_TRUE(capture.value()->find_picture(12345).ok());
     EXPECT_EQ(decode_raw_capture(file, settings).error().code, ErrorCode::conflict);
+}
+
+/// The decode of a tape gives a set with the colour in its own file, and no sound.
+TEST(RawCapture, DecodesATape) {
+    ScratchFolder folder;
+    const auto file = test::write_raw_tape(folder);
+    const auto info = examine_raw_capture(file);
+    ASSERT_TRUE(info.ok()) << info.error().message;
+    const auto facts = describe_raw_capture(info.value());
+    ASSERT_EQ(facts.size(), 4U);
+    EXPECT_EQ(facts[0].second, "VHS, raw capture");
+    EXPECT_EQ(facts[1].second, "NTSC");
+
+    RawDecodeSettings settings;
+    settings.video = folder / "tape.tbc";
+    const auto report = decode_raw_capture(file, settings);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_TRUE(report.value().summary.starts_with("VHS NTSC, ")) << report.value().summary;
+    auto capture = CaptureViewer::open(report.value().video);
+    ASSERT_TRUE(capture.ok()) << capture.error().message;
+    EXPECT_EQ(capture.value()->info().tape_format, "VHS");
+    EXPECT_EQ(capture.value()->files().chroma, folder / "tape_chroma.tbc");
+    EXPECT_TRUE(capture.value()->files().sound.empty());
 }
 
 /// Files and settings that are not correct give an error and no files.

@@ -22,7 +22,7 @@ Dub starts in the dark or light mode of the system, and changes when the system 
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Copy › LaserDisc or tape** decodes the raw captures of LaserDiscs, and shows and exports decoded captures, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Explore › Partitions** reports, changes and formats the partitions of a drive or a disk image, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Copy › LaserDisc or tape** decodes the raw captures of LaserDiscs and VHS tapes, and shows and exports decoded captures, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Explore › Partitions** reports, changes and formats the partitions of a drive or a disk image, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -84,7 +84,7 @@ See [discs.md](discs.md#photo-cd).
 
 ![Copy › LaserDisc or tape with a test picture](images/capture-page-light.png)
 
-The page opens decoded captures and the raw captures of LaserDiscs. It does not decode the raw capture of a tape. See [captures.md](captures.md).
+The page opens decoded captures and the raw captures of LaserDiscs, VHS tapes and S-VHS tapes. See [captures.md](captures.md).
 
 1. Click **Copy**, then **LaserDisc or tape**.
 2. Type the path of the capture (`.tbc`, `.cvbs`, `.ldf` or `.lds`) and click **Open**, or click **Browse...** to choose it. The page shows the facts of the capture and its first frame.
@@ -93,7 +93,7 @@ The page opens decoded captures and the raw captures of LaserDiscs. It does not 
 5. Select the output folder. Turn on **Replace files** to write over files that exist.
 6. Click **Export**. **Cancel** stops the export and removes its files.
 
-For a raw capture, the page shows the system, the length and the digital track, and the button is **Decode**:
+For a raw capture, the page shows the medium, the system, the length and the digital track of a disc, and the button is **Decode**:
 
 ![A raw LaserDisc capture on the page](images/capture-page-raw-light.png)
 

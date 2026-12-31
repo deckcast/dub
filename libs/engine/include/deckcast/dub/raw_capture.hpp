@@ -3,9 +3,9 @@
 #pragma once
 
 /// @file
-/// Raw captures of the radio signal of a LaserDisc, for the page Copy › LaserDisc or tape and for the capture command:
-/// the facts of a raw capture, and its decode to a set of files that CaptureViewer opens. The decoder is in dc_analog
-/// of core.
+/// Raw captures of the radio signal of a LaserDisc or a tape, for the page Copy › LaserDisc or tape and for the capture
+/// command: the facts of a raw capture, and its decode to a set of files that CaptureViewer opens. The decoder is in
+/// dc_analog of core.
 
 #include <deckcast/analog/rf_decode.hpp>
 #include <deckcast/base/job.hpp>
@@ -25,7 +25,7 @@ struct RawCaptureInfo {
     analog::RfFacts facts;  ///< The system and the tracks that a short test found.
     f64 rate{0.0};          ///< The samples in a second.
     f64 seconds{0.0};       ///< The length, or 0 when the file does not tell it.
-    /// Tells if the capture has the signal of a LaserDisc.
+    /// Tells if the capture has the signal of a LaserDisc, a VHS tape or an S-VHS tape.
     [[nodiscard]] bool decodable() const noexcept { return facts.system != analog::VideoSystem::other; }
 };
 
@@ -51,10 +51,10 @@ struct RawDecodeReport {
 /// @param file  The file.
 /// @param rate  The samples in a second, or 0 to use the rate of the file.
 /// It fails with the errors of analog::open_rf_source() and analog::examine_rf(). A capture without the signal of a
-/// LaserDisc is not a failure: see RawCaptureInfo::decodable().
+/// known signal is not a failure: see RawCaptureInfo::decodable().
 [[nodiscard]] Result<RawCaptureInfo> examine_raw_capture(const std::filesystem::path& file, f64 rate = 0.0);
 
-/// Decodes a raw capture of a LaserDisc to a set of files.
+/// Decodes a raw capture to a set of files.
 /// @param file      The raw capture.
 /// @param settings  The settings.
 /// @param control   The progress and the cancel flag.

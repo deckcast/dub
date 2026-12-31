@@ -189,15 +189,15 @@ TEST(CapturePage, DecodesARawCapture) {
     EXPECT_NE(page.notice_text().find("The decode failed"), std::string::npos) << page.notice_text();
 }
 
-/// The page tells that it cannot decode a raw capture without a LaserDisc signal.
-TEST(CapturePage, RefusesARawCaptureWithoutADisc) {
+/// The page tells that it cannot decode a raw capture without a known signal.
+TEST(CapturePage, RefusesARawCaptureWithoutASignal) {
     Fixture f;
     CapturePage page(f.root, f.shell, f.posts.poster(), f.settings);
     page.open_capture(test::write_empty_raw_capture(f.dir));
     f.settle(page);
     EXPECT_EQ(page.state(), CapturePage::State::raw);
     EXPECT_FALSE(page.can_export());
-    EXPECT_NE(page.notice_text().find("no LaserDisc signal"), std::string::npos) << page.notice_text();
+    EXPECT_NE(page.notice_text().find("does not know the signal"), std::string::npos) << page.notice_text();
     page.start_export();
     EXPECT_EQ(page.state(), CapturePage::State::raw);
 }
