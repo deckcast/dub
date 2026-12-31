@@ -17,9 +17,6 @@ namespace dc::dub {
 
 namespace {
 
-/// The most sectors of one READ (10) command.
-constexpr u32 kReadSectors = 32;
-
 /// Counts the files of a volume.
 u64 count_files(fs::IsoVolume& volume) {
     u64 files = 0;
