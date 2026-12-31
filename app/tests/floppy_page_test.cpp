@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/fat_image.hpp>
 
 #include <gtest/gtest.h>
@@ -264,6 +265,22 @@ TEST(FloppyPage, MakesImagesOfOtherComputers) {
     EXPECT_NE(page.notice_text().find("folder in a folder"), std::string::npos) << page.notice_text();
     page.clear_other_sources();
     EXPECT_TRUE(page.other_sources().empty());
+}
+
+/// Makes a Fairlight disk from a WAV file. The notice tells that the sound was cut.
+TEST(FloppyPage, MakesASamplerDisk) {
+    Fixture f;
+    FloppyPage page(f.root, f.shell, f.posts.poster(), f.settings);
+    EXPECT_EQ(page.other_system_names()[7], "Fairlight CMI");
+    formats::PcmAudio audio;
+    audio.channels = 1;
+    audio.samples.assign(usize{44100} * 2, 0.25F);
+    ASSERT_TRUE(formats::write_wav(f.dir.path() / "pad.wav", audio, formats::SampleFormat::int16).ok());
+    page.select_other_system(7);
+    page.add_other_sources({f.dir.path() / "pad.wav"});
+    ASSERT_TRUE(page.make_other_image(f.dir.path() / "cmi.img")) << page.notice_text();
+    EXPECT_EQ(std::filesystem::file_size(f.dir.path() / "cmi.img"), 512512U);
+    EXPECT_NE(page.notice_text().find("pad was cut from 2.00 s to 1.16 s"), std::string::npos) << page.notice_text();
 }
 
 }  // namespace

@@ -39,6 +39,7 @@
 #include "deckcast/dub/disc_image.hpp"
 #include "deckcast/dub/disc_jobs.hpp"
 #include "deckcast/dub/disc_surface.hpp"
+#include "deckcast/dub/disk_maker.hpp"
 #include "deckcast/dub/dsd_input.hpp"
 #include "deckcast/dub/file_erase.hpp"
 #include "deckcast/dub/file_preview.hpp"
@@ -758,5 +759,36 @@ void BM_RasterDiscDpm(benchmark::State& state) {
     state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(kBlocks));
 }
 BENCHMARK(BM_RasterDiscDpm)->Unit(benchmark::kMillisecond);
+
+/// Puts 16 stereo sounds of 0.9 seconds at 44.1 kHz on a sampler disk: 0 Akai S1000, 1 Ensoniq ASR, 2 Fairlight CMI
+/// (resampled to 14080 Hz).
+void BM_SamplerDisk(benchmark::State& state) {
+    const auto* maker = dc::dub::disk_makers()[5 + static_cast<std::size_t>(state.range(0))];
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 44100;
+    audio.channels = 2;
+    // 16 sounds of 0.9 seconds are 1.3 MB of mono samples.
+    constexpr std::size_t kSounds = 16;
+    constexpr std::size_t kFrames = 39690;
+    for (std::size_t i = 0; i < 2 * kFrames; ++i) {
+        audio.samples.push_back(0.5F * static_cast<float>(std::sin(static_cast<double>(i) * 0.013)));
+    }
+    const auto wav = dc::dub::sample_wav_bytes(audio, {});
+    dc::dub::DiskMakeRequest request;
+    request.format = state.range(0) == 1 ? "asr" : "";
+    for (std::size_t i = 0; i < kSounds; ++i) {
+        request.files.push_back({"SOUND" + std::to_string(i) + ".wav", false, wav.value()});
+    }
+    for (auto _ : state) {
+        auto image = maker->make(request);
+        if (!image.ok()) {
+            state.SkipWithError(image.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(image.value().data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(kSounds * kFrames));
+}
+BENCHMARK(BM_SamplerDisk)->DenseRange(0, 2)->Unit(benchmark::kMillisecond);
 
 }  // namespace

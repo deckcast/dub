@@ -5,6 +5,8 @@
 #include <deckcast/base/text.hpp>
 #include <deckcast/dub/disk_maker.hpp>
 
+#include "sampler_disk_makers.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
 #include <deckcast/fs/adfs.hpp>
@@ -112,7 +114,8 @@ public:
 
 protected:
     /// Converts the files and calls make_adf_image.
-    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request) const override {
+    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request,
+                                        std::vector<std::string>*) const override {
         fs::AdfOptions options;
         options.label = request.label.empty() ? "Empty" : request.label;
         options.ffs = format.name.ends_with("ffs");
@@ -153,7 +156,8 @@ public:
 
 protected:
     /// Converts the files (with the ,xxx type suffix) and calls make_adfs_image.
-    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request) const override {
+    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request,
+                                        std::vector<std::string>*) const override {
         static constexpr std::array<fs::AdfsFormat, 5> kKinds{fs::AdfsFormat::s, fs::AdfsFormat::m, fs::AdfsFormat::l,
                                                               fs::AdfsFormat::d, fs::AdfsFormat::e};
         const auto index = static_cast<usize>(&format - kFormats.data());
@@ -208,7 +212,8 @@ public:
 
 protected:
     /// Converts the files (the extension gives the type) and calls make_d64_image.
-    Result<std::vector<u8>> make_format(const DiskMakerFormat&, const DiskMakeRequest& request) const override {
+    Result<std::vector<u8>> make_format(const DiskMakerFormat&, const DiskMakeRequest& request,
+                                        std::vector<std::string>*) const override {
         std::vector<fs::D64NewFile> files;
         for (const auto& f : request.files) {
             auto [name, ext] = split_extension(f.path);
@@ -258,7 +263,8 @@ public:
 
 protected:
     /// Converts the files (the extension gives the type) and calls make_dos33_image or make_prodos_image.
-    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request) const override {
+    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request,
+                                        std::vector<std::string>*) const override {
         std::vector<fs::Apple2NewFile> files;
         const bool dos = format.name == "dos33";
         for (const auto& f : request.files) {
@@ -327,7 +333,8 @@ public:
 
 protected:
     /// Finds the core format of the short name and calls make_cpm_image.
-    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request) const override {
+    Result<std::vector<u8>> make_format(const DiskMakerFormat& format, const DiskMakeRequest& request,
+                                        std::vector<std::string>*) const override {
         const auto index = static_cast<usize>(&format - kFormats.data());
         const auto* core = fs::find_cpm_format(kCoreNames[index]);
         if (core == nullptr) {
@@ -359,7 +366,15 @@ const AcornMaker kAcorn;
 const C64Maker kC64;
 const Apple2Maker kApple2;
 const CpmMaker kCpm;
-const std::array<const DiskMaker*, 5> kMakers{&kAmiga, &kAcorn, &kC64, &kApple2, &kCpm};
+const std::array<const DiskMaker*, 5> kComputers{&kAmiga, &kAcorn, &kC64, &kApple2, &kCpm};
+
+/// Joins the makers of the computers and the makers of the samplers.
+std::vector<const DiskMaker*> all_makers() {
+    std::vector<const DiskMaker*> out(kComputers.begin(), kComputers.end());
+    const auto samplers = detail::sampler_disk_makers();
+    out.insert(out.end(), samplers.begin(), samplers.end());
+    return out;
+}
 
 }  // namespace
 
@@ -373,8 +388,13 @@ const DiskMakerFormat* DiskMaker::find_format(std::string_view name) const noexc
     return nullptr;
 }
 
+/// Reads the files as they are.
+Result<std::vector<DiskMakerFile>> DiskMaker::gather(std::span<const std::filesystem::path> sources) const {
+    return gather_disk_files(sources, folders());
+}
+
 /// Finds the format, checks the folders, sets the date and calls make_format.
-Result<std::vector<u8>> DiskMaker::make(const DiskMakeRequest& request) const {
+Result<std::vector<u8>> DiskMaker::make(const DiskMakeRequest& request, std::vector<std::string>* notes) const {
     const DiskMakerFormat* format = request.format.empty() ? formats().data() : find_format(request.format);
     if (format == nullptr) {
         return fail(ErrorCode::not_found, std::string(title()) + " has no format " + request.format);
@@ -387,21 +407,22 @@ Result<std::vector<u8>> DiskMaker::make(const DiskMakeRequest& request) const {
         }
     }
     if (request.date.valid()) {
-        return make_format(*format, request);
+        return make_format(*format, request, notes);
     }
     DiskMakeRequest dated = request;
     dated.date = fs::now_local();
-    return make_format(*format, dated);
+    return make_format(*format, dated, notes);
 }
 
-/// Gives the table.
+/// Gives the table. The first call makes it, because the makers of the samplers are in another file.
 std::span<const DiskMaker* const> disk_makers() noexcept {
-    return kMakers;
+    static const std::vector<const DiskMaker*> makers = all_makers();
+    return makers;
 }
 
 /// Looks for the name in the table.
 const DiskMaker* find_disk_maker(std::string_view system) noexcept {
-    for (const auto* m : kMakers) {
+    for (const auto* m : disk_makers()) {
         if (same_name_ascii(m->system(), system)) {
             return m;
         }
@@ -422,12 +443,12 @@ Result<std::vector<DiskMakerFile>> gather_disk_files(std::span<const std::filesy
 
 /// Makes the bytes, then writes them.
 Result<void> make_disk_image_file(const DiskMaker& maker, const DiskMakeRequest& request,
-                                  const std::filesystem::path& file, bool overwrite) {
+                                  const std::filesystem::path& file, bool overwrite, std::vector<std::string>* notes) {
     std::error_code ec;
     if (!overwrite && std::filesystem::exists(file, ec)) {
         return fail(ErrorCode::conflict, path_to_utf8(file) + " is there already");
     }
-    auto bytes = maker.make(request);
+    auto bytes = maker.make(request, notes);
     if (!bytes.ok()) {
         return bytes.error();
     }

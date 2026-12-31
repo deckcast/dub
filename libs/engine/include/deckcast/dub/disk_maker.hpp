@@ -5,9 +5,10 @@
 /// @file
 /// New disk images of other computers (roadmap milestone 5, step 8). A DiskMaker makes the images of one computer:
 /// the Commodore Amiga (ADF), the Acorn BBC Micro and Archimedes (ADFS), the Commodore 64 (D64), the Apple II
-/// (DOS 3.3 and ProDOS) and CP/M computers. Each maker turns the same list of files into the structures of its file
-/// system with a core maker (deckcast/fs). The command line (floppy make) and Create › Floppy use the list of
-/// makers, so a new computer needs only a new DiskMaker.
+/// (DOS 3.3 and ProDOS) and CP/M computers. It also makes the disks of the Akai, Ensoniq and Fairlight CMI samplers
+/// from sounds: audio files, E-mu banks and the disk images of other samplers. Each maker turns the same list of files
+/// into the structures of its file system with a core maker (deckcast/fs). The command line (floppy make) and Create ›
+/// Floppy use the list of makers, so a new computer needs only a new DiskMaker.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -62,9 +63,16 @@ public:
 
     /// Finds a format by its short name (case is ignored), or gives nullptr.
     [[nodiscard]] const DiskMakerFormat* find_format(std::string_view name) const noexcept;
-    /// Makes the image of a request. It fails with not_found for an unknown format, with invalid_argument for a
+    /// Reads the sources of the computer into the files of a request. A maker of a computer takes files and folders
+    /// (see gather_disk_files()). A maker of a sampler takes sounds: audio files, E-mu banks and disk images of
+    /// samplers, and the sounds in folders. It gives each sound as an audio file.
+    [[nodiscard]] virtual Result<std::vector<DiskMakerFile>> gather(
+        std::span<const std::filesystem::path> sources) const;
+    /// Makes the image of a request. notes gets a line for each change that a person must know, for example a sound
+    /// that is cut; it can be nullptr. It fails with not_found for an unknown format, with invalid_argument for a
     /// folder on a computer without folders, and as the core maker fails for bad names and files that do not fit.
-    [[nodiscard]] Result<std::vector<u8>> make(const DiskMakeRequest& request) const;
+    [[nodiscard]] Result<std::vector<u8>> make(const DiskMakeRequest& request,
+                                               std::vector<std::string>* notes = nullptr) const;
 
 protected:
     /// Lets only derived classes make a maker.
@@ -74,12 +82,13 @@ protected:
     /// Lets derived classes assign the base.
     DiskMaker& operator=(const DiskMaker&) = default;
 
-    /// Makes the image of a request in a format of the computer. The date of the request is set.
+    /// Makes the image of a request in a format of the computer. The date of the request is set. notes can be nullptr.
     [[nodiscard]] virtual Result<std::vector<u8>> make_format(const DiskMakerFormat& format,
-                                                              const DiskMakeRequest& request) const = 0;
+                                                              const DiskMakeRequest& request,
+                                                              std::vector<std::string>* notes) const = 0;
 };
 
-/// Gives the makers of all computers, in the order of the user interface.
+/// Gives the makers of all computers and samplers, in the order of the user interface.
 [[nodiscard]] std::span<const DiskMaker* const> disk_makers() noexcept;
 
 /// Finds a maker by its short name (case is ignored), or gives nullptr.
@@ -92,8 +101,9 @@ protected:
                                                                    bool folders);
 
 /// Makes an image of a request and writes it to a file. It fails with conflict when the file exists and overwrite is
-/// false, and with io when the file cannot be written.
+/// false, and with io when the file cannot be written. notes is as for DiskMaker::make().
 [[nodiscard]] Result<void> make_disk_image_file(const DiskMaker& maker, const DiskMakeRequest& request,
-                                                const std::filesystem::path& file, bool overwrite);
+                                                const std::filesystem::path& file, bool overwrite,
+                                                std::vector<std::string>* notes = nullptr);
 
 }  // namespace dc::dub
