@@ -2921,14 +2921,18 @@ int run_volume(const dub::cli::Options& o) {
 int run_floppy_make(const dub::cli::Options& o) {
     const auto* maker = dub::find_disk_maker(o.floppy_system);
     if (maker == nullptr) {
-        note("deckcast-dub-cli: floppy make needs --system: amiga, acorn, c64, apple2 or cpm (see floppy systems)");
+        std::string names;
+        for (const auto* m : dub::disk_makers()) {
+            names += (names.empty() ? "" : ", ") + std::string(m->system());
+        }
+        note("deckcast-dub-cli: floppy make needs --system with one of these: " + names + " (see floppy systems)");
         return 1;
     }
     std::vector<std::filesystem::path> sources;
     for (const auto& a : o.floppy_args) {
         sources.push_back(dc::path_from_utf8(a));
     }
-    auto files = dub::gather_disk_files(sources, maker->folders());
+    auto files = maker->gather(sources);
     if (!files.ok()) {
         note("deckcast-dub-cli: " + files.error().message);
         return 1;
@@ -2938,7 +2942,12 @@ int run_floppy_make(const dub::cli::Options& o) {
     request.label = o.floppy_label;
     request.files = std::move(files).value();
     const auto count = request.files.size();
-    if (auto made = dub::make_disk_image_file(*maker, request, o.floppy_image, o.settings.overwrite); !made.ok()) {
+    std::vector<std::string> notes;
+    auto made = dub::make_disk_image_file(*maker, request, o.floppy_image, o.settings.overwrite, &notes);
+    for (const auto& line : notes) {
+        note(line);
+    }
+    if (!made.ok()) {
         note("deckcast-dub-cli: " + made.error().message +
              (made.error().code == dc::ErrorCode::conflict ? " (use --overwrite)" : ""));
         return made.error().code == dc::ErrorCode::conflict ? 2 : 1;
