@@ -314,7 +314,7 @@ Each line of a text list gives the date, the size (or `<folder>`) and the path. 
 | `read IMAGE` | Reads the disk in a floppy drive (on a Greaseweazle USB adapter, or a drive of the system with `--device`) and writes it to IMAGE (any of the kinds above). Without `--format`, the format comes from the boot sector. On a Greaseweazle, a disk with no PC sectors on track 0 is read as an Amiga disk (880 KB or 1.76 MB): use an IMAGE that ends in `.adf`. `--format "Amiga 880 KB"` or `--format "Amiga 1.76 MB"` skips the search. With `--overwrite`, it replaces a file that is there. A disk without a FAT volume is written as its sectors |
 | `write IMAGE` | Writes IMAGE to the disk in the drive and reads each track back to verify it (`--no-verify` skips the verify). The format comes from the size of the image. On a Greaseweazle, an ADF image (901120 or 1802240 bytes) is written as an Amiga disk |
 | `batch PATTERN` | Reads many disks, one after the other, into image files. Before each disk, Dub asks you to put it in the drive and press Enter (`q` stops). In PATTERN, each run of `#` becomes the disk number with that many digits, and `{label}` becomes the label of the disk (`NO_NAME` when it has none). A PATTERN without `#` gets `-N` before its extension. `--first N` sets the first number (default 1), and `--count N` stops after N saved disks (default: until you stop). A disk that fails is asked for again. The exit status is 2 when a disk has bad sectors or was not saved |
-| `make IMAGE SOURCE...` | Makes an image of another computer with the files and folders of the computer: `--system` is `amiga`, `acorn`, `c64`, `apple2` or `cpm`. `--format` selects a format of the system (default: its first format), and `--label` gives the disk name. With `--overwrite`, it replaces a file that is there. On a system without folders (`c64` and `cpm`), a SOURCE folder gives its files, and a folder in it is an error |
+| `make IMAGE SOURCE...` | Makes an image of another computer with the files and folders of the computer: `--system` is `amiga`, `acorn`, `c64`, `apple2` or `cpm`, or the sampler `akai`, `ensoniq` or `fairlight` (see [Sampler disks](#sampler-disks)). `--format` selects a format of the system (default: its first format), and `--label` gives the disk name. With `--overwrite`, it replaces a file that is there. On a system without folders (`c64` and `cpm`), a SOURCE folder gives its files, and a folder in it is an error |
 | `systems` | Lists the systems of `make`, their formats with the usual extension, and the rules of the names and file types. It takes no IMAGE |
 | `adapters` | Lists the serial ports with a Greaseweazle adapter, and the floppy drives of the system that have a disk (for `--device`). It takes no IMAGE |
 
@@ -325,6 +325,36 @@ The drive options of `read`, `write` and `batch` are: `--port PORT` (the serial 
 Long names are written as VFAT entries. The file dates come with the files in both directions. For example: `deckcast-dub-cli floppy new kit.imz --format "720 KB" --label DRUMS`, then `deckcast-dub-cli floppy add kit.imz Samples/Kick.raw --to /`.
 
 The file types of `make` come from the names. Acorn: a name that ends with `,xxx` (for example `Game,ff8`) gets the RISC OS file type xxx. C64: the extension `.prg`, `.seq` or `.usr` gives the type and is removed, and a label `NAME,ID` gives the disk name and the ID. Apple II: `.txt` is text, `.bas` is Applesoft BASIC, `.sys` is a ProDOS system file, and other files are binary (DOS 3.3 gets the load address 2000h). For example: `deckcast-dub-cli floppy make work.adf Workbench S --system amiga --label Work`.
+
+### Sampler disks
+
+`deckcast-dub-cli floppy make IMAGE SOURCE... --system SAMPLER` puts sounds on a disk image for a sampler. A SOURCE is:
+
+- an audio file (WAV, AIFF, FLAC, MP3, Ogg, M4A, AU or WMA)
+- an E-mu bank or sample file (.e4b, .exb or .ebl)
+- the disk image of a sampler, or another image or archive with audio files. All its sounds go on the disk.
+- a folder. The audio files and E-mu files in it, and in its folders, go on the disk. Other files are left out.
+
+One disk can have the sounds of many sources.
+
+| `--system` | `--format` | Result |
+| --- | --- | --- |
+| `akai` | `s1000-hd` (default), `s1000-dd`, `s3000-hd`, `s3000-dd`, `s950-hd`, `s900-dd` | One sample file for each sound. The disk has no programs, so make a program on the sampler. The S900 and S950 use 12 bits |
+| `ensoniq` | `eps` (default), `asr` | One instrument for each sound, at most 38 |
+| `ensoniq` | `eps-kit`, `asr-kit` | One instrument with a sound on each key from C2, at most 73 |
+| `fairlight` | `cmi-ds` (default), `cmi-ss` | One voice (.VC) for each sound: 8 bits, 14080 Hz, at most 1.16 seconds |
+
+- `-hd` and `asr` are high density floppies of 1.6 MB. `-dd` and `eps` are double density floppies of 800 KB. The Fairlight disks are 8-inch floppies with two sides or one side.
+- The channels are mixed to mono. A sound with a higher rate than the sampler has is resampled.
+- The loop and the root key come from the `smpl` chunk of a WAV file. The WAV files that Dub makes from sampler disks have this chunk. A sound without it gets the root key C3 (60).
+- A Fairlight voice plays at its own pitch on the key A (110 Hz). A loop moves to steps of 128 samples. A sound that is too long is cut, and the program tells you.
+- The names get capitals and only the characters of the sampler. Two sounds with the same name get a number.
+- The disk has no operating system. Start the sampler from its own disk. On a Fairlight, use the new disk in the second drive.
+- When the sounds do not fit, the program makes no image.
+
+For example: `deckcast-dub-cli floppy make kit.img Kick.wav old-akai.img Drums --system ensoniq --format eps-kit --label DRUMS`.
+
+The images follow the layouts of real disks, but no image was tested on a real sampler yet.
 
 ### DVD-Video projects
 
@@ -432,7 +462,7 @@ A DSD file of DSD64 keeps its bits when its clip has no gain and no fades. A DSD
 
 ### E-mu samples
 
-`deckcast-dub-cli samples FILE...` writes each sample of E-mu sampler files as a 16-bit WAV file in the folder of `--out` (default: the current folder). A FILE is an E4 bank (.E4B), an Emulator X bank (.exb) or an Emulator X sample file (.ebl). For an Emulator X bank, the program reads the samples from the `SamplePool` folder next to the bank (`BANKSL001.ebl` and on). Each WAV file has the name "NNN NAME.wav", with the sample number of the bank. A sample with a loop gets a `smpl` chunk with the loop. `--overwrite` replaces WAV files that are there. A missing sample file gives a line and exit status 2. Give each bank its own `--out` folder, because two banks can use the same numbers.
+`deckcast-dub-cli samples FILE...` writes each sample of E-mu sampler files as a 16-bit WAV file in the folder of `--out` (default: the current folder). A FILE is an E4 bank (.E4B), an Emulator X bank (.exb) or an Emulator X sample file (.ebl). For an Emulator X bank, the program reads the samples from the `SamplePool` folder next to the bank (`BANKSL001.ebl` and on). Each WAV file has the name "NNN NAME.wav", with the sample number of the bank. A sample with a loop, or with a root key that is not C3 (60), gets a `smpl` chunk with the loop and the root key. `--overwrite` replaces WAV files that are there. A missing sample file gives a line and exit status 2. Give each bank its own `--out` folder, because two banks can use the same numbers.
 
 ### Read a disc to an image
 

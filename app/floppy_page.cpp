@@ -477,7 +477,7 @@ void FloppyPage::build_other_row(ui::Stack& page) {
     }
     other_system_list_ = &row.emplace<ui::Dropdown>(std::move(systems), 0);
     other_system_list_->set_fixed_size({200, 0});
-    other_system_list_->set_tooltip("The computer of the new image");
+    other_system_list_->set_tooltip("The computer or sampler of the new image");
     other_system_list_->on_change([this](usize index) { select_other_system(index); });
     other_format_list_ = &row.emplace<ui::Dropdown>(std::vector<std::string>{}, 0);
     other_format_list_->set_fixed_size({280, 0});
@@ -545,7 +545,7 @@ bool FloppyPage::make_other_image(const std::filesystem::path& file) {
     const auto& maker = *makers[index];
     const auto formats = maker.formats();
     const auto format = other_format_list_->selected();
-    auto files = gather_disk_files(other_sources_, maker.folders());
+    auto files = maker.gather(other_sources_);
     if (!report(files.ok() ? Result<void>{} : Result<void>{files.error()}, "Cannot read the files")) {
         return false;
     }
@@ -553,12 +553,16 @@ bool FloppyPage::make_other_image(const std::filesystem::path& file) {
     request.format = format < formats.size() ? std::string(formats[format].name) : std::string();
     request.label = other_label_->text();
     request.files = std::move(files).value();
-    if (!report(make_disk_image_file(maker, request, file, true), "Cannot make the image")) {
+    std::vector<std::string> notes;
+    if (!report(make_disk_image_file(maker, request, file, true, &notes), "Cannot make the image")) {
         return false;
     }
-    show_notice(ui::NoticeKind::success, "Made " + path_to_utf8(file.filename()),
-                std::string(maker.title()) + ", " +
-                    (format < formats.size() ? std::string(formats[format].description) : std::string()));
+    std::string text = std::string(maker.title()) + ", " +
+                       (format < formats.size() ? std::string(formats[format].description) : std::string());
+    for (const auto& line : notes) {
+        text += ". " + line;
+    }
+    show_notice(ui::NoticeKind::success, "Made " + path_to_utf8(file.filename()), text);
     return true;
 }
 

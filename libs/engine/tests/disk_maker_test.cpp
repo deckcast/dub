@@ -83,9 +83,9 @@ std::vector<u8> read_all(fs::Volume& v, std::string_view path) {
     return out;
 }
 
-/// Lists the five computers and finds them and their formats without case.
+/// Lists the five computers and the three samplers, and finds them and their formats without case.
 TEST(DiskMaker, ListsTheComputers) {
-    ASSERT_EQ(disk_makers().size(), 5U);
+    ASSERT_EQ(disk_makers().size(), 8U);
     for (const auto* m : disk_makers()) {
         EXPECT_EQ(find_disk_maker(m->system()), m);
         EXPECT_FALSE(m->formats().empty());
@@ -97,7 +97,7 @@ TEST(DiskMaker, ListsTheComputers) {
 }
 
 /// Makes an image of each format of each computer from files of the computer, and reads the files back with the core
-/// readers.
+/// readers. The samplers, after the five computers, have their own tests (sampler_disk_test.cpp).
 TEST(DiskMaker, MakesEachFormat) {
     test::TestDir dir;
     const auto hello = pattern(3000, 1);
@@ -105,7 +105,7 @@ TEST(DiskMaker, MakesEachFormat) {
     write_file(dir.path() / "HELLO", hello);
     std::filesystem::create_directories(dir.path() / "DIR");
     write_file(dir.path() / "DIR" / "INNER", inner);
-    for (const auto* m : disk_makers()) {
+    for (const auto* m : disk_makers().first(5)) {
         for (const auto& format : m->formats()) {
             const bool folders = m->folders() && format.name != "dos33";
             std::vector<std::filesystem::path> sources{dir.path() / "HELLO"};

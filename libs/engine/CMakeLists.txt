@@ -18,6 +18,7 @@ dub_add_library(engine
     src/file_list.cpp
     src/floppy_batch.cpp
     src/disk_maker.cpp
+    src/sampler_disk_makers.cpp
     src/dvd_audio.cpp
     src/dvd_author.cpp
     src/dvd_encode.cpp
@@ -85,6 +86,7 @@ dub_add_library(engine
     tests/file_list_test.cpp
     tests/floppy_batch_test.cpp
     tests/disk_maker_test.cpp
+    tests/sampler_disk_test.cpp
     tests/dvd_author_test.cpp
     tests/dvd_encode_test.cpp
     tests/dvd_audio_test.cpp
