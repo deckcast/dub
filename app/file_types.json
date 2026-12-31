@@ -250,6 +250,14 @@
       "role": "alternate"
     },
     {
+      "id": "video-capture",
+      "name": "LaserDisc or tape capture",
+      "extensions": ["tbc", "cvbs", "cvbsy"],
+      "mime": ["application/x-video-capture"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
       "id": "other-disc-image",
       "name": "Disc image",
       "extensions": ["bin", "raw", "cdr", "mdf", "cif", "gi", "p01", "fcd", "gcd", "rmg", "scm"],

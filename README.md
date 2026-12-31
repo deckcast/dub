@@ -2,7 +2,7 @@
 
 DeckCast Dub is the disc program of the DeckCast suite. It copies, makes, burns and examines discs: audio CDs, DVDs, floppies and many older formats.
 
-- **Copy.** Rip audio CDs to tagged files and check each track against the databases of other rips. Copy Photo CDs, SACD images and floppies.
+- **Copy.** Rip audio CDs to tagged files and check each track against the databases of other rips. Copy Photo CDs, SACD images and floppies. Open LaserDiscs and tapes that you captured, and save their video and sound.
 - **Create.** Master an audio CD, make DVD-Video menus, and make DVD-Audio discs, Video CDs, Photo CDs, data discs and floppies.
 - **Burn.** Write CDs, DVDs, BDs and USB drives.
 - **Explore.** Open discs, drives and image files, and find deleted and lost files.

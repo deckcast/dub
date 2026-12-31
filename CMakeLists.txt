@@ -32,7 +32,7 @@ set(DC_BUILD_EXAMPLES OFF)
 set(DC_BUILD_UI ${DUB_BUILD_APP})
 # Only the core libraries that Dub uses. CMake adds the libraries that they need (dc_library adds
 # dc_db and dc_tags). Thus Dub does not need the third-party libraries of the other core libraries.
-set(DC_LIBRARIES "cd;disc_jobs;dsp;dvd;fs;fs_jobs;mastering;media;net;library;sacd;vcd")
+set(DC_LIBRARIES "analog;cd;disc_jobs;dsp;dvd;fs;fs_jobs;mastering;media;net;library;sacd;vcd")
 if(DUB_BUILD_APP)
   # dc_app has the frame parts that all DeckCast programs share. dc_audio plays the audio preview of Explore.
   list(APPEND DC_LIBRARIES app ui audio)
@@ -55,10 +55,14 @@ endif()
 # benchmarks of the Dub libraries use them.
 add_library(dub_test_support INTERFACE)
 target_include_directories(dub_test_support INTERFACE
+  "${PROJECT_SOURCE_DIR}/external/core/libs/analog/src"
+  "${PROJECT_SOURCE_DIR}/external/core/libs/analog/tests"
   "${PROJECT_SOURCE_DIR}/external/core/libs/cd/tests"
   "${PROJECT_SOURCE_DIR}/external/core/libs/formats/tests"
   "${PROJECT_SOURCE_DIR}/external/core/libs/fs/tests"
   "${PROJECT_SOURCE_DIR}/libs/engine/tests")
+# The generator of the LaserDisc captures includes a header of dc_db.
+target_link_libraries(dub_test_support INTERFACE deckcast::db)
 
 add_subdirectory(libs/engine)
 add_subdirectory(libs/catalog)

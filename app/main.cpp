@@ -11,6 +11,7 @@
 //   --database-dialog   With --screenshot: draw the dialog "Connect to a database?" in place of the rip.
 //   --start-page        With --screenshot: draw the start page in place of the rip.
 //   --sacd-image FILE   Open an SACD image on the page Copy › SACD image.
+//   --capture FILE      Open a LaserDisc or tape capture on Copy › LaserDisc or tape.
 //   --photo-cd-image F  Open a Photo CD image (CUE, BIN or ISO) on the page Copy › Photo CD.
 //   --photo-cd-pictures D  Add the pictures of a folder on the page Create › Photo CD.
 //   --burn-cue FILE     Open a CUE sheet on the page Burn › Disc or floppy.
@@ -92,6 +93,7 @@ struct Args {
     int sector_angle{0};     ///< --sector-angle: the choice of the "Angle" list.
     bool partitions{false};  ///< --partitions: the screenshot shows Explore › Partitions.
     std::string convert_audio;
+    std::string capture;  ///< --capture: the LaserDisc or tape capture to open.
     std::string photo_cd_image;
     std::string photo_cd_pictures;
     std::string burn_cue;
@@ -130,6 +132,7 @@ constexpr Flag kFlags[] = {{"--no-elevate", &Args::no_elevate},          {"--dem
                            {"--database-dialog", &Args::database_dialog}};
 
 constexpr TextOption kTexts[] = {{"--sacd-image", &Args::sacd_image},
+                                 {"--capture", &Args::capture},
                                  {"--photo-cd-image", &Args::photo_cd_image},
                                  {"--photo-cd-pictures", &Args::photo_cd_pictures},
                                  {"--burn-cue", &Args::burn_cue},
@@ -316,6 +319,11 @@ bool open_input(app::MainWindow& window, const Args& a, const std::function<void
         window.show(app::PageId::copy_sacd);
         window.sacd_page().open_image(dc::path_from_utf8(a.sacd_image));
         settle(window.sacd_page());
+    } else if (!a.capture.empty()) {
+        window.show(app::PageId::copy_capture);
+        window.capture_page().open_capture(dc::path_from_utf8(a.capture));
+        settle(window.capture_page());
+        settle(window.capture_page());  // The first frame comes after the facts.
     } else if (!a.photo_cd_image.empty()) {
         window.show(app::PageId::copy_photo_cd);
         window.photo_cd_page().open_image(dc::path_from_utf8(a.photo_cd_image));

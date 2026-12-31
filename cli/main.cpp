@@ -77,6 +77,7 @@
 #include <vector>
 
 #include "about_info.hpp"
+#include "capture_command.hpp"
 #include "dsd_command.hpp"
 #include "dvda_command.hpp"
 #include "options.hpp"
@@ -3329,6 +3330,9 @@ int main(int argc, char** argv) {
         case dub::cli::Command::dvd: return run_dvd(options.value());
         case dub::cli::Command::dsd: return dub::cli::run_dsd(options.value().dsd_args);
         case dub::cli::Command::vcd: return dub::cli::run_vcd(options.value(), &g_cancel);
+        case dub::cli::Command::capture:
+            std::signal(SIGINT, on_interrupt);
+            return dub::cli::run_capture(options.value().capture_args, &g_cancel);
         case dub::cli::Command::dvda: return dub::cli::run_dvda(options.value().dvda_args);
         case dub::cli::Command::partition: return run_partition(options.value());
         case dub::cli::Command::wipe: return run_wipe(options.value());

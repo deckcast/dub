@@ -22,7 +22,7 @@ Dub starts in the dark or light mode of the system, and changes when the system 
 
 The start page shows the five tasks. To start Dub on the last page that you used, clear **Show this page when Dub starts**.
 
-At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Explore › Partitions** reports, changes and formats the partitions of a drive or a disk image, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
+At this time, **Copy › CD or DVD** rips an audio CD, **Copy › SACD image** copies the tracks of an SACD image, **Copy › Photo CD** copies the pictures of a Photo CD image, **Copy › LaserDisc or tape** shows and exports the captures of ld-decode and vhs-decode, **Create › Photo CD** makes a new Photo CD image from pictures, **Create › Data disc** builds a data image from files and folders, **Burn › Disc or floppy** writes an audio CD from a CUE sheet, **Explore › Checksums** writes and checks checksum files, **Explore › Forensic image** writes and verifies E01, Ex01 and L01 images, **Explore › Partitions** reports, changes and formats the partitions of a drive or a disk image, **Convert › Disc image** converts a disc image to another container, and **Convert › Audio files** converts audio files to another format. The other pages tell what they will do and the milestone of the roadmap that adds them.
 
 ![Copy › CD or DVD during a rip of the demo disc](images/main-window-light.png)
 
@@ -79,6 +79,19 @@ When the image does not have all frames of a track, Dub writes DSD silence in th
 5. Click **Copy pictures**. The Status column shows the size of each file. **Cancel** stops the copy before the next picture.
 
 See [discs.md](discs.md#photo-cd).
+
+## Copy a LaserDisc or tape
+
+![Copy › LaserDisc or tape with a test picture](images/capture-page-light.png)
+
+The page opens the files that ld-decode or vhs-decode made. It does not decode a raw capture of the radio signal. See [captures.md](captures.md).
+
+1. Click **Copy**, then **LaserDisc or tape**.
+2. Type the path of the capture (`.tbc` or `.cvbs`) and click **Open**, or click **Browse...** to choose it. The page shows the facts of the capture and its first frame.
+3. To look at other frames, move the slider or click the arrows. For a LaserDisc, you can also select a chapter. The text below the picture gives the picture number or the time on the disc.
+4. Select what to export: the video, this frame, a sound, or the digital track of a LaserDisc. For a part of the capture, type the first and the last frame.
+5. Select the output folder. Turn on **Replace files** to write over files that exist.
+6. Click **Export**. **Cancel** stops the export and removes its files.
 
 ## Make a Photo CD
 
@@ -408,6 +421,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `--demo` | Uses a demo disc in place of the CD drives, and a library in memory for **Shared DeckCast library**. You can try the program without a drive, and your library does not change |
 | `--start-page` | With `--screenshot`: draws the start page in place of the rip |
 | `--sacd-image FILE` | Opens an SACD image on **Copy › SACD image**. With `--screenshot`: draws that page in place of the rip |
+| `--capture FILE` | Opens a capture on **Copy › LaserDisc or tape**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-image FILE` | Opens a Photo CD image on **Copy › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--photo-cd-pictures DIR` | Adds the pictures of a folder on **Create › Photo CD**. With `--screenshot`: draws that page in place of the rip |
 | `--cd-project FILE` | Opens a CD project (`.dubcd`), imports a CUE sheet, or adds an audio file on **Create › Audio CD**. With `--screenshot`: draws that page in place of the rip |
@@ -446,6 +460,7 @@ The program keeps the output folder, the format, the gap mode, the read offset, 
 | `app/dvd_audio_page.cpp` | The page Create › DVD-Audio: the groups and tracks, the format of each group, and the make of the `AUDIO_TS` folder and the disc image on its own worker thread |
 | `app/sacd_master_page.cpp` | The page Create › SACD master: the SACD album project, the track editor, the rules check, and the probe and the outputs (the master, the SACD disc image, the CD layer and the audio DVD) on its own worker thread |
 | `app/sacd_page.cpp` | The page Copy › SACD image: the read of the image and the copy on its own worker thread |
+| `app/capture_page.cpp` | The page Copy › LaserDisc or tape: the open, the decode of the frames and the exports on its own worker thread. While a frame decodes, the page keeps only the last frame that the user asked for |
 | `app/photo_cd_page.cpp` | The page Copy › Photo CD: the read of the image with the thumbnails, and the copy on its own worker thread |
 | `app/photo_cd_make_page.cpp` | The page Create › Photo CD: the list of pictures with the previews, and the make on its own worker thread |
 | `app/burn_page.cpp` | The page Burn › Disc or floppy: the check of a CUE sheet, a data image (`.iso`, `.udf`) or a disc image with sessions, the track table, and each copy on its own worker thread |

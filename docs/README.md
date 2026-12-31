@@ -9,6 +9,7 @@
 | [window.md](window.md) | The window program: use, track status, settings and options |
 | [library.md](library.md) | The shared library: what Dub writes to the shared DeckCast database after a rip |
 | [discs.md](discs.md) | CTDB (check, repair and submission), read offsets, CD+G, CD+EG and CD+MIDI discs, and disc images of CD-i and data discs |
+| [captures.md](captures.md) | LaserDisc and tape captures: the files that Dub opens, the exports and the limits |
 | [photo-cd-viewer.md](photo-cd-viewer.md) | The CD-i viewer program on new Photo CDs |
 | [vcd-cdi-player.md](vcd-cdi-player.md) | The CD-i player program for Video CDs, its play index and its tests |
 | [file-types.md](file-types.md) | The files that a double click or **Open with** opens in Dub: projects and disc images |

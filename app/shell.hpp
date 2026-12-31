@@ -43,6 +43,7 @@ enum class PageId {
     copy_disc,           ///< Copy › CD or DVD. The rip is on this page.
     copy_sacd,           ///< Copy › SACD image.
     copy_photo_cd,       ///< Copy › Photo CD.
+    copy_capture,        ///< Copy › LaserDisc or tape.
     copy_floppy,         ///< Copy › Floppy.
     burn_disc,           ///< Burn › Disc or floppy.
     burn_usb,            ///< Burn › USB drive.
@@ -60,7 +61,7 @@ enum class PageId {
 };
 
 /// The number of pages.
-inline constexpr usize kPageCount = 29;
+inline constexpr usize kPageCount = 30;
 
 /// The number of tabs in the header.
 inline constexpr usize kTabCount = 5;

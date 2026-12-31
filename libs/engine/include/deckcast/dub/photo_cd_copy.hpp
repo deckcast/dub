@@ -129,6 +129,9 @@ struct PhotoCdCopyReport {
 /// for example "IMG0001.png".
 [[nodiscard]] std::string picture_file_name(const PhotoCdPicture& picture, PictureFormat format);
 
+/// Encodes a picture as the bytes of a PNG or TIFF file.
+[[nodiscard]] Result<std::vector<u8>> encode_picture(const fs::PcdRgb& rgb, PictureFormat format);
+
 /// Decodes one Image Pac to RGB at a level (or its highest level, when the level is higher), and
 /// turns it upright when upright is true. The level that was decoded goes to used when it is not null.
 [[nodiscard]] Result<fs::PcdRgb> decode_picture(std::span<const u8> pac, fs::PcdLevel level, fs::PcdColor color,
