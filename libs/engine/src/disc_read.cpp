@@ -5,6 +5,7 @@
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/cd/dpm.hpp>
+#include <deckcast/cd/game_disc.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/rip_log.hpp>
 #include <deckcast/dub/disc_read.hpp>
@@ -52,14 +53,6 @@ bool read_one(cd::DiscReader& reader, s32 lba, int max_reads, std::span<u8> out,
     }
     std::fill(out.begin(), out.end(), u8{0});
     return false;
-}
-
-/// Makes READ CAPACITY (10).
-cd::Cdb read_capacity_cdb() noexcept {
-    cd::Cdb cdb;
-    cdb.bytes[0] = 0x25;
-    cdb.size = 10;
-    return cdb;
 }
 
 }  // namespace
@@ -133,10 +126,11 @@ Result<DataReadReport> read_data_image(cd::DiscReader& reader, s32 sectors, cons
         return Error{ErrorCode::io, "Cannot rename " + path_to_utf8(temp) + ": " + ec.message()};
     }
     if (settings.write_log) {
-        const std::vector<ReadLogFact> facts{{"Image", path_to_utf8(settings.iso.filename())},
-                                             {"Sectors", std::to_string(sectors)},
-                                             {"Bytes", std::to_string(s64{sectors} * 2048)},
-                                             {"Retries", std::to_string(report.retries)}};
+        std::vector<ReadLogFact> facts{{"Image", path_to_utf8(settings.iso.filename())},
+                                       {"Sectors", std::to_string(sectors)},
+                                       {"Bytes", std::to_string(s64{sectors} * 2048)},
+                                       {"Retries", std::to_string(report.retries)}};
+        facts.insert(facts.end(), settings.facts.begin(), settings.facts.end());
         if (auto written = write_text(log, read_log_text("DeckCast Dub read log", facts, report.unreadable, {}));
             !written.ok()) {
             return written.error();
@@ -146,18 +140,48 @@ Result<DataReadReport> read_data_image(cd::DiscReader& reader, s32 sectors, cons
     return report;
 }
 
-/// Sends READ CAPACITY (10) and adds 1 to the last LBA.
-Result<s32> read_capacity(cd::Drive& drive) {
-    std::vector<u8> data(8);
-    auto status = drive.run(read_capacity_cdb(), data, cd::DataDirection::from_device);
-    if (!status.ok()) {
-        return status.error();
+/// Gives the disc, and the protected sectors when there are some.
+std::vector<ReadLogFact> DataDisc::facts() const {
+    std::vector<ReadLogFact> out{{"Disc", name}};
+    if (blank > 0) {
+        out.push_back({"Protected sectors (zeros)", std::to_string(blank)});
     }
-    const u32 last = (u32{data[0]} << 24U) | (u32{data[1]} << 16U) | (u32{data[2]} << 8U) | data[3];
-    if (last >= 0x7FFFFFFFU) {
-        return Error{ErrorCode::parse, "The drive gave a capacity that is too large"};
+    return out;
+}
+
+/// Looks for a game disc first, because such a disc can have a wrong profile or a wrong size.
+Result<std::optional<DataDisc>> open_data_disc(cd::Drive& drive) {
+    auto game = cd::open_game_disc(drive);
+    if (!game.ok()) {
+        return game.error();
     }
-    return static_cast<s32>(last + 1);
+    auto profile = drive.current_profile();
+    const auto family = profile.ok() ? cd::media_family(profile.value()) : cd::MediaFamily::cd;
+    const bool dvd_or_bd = family == cd::MediaFamily::dvd || family == cd::MediaFamily::bd;
+    DataDisc disc;
+    disc.profile = dvd_or_bd ? profile.value() : cd::profile::dvd_rom;
+    if (game.value()) {
+        auto& found = *game.value();
+        disc.name = std::string(cd::game_disc_name(found.kind)) + " disc";
+        disc.sectors = found.sectors;
+        for (const auto& range : found.blank) {
+            disc.blank += range.end - range.first;
+        }
+        disc.note = std::move(found.note);
+        disc.reader = std::move(found.reader);
+        return std::optional<DataDisc>(std::move(disc));
+    }
+    if (!dvd_or_bd) {
+        return std::optional<DataDisc>{};
+    }
+    auto sectors = drive.read_capacity();
+    if (!sectors.ok()) {
+        return sectors.error();
+    }
+    disc.name = cd::profile_name(disc.profile);
+    disc.sectors = sectors.value();
+    disc.reader = std::make_unique<cd::DriveReader>(drive);
+    return std::optional<DataDisc>(std::move(disc));
 }
 
 /// Checks the page code and the length, then sets byte 3.

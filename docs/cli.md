@@ -254,8 +254,11 @@ A hard disk image (for example an E01, Ex01, VHD or VMDK of a disk) has a partit
 | `--file-system N` | Open file system N of a disc that has more than one. It goes before `--iso` and `--hfs` |
 | `--partition N` | Open partition N of a hard disk image |
 | `--password PW` | The password of an encrypted DMG. Without it, the program asks for the password |
+| `--keys FILE` | Your keys for an encrypted Wii, Wii U or PlayStation 3 image. Give it more than once for more files. See [Keys](game-discs-details.md#keys) |
 | `--recursive`, `-r` | `files`: also list the folders below |
 | `--list FILE` | `files`: write the list of all files and folders below PATH to FILE. The extension selects the kind: `.txt` (text), `.htm` or `.html` (HTML) or `.xml` (XML). `--overwrite` replaces the file |
+
+For a game disc, `files` also gives the console, the title, the product number and the region.
 
 Each line of a text list gives the date, the size (or `<folder>`) and the path. An HTML list is a table with the same columns. An XML list has a `filelist` element with a `folder` or `file` element for each entry. All three end with the number of files and folders and the bytes of all files. For example: `deckcast-dub-cli files disk.ima --list disk.html`.
 
@@ -409,6 +412,7 @@ A DSD file of DSD64 keeps its bits when its clip has no gain and no fades. A DSD
 
 - A CD goes through the disc image rip: raw sectors, the sub-channel and re-reads (`--min-reads` and `--max-reads`). BIN/CUE is the rip itself. For CloneCD, Alcohol 120%, Nero, ISO, Toast, CDR and DMG, the program converts a rip in a temporary folder next to OUTPUT, and then removes the folder. ISO, Toast, CDR and DMG need a data track.
 - A DVD or a BD gives an ISO file of its 2048-byte sectors. The size comes from READ CAPACITY.
+- An Xbox, Xbox 360, GameCube or Wii disc gives an ISO file in a drive that can read it. See [Game console discs](game-discs.md).
 
 The program uses `--drive`, `--speed`, `--offset`, `--min-reads`, `--max-reads`, `--no-sub`, `--checksum`, `--no-log`, `--overwrite` and `--quiet`, and these options:
 

@@ -7,6 +7,7 @@
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/block_sink.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/disc_keys.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/fat32.hpp>
 #include <deckcast/fs/iso_builder.hpp>
@@ -28,12 +29,14 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "app_settings.hpp"
 #include "disc_source.hpp"
 #include "emu_bank_writer.hpp"
+#include "encrypted_disc_images.hpp"
 #include "explore_files_page.hpp"
 #include "iso_builder.hpp"
 #include "post_queue.hpp"
@@ -891,6 +894,43 @@ TEST(ExploreFilesPage, WritesNothingInForensicMode) {
     page.start_volume_change(folder, "Folder made");
     EXPECT_EQ(page.state(), ExploreFilesPage::State::ready);
     EXPECT_FALSE(page.last_change().has_value());
+}
+
+/// Shows the console of a Wii disc, asks for the keys, refuses a file without a key and a wrong key, and shows the
+/// files with the right key.
+TEST(ExploreFilesPage, OpensAWiiDiscWithAKeyFile) {
+    if (!fs::disc_decryption_available()) {
+        GTEST_SKIP() << "This build has no OpenSSL";
+    }
+    Fixture f;
+    ExploreFilesPage page(f.root, f.shell, f.posts.poster(), *f.source, f.settings);
+    const auto key = fs::test::test_key(0x31);
+    /// Writes bytes to a file of the test folder.
+    const auto write = [&f](const char* name, std::span<const u8> bytes) {
+        std::ofstream(f.dir.path() / name, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        return f.dir.path() / name;
+    };
+    const auto image = write("wii.iso", fs::test::make_wii_disc({{"a/b.bin", fs::test::pattern(3000, 5)}}, key, key));
+    f.open(page, image);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_NE(describe_browse(*page.info()).find(" · Wii"), std::string::npos) << describe_browse(*page.info());
+    EXPECT_TRUE(page.asks_keys());
+    EXPECT_NE(page.notice_text().find("encrypted"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.file_model().row_count(), 0U);
+
+    page.use_key_file(write("bad.txt", std::vector<u8>{'n', 'o'}));
+    EXPECT_NE(page.notice_text().find("could not be read"), std::string::npos) << page.notice_text();
+    page.use_key_file(write("wrong.key", fs::test::test_key(1)));
+    f.finish(page);
+    EXPECT_TRUE(page.asks_keys());
+    EXPECT_NE(page.notice_text().find("do not open"), std::string::npos) << page.notice_text();
+
+    page.use_key_file(write("right.key", key));
+    f.finish(page);
+    ASSERT_EQ(page.state(), ExploreFilesPage::State::ready) << page.notice_text();
+    EXPECT_FALSE(page.asks_keys());
+    EXPECT_GT(page.file_model().row_count(), 0U);
 }
 
 }  // namespace

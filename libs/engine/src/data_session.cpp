@@ -17,9 +17,6 @@ namespace dc::dub {
 
 namespace {
 
-/// The most sectors of one READ (10) command.
-constexpr u32 kReadSectors = 32;
-
 /// Counts the files of a volume.
 u64 count_files(fs::IsoVolume& volume) {
     u64 files = 0;
@@ -93,23 +90,11 @@ Result<DataBuildReport> plan_with(DataBuildSettings& build, fs::IsoVolume& volum
 }  // namespace
 
 /// Reads the sectors in parts that the drive takes.
-Result<void> DriveBlockSource::read(u64 first, u32 count, std::span<u8> out) {
+Result<void> DiscBlockSource::read(u64 first, u32 count, std::span<u8> out) {
     if (first + count > blocks_) {
         return Error{ErrorCode::invalid_argument, "The read is past the written area of the disc."};
     }
-    if (out.size() < static_cast<usize>(count) * 2048) {
-        return Error{ErrorCode::invalid_argument, "The buffer is too small for the sectors."};
-    }
-    for (u32 done = 0; done < count;) {
-        const u32 n = std::min(kReadSectors, count - done);
-        auto ok = drive_.read_data(static_cast<s32>(first + done), static_cast<u16>(n),
-                                   out.subspan(static_cast<usize>(done) * 2048, static_cast<usize>(n) * 2048));
-        if (!ok.ok()) {
-            return ok;
-        }
-        done += n;
-    }
-    return {};
+    return reader_.read_data(static_cast<s32>(first), count, out);
 }
 
 /// Opens the last session and gives its facts.

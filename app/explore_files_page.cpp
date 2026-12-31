@@ -13,6 +13,7 @@
 #include <deckcast/dub/image_formats.hpp>
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/disc_keys.hpp>
 #include <deckcast/fs/file_drive.hpp>
 
 #include <deckcast/fs/archive.hpp>
@@ -136,6 +137,9 @@ std::string describe_browse(const BrowseInfo& info) {
     if (info.estimated) {
         text += " · track layout estimated from the sectors";
     }
+    if (const auto console = describe_console(info.console); !console.empty()) {
+        text += " · " + console;
+    }
     return text;
 }
 
@@ -194,6 +198,15 @@ void ExploreFilesPage::build() {
     unlock_button_ = &password_row_->emplace<ui::Button>("Unlock", ui::ButtonKind::primary);
     unlock_button_->on_click([this] { unlock(password_field_->text()); });
     password_row_->set_visible(false);
+
+    // The keys of an encrypted game disc. The row shows when an image needs keys.
+    keys_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
+    keys_row_->set_align(ui::Align::center);
+    auto& keys_text = keys_row_->emplace<ui::Label>("This game disc has encrypted files", ui::TextRole::caption);
+    keys_text.set_flex(1);
+    keys_button_ = &keys_row_->emplace<ui::Button>("Choose key file…");
+    keys_button_->on_click([this] { choose_keys(); });
+    keys_row_->set_visible(false);
 
     // The partitions of a hard disk image (E01, VHD and others). The row shows when the image has a partition table.
     partition_row_ = &page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0f);
@@ -396,9 +409,10 @@ void ExploreFilesPage::open_path(const std::filesystem::path& image, std::string
     update_rows();
     set_state(State::opening);
     show_notice(ui::NoticeKind::info, "Opening the image", "The sessions, the tracks and the file system");
-    run_worker([this, image, password = std::move(password), part] {
+    run_worker([this, image, password = std::move(password), part, keys = keys_] {
         auto options = part.options();
         options.password = password;
+        options.keys = keys;
         // The post function keeps copies, so the browser goes through a shared pointer.
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(open_image_browser(image, options));
         // Ask for a password only when the image or archive needs one: a wrong password and a missing one look the
@@ -506,6 +520,20 @@ void ExploreFilesPage::unlock(const std::string& password) {
     }
 }
 
+/// Reads the keys and opens the image or the disc again. The keys stay in the memory of the page only.
+void ExploreFilesPage::use_key_file(const std::filesystem::path& file) {
+    if (busy()) {
+        return;
+    }
+    auto keys = fs::read_disc_keys(file);
+    if (!keys.ok()) {
+        show_notice(ui::NoticeKind::error, "The key file could not be read", keys.error().message);
+        return;
+    }
+    keys_ = std::move(keys).value();
+    open_part(part_);
+}
+
 /// Closes the image and shows the password row.
 void ExploreFilesPage::ask_password(const std::filesystem::path& image, bool wrong) {
     apply_open(image, {}, fail(ErrorCode::invalid_argument, "The image is encrypted"));
@@ -545,8 +573,9 @@ void ExploreFilesPage::open_disc_path(const std::string& drive, BrowsePart part)
     } else {
         show_notice(ui::NoticeKind::info, "Reading the disc", "The table of contents and the file system");
     }
-    run_worker([this, drive, usb, part] {
-        const auto options = part.options();
+    run_worker([this, drive, usb, part, keys = keys_] {
+        auto options = part.options();
+        options.keys = keys;
         auto browser = std::make_shared<Result<std::unique_ptr<ImageBrowser>>>(
             usb ? source_.browse_usb(drive, options) : source_.browse_disc(drive, options));
         post_([this, drive, browser] { apply_open({}, drive, std::move(*browser)); });
@@ -606,6 +635,7 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
     progress_->set_progress(0.0f);
     progress_text_->set_text("");
     const bool disc = image.empty();
+    keys_row_->set_visible(browser.ok() && browser.value()->info().needs_keys);
     if (!browser.ok()) {
         password_row_->set_visible(false);
         image_.clear();
@@ -662,6 +692,10 @@ void ExploreFilesPage::apply_open(std::filesystem::path image, std::string drive
         password_row_->set_visible(true);
         show_notice(ui::NoticeKind::warning, "Some files of this archive are encrypted",
                     "The list shows all files. Type the password, then select Unlock to extract the encrypted files.");
+    } else if (browser_->info().needs_keys) {
+        show_notice(ui::NoticeKind::warning,
+                    keys_.empty() ? "This game disc is encrypted" : "Your keys do not open this game disc",
+                    missing_keys_text(browser_->info().console.system));
     } else if (notice_after_open_) {
         show_notice(notice_after_open_->kind, notice_after_open_->title, notice_after_open_->detail);
     } else {
@@ -736,17 +770,19 @@ void ExploreFilesPage::open_inner(const std::string& path) {
     set_state(State::opening);
     show_notice(ui::NoticeKind::info, "Opening " + path.substr(cut + 1), "Dub copies the file out, then opens it");
     auto* browser = browser_.get();
-    run_worker([this, browser, path, folder, file] {
+    run_worker([this, browser, path, folder, file, keys = keys_] {
         std::error_code ignored;
         std::filesystem::remove_all(folder, ignored);
         auto copied = browser->extract(path, folder, {}, &cancel_);
         Result<std::unique_ptr<ImageBrowser>> opened = fail(ErrorCode::io, "The file could not be copied out");
+        BrowseOptions options;
+        options.keys = keys;
         if (!copied.ok()) {
             opened = copied.error();
         } else if (!copied.value().failed.empty()) {
             opened = fail(ErrorCode::io, copied.value().failed.front());
         } else {
-            opened = open_image_browser(file);
+            opened = open_image_browser(file, options);
         }
         const bool locked = !opened.ok() && opened.error().code == ErrorCode::invalid_argument &&
                             (fs::image_needs_password(file) || fs::looks_like_archive(file));
@@ -1911,6 +1947,7 @@ void ExploreFilesPage::set_state(State state) {
     open_button_->set_enabled(!working);
     password_field_->set_enabled(!working);
     unlock_button_->set_enabled(!working);
+    keys_button_->set_enabled(!working);
     drive_list_->set_enabled(!working && !drives_.empty());
     refresh_button_->set_enabled(!working);
     open_disc_button_->set_enabled(!working && !drives_.empty());
@@ -1955,6 +1992,26 @@ void ExploreFilesPage::choose_image() {
             return;
         }
         open_image(result.paths.front());
+    });
+}
+
+/// Shows the file dialog, then opens the image again with the keys of the chosen file.
+void ExploreFilesPage::choose_keys() {
+    ui::FileDialogOptions options;
+    options.mode = ui::FileDialogMode::open;
+    options.title = "Open a key file";
+    options.filters = {{"Key files", {"*.key", "*.bin", "*.txt", "*.dkey"}}, {"All files", {"*"}}};
+    if (!image_.empty()) {
+        options.folder = image_.parent_path();
+    }
+    ui::show_file_dialog(root_.context(), std::move(options), [this](ui::FileDialogResult result) {
+        if (result.status == ui::FileDialogStatus::failed) {
+            show_notice(ui::NoticeKind::error, "The file dialog failed", result.message);
+        }
+        if (result.status != ui::FileDialogStatus::chosen || result.paths.empty()) {
+            return;
+        }
+        use_key_file(result.paths.front());
     });
 }
 

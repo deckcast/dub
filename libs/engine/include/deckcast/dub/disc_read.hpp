@@ -12,6 +12,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/disc_reader.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/disc_image.hpp>
 #include <deckcast/dub/disc_jobs.hpp>
@@ -20,6 +21,8 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,13 +30,20 @@
 
 namespace dc::dub {
 
+/// One line of facts for a read log: a name and a value, for example "Sectors" and "1500".
+struct ReadLogFact {
+    std::string name;   ///< The name.
+    std::string value;  ///< The value.
+};
+
 /// The settings of a data read (DVD, BD or a data CD to an ISO file).
 struct DataReadSettings {
-    std::filesystem::path iso;  ///< The ISO file. The log gets the same name with ".log".
-    u32 block_sectors{32};      ///< The sectors of each read. A failed block is read again one sector at a time.
-    int max_reads{4};           ///< The most reads of a sector that fails (software retries + 1). At least 1.
-    bool write_log{true};       ///< Write the log file next to the image.
-    bool overwrite{false};      ///< Replace files that exist.
+    std::filesystem::path iso;       ///< The ISO file. The log gets the same name with ".log".
+    u32 block_sectors{32};           ///< The sectors of each read. A failed block is read again one sector at a time.
+    int max_reads{4};                ///< The most reads of a sector that fails (software retries + 1). At least 1.
+    bool write_log{true};            ///< Write the log file next to the image.
+    bool overwrite{false};           ///< Replace files that exist.
+    std::vector<ReadLogFact> facts;  ///< More facts of the disc for the log (DataDisc::facts()).
 };
 
 /// The result of a data read.
@@ -57,8 +67,24 @@ struct DataReadReport {
                                                      const std::function<void(f64)>& progress = {},
                                                      const std::atomic<bool>* cancel = nullptr);
 
-/// Gives the sectors of the disc in the drive with READ CAPACITY (10): the last LBA + 1.
-[[nodiscard]] Result<s32> read_capacity(cd::Drive& drive);
+/// A disc in a drive that gives an ISO file: a DVD, a BD or a game disc.
+struct DataDisc {
+    u16 profile{0};                          ///< The profile of the disc. A game disc without one has DVD-ROM.
+    std::string name;                        ///< The name for the user, for example "DVD-ROM" or "Xbox 360 disc".
+    s32 sectors{0};                          ///< The number of sectors.
+    s32 blank{0};                            ///< The protected sectors, which are zeros in the image.
+    std::string note;                        ///< A text for the user when a part of the disc can fail, or empty.
+    std::unique_ptr<cd::DiscReader> reader;  ///< Reads the sectors. The drive must stay open.
+
+    /// Gives the name and the number of protected sectors for the read log.
+    [[nodiscard]] std::vector<ReadLogFact> facts() const;
+};
+
+/// Opens the disc in a drive for read_data_image(). An Xbox, Xbox 360, GameCube or Wii disc gets the reader of
+/// cd::open_game_disc() when the drive can read it.
+/// @param drive  The drive. It must stay open while the reader is used.
+/// @return No value for a CD, or for a drive that does not give the kind of its disc.
+[[nodiscard]] Result<std::optional<DataDisc>> open_data_disc(cd::Drive& drive);
 
 /// Sets the read retry count of the drive (byte 3 of the Read/Write Error Recovery mode page, 01h) and gives the
 /// count that the drive had. It fails with the refusal of the drive, and with parse when the drive does not give
@@ -68,12 +94,6 @@ struct DataReadReport {
 /// Gives the bytes of the Read/Write Error Recovery page with a new read retry count. page starts at the page code.
 /// It fails with parse for a page that is not page 01h or that is shorter than 4 bytes.
 [[nodiscard]] Result<void> apply_read_retries(std::span<u8> page, u8 count);
-
-/// One line of facts for a read log: a name and a value, for example "Sectors" and "1500".
-struct ReadLogFact {
-    std::string name;   ///< The name.
-    std::string value;  ///< The value.
-};
 
 /// Gives the text of a read log: a title line, the facts, then the unreadable and the suspicious sectors (each with
 /// its LBA and its MSF time), or a line that tells that all sectors were read. The text has LF line ends.

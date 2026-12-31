@@ -40,6 +40,7 @@ struct LoadedDisc {
     /// nothing when there is no list.
     std::optional<s32> listed_offset;
     bool c2{false};                  ///< True when the drive gives C2 error pointers.
+    std::string name;                ///< The name of a DVD, BD or game disc, for example "Xbox 360 disc", or empty.
     std::vector<std::string> notes;  ///< Problems that did not stop the read, for the status bar.
 };
 

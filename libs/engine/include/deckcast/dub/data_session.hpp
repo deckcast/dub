@@ -10,6 +10,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/cd/disc_reader.hpp>
 #include <deckcast/cd/drive.hpp>
 #include <deckcast/dub/disc_jobs.hpp>
 #include <deckcast/dub/fs_jobs.hpp>
@@ -21,22 +22,33 @@
 
 namespace dc::dub {
 
-/// The 2048-byte sectors of the disc in a drive as a block source, from LBA 0 to the end of the written area.
-class DriveBlockSource : public fs::BlockSource {
+/// The 2048-byte sectors of a disc reader as a block source, from LBA 0 to the end of the written area.
+class DiscBlockSource : public fs::BlockSource {
 public:
-    /// Makes a source of blocks sectors of the disc in the drive. The drive must stay open.
-    DriveBlockSource(cd::Drive& drive, u64 blocks) noexcept : drive_(drive), blocks_(blocks) {}
+    /// Makes a source of blocks sectors of the reader. The reader must stay valid.
+    DiscBlockSource(cd::DiscReader& reader, u64 blocks) noexcept : reader_(reader), blocks_(blocks) {}
 
     /// Gives 2048.
     [[nodiscard]] u32 block_size() const noexcept override { return 2048; }
     /// Gives the number of blocks.
     [[nodiscard]] u64 block_count() const noexcept override { return blocks_; }
-    /// Reads the sectors with READ (10), at most 32 at a time.
+    /// Reads the sectors with DiscReader::read_data().
     Result<void> read(u64 first, u32 count, std::span<u8> out) override;
 
 private:
-    cd::Drive& drive_;
+    cd::DiscReader& reader_;
     u64 blocks_;
+};
+
+/// The sectors of the disc in a drive as a block source.
+class DriveBlockSource : public DiscBlockSource {
+public:
+    /// Makes a source of blocks sectors of the disc in the drive. The drive must stay open. The base class only keeps
+    /// the reference to the reader, so the reader can come after it.
+    DriveBlockSource(cd::Drive& drive, u64 blocks) noexcept : DiscBlockSource(reader_, blocks), reader_(drive) {}
+
+private:
+    cd::DriveReader reader_;
 };
 
 /// The facts of the disc for a new session.

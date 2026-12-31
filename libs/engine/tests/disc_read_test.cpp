@@ -8,6 +8,8 @@
 #include <deckcast/fs/disc_image.hpp>
 #include "core_discs.hpp"
 #include "deckcast/dub/disc_read.hpp"
+#include "game_disc_images.hpp"
+#include "game_drive.hpp"
 #include "test_dir.hpp"
 
 #include <atomic>
@@ -267,6 +269,57 @@ TEST(DiscRead, RefusesAnIsoOfAnAudioCd) {
     ASSERT_FALSE(r.ok());
     EXPECT_EQ(r.error().code, ErrorCode::unsupported);
     EXPECT_EQ(raw.reads(), 0);
+}
+
+/// Reads a whole Xbox disc in a drive with the Kreon firmware: the protected sectors are zeros, and the log names them.
+/// The drive is locked after the read.
+TEST(DiscRead, ReadsAnXboxDisc) {
+    TestDir dir;
+    test::GameDriveState state;
+    state.image = fs::test::make_xdvdfs_disc({{"default.xbe", std::vector<u8>(5000, 7)}});
+    state.image.resize(state.image.size() + usize{4} * 2048);
+    state.blank = 4;
+    {
+        auto drive = test::make_game_drive(state);
+        auto disc = open_data_disc(*drive);
+        ASSERT_TRUE(disc.ok()) << disc.error().message;
+        ASSERT_TRUE(disc.value().has_value());
+        EXPECT_EQ(disc.value()->name, "Xbox disc");
+        EXPECT_EQ(disc.value()->sectors, state.sectors());
+        EXPECT_EQ(disc.value()->blank, 4);
+        EXPECT_TRUE(disc.value()->note.empty());
+        DataReadSettings settings;
+        settings.iso = dir.path() / "game.iso";
+        settings.facts = disc.value()->facts();
+        auto report = read_data_image(*disc.value()->reader, disc.value()->sectors, settings);
+        ASSERT_TRUE(report.ok()) << report.error().message;
+        EXPECT_TRUE(report.value().complete());
+        EXPECT_EQ(report.value().retries, 0);
+        EXPECT_EQ(test::read_file(report.value().iso), state.image);
+        const auto log = test::read_file(report.value().log);
+        const std::string text(log.begin(), log.end());
+        EXPECT_NE(text.find("Xbox disc"), std::string::npos) << text;
+        EXPECT_NE(text.find("Protected sectors (zeros)"), std::string::npos) << text;
+    }
+    EXPECT_EQ(state.lock, 0);
+}
+
+/// Opens an ordinary DVD with the name of its profile, and gives no data disc for a CD.
+TEST(DiscRead, OpensAnOrdinaryDisc) {
+    test::GameDriveState state;
+    state.image.resize(usize{100} * 2048);
+    state.kreon = false;
+    auto drive = test::make_game_drive(state);
+    auto disc = open_data_disc(*drive);
+    ASSERT_TRUE(disc.ok()) << disc.error().message;
+    ASSERT_TRUE(disc.value().has_value());
+    EXPECT_EQ(disc.value()->name, cd::profile_name(cd::profile::dvd_rom));
+    EXPECT_EQ(disc.value()->sectors, 100);
+    EXPECT_EQ(disc.value()->facts().size(), 1U);
+    state.profile = cd::profile::cd_rom;
+    disc = open_data_disc(*drive);
+    ASSERT_TRUE(disc.ok());
+    EXPECT_FALSE(disc.value().has_value());
 }
 
 }  // namespace

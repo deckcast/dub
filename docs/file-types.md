@@ -6,7 +6,7 @@ Dub can open its projects and disc images from your file manager.
 | --- | --- | --- |
 | Dub projects: `.dubcd`, `.dubdvd`, `.dubvcd` and `.dubsacd` | Opens Dub | Yes |
 | Disc images of CD programs, such as `.cue`, `.ccd`, `.mds`, `.nrg`, `.cdi`, `.gdi`, `.toast`, `.scram`, `.isz` and `.cso`; floppy images, such as `.ima`, `.vfd`, `.imz` and `.d88`; forensic images (`.e01`, `.ex01`, `.l01` and `.lx01`) | Opens Dub when no other program has the type | Yes |
-| Files that other programs also use: `.iso`, `.udf`, `.img`, `.bin`, `.raw`, `.cdr`, `.mdf`, `.scm`, `.dmg`, `.dsk`, `.st`, and the disks of virtual machines (`.vhd`, `.vhdx`, `.vmdk`, `.vdi`, `.qcow` and `.qcow2`) | Does not change | Yes |
+| Files that other programs also use: `.iso`, `.udf`, `.img`, `.bin`, `.raw`, `.cdr`, `.mdf`, `.scm`, `.dmg`, `.dsk`, `.st`, and the disks of virtual machines (`.vhd`, `.vhdx`, `.vmdk`, `.vdi`, `.qcow` and `.qcow2`). Game disc images: `.gcm`, `.gcz`, `.wbfs`, `.ciso`, `.wia`, `.rvz`, `.wud`, `.wux` and `.chd` | Does not change | Yes |
 
 Dub does not take a type from another program. To use Dub for `.iso` files, for example, select Dub as the default program in your system.
 

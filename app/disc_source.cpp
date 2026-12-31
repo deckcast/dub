@@ -128,16 +128,19 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        // A DVD or a BD has 2048-byte sectors only: Dub reads it to an ISO file.
-        if (auto profile = opened.value().current_profile(); profile.ok()) {
-            const auto family = cd::media_family(profile.value());
-            if (family == cd::MediaFamily::dvd || family == cd::MediaFamily::bd) {
-                auto sectors = read_capacity(opened.value());
-                if (!sectors.ok()) {
-                    return sectors.error();
-                }
-                return data_disc(profile.value(), sectors.value());
+        // A DVD, a BD or a game disc has 2048-byte sectors only: Dub reads it to an ISO file.
+        auto data = open_data_disc(opened.value());
+        if (!data.ok()) {
+            return data.error();
+        }
+        if (data.value()) {
+            const auto& found = *data.value();
+            auto loaded = data_disc(found.profile, found.sectors);
+            loaded.name = found.name;
+            if (!found.note.empty()) {
+                loaded.notes.push_back(found.note);
             }
+            return loaded;
         }
         auto disc = read_disc(opened.value());
         if (!disc.ok()) {
@@ -232,8 +235,17 @@ public:
         if (!opened.ok()) {
             return opened.error();
         }
-        cd::DriveReader reader(opened.value());
-        return read_data_image(reader, sectors, settings, progress, cancel);
+        auto data = open_data_disc(opened.value());
+        if (!data.ok()) {
+            return data.error();
+        }
+        // The user could change the disc after load().
+        if (!data.value() || data.value()->sectors != sectors) {
+            return fail(ErrorCode::conflict, "The drive has a different disc. Read the disc again.");
+        }
+        auto with_facts = settings;
+        with_facts.facts = data.value()->facts();
+        return read_data_image(*data.value()->reader, sectors, with_facts, progress, cancel);
     }
 
     /// Asks MusicBrainz for the disc ID and the TOC.
