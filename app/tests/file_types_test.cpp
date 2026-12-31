@@ -65,6 +65,8 @@ TEST(FileTypes, HasAPageForEachType) {
                 EXPECT_NE(page, PageId::explore_files) << e;
             } else if (page == PageId::explore_files) {
                 EXPECT_TRUE(is_disc_image_file(file) || type.id == "forensic-image" || type.id == "udf-image") << e;
+            } else if (page == PageId::copy_capture) {
+                EXPECT_EQ(type.id, "video-capture") << e;
             } else {
                 EXPECT_EQ(page, PageId::create_floppy) << e;
                 EXPECT_TRUE(is_floppy_image_file(file)) << e;
@@ -75,6 +77,8 @@ TEST(FileTypes, HasAPageForEachType) {
     EXPECT_EQ(page_of_file("a.dubdvd"), PageId::create_dvd_menus);
     EXPECT_EQ(page_of_file("a.dubvcd"), PageId::create_video_cd);
     EXPECT_EQ(page_of_file("a.dubsacd"), PageId::create_sacd);
+    EXPECT_EQ(page_of_file("disc.tbc"), PageId::copy_capture);
+    EXPECT_EQ(page_of_file("disc.tbc.json"), PageId::copy_capture);
     EXPECT_EQ(page_of_file("a.img"), PageId::explore_files);
 }
 

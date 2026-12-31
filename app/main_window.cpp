@@ -286,6 +286,7 @@ void MainWindow::build_pages() {
     forensic_page_ = std::make_unique<ForensicPage>(root_, *this, post_);
     partition_page_ = std::make_unique<PartitionPage>(root_, *this, post_, *source_);
     floppy_page_ = std::make_unique<FloppyPage>(root_, *this, post_, settings_);
+    capture_page_ = std::make_unique<CapturePage>(root_, *this, post_, settings_);
     photo_cd_page_ = std::make_unique<PhotoCdPage>(root_, *this, post_, settings_);
     photo_cd_make_page_ = std::make_unique<PhotoCdMakePage>(root_, *this, post_, settings_);
     data_disc_page_ = std::make_unique<DataDiscPage>(root_, *this, post_, settings_);
@@ -1531,6 +1532,9 @@ PageId page_of_file(const std::filesystem::path& file) {
             return page;
         }
     }
+    if (analog::is_capture_file(file)) {
+        return PageId::copy_capture;
+    }
     // Explore opens the types that are in the two lists, such as ".img".
     return is_floppy_image_file(file) && !is_disc_image_file(file) ? PageId::create_floppy : PageId::explore_files;
 }
@@ -1559,6 +1563,7 @@ void MainWindow::open_file(const std::filesystem::path& file) {
             case PageId::create_dvd_menus: (void)dvd_page_->open(file); break;
             case PageId::create_video_cd: (void)vcd_page_->open(file); break;
             case PageId::create_sacd: (void)sacd_master_page_->open(file); break;
+            case PageId::copy_capture: capture_page_->open_capture(file); break;
             case PageId::create_floppy: floppy_page_->open_image(file); break;
             default: explore_files_page_->open_image(file); break;
         }

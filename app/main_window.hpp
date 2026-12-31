@@ -27,6 +27,7 @@
 
 #include "app_settings.hpp"
 #include "burn_page.hpp"
+#include "capture_page.hpp"
 #include "cd_audio_page.hpp"
 #include "checksum_page.hpp"
 #include "convert_audio_page.hpp"
@@ -112,6 +113,8 @@ public:
     [[nodiscard]] PartitionPage& partition_page() noexcept { return *partition_page_; }
     /// Gives the Convert › Audio files page.
     [[nodiscard]] ConvertAudioPage& convert_audio_page() noexcept { return *convert_audio_page_; }
+    /// Gives the Copy › LaserDisc or tape page.
+    [[nodiscard]] CapturePage& capture_page() noexcept { return *capture_page_; }
     /// Gives the Copy › Photo CD page.
     [[nodiscard]] PhotoCdPage& photo_cd_page() noexcept { return *photo_cd_page_; }
     /// Gives the Burn › Disc or floppy page.
@@ -388,6 +391,7 @@ private:
     std::unique_ptr<ForensicPage> forensic_page_;           ///< The Explore › Forensic image page.
     std::unique_ptr<PartitionPage> partition_page_;         ///< The Explore › Partitions page.
     std::unique_ptr<ChecksumPage> checksum_page_;           ///< The Explore › Checksums page.
+    std::unique_ptr<CapturePage> capture_page_;             ///< The Copy › LaserDisc or tape page.
     std::unique_ptr<PhotoCdPage> photo_cd_page_;            ///< The Copy › Photo CD page.
     std::unique_ptr<PhotoCdMakePage> photo_cd_make_page_;   ///< The Create › Photo CD page.
     std::unique_ptr<DataDiscPage> data_disc_page_;          ///< The Create › Data disc page.

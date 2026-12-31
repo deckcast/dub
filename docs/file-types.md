@@ -5,7 +5,7 @@ Dub can open its projects and disc images from your file manager.
 | Files | Double click | **Open with** |
 | --- | --- | --- |
 | Dub projects: `.dubcd`, `.dubdvd`, `.dubvcd` and `.dubsacd` | Opens Dub | Yes |
-| Disc images of CD programs, such as `.cue`, `.ccd`, `.mds`, `.nrg`, `.cdi`, `.gdi`, `.toast`, `.scram`, `.isz` and `.cso`; floppy images, such as `.ima`, `.vfd`, `.imz` and `.d88`; forensic images (`.e01`, `.ex01`, `.l01` and `.lx01`) | Opens Dub when no other program has the type | Yes |
+| Disc images of CD programs, such as `.cue`, `.ccd`, `.mds`, `.nrg`, `.cdi`, `.gdi`, `.toast`, `.scram`, `.isz` and `.cso`; LaserDisc and tape captures (`.tbc`, `.cvbs` and `.cvbsy`); floppy images, such as `.ima`, `.vfd`, `.imz` and `.d88`; forensic images (`.e01`, `.ex01`, `.l01` and `.lx01`) | Opens Dub when no other program has the type | Yes |
 | Files that other programs also use: `.iso`, `.udf`, `.img`, `.bin`, `.raw`, `.cdr`, `.mdf`, `.scm`, `.dmg`, `.dsk`, `.st`, and the disks of virtual machines (`.vhd`, `.vhdx`, `.vmdk`, `.vdi`, `.qcow` and `.qcow2`) | Does not change | Yes |
 
 Dub does not take a type from another program. To use Dub for `.iso` files, for example, select Dub as the default program in your system.
@@ -31,6 +31,7 @@ If you move Dub to another folder, connect the files again.
 | `.dubdvd` | **Create › DVD-Video menus** |
 | `.dubvcd` | **Create › Video CD** |
 | `.dubsacd` | **Create › SACD master** |
+| LaserDisc or tape capture | **Copy › LaserDisc or tape** |
 | Floppy image | **Create › Floppy** |
 | Other images | **Explore › Files** |
 

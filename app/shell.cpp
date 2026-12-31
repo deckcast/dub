@@ -32,6 +32,7 @@ constexpr std::array<PageInfo, kPageCount> kPages{{
     {PageId::copy_disc, Tab::copy, "copy-disc", "CD or DVD", ""},
     {PageId::copy_sacd, Tab::copy, "copy-sacd", "SACD image", ""},
     {PageId::copy_photo_cd, Tab::copy, "copy-photo-cd", "Photo CD", ""},
+    {PageId::copy_capture, Tab::copy, "copy-capture", "LaserDisc or tape", ""},
     {PageId::copy_floppy, Tab::copy, "copy-floppy", "Floppy",
      "Copy a floppy to an image, to a flux file (SCP or KryoFlux stream) or to another disk, through a floppy "
      "drive, a Greaseweazle or a KryoFlux. Milestone 5 of the roadmap adds this page."},

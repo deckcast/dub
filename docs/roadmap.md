@@ -276,6 +276,18 @@ Decision for step 6: the download uses the published key exchange that open-sour
 
 Status: step 1 and the core part of step 6 are in review. The real-time paths (steps 5 and 7) need no encryption.
 
+## Milestone 12: LaserDisc and tape captures
+
+Clean room: `dub/clean-room/analog-captures-format.md` in the project files. ld-decode, vhs-decode and decode-orc have the GPL-3.0 licence, and core has a commercial licence beside the GPL. Do not port their code.
+
+| Step | Contents |
+| --- | --- |
+| 1 | **Done.** Core: read the file sets of ld-decode and vhs-decode (`.tbc` and `.cvbs`), the colour of NTSC, PAL and PAL-M, the disc codes, the digital track, and the exports |
+| 2 | **Done.** Copy › LaserDisc or tape, and the `capture` command: show the frames and the chapters, export the video, the sound, a frame and the digital track. See [captures.md](captures.md) |
+| 3 | Decode raw captures of the radio signal (`.lds`, `.ldf` and the raw files of tapes). The method is not decided |
+| 4 | The colour of SECAM and MESECAM tapes, and a comb filter that compares frames |
+| 5 | Tests with a LaserActive game and with a full disc |
+
 ## Convert menu
 
 The **Convert** menu is in the menu bar, between **View** and **Tools**. Each item opens a page with a list of input files, the output format and its settings, and an output folder with a name pattern. A job converts all files of the list, one after the other, in the queue of the rail. The command-line program has the same functions (`deckcast-dub-cli convert`). A conversion never changes the input files.
