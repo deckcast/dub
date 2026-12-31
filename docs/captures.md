@@ -30,7 +30,7 @@ The decode writes `NAME.tbc`, `NAME.tbc.db`, `NAME.pcm` and, for a disc with a d
 
 One hour of video needs 100 to 130 GB for the `.tbc` file. For a quick look, decode only a few seconds.
 
-The decode uses all processor cores and the vector instructions of the processor. On a computer with four cores, it was faster than the playback of a disc. It does not use the graphics processor: the measurements in core show that a graphics processor can do only about a quarter of the work.
+The decode uses all processor cores and the vector instructions of the processor. On a computer with four cores, it was faster than the playback of a disc. It does not use the graphics processor: we estimate that a graphics processor can do only about a quarter of the work.
 
 ## Exports
 

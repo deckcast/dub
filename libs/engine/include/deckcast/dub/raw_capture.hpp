@@ -51,7 +51,7 @@ struct RawDecodeReport {
 /// @param file  The file.
 /// @param rate  The samples in a second, or 0 to use the rate of the file.
 /// It fails with the errors of analog::open_rf_source() and analog::examine_rf(). A capture without the signal of a
-/// known signal is not a failure: see RawCaptureInfo::decodable().
+/// known medium is not a failure: see RawCaptureInfo::decodable().
 [[nodiscard]] Result<RawCaptureInfo> examine_raw_capture(const std::filesystem::path& file, f64 rate = 0.0);
 
 /// Decodes a raw capture to a set of files.
