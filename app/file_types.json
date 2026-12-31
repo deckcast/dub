@@ -258,6 +258,14 @@
       "role": "preferred"
     },
     {
+      "id": "raw-capture",
+      "name": "Raw LaserDisc capture",
+      "extensions": ["ldf", "lds"],
+      "mime": ["application/x-raw-rf-capture"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
       "id": "other-disc-image",
       "name": "Disc image",
       "extensions": ["bin", "raw", "cdr", "mdf", "cif", "gi", "p01", "fcd", "gcd", "rmg", "scm"],

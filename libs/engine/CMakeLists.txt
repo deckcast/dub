@@ -47,6 +47,7 @@ dub_add_library(engine
     src/photo_cd_cdi.cpp
     src/photo_cd_copy.cpp
     src/photo_cd_make.cpp
+    src/raw_capture.cpp
     src/sacd_copy.cpp
     src/time_format.cpp
     src/user_dirs.cpp
@@ -117,6 +118,7 @@ dub_add_library(engine
     tests/photo_cd_cdi_test.cpp
     tests/photo_cd_copy_test.cpp
     tests/photo_cd_make_test.cpp
+    tests/raw_capture_test.cpp
     tests/sacd_copy_test.cpp
     tests/time_format_test.cpp
     tests/user_dirs_test.cpp

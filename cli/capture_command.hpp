@@ -3,8 +3,8 @@
 #pragma once
 
 /// @file
-/// The capture command of the command-line program: it shows the facts of a LaserDisc or tape capture that ld-decode or
-/// vhs-decode made, and exports its video, its sound, its frames and its digital track.
+/// The capture command of the command-line program: it shows the facts of a LaserDisc or tape capture, exports its
+/// video, its sound, its frames and its digital track, and decodes the raw capture of a LaserDisc.
 
 #include <atomic>
 #include <string>
@@ -13,10 +13,10 @@
 namespace dc::dub::cli {
 
 /// Runs the capture command.
-/// @param args    The arguments after "capture": info, chapters or export, then the capture, the output file
-///                and the options.
+/// @param args    The arguments after "capture": info, chapters, export or decode, then the capture, the output
+///                file and the options.
 /// @param cancel  Stops an export when it is true. Can be null.
-/// @return The exit code: 0 for success, 1 for a failure, and 2 for an export with warnings.
+/// @return The exit code: 0 for success, 1 for a failure, and 2 for a result with warnings.
 int run_capture(const std::vector<std::string>& args, const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace dc::dub::cli

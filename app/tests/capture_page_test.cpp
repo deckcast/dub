@@ -14,6 +14,7 @@
 #include "capture_page.hpp"
 #include "capture_set.hpp"
 #include "post_queue.hpp"
+#include "raw_capture_set.hpp"
 #include "shell.hpp"
 
 namespace dc::dub::app {
@@ -147,6 +148,58 @@ TEST(CapturePage, RefusesOtherFiles) {
     EXPECT_EQ(page.picture(), nullptr);
     EXPECT_EQ(page.fact_model().row_count(), 0U);
     EXPECT_NE(page.notice_text().find("could not be opened"), std::string::npos) << page.notice_text();
+}
+
+/// The page decodes a raw capture, then shows the result.
+TEST(CapturePage, DecodesARawCapture) {
+    Fixture f;
+    CapturePage page(f.root, f.shell, f.posts.poster(), f.settings);
+    page.open_capture(test::write_raw_capture(f.dir));
+    f.settle(page);
+    ASSERT_EQ(page.state(), CapturePage::State::raw) << page.notice_text();
+    ASSERT_TRUE(page.raw_capture().has_value());
+    EXPECT_EQ(page.fact_model().cell(1, 1), "PAL");
+    EXPECT_TRUE(page.can_export());
+    f.settings.output_dir.clear();
+    page.start_export();
+    EXPECT_NE(page.notice_text().find("Choose an output folder"), std::string::npos) << page.notice_text();
+    page.set_output_folder(f.dir / "out");
+    page.set_range(5, 2);
+    page.start_export();
+    EXPECT_NE(page.notice_text().find("The times are not correct"), std::string::npos) << page.notice_text();
+
+    page.set_range(0, 0);  // Empty fields decode all.
+    page.start_export();
+    EXPECT_EQ(page.state(), CapturePage::State::decoding);
+    EXPECT_FALSE(page.can_export());
+    f.settle(page);
+    ASSERT_EQ(page.state(), CapturePage::State::ready) << page.notice_text();
+    EXPECT_FALSE(page.raw_capture().has_value());
+    EXPECT_NE(page.notice_text().find("The decode is complete"), std::string::npos) << page.notice_text();
+    EXPECT_EQ(page.exported(), f.dir / "out/raw.tbc");
+    EXPECT_NE(page.picture(), nullptr);
+    EXPECT_NE(page.frame_text().find("Picture 12345"), std::string::npos) << page.frame_text();
+
+    // The set exists now, so a second decode fails and the raw capture stays open.
+    page.open_capture(f.dir / "raw.s16");
+    f.settle(page);
+    page.start_export();
+    f.settle(page);
+    EXPECT_EQ(page.state(), CapturePage::State::raw);
+    EXPECT_NE(page.notice_text().find("The decode failed"), std::string::npos) << page.notice_text();
+}
+
+/// The page tells that it cannot decode a raw capture without a LaserDisc signal.
+TEST(CapturePage, RefusesARawCaptureWithoutADisc) {
+    Fixture f;
+    CapturePage page(f.root, f.shell, f.posts.poster(), f.settings);
+    page.open_capture(test::write_empty_raw_capture(f.dir));
+    f.settle(page);
+    EXPECT_EQ(page.state(), CapturePage::State::raw);
+    EXPECT_FALSE(page.can_export());
+    EXPECT_NE(page.notice_text().find("no LaserDisc signal"), std::string::npos) << page.notice_text();
+    page.start_export();
+    EXPECT_EQ(page.state(), CapturePage::State::raw);
 }
 
 }  // namespace

@@ -23,11 +23,11 @@ namespace {
 constexpr f32 kPictureWidth = 520.0F;
 constexpr f32 kPictureHeight = 390.0F;
 
-/// Reads a frame number from 1, or gives no value.
-std::optional<u64> to_frame(std::string_view text) {
+/// Reads a whole number, or gives no value.
+std::optional<u64> to_number(std::string_view text) {
     u64 n = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), n);
-    if (ec != std::errc{} || end != text.data() + text.size() || n == 0) {
+    if (ec != std::errc{} || end != text.data() + text.size()) {
         return std::nullopt;
     }
     return n;
@@ -98,7 +98,8 @@ void CapturePage::build_header(ui::Stack& page) {
     auto& header = page.emplace<ui::Stack>(ui::Axis::horizontal, 10.0F);
     header.set_align(ui::Align::center);
     header.emplace<ui::Label>("Copy a LaserDisc or tape", ui::TextRole::heading);
-    file_field_ = &header.emplace<ui::TextField>("", "Capture of ld-decode or vhs-decode (.tbc or .cvbs)");
+    file_field_ =
+        &header.emplace<ui::TextField>("", "Decoded capture (.tbc or .cvbs) or raw LaserDisc capture (.ldf or .lds)");
     file_field_->set_flex(1);
     browse_button_ = &header.emplace<ui::Button>("Browse...");
     browse_button_->on_click([this] { choose_file(); });
@@ -160,7 +161,7 @@ void CapturePage::build_export(ui::Stack& page) {
     export_list_ = &options.emplace<ui::Dropdown>(std::vector<std::string>{"No capture is open"});
     export_list_->set_fixed_size({260, 0});
     export_list_->on_change([this](usize index) { choose_export(index); });
-    options.emplace<ui::Label>("Frames", ui::TextRole::body);
+    range_label_ = &options.emplace<ui::Label>("Frames", ui::TextRole::body);
     first_field_ = &options.emplace<ui::TextField>("", "First");
     first_field_->set_fixed_size({90, 0});
     options.emplace<ui::Label>("to", ui::TextRole::body);
@@ -191,6 +192,15 @@ void CapturePage::build_export(ui::Stack& page) {
 
 /// Opens the set, then reads the codes of all frames for the chapters.
 Result<CapturePage::Opened> CapturePage::read_capture(const std::filesystem::path& file, const JobControl& control) {
+    if (is_raw_capture(file)) {
+        auto raw = examine_raw_capture(file);
+        if (!raw.ok()) {
+            return raw.error();
+        }
+        Opened out;
+        out.raw = raw.value();
+        return out;
+    }
     auto open = CaptureViewer::open(file);
     if (!open.ok()) {
         return open.error();
@@ -205,9 +215,9 @@ Result<CapturePage::Opened> CapturePage::read_capture(const std::filesystem::pat
     return out;
 }
 
-/// Starts the worker. An export in progress keeps the capture.
+/// Starts the worker. A job in progress keeps the capture.
 void CapturePage::open_capture(const std::filesystem::path& file) {
-    if (state_ == State::exporting || state_ == State::reading) {
+    if (state_ == State::exporting || state_ == State::reading || state_ == State::decoding) {
         return;
     }
     file_field_->set_text(path_to_utf8(file));
@@ -233,6 +243,7 @@ void CapturePage::apply_capture(const std::filesystem::path& file, Result<Opened
     frame_label_->set_text("");
     position_->set_value(0.0F);
     capture_.reset();
+    raw_.reset();
     chapters_.clear();
     choices_.clear();
     std::vector<std::vector<std::string>> rows;
@@ -240,10 +251,13 @@ void CapturePage::apply_capture(const std::filesystem::path& file, Result<Opened
     std::vector<std::string> export_names;
     if (opened.ok()) {
         file_ = file;
+        raw_ = opened.value().raw;
         capture_ = std::move(opened.value().capture);
         chapters_ = std::move(opened.value().chapters);
-        choices_ = capture_export_choices(*capture_);
-        for (auto& [name, text] : describe_capture(*capture_)) {
+        if (capture_) {
+            choices_ = capture_export_choices(*capture_);
+        }
+        for (auto& [name, text] : raw_ ? describe_raw_capture(*raw_) : describe_capture(*capture_)) {
             rows.push_back({std::move(name), std::move(text)});
         }
         for (const CaptureChapter& chapter : chapters_) {
@@ -253,6 +267,9 @@ void CapturePage::apply_capture(const std::filesystem::path& file, Result<Opened
         for (const CaptureExportChoice& choice : choices_) {
             export_names.push_back(choice.name);
         }
+        if (raw_) {
+            export_names.emplace_back("Decode to a video set (TBC)");
+        }
     }
     model_->set_rows(std::move(rows));
     table_->rows_changed(root_.context());
@@ -260,6 +277,13 @@ void CapturePage::apply_capture(const std::filesystem::path& file, Result<Opened
     chapter_list_->set_selected(0);
     export_list_->set_options(export_names.empty() ? std::vector<std::string>{"No capture is open"} : export_names);
     export_list_->set_selected(0);
+    range_label_->set_text(raw_ ? "Seconds" : "Frames");
+    export_button_->set_text(raw_ ? "Decode" : "Export");
+    picture_->set_placeholder(ui::Icon::disc, raw_ ? "Decode the capture to see its picture" : "No picture");
+    if (raw_) {
+        show_raw_capture();
+        return;
+    }
     if (!capture_) {
         set_range(0, 0);
         set_state(State::empty);
@@ -273,6 +297,24 @@ void CapturePage::apply_capture(const std::filesystem::path& file, Result<Opened
     show_notice(ui::NoticeKind::info, "");
     set_state(State::ready);
     show_frame(0);
+}
+
+/// The times start as the full capture. The controls stay off when the capture has no LaserDisc signal.
+void CapturePage::show_raw_capture() {
+    set_state(State::raw);
+    set_range(0, static_cast<u64>(std::ceil(raw_->seconds)));
+    if (raw_->decodable()) {
+        first_field_->set_text("0");
+        show_notice(
+            ui::NoticeKind::info, "This is a raw capture",
+            "Decode it to see its picture and to export it. The decode writes a video set to the output folder. "
+            "For a quick look, decode only a few seconds.");
+    } else {
+        show_notice(
+            ui::NoticeKind::warning, "This raw capture has no LaserDisc signal",
+            "Dub cannot decode the raw capture of a tape at this time. Decode it with vhs-decode, then open the "
+            ".tbc file.");
+    }
 }
 
 /// Keeps the number, moves the slider, and starts the worker when it is free.
@@ -363,9 +405,9 @@ void CapturePage::set_overwrite(bool overwrite) {
 /// An empty field is the start or the end of the capture.
 std::optional<analog::FrameRange> CapturePage::range() const {
     const u64 frames = capture_->info().frames;
-    const auto first = first_field_->text().empty() ? std::optional<u64>(1) : to_frame(first_field_->text());
-    const auto last = last_field_->text().empty() ? std::optional<u64>(frames) : to_frame(last_field_->text());
-    if (!first || !last || *first > *last || *last > frames) {
+    const auto first = first_field_->text().empty() ? std::optional<u64>(1) : to_number(first_field_->text());
+    const auto last = last_field_->text().empty() ? std::optional<u64>(frames) : to_number(last_field_->text());
+    if (!first || !last || *first == 0 || *first > *last || *last > frames) {
         return std::nullopt;
     }
     return analog::FrameRange{*first - 1, *last - *first + 1};
@@ -386,13 +428,78 @@ std::filesystem::path CapturePage::export_file(const CaptureExportChoice& choice
     return settings_.output_dir / path_from_utf8(name + choice.extension);
 }
 
-/// Makes the settings from the controls and writes the export on the worker thread.
-void CapturePage::start_export() {
-    if (!can_export()) {
-        return;
-    }
+/// The files have no other place to go.
+bool CapturePage::has_output_folder() {
     if (settings_.output_dir.empty()) {
         show_notice(ui::NoticeKind::warning, "Choose an output folder", "The files go into this folder.");
+        return false;
+    }
+    return true;
+}
+
+/// Reads the times, then decodes the capture and opens the result in one job.
+void CapturePage::start_decode() {
+    const auto first = first_field_->text().empty() ? std::optional<u64>(0) : to_number(first_field_->text());
+    const auto last = to_number(last_field_->text());
+    if (!first || (!last && !last_field_->text().empty()) || (last && *first >= *last)) {
+        show_notice(ui::NoticeKind::warning, "The times are not correct",
+                    "Type the seconds of the start and of the end of the part to decode.");
+        return;
+    }
+    RawDecodeSettings settings;
+    settings.video = settings_.output_dir / path_from_utf8(base_name(file_) + ".tbc");
+    settings.disc.system = raw_->facts.system;
+    settings.disc.start = static_cast<f64>(*first);
+    if (last) {
+        settings.disc.length = static_cast<f64>(*last - *first);
+    }
+    settings.disc.overwrite = overwrite_box_->checked();
+    exported_.clear();
+    set_state(State::decoding);
+    show_notice(ui::NoticeKind::info, "");
+    progress_text_->set_text("Decoding");
+    auto progress =
+        job_progress(*progress_, "Decode a capture", "LaserDisc", [this] { return state_ == State::decoding; });
+    run_worker([this, raw = file_, settings, progress] {
+        std::error_code ec;
+        std::filesystem::create_directories(settings.video.parent_path(), ec);
+        // The decode fails with a clear error when the folder could not be made.
+        const JobControl control = fraction_control(progress, &cancel_);
+        auto decoded = [&]() -> Result<Decoded> {
+            auto report = decode_raw_capture(raw, settings, control.part(0.0, 0.98));
+            if (!report.ok()) {
+                return report.error();
+            }
+            auto opened = read_capture(report.value().video, control.part(0.98, 1.0));
+            if (!opened.ok()) {
+                return opened.error();
+            }
+            return Decoded{std::move(report).value(), std::move(opened).value()};
+        }();
+        post_([this, decoded = std::move(decoded)]() mutable { apply_decode(std::move(decoded)); });
+    });
+}
+
+/// After an error, the raw capture stays open.
+void CapturePage::apply_decode(Result<Decoded> decoded) {
+    if (!decoded.ok()) {
+        clear_job();
+        set_state(State::raw);
+        show_failure("decode", decoded.error());
+        return;
+    }
+    const RawDecodeReport report = std::move(decoded.value().report);
+    apply_capture(report.video, std::move(decoded.value().opened));
+    show_success("decode", report.video, report.summary, report.warnings);
+}
+
+/// Makes the settings from the controls and writes the export on the worker thread.
+void CapturePage::start_export() {
+    if (!can_export() || !has_output_folder()) {
+        return;
+    }
+    if (state_ == State::raw) {
+        start_decode();
         return;
     }
     const CaptureExportChoice& choice = choices_[std::min(export_list_->selected(), choices_.size() - 1)];
@@ -430,7 +537,7 @@ void CapturePage::start_export() {
 
 /// Sets the cancel flag. The worker stops before the next frame.
 void CapturePage::cancel() {
-    if (state_ == State::exporting || state_ == State::reading) {
+    if (state_ == State::exporting || state_ == State::reading || state_ == State::decoding) {
         cancel_job();
         progress_text_->set_text("Cancelling...");
     }
@@ -444,30 +551,41 @@ void CapturePage::apply_export(const std::filesystem::path& file, Result<Capture
         show_frame(wanted_);  // The user asked for a frame just before the export.
     }
     if (!report.ok()) {
-        progress_->set_progress(0.0F);
-        progress_text_->set_text("");
-        const bool cancelled = cancel_ && report.error().code == ErrorCode::conflict;
-        show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
-                    cancelled ? "The export was cancelled" : "The export failed", report.error().message);
+        show_failure("export", report.error());
         return;
     }
+    show_success("export", file, report.value().summary, report.value().warnings);
+}
+
+/// A conflict without a cancel is a file that exists.
+void CapturePage::show_failure(const std::string& job, const Error& error) {
+    progress_->set_progress(0.0F);
+    progress_text_->set_text("");
+    const bool cancelled = cancel_ && error.code == ErrorCode::conflict;
+    show_notice(cancelled ? ui::NoticeKind::warning : ui::NoticeKind::error,
+                "The " + job + (cancelled ? " was cancelled" : " failed"), error.message);
+}
+
+/// Keeps the file and shows one notice for all.
+void CapturePage::show_success(const std::string& job, const std::filesystem::path& file, const std::string& summary,
+                               const std::vector<std::string>& warnings) {
     exported_ = file;
     progress_->set_progress(1.0F);
     progress_text_->set_text("Done");
-    std::string detail = path_to_utf8(file) + ". " + report.value().summary + ".";
-    for (const std::string& warning : report.value().warnings) {
+    std::string detail = path_to_utf8(file) + ". " + summary + ".";
+    for (const std::string& warning : warnings) {
         detail += " " + warning;
     }
-    const bool clean = report.value().warnings.empty();
-    show_notice(clean ? ui::NoticeKind::success : ui::NoticeKind::warning,
-                clean ? "The export is complete" : "The export is complete, with warnings", detail);
+    show_notice(warnings.empty() ? ui::NoticeKind::success : ui::NoticeKind::warning,
+                "The " + job + (warnings.empty() ? " is complete" : " is complete, with warnings"), detail);
 }
 
 /// Keeps the state and enables the controls that fit it.
 void CapturePage::set_state(State state) {
     state_ = state;
-    const bool idle = state == State::empty || state == State::ready;
+    const bool idle = state == State::empty || state == State::ready || state == State::raw;
     const bool ready = state == State::ready;
+    const bool decodable = state == State::raw && raw_->decodable();
     const usize selected = export_list_->selected();
     const CaptureOutput output = selected < choices_.size() ? choices_[selected].output : CaptureOutput::video;
     const bool frame = output == CaptureOutput::frame;
@@ -479,10 +597,10 @@ void CapturePage::set_state(State state) {
         widget->set_enabled(ready);
     }
     chapter_list_->set_enabled(ready && !chapters_.empty());
-    first_field_->set_enabled(ready && !frame);
-    last_field_->set_enabled(ready && !frame);
+    first_field_->set_enabled((ready && !frame) || decodable);
+    last_field_->set_enabled((ready && !frame) || decodable);
     colour_box_->set_enabled(ready && (frame || output == CaptureOutput::video));
-    cancel_button_->set_enabled(state == State::exporting || state == State::reading);
+    cancel_button_->set_enabled(state == State::exporting || state == State::reading || state == State::decoding);
     export_button_->set_enabled(can_export());
     relayout();
 }
@@ -492,7 +610,9 @@ void CapturePage::choose_file() {
     ui::FileDialogOptions options;
     options.mode = ui::FileDialogMode::open;
     options.title = "Open a LaserDisc or tape capture";
-    options.filters = {{"Captures", {"*.tbc", "*.cvbs", "*.cvbsy", "*.tbc.json", "*.tbc.db"}}, {"All files", {"*"}}};
+    options.filters = {{"Captures", {"*.tbc", "*.cvbs", "*.cvbsy", "*.tbc.json", "*.tbc.db", "*.ldf", "*.lds"}},
+                       {"Raw captures of other forms", {"*.flac", "*.s16", "*.u16", "*.s8", "*.u8"}},
+                       {"All files", {"*"}}};
     if (!file_.empty()) {
         options.folder = file_.parent_path();
     }

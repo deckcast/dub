@@ -5,10 +5,12 @@
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/dub/capture_copy.hpp>
+#include <deckcast/dub/raw_capture.hpp>
 
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -41,6 +43,50 @@ std::optional<T> to_number(std::string_view text) {
         return std::nullopt;
     }
     return n;
+}
+
+/// Reads a decimal number that is not negative, or gives no value.
+std::optional<f64> to_decimal(const std::string& text) {
+    // strtod() reads more forms than a user types, for example "inf", so only digits and one point are permitted.
+    if (text.empty() || text.find_first_not_of("0123456789.") != std::string::npos ||
+        std::count(text.begin(), text.end(), '.') > 1 || text == ".") {
+        return std::nullopt;
+    }
+    return std::strtod(text.c_str(), nullptr);
+}
+
+/// Gives a listener that prints the part done on one line of the error stream.
+/// @param quiet  True gives an empty listener.
+JobControl::Listener percent_listener(bool quiet) {
+    if (quiet) {
+        return {};
+    }
+    return [last = -1](std::string_view, f64 fraction) mutable {
+        const int percent = static_cast<int>(fraction * 100.0);
+        if (percent != last) {
+            last = percent;
+            std::fprintf(stderr, "\r%3d%%", percent);
+        }
+    };
+}
+
+/// Prints the result of an export or a decode. Gives the exit code.
+/// @param file    The file that the action wrote.
+/// @param report  The result, with a summary and warnings.
+/// @param quiet   No progress was printed.
+template <class Report>
+int show_result(const std::filesystem::path& file, const Result<Report>& report, bool quiet) {
+    if (!quiet) {
+        std::fprintf(stderr, "\n");
+    }
+    if (!report.ok()) {
+        return failed(report.error().message);
+    }
+    std::printf("%s\n%s\n", path_to_utf8(file).c_str(), report.value().summary.c_str());
+    for (const std::string& warning : report.value().warnings) {
+        std::fprintf(stderr, "warning: %s\n", warning.c_str());
+    }
+    return report.value().warnings.empty() ? 0 : 2;
 }
 
 /// Reads the options after the files.
@@ -88,7 +134,7 @@ Result<void> read_options(const std::vector<std::string>& args, usize at, Captur
 Result<CaptureArgs> read_args(const std::vector<std::string>& args) {
     CaptureArgs out;
     if (args.empty() || (args[0] != "info" && args[0] != "chapters" && args[0] != "export")) {
-        return fail(ErrorCode::invalid_argument, "capture takes info, chapters or export");
+        return fail(ErrorCode::invalid_argument, "capture takes info, chapters, export or decode");
     }
     out.action = args[0];
     const usize files = out.action == "export" ? 2 : 1;
@@ -113,14 +159,106 @@ Result<CaptureArgs> read_args(const std::vector<std::string>& args) {
             return fail(ErrorCode::invalid_argument, "--digital needs a .wav or .flac file");
         }
     }
+    if (is_raw_capture(out.capture) && out.action != "info") {
+        return fail(ErrorCode::invalid_argument, "This is a raw capture. Use capture decode first");
+    }
     return out;
+}
+
+/// The arguments of capture decode.
+struct DecodeArgs {
+    std::filesystem::path capture;  ///< The raw capture.
+    RawDecodeSettings settings;     ///< The settings of the decode.
+    bool quiet{false};              ///< --quiet: no progress.
+};
+
+/// Reads the arguments of capture decode.
+/// @param args  All the arguments after "capture".
+Result<DecodeArgs> read_decode_args(const std::vector<std::string>& args) {
+    if (args.size() < 3 || args[1].starts_with("-") || args[2].starts_with("-")) {
+        return fail(ErrorCode::invalid_argument, "capture decode needs the raw capture and the .tbc file to write");
+    }
+    DecodeArgs out;
+    out.capture = path_from_utf8(args[1]);
+    out.settings.video = path_from_utf8(args[2]);
+    analog::RfDecodeOptions& disc = out.settings.disc;
+    for (usize at = 3; at < args.size(); ++at) {
+        const std::string& a = args[at];
+        const std::string value = at + 1 < args.size() ? args[at + 1] : "";
+        if (a == "--overwrite") {
+            disc.overwrite = true;
+        } else if (a == "--quiet") {
+            out.quiet = true;
+        } else if (a == "--no-sound") {
+            disc.sound = false;
+        } else if (a == "--no-digital") {
+            disc.digital = false;
+        } else if (a == "--system") {
+            if (value != "ntsc" && value != "pal") {
+                return fail(ErrorCode::invalid_argument, "--system needs ntsc or pal");
+            }
+            disc.system = value == "pal" ? analog::VideoSystem::pal : analog::VideoSystem::ntsc;
+            ++at;
+        } else if (a == "--threads") {
+            const auto threads = to_number<usize>(value);
+            if (!threads || *threads == 0 || *threads > 1024) {
+                return fail(ErrorCode::invalid_argument, "--threads needs a number from 1 to 1024");
+            }
+            disc.threads = *threads;
+            ++at;
+        } else if (a == "--start" || a == "--length" || a == "--rate") {
+            const auto number = to_decimal(value);
+            if (!number || (a != "--start" && *number == 0.0)) {
+                return fail(ErrorCode::invalid_argument, a + " needs a number");
+            }
+            ++at;
+            if (a == "--start") {
+                disc.start = *number;
+            } else if (a == "--length") {
+                disc.length = *number;
+            } else {
+                out.settings.rate = *number * 1.0e6;
+            }
+        } else {
+            return fail(ErrorCode::invalid_argument, "capture decode does not know the option " + a);
+        }
+    }
+    return out;
+}
+
+/// Decodes a raw capture.
+/// @param args    All the arguments after "capture".
+/// @param cancel  The cancel flag, which can be null.
+int run_decode(const std::vector<std::string>& args, const std::atomic<bool>* cancel) {
+    auto read = read_decode_args(args);
+    if (!read.ok()) {
+        return failed(read.error().message);
+    }
+    const DecodeArgs& a = read.value();
+    const auto report = decode_raw_capture(a.capture, a.settings, JobControl(percent_listener(a.quiet), cancel));
+    return show_result(a.settings.video, report, a.quiet);
+}
+
+/// Prints the pairs of a name and a text.
+void print_facts(const std::vector<std::pair<std::string, std::string>>& facts) {
+    for (const auto& [name, text] : facts) {
+        std::printf("%-18s %s\n", (name + ":").c_str(), text.c_str());
+    }
+}
+
+/// Prints the facts of a raw capture.
+int show_raw_info(const std::filesystem::path& file) {
+    const auto info = examine_raw_capture(file);
+    if (!info.ok()) {
+        return failed(info.error().message);
+    }
+    print_facts(describe_raw_capture(info.value()));
+    return 0;
 }
 
 /// Prints the facts of a capture, with the codes of its first frame.
 int show_info(CaptureViewer& capture) {
-    for (const auto& [name, text] : describe_capture(capture)) {
-        std::printf("%-18s %s\n", (name + ":").c_str(), text.c_str());
-    }
+    print_facts(describe_capture(capture));
     auto frame = capture.frame(0);
     if (!frame.ok()) {
         return failed(frame.error().message);
@@ -152,11 +290,17 @@ int show_chapters(CaptureViewer& capture, const JobControl& control) {
 
 /// Reads the arguments, then runs the action.
 int run_capture(const std::vector<std::string>& args, const std::atomic<bool>* cancel) {
+    if (!args.empty() && args[0] == "decode") {
+        return run_decode(args, cancel);
+    }
     auto read = read_args(args);
     if (!read.ok()) {
         return failed(read.error().message);
     }
     CaptureArgs a = std::move(read).value();
+    if (is_raw_capture(a.capture)) {
+        return show_raw_info(a.capture);
+    }
     if (a.action != "export" || a.picture) {
         auto viewer = CaptureViewer::open(a.capture);
         if (!viewer.ok()) {
@@ -175,29 +319,8 @@ int run_capture(const std::vector<std::string>& args, const std::atomic<bool>* c
         }
         a.settings.range.first = found.value();
     }
-    JobControl::Listener progress;
-    if (!a.quiet) {
-        /// Prints the part done on one line of the error stream.
-        progress = [last = -1](std::string_view, f64 fraction) mutable {
-            const int percent = static_cast<int>(fraction * 100.0);
-            if (percent != last) {
-                last = percent;
-                std::fprintf(stderr, "\r%3d%%", percent);
-            }
-        };
-    }
-    auto report = export_capture(a.capture, a.settings, JobControl(progress, cancel));
-    if (!a.quiet) {
-        std::fprintf(stderr, "\n");
-    }
-    if (!report.ok()) {
-        return failed(report.error().message);
-    }
-    std::printf("%s\n%s\n", path_to_utf8(a.settings.file).c_str(), report.value().summary.c_str());
-    for (const std::string& warning : report.value().warnings) {
-        std::fprintf(stderr, "warning: %s\n", warning.c_str());
-    }
-    return report.value().warnings.empty() ? 0 : 2;
+    const auto report = export_capture(a.capture, a.settings, JobControl(percent_listener(a.quiet), cancel));
+    return show_result(a.settings.file, report, a.quiet);
 }
 
 }  // namespace dc::dub::cli
