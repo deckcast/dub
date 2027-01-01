@@ -5,6 +5,7 @@
 
 #include "page.hpp"
 
+#include <deckcast/analog/rf_source.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/process.hpp>
 #include <deckcast/base/types.hpp>
@@ -1532,7 +1533,7 @@ PageId page_of_file(const std::filesystem::path& file) {
             return page;
         }
     }
-    if (analog::is_capture_file(file)) {
+    if (analog::is_capture_file(file) || analog::is_rf_file(file)) {
         return PageId::copy_capture;
     }
     // Explore opens the types that are in the two lists, such as ".img".

@@ -284,9 +284,12 @@ Clean room: `dub/clean-room/analog-captures-format.md` in the project files. ld-
 | --- | --- |
 | 1 | **Done.** Core: read the file sets of ld-decode and vhs-decode (`.tbc` and `.cvbs`), the colour of NTSC, PAL and PAL-M, the disc codes, the digital track, and the exports |
 | 2 | **Done.** Copy › LaserDisc or tape, and the `capture` command: show the frames and the chapters, export the video, the sound, a frame and the digital track. See [captures.md](captures.md) |
-| 3 | Decode raw captures of the radio signal (`.lds`, `.ldf` and the raw files of tapes). The method is not decided |
-| 4 | The colour of SECAM and MESECAM tapes, and a comb filter that compares frames |
-| 5 | Tests with a LaserActive game and with a full disc |
+| 3 | **Done.** Decode the raw capture of a LaserDisc (`.ldf`, `.lds` and plain samples) with our own decoder: picture, analogue sound and digital track |
+| 4 | **Done.** Decode the raw capture of a VHS or S-VHS tape with our own decoder: picture and colour |
+| 5 | For raw LaserDisc captures: CX noise reduction and AC-3 sound |
+| 6 | For raw tape captures: Hi-Fi sound, the non-linear emphasis, and other formats such as Video8 and Betamax |
+| 7 | The colour of SECAM and MESECAM tapes, and a comb filter that compares frames |
+| 8 | Tests with a LaserActive game and with a full disc |
 
 ## Convert menu
 
